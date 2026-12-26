@@ -40,7 +40,7 @@ export class Framer {
 
   /** The subject under (or beside) a clear area for words. The subject's top edge sits right at the edge of the picture. */
   shared(target: Rect | Rect[], o: { pad?: number } = {}): Framing {
-    const { b, k } = this, r = unionRect(Array.isArray(target[0]) ? (target as Rect[]) : [target as Rect]), page = this.cam.capture.viewport, pad = o.pad ?? 12;
+    const { b, k } = this, r = unionRect(Array.isArray(target[0]) ? (target as Rect[]) : [target as Rect]), page = this.cam.capture.viewport, pad = o.pad ?? 7;
     const across = Math.min(page.width, Math.max(r[2] + pad * 2, (b.layout.picture[2] / page.dpr) / SHARP));
     if (this.wide) {
       const words: Rect = [96 * k, 0, b.layout.hook.maxWidth, b.height];

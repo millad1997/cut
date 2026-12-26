@@ -4,7 +4,7 @@ import { Biquad } from '../filters.ts';
 import { createFx, Reverb, type Fx } from '../fx.ts';
 import { addScaled, clamp, dbToGain, RATE, Rng } from '../pcm.ts';
 import { CHORDS, STYLES, type Bar, type Chord, type NoteOpts, type Style } from './styles.ts';
-import { INSTRUMENTS, midiHz, type Group, type Instrument, type InstrumentId, type Sample } from './voices.ts';
+import { audible, INSTRUMENTS, midiHz, type Group, type Instrument, type InstrumentId, type Sample } from './voices.ts';
 
 export type Params = SynthClip['params'];
 export interface BedInfo { id: string; label: string; mood: string; bpm: number }
@@ -210,7 +210,8 @@ export class Bed {
     let s = this.cache.get(key);
     if (!s) {
       const drum = kit[e.inst].group === 'drums' && e.inst !== 'wood', tonic = midiHz(24 + this.plan.key);
-      s = kit[e.inst].make({ hz: drum ? tonic : midiHz(e.midi), sec: e.sec, vel: (layer + 0.8) / 4, rng: new Rng(this.seed * 31 + e.take * 7 + e.midi * 1009 + ORDER.get(e.inst)! * 57), to: e.to === undefined ? undefined : midiHz(e.to) });
+      const made = kit[e.inst].make({ hz: drum ? tonic : midiHz(e.midi), sec: e.sec, vel: (layer + 0.8) / 4, rng: new Rng(this.seed * 31 + e.take * 7 + e.midi * 1009 + ORDER.get(e.inst)! * 57), to: e.to === undefined ? undefined : midiHz(e.to) });
+      s = made instanceof Float32Array ? audible(made) : made;
       this.cache.set(key, s);
     }
     return s;

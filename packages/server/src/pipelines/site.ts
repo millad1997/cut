@@ -1,5 +1,5 @@
 import type { Capture, Evidence, Project } from '@cut/core';
-import { applyDraft, draftFromSite } from '../brief.ts';
+import { applyDraft, draftFromSite, nameTopic } from '../brief.ts';
 import { UserError } from '../errors.ts';
 import type { TaskSpec } from '../jobs.ts';
 import { depsOf, evidenceOf, proposeIdeas, refreshResearch, type Kit } from './shared.ts';
@@ -45,9 +45,12 @@ export const siteTask = (kit: Kit): TaskSpec => ({
     const { dir } = await kit.store.read(t.projectId);
     const { analyzeSite } = await kit.services.use('website', 'analyzeSite');
     const found = await t.step('look', (onProgress) => analyzeSite({ url, projectDir: dir, signal: t.signal, onProgress }));
+    const about = [found.site.promise, found.site.description, found.site.title, found.site.problem, ...found.site.claims.slice(0, 8).map((c) => c.text)].filter(Boolean).join('\n');
+    const draft = await nameTopic(await kit.services.writer(), about, draftFromSite(found.site), [found.site.productName, new URL(url).hostname], t.signal);
     await kit.store.change(t.projectId, `Read ${new URL(url).host}`, (d) => {
       replaceSite(d, found);
-      applyDraft(d, draftFromSite(found.site));
+      applyDraft(d, draft);
+      if (d.name === new URL(url).host && found.site.productName) d.name = found.site.productName;
       if (!d.brand.name) d.brand.name = found.site.productName;
       if (!d.brand.colors.length) d.brand.colors = found.site.colors.slice(0, 6);
       if (!d.brand.fonts.length) d.brand.fonts = found.site.fonts.slice(0, 4);

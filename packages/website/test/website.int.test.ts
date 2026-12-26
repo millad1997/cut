@@ -2,13 +2,14 @@ import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { mkdir, readFile, rm } from 'node:fs/promises';
-import { createServer } from 'node:http';
+import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
 import { createCanvas, loadImage } from '@napi-rs/canvas';
 import { Capture, Evidence, SiteSummary, type Project } from '@cut/core';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { analyzeSite, film, filmDemo, layerTime, PHONE, readModel, readShot, recapture, SiteError, SiteSession, type DemoFacts, type ShotPlan, type SiteAnalysis } from '../src/index.ts';
+import { chromium, type Browser } from 'playwright';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { analyzeSite, extractLayers, film, filmDemo, layerTime, PHONE, readModel, readShot, recapture, SiteError, SiteSession, type DemoFacts, type ShotPlan, type SiteAnalysis } from '../src/index.ts';
 import { explore, openReady } from '../src/explore.ts';
 import { understand } from '../src/understand.ts';
 import { layersFromPage } from '../src/layers.ts';
@@ -80,6 +81,15 @@ describe('a page that solves something', () => {
     const chip = c.layers.find((l) => l.label === 'Ines')!, img = await loadImage(join(projectDir, chip.file)), cv = createCanvas(img.width, img.height);
     cv.getContext('2d').drawImage(img, 0, 0);
     expect(cv.getContext('2d').getImageData(2, 2, 1, 1).data[3], 'corner is transparent').toBe(0);
+  });
+
+  it('separates the same screen again later, by replaying the shot', async () => {
+    const c = r.captures.find((x) => x.layers.length)!, session = await SiteSession.open({ url: new URL(c.url), clockTime: (await readShot(projectDir, c.id))!.plan.clockTime });
+    try {
+      const again = await extractLayers(session, { capture: c, plan: (await readShot(projectDir, c.id))!.plan, projectDir });
+      expect(again.map((l) => [l.id, l.label, l.verified.ok])).toEqual(c.layers.map((l) => [l.id, l.label, true]));
+      expect(again.find((l) => l.label === 'Ines')!.file, 'pixel for pixel').toBe(c.layers.find((l) => l.label === 'Ines')!.file);
+    } finally { await session.close(); }
   });
 
   describe('when the site changes', () => {
@@ -269,6 +279,62 @@ it('marks layers that do not come back exactly', async () => {
     expect(layers.find((l) => l.label === 'Result')!.verified.ok).toBe(false);
     expect(layers.find((l) => l.target.selector !== '#result' && l.label.startsWith('The recipe'))!.verified.ok).toBe(true);
   } finally { edit = (_p, h) => h; await session.close(); }
+});
+
+describe('a public site', () => {
+  // A made-up public name that leads to this computer, so the stricter rules apply without going online.
+  let browser: Browser, server: Server, port: number, seen: string[], robots: string | null;
+  beforeAll(async () => {
+    browser = await chromium.launch({ args: ['--host-resolver-rules=MAP *.example 127.0.0.1'] });
+    server = createServer((q, a) => {
+      seen.push(`${q.method} ${q.headers.host?.split(':')[0]}${q.url}`);
+      if (q.url === '/robots.txt') return robots === null ? a.writeHead(404).end() : a.writeHead(200, { 'content-type': 'text/plain' }).end(robots);
+      if (q.url === '/app.js') return a.writeHead(200, { 'content-type': 'text/javascript' }).end(`fetch('/visit',{method:'POST',body:'x'}).catch(()=>{});navigator.sendBeacon('/beacon','x');fetch('/graphql',{method:'POST',body:JSON.stringify({query:'{ items }'})}).then(r=>r.text()).then(t=>items.textContent=t).catch(()=>{});go.onclick=()=>{items.textContent='Leaving';setTimeout(()=>location.href='http://elsewhere.example:'+location.port+'/',50)}`);
+      if (q.url === '/moved') return a.writeHead(200, { 'content-type': 'text/html' }).end('<!doctype html><title>Moved</title><script>location.href="http://elsewhere.example:"+location.port+"/"</script>');
+      if (q.url === '/graphql') return a.writeHead(200).end('4 items');
+      return a.writeHead(200, { 'content-type': 'text/html' }).end('<!doctype html><title>Shop</title><h1>Shop of things</h1><p id="items">Loading</p><button type="button" id="go">Show partner</button><script src="/app.js"></script>');
+    });
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+    port = (server.address() as AddressInfo).port;
+  });
+  beforeEach(() => { seen = []; robots = null; });
+  afterAll(async () => { await browser.close(); server.closeAllConnections(); server.close(); });
+  const session = () => SiteSession.open({ url: new URL(`http://shop.example:${port}/`), browser });
+
+  it('honours robots.txt', async () => {
+    const s = await session();
+    try {
+      await s.checkRobots();
+      robots = 'User-agent: *\nDisallow: /private';
+      await s.checkRobots();
+      expect(s.mayVisit(new URL('/private/a', s.site))).toBe(false);
+      robots = 'User-agent: *\nDisallow: /';
+      await expect(s.checkRobots()).rejects.toMatchObject({ code: 'robots', message: expect.stringContaining('robots.txt'), hint: expect.stringContaining('User-agent: CUT') });
+    } finally { await s.close(); }
+  });
+
+  it('only reads: writes, beacons and other sites are stopped and reported', async () => {
+    const s = await session();
+    try {
+      const one = await s.page(PHONE);
+      await one.open();
+      expect((await one.lib('matches', '#items')).text, 'reading through GraphQL still works').toBe('4 items');
+      one.doing = 'Tap Show partner';
+      await one.page.click('#go');
+      await one.settle();
+      expect(new URL(one.page.url()).hostname).toBe('shop.example');
+      const gone = await s.page(PHONE);
+      await expect(gone.open(`http://shop.example:${port}/moved`)).rejects.toMatchObject({ code: 'redirected', message: `shop.example:${port} sends visitors to another site (elsewhere.example:${port}).` });
+      const two = await s.page(PHONE);
+      await two.open();
+      expect(seen.filter((x) => x.includes('/app.js')), 'static files are fetched once').toHaveLength(1);
+      expect(seen.some((x) => /visit|beacon|elsewhere/.test(x))).toBe(false);
+      expect(s.blocked).toEqual(expect.arrayContaining([
+        expect.objectContaining({ method: 'POST', url: `http://shop.example:${port}/visit` }), expect.objectContaining({ url: `http://shop.example:${port}/beacon` }),
+        expect.objectContaining({ url: `http://elsewhere.example:${port}/`, reason: 'it leaves the site you gave CUT', during: 'Tap Show partner' }),
+      ]));
+    } finally { await s.close(); }
+  });
 });
 
 describe('sites that cannot be used', () => {

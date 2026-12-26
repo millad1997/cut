@@ -1,5 +1,5 @@
 /** Studies each recording once. Results are kept beside the working copies and only the parts that are missing or out of date are made again. */
-import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Asset, Evidence, Progress, Project, Transcript } from '@cut/core';
 import { activity, analyzePicture, bestStills, energyIn, ffmpeg, findFaces, motionSpans, movers, readText, resolveFile, sameSetup, scanVision, type Box } from '@cut/media';
@@ -8,6 +8,7 @@ import { measureSound, type Span } from './listen.ts';
 import { followFaces, matchVoices } from './people.ts';
 import { findStories } from './stories.ts';
 import { byName } from './material.ts';
+import { loadAnalyses, loadAnalysis, save } from './shelf.ts';
 import type { Action, Closeup, FootageAnalysis, Part } from './types.ts';
 
 /** Raise one of these when the method behind that part changes. */
@@ -37,22 +38,6 @@ export async function analyzeFootage(o: AnalyzeOptions): Promise<{ transcripts: 
   const { evidence } = findStories({ assets: linked, transcripts: merged, analyses: all, brief: project.brief });
   const fresh = new Set(assets.map((a) => a.id));
   return { transcripts, evidence: evidence.filter((e) => !e.source.assetId || fresh.has(e.source.assetId) || e.context.some((c) => c.assetId && fresh.has(c.assetId))), analyses };
-}
-
-const fileOf = (dir: string, id: string) => join(dir, 'derived', id, 'analysis.json');
-async function save(dir: string, a: FootageAnalysis): Promise<void> {
-  const f = fileOf(dir, a.assetId), tmp = `${f}.part-${process.pid}`;
-  await mkdir(join(dir, 'derived', a.assetId), { recursive: true });
-  await writeFile(tmp, JSON.stringify(a));
-  await rename(tmp, f);
-}
-export async function loadAnalysis(dir: string, id: string): Promise<FootageAnalysis | null> {
-  try { const a = JSON.parse(await readFile(fileOf(dir, id), 'utf8')) as FootageAnalysis; return a?.version === 1 && a.done ? a : null; } catch { return null; }
-}
-export async function loadAnalyses(p: Project, dir: string): Promise<Record<string, FootageAnalysis>> {
-  const out: Record<string, FootageAnalysis> = {};
-  for (const id of Object.keys(p.assets)) { const a = await loadAnalysis(dir, id); if (a) out[id] = a; }
-  return out;
 }
 
 async function analyzeOne(a: Asset, project: Project, dir: string, signal: AbortSignal, say: (label: string, part: number) => void): Promise<{ analysis: FootageAnalysis; transcript: Transcript | null }> {

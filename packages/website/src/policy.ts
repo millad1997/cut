@@ -63,12 +63,14 @@ export function isGraphQlRead(postData: string | null | undefined): boolean {
   });
 }
 
+export const LEAVES_SITE = 'it leaves the site you gave CUT';
+
 export function decideRequest(r: RequestInfo, supplied: URL): RequestDecision {
   let url: URL;
   try { url = new URL(r.url); } catch { return { allow: false, reason: 'the address is not valid' }; }
   if (r.isMainNavigation) {
     if (url.protocol === 'about:') return { allow: true };
-    if (!sameSite(url, supplied)) return { allow: false, reason: 'it leaves the site you gave CUT' };
+    if (!sameSite(url, supplied)) return { allow: false, reason: LEAVES_SITE };
   }
   if (url.protocol === 'data:' || url.protocol === 'blob:') return { allow: true };
   if (url.protocol !== 'http:' && url.protocol !== 'https:' && url.protocol !== 'ws:' && url.protocol !== 'wss:') return { allow: false, reason: `${url.protocol} addresses are not opened` };

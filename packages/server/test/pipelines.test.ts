@@ -69,7 +69,7 @@ test('a website becomes captures, evidence, an assumed brief and ideas; reading 
   expect(job).toMatchObject({ state: 'done', result: { captures: 2, evidence: 1, ideas: 6 } });
   expect(job.stages.map((s) => [s.id, s.state])).toEqual([['look', 'done'], ['research', 'skipped'], ['ideas', 'done']]);
   let p = await project(id);
-  expect(p.brief).toMatchObject({ topic: 'One date everyone can make', audience: 'groups of friends', market: 'broad' });
+  expect(p.brief).toMatchObject({ topic: 'date', audience: 'groups of friends', market: 'broad' });
   expect(p.brief.assumed.sort()).toEqual(['audience', 'market', 'topic']);
   expect(p.brand).toMatchObject({ name: 'Pickday', colors: ['#101010', '#ff5500'] });
 
@@ -184,7 +184,7 @@ describe('make', () => {
     const id = await setup({ website: { studio: fakeStudio('website', []) }, exporter: { exportKit: undefined as never } });
     const job = await run(`/api/projects/${id}/make`, all);
     expect(job).toMatchObject({ state: 'failed', error: { message: 'Rendering does not support this yet.', retryable: false } });
-    expect((await h!.call('POST', `/api/projects/${id}/chat`, { text: 'x', sequenceId: 'y' })).status).toBe(501);
+    expect((await h!.call('POST', `/api/projects/${id}/chat`, { text: 'make it shorter', sequenceId: 'nope' })).status).toBe(404);
   });
 
   test('openings are rendered from the same body without changing the project', async () => {

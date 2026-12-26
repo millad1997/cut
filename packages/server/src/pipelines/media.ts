@@ -1,7 +1,7 @@
 import { readdir, realpath, stat, writeFile } from 'node:fs/promises';
 import { basename, isAbsolute, join } from 'node:path';
 import type { Asset } from '@cut/core';
-import { applyDraft, draftFromTranscripts } from '../brief.ts';
+import { applyDraft, draftFromTranscripts, nameTopic } from '../brief.ts';
 import { limiter } from '../cache.ts';
 import { UserError } from '../errors.ts';
 import { exists, isInside, mediaKind, toRelative } from '../files.ts';
@@ -152,13 +152,15 @@ export const mediaTask = (kit: Kit): TaskSpec => ({
         if (!(await exists(join(dir, rel)))) await writeFile(join(dir, rel), JSON.stringify(analysis));
         files.set(id, rel);
       }
+      const heard = [...Object.values(project.transcripts).filter((x) => !r.transcripts.some((y) => y.assetId === x.assetId)), ...r.transcripts];
+      const draft = await nameTopic(await kit.services.writer(), heard.flatMap((x) => x.sentences.map((q) => q.text)).join(' '), draftFromTranscripts(heard), [], t.signal);
       await kit.store.change(t.projectId, `Study ${plural(watchable.length, 'recording')}`, (d) => {
         const fresh = new Set(watchable.map((a) => a.id));
         for (const [id, e] of Object.entries(d.evidence)) if (e.studio === 'footage' && e.source.assetId && fresh.has(e.source.assetId)) delete d.evidence[id];
         for (const tr of r.transcripts) { d.transcripts[tr.id] = tr; if (d.assets[tr.assetId]) d.assets[tr.assetId].transcriptId = tr.id; }
         for (const e of r.evidence) d.evidence[e.id] = e;
         for (const [id, rel] of files) if (d.assets[id]) d.assets[id].derived.analysis = rel;
-        applyDraft(d, draftFromTranscripts(Object.values(d.transcripts)));
+        applyDraft(d, draft);
       }, { origin: 'system', undoable: false });
       t.result({ transcripts: r.transcripts.length, evidence: r.evidence.length });
     });

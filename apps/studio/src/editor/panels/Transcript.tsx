@@ -1,5 +1,5 @@
 import { flattenCaptions, fpsNumber, framesToSec, setCaptionText, type CaptionClip, type Project, type Sentence, type Sequence, type Track, type Transcript as Script } from '@cut/core';
-import { memo, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, memo, useEffect, useMemo, useRef, useState } from 'react';
 import { clock } from '../../lib/format.ts';
 import { toast } from '../../state/ui.ts';
 import { Button, cx, Segmented } from '../../ui/index.tsx';
@@ -105,7 +105,7 @@ const Line = memo(function Line({ s, t, spots, name, current, from, to, editing,
       <p>{t.words.slice(s.w0, s.w1).map((w, k) => {
         const i = s.w0 + k, f = w.flags ?? [];
         if (i === editing) return <input key={i} className="word-edit" autoFocus aria-label={`Correct “${w.text}”`} defaultValue={w.text} size={Math.max(4, w.text.length + 1)} onFocus={(e) => e.target.select()} onBlur={(e) => onCorrect(i, e.target.value)} onKeyDown={(e) => { e.stopPropagation(); if (e.key === 'Enter') e.currentTarget.blur(); if (e.key === 'Escape') { e.currentTarget.value = w.text; e.currentTarget.blur(); } }} />;
-        return <span key={i} data-w={i} className={cx('w', spots[i] ? 'in' : 'out', i === current && 'now', i >= from && i <= to && from >= 0 && 'sel', f.some((x) => x === 'filler' || x === 'repeat' || x === 'false-start') && 'spare', (f.includes('uncertain') || (w.conf ?? 1) < 0.5) && !f.includes('edited') && 'unsure')} title={f.includes('uncertain') ? 'CUT is not sure it heard this right' : w.original ? `Heard as “${w.original}”` : undefined}>{w.text} </span>;
+        return <Fragment key={i}><span data-w={i} className={cx('w', spots[i] ? 'in' : 'out', i === current && 'now', i >= from && i <= to && from >= 0 && 'sel', f.some((x) => x === 'filler' || x === 'repeat' || x === 'false-start') && 'spare', (f.includes('uncertain') || (w.conf ?? 1) < 0.5) && !f.includes('edited') && 'unsure')} title={f.includes('uncertain') ? 'CUT is not sure it heard this right' : w.original ? `Heard as “${w.original}”` : undefined}>{w.text}</span>{' '}</Fragment>;
       })}</p>
     </div>
   );

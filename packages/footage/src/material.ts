@@ -1,7 +1,7 @@
 /** Everything the story finder and the director work from, gathered once: lines, subjects, sounds and pictures per recording, in shooting order. */
 import { hashString, type Asset, type Brief, type Evidence, type Project, type StudioContext, type Transcript } from '@cut/core';
 import { hostOf, mendTurns, readLines, readUnits, type Line, type Unit } from './lines.ts';
-import { loadAnalyses } from './analyze.ts';
+import { loadAnalyses } from './shelf.ts';
 import type { FootageAnalysis } from './types.ts';
 
 export interface Material { assets: Record<string, Asset>; transcripts: Record<string, Transcript>; analyses: Record<string, FootageAnalysis>; brief: Pick<Brief, 'exclude' | 'topic' | 'cleanup'> }

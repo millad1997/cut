@@ -83,7 +83,7 @@ describe.skipIf(!ready)('speech models', () => {
     expect(other.problems[0]).toMatch(/Only \d+% of this text was heard/);
   });
 
-  it('noise reduction: better signal, same length, room kept, laughter kept; declines when it cannot help', async () => {
+  it('noise reduction: better signal, same length, room kept; declines when it cannot help', async () => {
     const hiss = noise(clean.length), hum = Float32Array.from({ length: clean.length }, (_, i) => { const w = (2 * Math.PI * i) / RATE; return 0.012 * (Math.sin(120 * w) + 0.5 * Math.sin(240 * w) + 0.35 * Math.sin(360 * w)); });
     const noisy = save('noisy.wav', clean.map((v, i) => v + hiss[i] * 0.02 + hum[i])), out = join(dir, 'out.wav');
     const r = await denoise(noisy, out, { strength: 0.5 });
@@ -111,6 +111,16 @@ describe.skipIf(!ready)('speech models', () => {
     expect(found).toBeTruthy(); expect(Math.abs(found!.t0 - at)).toBeLessThan(0.6);
     expect(events.some((e) => e.label === 'hum' && e.t1 > at + 4)).toBe(true);
     expect(events.filter((e) => e.t1 < at - 0.6)).toEqual([]);
+  });
+
+  it.skipIf(!existsSync(laugh))('noise reduction leaves a laugh alone while lowering the hiss around it', async () => {
+    const l = mono(laugh).subarray(0, RATE * 2.5), from = clean.length + RATE / 2, x = new Float32Array(from + l.length + RATE);
+    x.set(clean); x.set(l, from);
+    const hiss = noise(x.length), before = save('laugh.wav', x.map((v, i) => v + hiss[i] * 0.02)), after = join(dir, 'laugh-clean.wav');
+    const r = await denoise(before, after, { strength: 0.6 });
+    expect(r.noiseFloorBefore - r.noiseFloorAfter).toBeGreaterThan(8);
+    const level = (f: string) => 20 * Math.log10(rms(mono(f).slice(from, from + l.length)));
+    expect(level(before) - level(after)).toBeLessThan(4);
   });
 
   it('speech regions leave the pauses out, and work can be cancelled', async () => {

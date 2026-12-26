@@ -42,7 +42,7 @@ const RUN = 8;
 const accRB = new Int32Array(RUN), accAG = new Int32Array(RUN), farRB = new Int32Array(RUN), farAG = new Int32Array(RUN), cov = new Int32Array(RUN);
 /** Even spiral over a disc of radius 1: directions 137.5° apart. */
 const spiral = (n: number): Float64Array => { const d = new Float64Array(n * 2); for (let i = 0; i < n; i++) { const r = Math.sqrt((i + 0.5) / n), t = i * 2.399963229728653; d[i * 2] = r * Math.cos(t); d[i * 2 + 1] = r * Math.sin(t); } return d; };
-const DISCS: Record<number, Float64Array> = { 8: spiral(8), 16: spiral(16), 32: spiral(32) };
+const DISCS: Record<number, Float64Array> = { 4: spiral(4), 8: spiral(8), 16: spiral(16) };
 const probeU = new Float64Array(32), probeV = new Float64Array(32);
 
 /** Adds `n` filtered reads per pixel to the sums. u, v and the steps are 16.16 fixed-point positions in `l`. */
@@ -73,7 +73,7 @@ function gather(l: Level, u0: number, v0: number, du: number, dv: number, n: num
   }
 }
 
-/** Which size of the picture to read and how much of the next smaller one to mix in, for a footprint of `t` pixels. */
+/** The smallest spread, in pixels of the chosen picture size, that the reads are meant to cover. Lower is softer. */
 const SHARP = 1.42;
 
 export function fill(T: Target, f: Fill): void {

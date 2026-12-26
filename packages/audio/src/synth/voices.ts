@@ -1,6 +1,6 @@
 /** Every instrument CUT can play, built from oscillators, noise and decaying resonances. Nothing here is sampled. */
 import { Biquad } from '../filters.ts';
-import { clamp, RATE, softClip, type Rng } from '../pcm.ts';
+import { clamp, peakOf, RATE, softClip, type Rng } from '../pcm.ts';
 
 export type Sample = Float32Array | [Float32Array, Float32Array];
 export interface Note { hz: number; /** Held length, seconds. Ringing instruments may go on for longer. */ sec: number; /** 0..1; louder is also brighter. */ vel: number; rng: Rng }
@@ -14,6 +14,13 @@ export function seal(x: Float32Array, ms = 5): Float32Array {
   const n = Math.min(x.length, samples(ms / 1000));
   for (let i = 0; i < n; i++) x[x.length - 1 - i] *= i / n;
   return x;
+}
+/** Drops the end of a sound once it has fallen 66 dB below its peak: nobody hears it, and mixing it would take real time. */
+export function audible(x: Float32Array): Float32Array {
+  const floor = peakOf(x, 0, x.length) * 0.0005;
+  let end = x.length;
+  while (end > 1 && Math.abs(x[end - 1]) < floor) end--;
+  return end === x.length ? x : seal(x.slice(0, end));
 }
 /** A resonance: frequency, level, and time constant of its decay in seconds. */
 export type Mode = [hz: number, amp: number, tau: number];

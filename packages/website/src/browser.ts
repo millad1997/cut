@@ -10,7 +10,7 @@
 import { chromium, type Browser, type BrowserContext, type CDPSession, type Page, type Response, type Route } from 'playwright';
 import { ShotError, SiteError, explainNavigationError, throwIfAborted } from './errors.ts';
 import { guardPage, installPageLib, type PageLib } from './inpage.ts';
-import { accessProblem, decideRequest, isLocalHost, robotsAllows, sameSite } from './policy.ts';
+import { accessProblem, decideRequest, LEAVES_SITE, isLocalHost, robotsAllows, sameSite } from './policy.ts';
 import type { PageModel, Snapshot } from './types.ts';
 
 export interface View { width: number; height: number; dpr: number; mobile: boolean }
@@ -121,7 +121,8 @@ export class SiteSession {
         try { const u = new URL(where); where = u.origin + u.pathname; } catch { /* keep as is */ }
         // Query strings can carry tokens, so they are left out of the record.
         this.blocked.push({ url: where.slice(0, 200), method: req.method(), reason: verdict.reason, during: sp.doing });
-        await route.abort('blockedbyclient');
+        // An aborted navigation leaves the visitor where they were; any other error would put an error page in the picture.
+        await route.abort(main ? 'aborted' : 'blockedbyclient');
         return;
       }
       const hit = req.method() === 'GET' ? this.cache.get(req.url()) : undefined;
@@ -222,15 +223,18 @@ export class SitePage {
     this.doing = 'opening the page';
     if (this.paused) { await this.page.clock.resume(); this.paused = false; }
     let res: Response | null = null;
+    const before = this.session.blocked.length;
+    const leaving = () => {
+      const b = this.session.blocked.slice(before).find((x) => x.reason === LEAVES_SITE);
+      return b ? new SiteError('redirected', `${this.session.site.host} sends visitors to another site (${new URL(b.url).host}).`, 'Paste that address instead if it is the site you mean.') : null;
+    };
     try {
       res = await this.page.goto(url, { waitUntil: 'domcontentloaded', timeout: LOAD_TIMEOUT });
       // A page that never fires "load" (a hanging ad, a stream) is still usable.
       await this.page.waitForLoadState('load', { timeout: 12_000 }).catch(() => this.session.note('Some files of the page never finished loading. CUT went on without them.'));
     } catch (e) {
       throwIfAborted(this.signal);
-      const why = this.session.blocked.at(-1);
-      if (/ERR_BLOCKED_BY_CLIENT/.test(String(e)) && why) throw new SiteError('redirected', `${this.session.site.host} sends visitors to another site (${new URL(why.url).host}).`, 'Paste that address instead if it is the site you mean.');
-      throw explainNavigationError(e, url) ?? new SiteError('unreachable', `${new URL(url).host} could not be opened: ${e instanceof Error ? e.message.split('\n')[0] : String(e)}`);
+      throw leaving() ?? explainNavigationError(e, url) ?? new SiteError('unreachable', `${new URL(url).host} could not be opened: ${e instanceof Error ? e.message.split('\n')[0] : String(e)}`);
     }
     const landed = new URL(this.page.url());
     if (!sameSite(landed, this.session.site)) throw new SiteError('redirected', `${this.session.site.host} sends visitors to ${landed.host}.`, 'Paste that address instead if it is the site you mean.');
@@ -246,6 +250,8 @@ export class SitePage {
       model = await this.lib('model');
       const late = await facts(model);
       if (late) throw late;
+      const gone = model.textLength === 0 ? leaving() : null;
+      if (gone) throw gone;
     }
     return model;
   }
