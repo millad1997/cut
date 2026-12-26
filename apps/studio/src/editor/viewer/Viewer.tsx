@@ -6,7 +6,7 @@ import { Button, cx, IconButton, Popover } from '../../ui/index.tsx';
 import { jumpToEdit, setIn, setOut } from '../commands.ts';
 import { player, usePreview } from '../engine/player.ts';
 import { focusField } from '../nav.ts';
-import { useEditor, useHead, useSequence, type Overlay, type ViewSize } from '../state.ts';
+import { useEd, useEditor, useHead, useSequence, type Overlay, type ViewSize } from '../state.ts';
 import { useSize } from '../useSize.ts';
 import { Handles } from './Handles.tsx';
 import { Scopes } from './Scopes.tsx';
@@ -97,7 +97,7 @@ export function parseTime(text: string, seq: Sequence): number | null {
 
 const VIEWS: { value: string; label: string }[] = [{ value: 'fit', label: 'Fit' }, { value: 'phone', label: 'Phone size' }, { value: '0.5', label: '50%' }, { value: '1', label: '100%' }, { value: '2', label: '200%' }];
 function Transport({ seq, scale }: { seq: Sequence; scale: number }) {
-  const rate = useHead((s) => s.rate), { loop, view, overlay, scopes, set, range } = useEditor(), { sound, quality } = usePreview();
+  const rate = useHead((s) => s.rate), { loop, view, overlay, scopes, set, range } = useEd('loop', 'view', 'overlay', 'scopes', 'set', 'range'), { sound, quality } = usePreview();
   const guide = useRef<HTMLButtonElement>(null), [guides, setGuides] = useState(false), p = player();
   const tall = seq.height > seq.width;
   return (
@@ -129,7 +129,7 @@ function Transport({ seq, scale }: { seq: Sequence; scale: number }) {
   );
 }
 function GuideMenu({ tall, onDone }: { tall: boolean; onDone(): void }) {
-  const { overlay, set } = useEditor();
+  const { overlay, set } = useEd('overlay', 'set');
   const options: { value: Overlay; label: string }[] = [{ value: 'none', label: 'No guides' }, ...(tall ? (['tiktok', 'reels', 'shorts'] as const).map((v) => ({ value: v, label: PLATFORMS[v].name })) : []), { value: 'title', label: 'Title-safe margin' }];
   return <div className="menu" role="menu">{options.map((o) => <button key={o.value} type="button" role="menuitemradio" aria-checked={overlay === o.value} onClick={() => { set({ overlay: o.value }); onDone(); }}><span className="tick">{overlay === o.value ? '✓' : ''}</span>{o.label}</button>)}
     {overlay !== 'none' && overlay !== 'title' && isPlatform(overlay) && <p className="menu-note">{PLATFORMS[overlay].note}</p>}</div>;

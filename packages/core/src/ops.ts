@@ -47,6 +47,11 @@ export function shiftLocalTimes(clip: Clip, delta: number): void {
 function advanceSource(seq: Sequence, clip: Clip, by: number): void {
   if (clip.kind === 'sequence') { clip.sourceIn += by; return; }
   if ((clip.kind === 'video' || clip.kind === 'audio') && !clip.timeMap) clip.sourceIn += framesToSec(by, seq.fps) * clip.speed;
+  // Generated sound has no file, so it remembers where in its own performance it now begins and how long that performance is.
+  if (clip.kind === 'synth') {
+    const { offset, length } = clip.params;
+    clip.params = { ...clip.params, offset: Math.max(0, (Number(offset) || 0) + framesToSec(by, seq.fps)), length: Number(length) || framesToSec(clip.duration, seq.fps) };
+  }
 }
 
 export function refreshDuration(seq: Sequence): void {
@@ -186,6 +191,7 @@ function growEdge(seq: Sequence, c: Clip, edge: 'in' | 'out', d: number): void {
 }
 
 function splitOne(seq: Sequence, track: Track, clip: Clip, at: number): Clip {
+  if (clip.kind === 'synth' && !clip.params.length) clip.params = { ...clip.params, length: framesToSec(clip.duration, seq.fps) };
   const right = structuredClone(JSON.parse(JSON.stringify(clip))) as Clip;
   right.id = newId('clip');
   right.start = clip.start + at;

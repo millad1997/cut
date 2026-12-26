@@ -149,7 +149,7 @@ describe('results stay true to the data', () => {
   });
   it('types a sensible value and compares the answers', async () => {
     const { found } = await tryOut('converter/');
-    expect(found.demos[0]).toMatchObject({ kind: 'input', repeatable: true, outcome: { type: 'value', region: '#result', text: 'Gas 7 425 °F on a gas oven' } });
+    expect(found.demos[0]).toMatchObject({ kind: 'input', repeatable: true, outcome: { type: 'value', region: '#result', text: 'Gas 7 · 425 °F on a gas oven' } });
     expect(found.demos[0].contrast?.outcome.text).toContain('200 °C');
   });
   it('understands search and tabs as filters', async () => {

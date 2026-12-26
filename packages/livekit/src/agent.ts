@@ -225,7 +225,7 @@ export function agentMain(cfg: AgentConfig): void {
   w.addEventListener('message', (e: MessageEvent) => {
     if (e.source !== w.parent || !parents.includes(e.origin)) return;
     const m = e.data as { cut?: unknown; nonce?: unknown; id?: unknown; ask?: unknown } | null;
-    if (!m || typeof m !== 'object' || m.cut !== cfg.protocol || typeof m.nonce !== 'string' || !/^[0-9a-f]{32}$/.test(m.nonce) || typeof m.id !== 'number') return;
+    if (!m || typeof m !== 'object' || m.cut !== cfg.protocol || typeof m.nonce !== 'string' || !/^[0-9a-f]{32}$/.test(m.nonce) || typeof m.id !== 'number' || typeof m.ask !== 'string') return;
     if (m.ask === 'hello' && !nonce) {
       nonce = m.nonce; boss = e.origin;
       if ((m as { calm?: unknown }).calm === true) { const s = new CSSStyleSheet(); s.replaceSync('html{scrollbar-width:none}html::-webkit-scrollbar{display:none}'); document.adoptedStyleSheets = [...document.adoptedStyleSheets, s]; }

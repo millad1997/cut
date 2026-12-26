@@ -246,6 +246,8 @@ export function installPageLib(): void {
   const byIds = (ids: string | null) => clean((ids ?? '').split(/\s+/).map((i) => (i ? document.getElementById(i)?.textContent ?? '' : '')).join(' '));
   /** Text of an element without its form fields' options and without hidden parts. */
   const faceText = (el: Element) => clean((el as HTMLElement).innerText ?? el.textContent);
+  /** The same, with its lines kept apart: "Gas 7 · 425 °F" reads as two facts, "Gas 7 425 °F" as a mistake. */
+  const linesText = (el: Element) => ((el as HTMLElement).innerText ?? el.textContent ?? '').split(/\n+/).map(clean).filter(Boolean).join(' · ');
   const labelsOf = (el: Element): HTMLElement[] => [...(((el as HTMLInputElement).labels as NodeListOf<HTMLElement> | null) ?? [])];
   const nameOf = (el: Element): string => {
     const direct = byIds(el.getAttribute('aria-labelledby')) || clean(el.getAttribute('aria-label'));
@@ -634,7 +636,7 @@ export function installPageLib(): void {
         const el = one(sel), face = el ? faceOf(el) ?? (visible(el) ? el : null) : null;
         if (!el || !face) return { id, box: null, text: '' };
         const r = face.getBoundingClientRect(), f = (n: number) => Math.round(n * 100) / 100;
-        const v = /^(INPUT|TEXTAREA)$/.test(el.tagName) && !/^(checkbox|radio|button|submit|password)$/.test((el as HTMLInputElement).type) ? (el as HTMLInputElement).value : el.tagName === 'SELECT' ? clean((el as HTMLSelectElement).selectedOptions[0]?.textContent) : faceText(face);
+        const v = /^(INPUT|TEXTAREA)$/.test(el.tagName) && !/^(checkbox|radio|button|submit|password)$/.test((el as HTMLInputElement).type) ? (el as HTMLInputElement).value : el.tagName === 'SELECT' ? clean((el as HTMLSelectElement).selectedOptions[0]?.textContent) : linesText(face);
         return { id, box: [f(r.left), f(r.top), f(r.width), f(r.height)] as Box, text: clip(clean(v), 400) };
       });
     },
@@ -681,7 +683,7 @@ export function installPageLib(): void {
         if (a.left < b.left || a.right > b.right) p.scrollLeft += a.left + a.width / 2 - (b.left + b.width / 2);
       }
     },
-    matches(sel) { const l = all(sel), v = l.filter(visible); return { count: l.length, visible: v.length, text: clean(v.map((e) => (/^(INPUT|TEXTAREA)$/.test(e.tagName) ? (e as HTMLInputElement).value : faceText(e))).join(' ')) }; },
+    matches(sel) { const l = all(sel), v = l.filter(visible); return { count: l.length, visible: v.length, text: clean(v.map((e) => (/^(INPUT|TEXTAREA)$/.test(e.tagName) ? (e as HTMLInputElement).value : linesText(e))).join(' · ')) }; },
     pageText() { return clean(document.body?.innerText); },
     el: one,
     notice() {

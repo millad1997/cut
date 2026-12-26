@@ -15,7 +15,7 @@ export interface OutputChange {
 const parentOf = (k: string) => (k.includes(' > ') ? k.slice(0, k.lastIndexOf(' > ')) : k);
 const inside = (k: string, root: string) => k === root || k.startsWith(`${root} > `) || k.startsWith(`${root} >>> `);
 const textIn = (s: Snapshot, root: string) => s.texts.filter((t) => inside(t.k, root) && t.t);
-export const regionText = (s: Snapshot, root: string): string => textIn(s, root).map((t) => t.t).join(' ').trim();
+export const regionText = (s: Snapshot, root: string): string => textIn(s, root).map((t) => t.t).join(' · ');
 const union = (rs: Box[]): Box => { const x = Math.min(...rs.map((r) => r[0])), y = Math.min(...rs.map((r) => r[1])); return [x, y, Math.max(...rs.map((r) => r[0] + r[2])) - x, Math.max(...rs.map((r) => r[1] + r[3])) - y]; };
 
 /** Header rows often include a corner cell that names the rows ("Friends"). It is not one of the options. */

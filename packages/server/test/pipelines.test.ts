@@ -84,7 +84,7 @@ test('a website becomes captures, evidence, an assumed brief and ideas; reading 
   expect(Object.keys(p.captures).sort()).toEqual(['c1', 'c2', 'd2']); // d1 was unused, c1 is in the cut
   expect(Object.keys(p.evidence).sort()).toEqual(['e1', 'e2']);
   expect(p.sites).toHaveLength(1);
-  expect(p.brief).toMatchObject({ topic: 'Changed', audience: 'families' }); // the assumption moved with the site, the person's answer did not
+  expect(p.brief).toMatchObject({ topic: 'changed, weekend, dates', audience: 'families' }); // the assumption moved with the site, the person's answer did not
   expect(p.ideas.filter((i) => i.id === 'w0')).toHaveLength(1);
 });
 

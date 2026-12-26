@@ -16,7 +16,7 @@ type Shot = Exclude<Generator, 'bed' | 'room'>;
 const SHOTS: Record<Shot, { make: (s: sfx.Shape) => Sample; peak: number }> = {
   tap: { make: sfx.tap, peak: -11 }, click: { make: sfx.click, peak: -13 }, key: { make: sfx.key, peak: -12 }, tick: { make: sfx.tick, peak: -16 }, pop: { make: sfx.pop, peak: -13 },
   whoosh: { make: sfx.whoosh, peak: -11 }, riser: { make: sfx.riser, peak: -10 }, impact: { make: sfx.impact, peak: -4 }, success: { make: sfx.success, peak: -13 }, error: { make: sfx.error, peak: -12 },
-  'sub-drop': { make: sfx.subDrop, peak: -6 }, shimmer: { make: sfx.shimmer, peak: -17 },
+  'sub-drop': { make: sfx.subDrop, peak: -9 }, shimmer: { make: sfx.shimmer, peak: -17 },
 };
 
 export interface SynthParam { key: string; label: string; min: number; max: number; step: number; /** Missing for a bed's tempo, which defaults to its style's own (see BED_STYLES). */ default?: number; unit?: string }

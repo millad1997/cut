@@ -85,10 +85,11 @@ function tries(group: Reel[], all: Reel[], keep: Keep): Story | null {
     const near = r.analysis.closeup!, a = start(r), b = end(r);
     return { assetId: r.asset.id, still: a > 0.8 ? [0.1, a] : null, change: [0, b] as [number, number], after: null, evidenceId: keep(evidence(r.asset, { kind: 'visual', claim: `“${r.asset.name}” looks like a nearer view of the same thing. This match is a guess.`, basis: 'observed', roles: ['turn'], t0: 0, t1: b, strength: 0.6, data: { why: near.why } })), of: { assetId: near.of, t0: near.t0, t1: near.t1 } };
   });
-  const topic = folderName(group);
+  const topic = folderName(group), count = set.length === 2 ? 'Two' : set.length === 3 ? 'Three' : String(set.length);
+  const frameId = keep(evidence(firstTry.asset, { kind: 'visual', claim: `${count} tries are filmed in the same place and begin with the same movement.${spot || between.length ? ' One thing is changed between them.' : ''}`, basis: 'observed', roles: ['context', 'hook'], t0: 0, t1: firstTry.analysis.durationSec, strength: 0.75, context: set.slice(1).map((r) => ({ assetId: r.asset.id, t0: 0, t1: r.analysis.durationSec })) }));
   return {
-    key: `tries:${firstTry.asset.file.hash?.slice(0, 12) ?? firstTry.asset.id}`, shape: 'tries', archetype: 'attempt-outcome', assetIds: [...new Set(beats.map((b) => b.assetId))], title: `${topic ? `${topic}: ` : ''}${ORDINAL[0].toLowerCase()} try, ${between.length ? 'one change, ' : ''}${(ORDINAL[set.length - 1] ?? 'last').toLowerCase()} try`,
-    beats, premise: `${set.length === 2 ? 'Two' : set.length === 3 ? 'Three' : 'Several'} tries, filmed in the same place.`, suspects: [], inserts, payoffId: paid.evidenceId, strength: Math.min(1, 0.55 + (fresh ? 0.2 : 0) + (between.length ? 0.1 : 0) + (spot ? 0.05 : 0)),
+    extra: [frameId], key: `tries:${firstTry.asset.file.hash?.slice(0, 12) ?? firstTry.asset.id}`, shape: 'tries', archetype: 'attempt-outcome', assetIds: [...new Set(beats.map((b) => b.assetId))], title: `${topic ? `${topic}: ` : ''}${ORDINAL[0].toLowerCase()} try, ${between.length ? 'one change, ' : ''}${(ORDINAL[set.length - 1] ?? 'last').toLowerCase()} try`,
+    beats, premise: `${count} tries.${between.length || spot ? ' One thing changed.' : ''}`, suspects: [], inserts, payoffId: paid.evidenceId, strength: Math.min(1, 0.55 + (fresh ? 0.2 : 0) + (between.length ? 0.1 : 0) + (spot ? 0.05 : 0)),
     weak: fresh || spot ? undefined : 'The tries look the same from start to finish, so there is no outcome to show.',
   };
 }

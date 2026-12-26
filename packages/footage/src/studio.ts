@@ -1,0 +1,98 @@
+/** The footage studio: what could be made from these recordings, which three to make first, and how each one is directed. */
+import type { Archetype, Destination, Evidence, Platform, StoryIdea, Studio, StudioContext } from '@cut/core';
+import { hashString } from '@cut/core';
+import { dedupeIdeas, factsFrom, guardLine, writeLines } from '@cut/director';
+import { direct, imperative, quote, whyQuestion } from './direct.ts';
+import { clock, materialOf, plain } from './material.ts';
+import { findStories, type Found, type Story } from './stories.ts';
+
+const WANTED = 6;
+
+export const studio: Studio = {
+  id: 'footage',
+  async propose(ctx) {
+    ctx.onProgress({ stage: 'ideas', label: 'Reading what was said and seen', progress: 0.1 });
+    const m = await materialOf(ctx), found = findStories(m), evidence: Record<string, Evidence> = { ...Object.fromEntries(found.evidence.map((e) => [e.id, e])), ...ctx.project.evidence };
+    const ideas = found.stories.flatMap((s) => ideasFrom(s, evidence));
+    const ranked = dedupeIdeas(ideas, { max: WANTED, evidence }), good = ranked.filter((i) => i.status !== 'rejected');
+    // Titles and share lines may be worded better by the writer; every suggestion is checked against the evidence.
+    for (const [n, i] of good.entries()) {
+      ctx.onProgress({ stage: 'ideas', label: `Wording “${i.title}”`, progress: 0.3 + (0.6 * n) / good.length });
+      if (!ctx.writer) break;
+      const facts = factsFrom(i.evidence.map((id) => evidence[id]).filter((e) => !!e));
+      const w = await writeLines(ctx, { facts, idea: i, candidates: 3, lines: [{ id: 'share', purpose: 'what someone would type when they send this video to one particular friend', fallback: i.shareLine, maxChars: 90 }] });
+      i.shareLine = w[0]; i.writer = w.report.some((r) => r.engine !== 'rules') ? w.report.find((r) => r.engine !== 'rules')!.engine : 'rules';
+    }
+    const aside = found.aside.map((a): StoryIdea => blank(`aside${a.assetId}${a.t0}`, { title: `A passage at ${clock(a.t0)} was left out`, archetype: 'moment', hook: '', sourceNote: `${m.assets[a.assetId]?.name ?? 'Recording'}, ${clock(a.t0)} to ${clock(a.t1)}`, status: 'rejected', rejectedReason: `${a.why} CUT does not use it anywhere.` }));
+    if (good.length < WANTED) ctx.onProgress({ stage: 'ideas', label: shortfall(found, good.length), progress: 0.95 });
+    return [...ranked, ...aside];
+  },
+
+  pick(ctx, ideas) {
+    const usable = ideas.filter((i) => i.status !== 'rejected'), places = ctx.project.brief.platforms, out: { ideaId: string; destination: Destination; why: string }[] = [];
+    let best = -1, chosen: StoryIdea[] = [];
+    // Every way to give each place its own idea; the lists are short.
+    const search = (k: number, sofar: StoryIdea[], score: number) => {
+      if (k === places.length || sofar.length === usable.length) { if (score > best) { best = score; chosen = sofar; } return; }
+      for (const i of usable) if (!sofar.includes(i)) search(k + 1, [...sofar, i], score + i.score.total + SUITS[places[k]][i.archetype]! * 0.35 - (sofar.some((x) => x.archetype === i.archetype) ? 0.12 : 0));
+    };
+    search(0, [], 0);
+    chosen.forEach((i, k) => out.push({ ideaId: i.id, destination: places[k], why: WHY[i.archetype] ?? 'A complete moment that stands on its own.' }));
+    // Fewer stories than places: the strongest one is told again, directed differently.
+    for (let k = chosen.length; k < places.length && chosen.length; k++) out.push({ ideaId: chosen[k % chosen.length].id, destination: places[k], why: 'The recordings hold fewer stories than places, so this one is directed a second way.' });
+    return out;
+  },
+
+  direct,
+};
+
+const rate = (o: Partial<Record<Archetype, number>>, rest: number) => new Proxy(o, { get: (t, k) => (k in t ? t[k as Archetype] : rest) }) as Record<Archetype, number>;
+/** Where a kind of story is a reasonable first try. Starting points, not findings. */
+const SUITS: Record<Platform, Record<Archetype, number>> = {
+  tiktok: rate({ 'attempt-outcome': 1, disagreement: 1, challenge: 0.9, reaction: 0.8, funny: 0.8, anecdote: 0.75 }, 0.4),
+  reels: rate({ comparison: 1, anecdote: 0.95, reaction: 0.85, funny: 0.8, moment: 0.7, 'question-answer': 0.7 }, 0.4),
+  shorts: rate({ demonstration: 1, tutorial: 1, 'question-answer': 0.9, comparison: 0.6 }, 0.4),
+};
+const WHY: Partial<Record<Archetype, string>> = {
+  'attempt-outcome': 'Tries, wrong guesses and an outcome hold attention in order.', comparison: 'The before and after can be judged by ear or eye in seconds.', demonstration: 'It answers one question step by step.', disagreement: 'Two people hold different views and one of them gives a reason.',
+  anecdote: 'It is a complete story with a turn and an ending.', tutorial: 'Someone can do this at home after watching.', 'question-answer': 'One clear question gets one clear answer.', reaction: 'The reaction is real and easy to share.',
+};
+
+const blank = (key: string, o: Partial<StoryIdea>): StoryIdea => ({ id: `idea_${hashString(key).slice(0, 8)}`, studio: 'footage', title: '', archetype: 'moment', hook: '', firstFrame: '', viewer: '', payoff: '', shareLine: '', whyWatch: '', sourceNote: '', evidence: [], beats: [], score: { total: 0, parts: {} }, evergreen: true, status: 'proposed', writer: 'rules', ...o });
+
+function shortfall(f: Found, n: number): string {
+  const weak = f.stories.filter((s) => s.weak).length, aside = f.aside.length;
+  return `${n === 1 ? 'One idea is' : `${n} ideas are`} strong enough. ${[weak ? `${weak} more ${weak === 1 ? 'passage is' : 'passages are'} too thin to stand alone` : '', aside ? `${aside} ${aside === 1 ? 'was' : 'were'} left out because somebody asked` : ''].filter(Boolean).join(', and ') || 'The rest of the recording repeats them'}.`;
+}
+
+function ideasFrom(s: Story, evidence: Record<string, Evidence>): StoryIdea[] {
+  const ids = [...new Set([...s.beats.map((b) => b.evidenceId), ...s.inserts.map((i) => i.evidenceId), ...(s.extra ?? [])])], first = s.beats[0], last = s.beats[s.beats.length - 1], quoteOf = (id: string) => evidence[id]?.source.quote;
+  const say = (role: Story['beats'][number]['role']) => s.beats.find((b) => b.role === role && b.kind === 'say'), beat = (b: Story['beats'][number]) => ({ role: b.role, evidenceId: b.evidenceId, line: b.lines.map((l) => l.text).join(' '), note: evidence[b.evidenceId]?.claim ?? '' });
+  const files = s.assetIds.length, note = `${files > 1 ? `${files} clips` : 'One recording'}, ${clock(first.t0)} to ${clock(last.t1)}`;
+  const base = (key: string, o: Partial<StoryIdea>) => blank(`${s.key}:${key}`, { title: s.title, archetype: s.archetype, sourceNote: note, evidence: ids, beats: s.beats.map(beat), score: { total: s.strength, parts: { story: s.strength } }, ...(s.weak && { status: 'rejected' as const, rejectedReason: s.weak }), ...o });
+
+  if (s.shape === 'arc') {
+    const problem = say('problem'), button = say('button'), reaction = say('reaction'), test = say('setup'), ruled = say('correction'), cost = button?.lines.find((l) => l.tags.has('number')), right = s.suspects.find((x) => x.right), wrong = s.suspects.filter((x) => !x.right), q = whyQuestion(problem?.lines[0].text ?? ''), heard = evidence[s.payoffId]?.kind === 'comparison';
+    const viewer = 'Someone who has replaced the wrong part before finding the real fault', share = wrong.length ? 'Check the small thing before you buy the big one.' : 'This is exactly what mine does.';
+    const main = base('arc', { hook: cost ? quote(cost.text) : quote(problem?.lines[0].text ?? s.premise), firstFrame: heard ? 'The fault plays while the person who has it listens' : 'The person describes the problem', viewer, payoff: button ? plain(button.lines[button.lines.length - 1].text) : 'It works at the end', shareLine: share, whyWatch: 'Each wrong guess makes you want to know what it really was' });
+    const out = [main];
+    if (heard) out.push(base('compare', { archetype: 'comparison', title: test ? plain(test.lines[0].text.replace(/^(?:okay|so|alright),? /i, '')).replace(/^./, (x) => x.toUpperCase()) : 'Before and after, at the same level', hook: 'Hear the hum. Then hear it gone.', firstFrame: 'The sound people want, before any explanation', viewer: 'Anyone who can hear the difference and wonders what caused it', payoff: 'The same passage plays without the hum', shareLine: 'Listen to this with headphones.', whyWatch: 'The difference can be judged by ear in seconds', evidence: ids, beats: s.beats.filter((b) => b.kind !== 'say' || ['turn', 'setup', 'reaction'].includes(b.role)).map(beat), variationOf: main.id }));
+    if (right && wrong.length >= 2) out.push(base('steps', { archetype: 'demonstration', title: ruled?.lines.find((l) => l.not) ? plain(ruled.lines.find((l) => l.not)!.text) : `What it was: ${right.text}`, hook: q ?? quote(problem?.lines[0].text ?? s.premise), firstFrame: 'One complete sentence about what it was not', viewer: 'Someone with the same fault who wants to know where to look first', payoff: `It was ${right.text}`.replace(/\bthis\b/, 'the'), shareLine: 'Try these in this order.', whyWatch: 'It answers one question by ruling things out', variationOf: main.id }));
+    if (reaction && heard) out.push(base('reaction', { archetype: 'reaction', title: plain(reaction.lines[reaction.lines.length - 1].text), hook: quote(reaction.lines[reaction.lines.length - 1].text), firstFrame: 'A face, before the reason for it is known', viewer: 'People who like the moment something finally works', payoff: plain(reaction.lines[0].text), shareLine: 'That face when it finally works.', whyWatch: 'The relief is real and you hear what caused it', beats: s.beats.filter((b) => b.role !== 'attempt').map(beat), variationOf: main.id }));
+    // Hooks made by rule still have to be supported; the plain quotation is the fallback.
+    for (const i of out) if (!guardLine(i.hook, factsFrom(ids.map((id) => evidence[id]).filter((e) => !!e))).ok) i.hook = quote(problem?.lines[0].text ?? s.premise);
+    return out;
+  }
+  if (s.shape === 'tries') {
+    const main = base('tries', { hook: s.premise, firstFrame: 'The first try begins', viewer: 'People who like watching something get worked out', payoff: evidence[s.payoffId]?.claim ?? '', shareLine: 'Watch what one small change does.', whyWatch: 'You see both tries and the one change between them' });
+    return !s.beats.some((b) => b.attempt) ? [{ ...main, firstFrame: 'The liveliest moment', shareLine: 'All of it, in order.', whyWatch: 'It shows the order things happened in' }] : [main, base('side', { archetype: 'comparison', title: 'Both tries at once', hook: 'They start the same way.', firstFrame: 'The last moment of the second try', viewer: 'People who look for the difference', payoff: evidence[s.payoffId]?.claim ?? '', shareLine: 'Spot what changed.', whyWatch: 'Two tries run side by side from the same start', beats: s.beats.filter((b) => b.role !== 'setup').map(beat), variationOf: main.id })];
+  }
+  const asked = s.beats.find((b) => b.role === 'setup'), paid = s.beats.find((b) => b.evidenceId === s.payoffId)!, told = s.beats.filter((b) => b.role !== 'setup'), step = told.flatMap((b) => b.lines).find((l) => l.tags.has('instruction'));
+  const words: Partial<Record<Archetype, [viewer: string, share: string, why: string]>> = {
+    disagreement: ['People who have heard this repeated and never checked', 'Tell me if you still believe the other version.', 'Two people disagree and one gives a reason'], tutorial: ['Anyone who does this at home', step ? `${imperative(step.text) ?? plain(step.text)}.` : 'You can try this at home.', 'You can use it the same day'],
+    anecdote: ['People who have made a mistake at work and still remember it', 'I would have left town.', 'It gets worse before it gets better'], 'question-answer': ['People who like to know why someone works the way they do', 'I never thought about why.', 'One question gets a real answer'], moment: ['People who know this situation', 'This one is for you.', 'It is a complete thought in under a minute'],
+  };
+  const [viewer, shareLine, whyWatch] = words[s.archetype] ?? words.moment!;
+  return [base('talk', { hook: s.premise.endsWith('?') ? s.premise : quote(s.premise), firstFrame: 'The person who tells it, mid-sentence', viewer, payoff: plain(quoteOf(paid.evidenceId) ?? paid.lines.map((l) => l.text).join(' ')), shareLine, whyWatch, sourceNote: `${asked ? 'Question and answer' : 'One speaker'}, ${clock(first.t0)} to ${clock(last.t1)}` })];
+}
+export async function understand(ctx: StudioContext): Promise<Found> { return findStories(await materialOf(ctx)); }

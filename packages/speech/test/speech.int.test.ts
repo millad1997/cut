@@ -134,10 +134,10 @@ describe.skipIf(!ready)('speech models', () => {
 describe.skipIf(modelStatus('writer-qwen3-4b').state !== 'ready')('local writer', () => {
   it('returns exactly the requested form, the same for the same seed', async () => {
     const w = (await createWriter({ provider: 'local' }))!;
-    const o = { system: 'You write short, plain lines.', prompt: 'Fact: six friends share one free weekend, Oct 17-18. Write 2 hooks.', schema: { type: 'object', required: ['hooks'], properties: { hooks: { type: 'array', items: { type: 'string', maxLength: 60 }, minItems: 2, maxItems: 2 } } }, maxTokens: 80, temperature: 0.7, seed: 3 };
+    const o = { system: 'You write short, plain lines.', prompt: 'Fact: six friends share one free weekend, Oct 17-18. Write 2 hooks of at most five words.', schema: { type: 'object', required: ['hooks'], properties: { hooks: { type: 'array', items: { type: 'string', maxLength: 40 }, minItems: 2, maxItems: 2 } } }, maxTokens: 60, temperature: 0.7, seed: 3 };
     try {
       const a = await w.json<{ hooks: string[] }>(o), b = await w.json<{ hooks: string[] }>(o);
       expect(a.hooks).toHaveLength(2); expect(b).toEqual(a);
     } finally { w.close(); }
-  });
+  }, 900_000);   // seconds on a Mac, minutes on a busy machine without a GPU
 });

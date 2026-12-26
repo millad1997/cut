@@ -144,17 +144,24 @@ function names(ctx: CanvasRenderingContext2D, s: Scene, c: Clip, x: number, y: n
   if (e && room - used > 60) label(ctx, e.claim, x + used + 10, y, room - used - 14, k['text-3'], 11);
 }
 /** Text cut to fit, returning its width. */
-const widths = new Map<string, number>();
+const widths = new Map<string, number>(), cuts = new Map<string, string>();
 export function label(ctx: CanvasRenderingContext2D, text: string, x: number, y: number, room: number, color: string, size: number, back?: string, weight = 500): number {
   if (room < 8 || !text) return 0;
   ctx.font = `${weight} ${size}px ${colours()['font-ui']}`;
   const measure = (t: string) => { const id = `${ctx.font}|${t}`; let w = widths.get(id); if (w === undefined) { if (widths.size > 4000) widths.clear(); widths.set(id, (w = ctx.measureText(t).width)); } return w; };
   let t = text, w = measure(t);
   if (w > room) {
-    let lo = 0, hi = t.length;
-    while (lo < hi) { const m = (lo + hi + 1) >> 1; if (ctx.measureText(`${text.slice(0, m)}…`).width <= room) lo = m; else hi = m - 1; }
-    if (!lo) return 0;
-    t = `${text.slice(0, lo).trimEnd()}…`; w = ctx.measureText(t).width;
+    const id = `${ctx.font}|${text}|${Math.floor(room)}`, known = cuts.get(id);
+    if (known !== undefined) t = known;
+    else {
+      let lo = 0, hi = t.length;
+      while (lo < hi) { const m = (lo + hi + 1) >> 1; if (ctx.measureText(`${text.slice(0, m)}…`).width <= Math.floor(room)) lo = m; else hi = m - 1; }
+      t = lo ? `${text.slice(0, lo).trimEnd()}…` : '';
+      if (cuts.size > 4000) cuts.clear();
+      cuts.set(id, t);
+    }
+    if (!t) return 0;
+    w = measure(t);
   }
   if (back) { ctx.fillStyle = back; ctx.fillRect(x - 3, y - size, w + 6, size + 3); }
   ctx.fillStyle = color; ctx.fillText(t, x, y);
@@ -218,6 +225,8 @@ function wave(ctx: CanvasRenderingContext2D, s: Scene, c: AudioClip | SynthClip,
 
 function keys(ctx: CanvasRenderingContext2D, s: Scene, c: Clip, x: number, y: number): void {
   const frames = new Set(animatedPaths(c).flatMap((a) => a.frames));
+  if (!frames.size) return;
+  ctx.fillStyle = 'rgb(17 17 17 / 0.6)'; ctx.fillRect(x, y - 6, c.duration * s.scale, 12);
   ctx.fillStyle = colours()['text-1'];
   for (const f of frames) if (f >= 0 && f <= c.duration) diamond(ctx, x + f * s.scale, y, 3);
 }

@@ -9,7 +9,8 @@ import type { Voice } from './voice.ts';
 
 export interface Job {
   ctx: StudioContext; idea: StoryIdea; shape: Shape; o: DirectOptions; recipe: Recipe;
-  b: CutBuilder; f: Framer; cam: Cam; voice: Voice; shown: Shown | null; site: string;
+  b: CutBuilder; f: Framer; cam: Cam; /** The same demonstration filmed at the other size. */ second: Cam | null;
+  voice: Voice; shown: Shown | null; site: string;
   /** Seconds per beat of the music, or of a comfortable tapping hand when there is none. */
   beat: number;
   /** Facts counted while directing, so that every number on screen has something to point at. */
@@ -19,33 +20,35 @@ export interface Job {
 /** What a body needs before the openings can be built: where it starts, and the framing and film second it starts on. */
 export interface Laid { handoff: number; openings: OpeningSpec[] }
 
-export const line = (idea: StoryIdea, role: string, n = 0): string => idea.beats.filter((b) => b.role === role)[n]?.line.trim() ?? '';
+export const beats = (idea: StoryIdea, role: string) => idea.beats.filter((b) => b.role === role);
+export const line = (idea: StoryIdea, role: string, n = 0): string => beats(idea, role)[n]?.line.trim() ?? '';
 export const evidenceOf = (idea: StoryIdea, role: string): string | undefined => idea.beats.find((b) => b.role === role)?.evidenceId;
 
-/** First beat at or after a time. */
-export const nextBeat = (j: Job, sec: number, step = 1): number => { const g = j.beat * step; return Math.ceil(sec / g - 0.02) * g; };
+/** First beat at or after a time, on a whole frame. */
+export const nextBeat = (j: Job, sec: number, step = 1): number => { const g = j.beat * step; return j.b.sec(j.b.frame(Math.ceil(sec / g - 0.02) * g)); };
 
 /** The headline of a moment, set in the look's own type and filling the words area. */
-export function headline(j: Job, b: CutBuilder, text: string, fr: Framing, o: { at: number; to: number; emphasis?: string; lines?: number; still?: boolean; style?: Partial<TextStyle>; v?: 0 | 0.5 | 1 }) {
-  return b.hook(text, { at: o.at, to: o.to, emphasis: o.emphasis, spot: j.f.spot(fr.words, { lines: o.lines, v: o.v }), style: o.style, minSize: 60, ...(o.still ? { animIn: undefined } : {}) });
+export function headline(j: Job, b: CutBuilder, text: string, fr: Framing, o: { at: number; to: number; emphasis?: string; lines?: number; /** Stays up until the picture ends instead of leaving first. */ stay?: boolean; style?: Partial<TextStyle>; v?: 0 | 0.5 | 1 }) {
+  const { look } = j.recipe, grow = look.framing.layout === 'page' || look.type.hook.size < 100 ? 1.2 : 1;
+  return b.hook(text, { at: o.at, to: o.to, emphasis: o.emphasis, spot: j.f.spot(fr.words, { lines: o.lines, v: o.v }), style: { size: Math.round(look.type.hook.size * grow), ...o.style }, minSize: 60, ...(o.stay ? { animOut: { type: 'none', frames: 0, stagger: 0, by: 'block' } } : {}) });
 }
 
 /** "6 weekends left", with only the number changing. Each value stays until the next one lands. */
 export function counter(j: Job, b: CutBuilder, values: { at: number; n: number }[], to: number, label: string, fr: Framing): void {
-  const { look } = j.recipe, k = b.layout.k, num = { ...look.type.number, size: Math.min(look.type.number.size, fr.words[3] / k * 0.74), align: 'left' as const };
+  const { look } = j.recipe, k = b.layout.k, num = { ...look.type.number, size: Math.min(look.type.number.size * (look.framing.layout === 'bleed' ? 1.3 : 1), (fr.words[3] / k) * 0.74), align: 'left' as const };
   const pad = num.box?.padX ?? 0, digits = Math.max(...values.map((v) => measureText(String(v.n), scaleStyle(num, k), 1e6).width)) + 2 * pad * k, gap = (num.box ? 26 : 34) * k;
-  const lab: TextStyle = { ...look.type.hook, size: Math.round(look.type.hook.size * 0.72), align: 'left' }, labW = Math.min(fr.words[2] - digits - gap, measureText(label, scaleStyle(lab, k), 1e6).width + 2 * (lab.box?.padX ?? 0) * k + 4);
+  const lab: TextStyle = { ...look.type.hook, size: Math.round(look.type.hook.size * 0.8), align: 'left' }, labW = Math.min(fr.words[2] - digits - gap, measureText(label, scaleStyle(lab, k), 1e6).width + 2 * (lab.box?.padX ?? 0) * k + 4);
   const centred = look.type.hook.align === 'center', x = centred ? Math.round(fr.words[0] + (fr.words[2] - digits - gap - labW) / 2) : Math.round(fr.words[0]);
   const high = num.size * num.lineHeight * k + 2 * (num.box?.padY ?? 0) * k, y = Math.round(centred || j.f.wide ? fr.words[1] + fr.words[3] / 2 : fr.words[1] + Math.min(fr.words[3], high) / 2);
   values.forEach((v, i) => b.text(String(v.n), { at: v.at, to: values[i + 1]?.at ?? to, role: 'label', style: num, spot: { x, y, anchor: [0, 0.5], align: 'left', maxWidth: Math.ceil(digits) + 8, maxHeight: 520 * k, maxLines: 1 }, animIn: i ? { type: 'pop', frames: 5, stagger: 0, by: 'block', ease: 'outBack' } : look.motion.labelIn }));
   b.text(label, { at: values[0].at, to, role: 'label', style: lab, spot: { x: Math.round(x + digits + gap), y, anchor: [0, 0.5], align: 'left', maxWidth: Math.ceil(labW), maxHeight: 260 * k, maxLines: 2 }, minSize: 44, animIn: look.motion.labelIn });
 }
 
-/** The product's name, small, once the point has been made. */
-export function credit(j: Job, b: CutBuilder, at: number, to: number, y?: number): void {
-  const k = b.layout.k, st = j.recipe.look.type.label, spot = b.layout.label;
+/** The product's name, small, under the last line. */
+export function credit(j: Job, b: CutBuilder, at: number, to: number, fr: Framing): void {
+  const k = b.layout.k, st = { ...j.recipe.look.type.label, size: Math.max(46, j.recipe.look.type.label.size), align: j.recipe.look.type.hook.align }, ax = st.align === 'center' ? 0.5 : 0, [x, y, w, h] = fr.words;
   if (to - at < 0.8) return;
-  b.text(j.site, { at, to, role: 'credit', style: st, spot: y === undefined ? spot : { ...spot, y, maxHeight: 120 * k }, animIn: j.recipe.look.motion.labelIn });
+  b.text(j.site, { at, to, role: 'credit', style: st, spot: { x: Math.round(x + w * ax), y: Math.round(y + h), anchor: [ax, 1], align: st.align, maxWidth: Math.round(w), maxHeight: 90 * k, maxLines: 1 }, animIn: j.recipe.look.motion.labelIn });
 }
 
 /** Tap sounds that climb as the choices add up, with the deciding one an octave lower and weightier. */
@@ -62,9 +65,9 @@ export function breath(j: Job, spans: { from: number; to: number; depth?: number
   if (keys.length > 1) bed.gain = { keys: keys.filter((k, i) => !i || k.f > keys[i - 1].f) };
 }
 /** A counted fact about a moment of the film, kept with the project so the number on screen can be traced. */
-export function counted(j: Job, claim: string, captureId: string, t0: number, t1: number): string {
+export function counted(j: Job, claim: string, captureId: string, t0: number, t1: number, result = false): string {
   const id = `ev_${hashJson([j.b.scope, claim]).replace(/[^a-z0-9]/gi, '').slice(0, 10)}`;
-  if (!j.evidence.some((e) => e.id === id)) j.evidence.push({ id, studio: 'website', kind: 'state', roles: ['attempt'], claim, basis: 'observed', source: { captureId, t0, t1 }, strength: 0.5, context: [], data: {} });
+  if (!j.evidence.some((e) => e.id === id)) j.evidence.push({ id, studio: 'website', kind: 'state', roles: result ? ['proof'] : ['attempt'], claim, basis: 'observed', source: { captureId, t0, t1 }, strength: 0.5, context: [], data: {} });
   return id;
 }
 export const mid = (r: Rect): [number, number] => [r[0] + r[2] / 2, r[1] + r[3] / 2];

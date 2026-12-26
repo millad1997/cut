@@ -12,7 +12,7 @@ import { loadAnalyses, loadAnalysis, save } from './shelf.ts';
 import type { Action, Closeup, FootageAnalysis, Part } from './types.ts';
 
 /** Raise one of these when the method behind that part changes. */
-const METHOD: Record<Part, number> = { sound: 1, vision: 1, faces: 1, text: 1, closeup: 1 };
+const METHOD: Record<Part, number> = { sound: 1, vision: 1, faces: 1, text: 1, closeup: 2 };
 
 export interface AnalyzeOptions { assets: Asset[]; project: Project; projectDir: string; signal: AbortSignal; onProgress: Progress }
 export async function analyzeFootage(o: AnalyzeOptions): Promise<{ transcripts: Transcript[]; evidence: Evidence[]; analyses: Record<string, FootageAnalysis> }> {
@@ -167,13 +167,14 @@ export function colourMatch(near: Float32Array, spot: Float32Array, whole: Float
 async function findCloseup(a: Asset, x: FootageAnalysis, others: { asset: Asset; analysis: FootageAnalysis }[], dir: string, signal: AbortSignal): Promise<Closeup | null> {
   // Only clips that carry no story of their own are offered as inserts.
   if (a.kind !== 'video' || !x.vision || x.durationSec > 60 || (x.sound?.speech ?? []).reduce((s, [p, q]) => s + q - p, 0) > 2) return null;
+  // Clips filmed from one spot belong together; an insert is a view of its own, and shorter than what it belongs to.
+  if (others.some((o) => o.analysis.vision && sameSetup(x.vision!, o.analysis.vision) > 0.75)) return null;
   const file = a.derived.proxy ? join(dir, a.derived.proxy) : resolveFile(a.file, dir), full: Box = [0, 0, 1, 1];
   const moments = [...x.motion.map((m) => m.peak), x.durationSec / 2].slice(0, 3), near = (await Promise.all(moments.map((t) => pixels(file, t, full, a.video!, signal)))).filter((b) => b.length).map(colours);
   if (!near.length) return null;
   let best: (Closeup & { gain: number }) | null = null;
   for (const { asset: o, analysis: y } of others) {
-    if (o.kind !== 'video' || !y.vision || y.durationSec < x.durationSec * 0.6) continue;
-    if (y.vision.cols === x.vision.cols && sameSetup(x.vision, y.vision) > 0.7) continue;
+    if (o.kind !== 'video' || !y.vision || y.durationSec < x.durationSec) continue;
     const src = o.derived.proxy ? join(dir, o.derived.proxy) : resolveFile(o.file, dir), whole = colours(await pixels(src, y.durationSec / 2, full, o.video!, signal));
     const spots = [...y.actions.map((s) => ({ t0: s.t0, t1: s.t1, box: s.box })), ...y.motion.filter(() => !y.actions.length).map((m) => ({ t0: m.from, t1: m.to, box: m.box }))].slice(0, 12);
     const scores: { t0: number; t1: number; score: number }[] = [];

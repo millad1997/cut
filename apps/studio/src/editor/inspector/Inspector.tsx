@@ -2,7 +2,7 @@ import { BlendMode, DeviceFrame, framesToSec, setCaptionText, Transition, VISUAL
 import { BED_STYLES, FX_PARAMS, SYNTH_PARAMS } from '@cut/audio';
 import { DEFAULT_CAPTION_STYLE, defaultCaptionArea, TEXTURE_PARAMS } from '@cut/renderer';
 import { Crop, Dices, ExternalLink, Lock, LockOpen, Plus, Power, X } from 'lucide-react';
-import { useMemo } from 'react';
+import { useDeferredValue, useMemo } from 'react';
 import { Button, IconButton, Menu } from '../../ui/index.tsx';
 import * as cmd from '../commands.ts';
 import { assertFree, moveClips, OPENING_FIXED, onTimeline, openingOf, retime, sourceRoom, sourceSecond, trim } from '../logic/timeline.ts';
@@ -20,7 +20,8 @@ const KIND: Record<Clip['kind'], string> = { video: 'Footage', image: 'Picture',
 const visual = (c: Clip): c is VisualClip => (VISUAL_KINDS as readonly string[]).includes(c.kind);
 
 export function Inspector() {
-  const p = useEdited(), seq = useSequence(), selection = useEditor((s) => s.selection), frame = useHead((s) => s.settled);
+  // While something is dragged on the timeline the numbers may follow a moment later, so the drag itself stays smooth.
+  const p = useDeferredValue(useEdited()), seq = useDeferredValue(useSequence()), selection = useEditor((s) => s.selection), frame = useHead((s) => s.settled);
   const picked = useMemo(() => selected(seq, selection), [seq, selection]);
   if (!p || !seq) return null;
   if (!picked.length) return <SequencePanel seq={seq} p={p} />;
@@ -112,7 +113,7 @@ function Place() {
 function Framing({ c }: { c: Extract<Clip, { kind: 'video' | 'image' | 'capture' }> }) {
   const { p } = useTarget(), { blocked, set } = useWrite('framing'), crop = useEditor((s) => s.crop), toggle = () => useEditor.getState().set({ crop: !crop });
   const reframe = <button type="button" className="btn sm" aria-pressed={crop} disabled={!!blocked} title={blocked ?? 'Drag the picture in the preview to choose what shows'} onClick={toggle}><Crop size={13} />Reframe</button>;
-  if (c.kind === 'capture') return <Section title="Camera" action={reframe}><Prop label="Centre" path="view" fallback={[195, 400, 390]} parts={[{ label: 'across', bare: 'X' }, { label: 'down', bare: 'Y' }, { label: 'width shown', bare: 'W', min: 24, max: 4000 }]} /></Section>;
+  if (c.kind === 'capture') return <Section title="Camera" action={reframe}><Prop label="Looks at" path="view" fallback={[195, 400, 390]} parts={[{ label: 'across', bare: 'X' }, { label: 'down', bare: 'Y' }, { label: 'width shown', bare: 'W', min: 24, max: 4000 }]} /></Section>;
   const a = p.assets[c.assetId], s = a?.video ?? a?.image;
   return (
     <Section title="Framing" action={reframe}>

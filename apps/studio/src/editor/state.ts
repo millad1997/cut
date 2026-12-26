@@ -1,6 +1,7 @@
 /** What the editor is looking at. The project itself lives in state/project.ts; nothing here is saved with it. */
 import { clipEnd, edit as makeChange, LockedError, type Clip, type Project, type Sequence, type Track } from '@cut/core';
 import { create } from 'zustand';
+import { useShallow } from 'zustand/react/shallow';
 import { useProject } from '../state/project.ts';
 import { toast } from '../state/ui.ts';
 
@@ -51,6 +52,9 @@ export const useEditor = create<EditorState>((set, get) => ({
     if (Object.keys(change).some((k) => k in FRESH)) try { localStorage.setItem(KEEP, JSON.stringify(next)); } catch { /* private window: the layout is not remembered */ }
   },
 }));
+
+/** Subscribes to some fields only. Scrolling and zooming change the store many times a second, and most of the interface does not care. */
+export function useEd<K extends keyof EditorState>(...keys: K[]): Pick<EditorState, K> { return useEditor(useShallow((s) => Object.fromEntries(keys.map((k) => [k, s[k]])) as Pick<EditorState, K>)); }
 
 /** The playhead. `settled` follows it only while nothing is playing, for parts that are too heavy to redraw every frame. */
 export const useHead = create<{ frame: number; settled: number; rate: number }>(() => ({ frame: 0, settled: 0, rate: 0 }));

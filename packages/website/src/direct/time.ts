@@ -5,7 +5,7 @@
 import type { Capture } from '@cut/core';
 import type { SourceSpan } from '@cut/director';
 
-/** A moment of the film and the second of the shot at which it plays. */
+/** A moment of the film and the second of the cut at which it plays. */
 export interface Pin { src: number; at: number }
 const FPS = 30, EPS = 1e-6;
 /** Pictures further apart than this mean the page was at rest between them. */
@@ -21,7 +21,7 @@ function pieces(c: Capture, a: number, b: number): Piece[] {
   return out;
 }
 
-/** Spans for `captureClip` so that every pin plays on its second. Pins ascend in both columns; each gap is cut to a whole number of frames. */
+/** Spans for a `captureClip` that starts at the first pin, so that every pin plays on its frame. Pins ascend in both columns. */
 export function playPins(c: Capture, pins: Pin[]): SourceSpan[] {
   const out: SourceSpan[] = [];
   const fr = (s: number) => Math.round(s * FPS);
@@ -45,6 +45,8 @@ export function playPins(c: Capture, pins: Pin[]): SourceSpan[] {
   }
   return out;
 }
+/** One picture of the film held from one second of the cut to another. */
+export const held = (src: number, from: number, to: number): SourceSpan[] => [{ from: src, to: src, dur: Math.max(1, Math.round(to * FPS) - Math.round(from * FPS)) / FPS }];
 /** The film run backwards as a row of stills, newest first: how a result came undone, in a flash. */
 export function rewind(states: number[], seconds: number): SourceSpan[] {
   const frames = Math.max(states.length, Math.round(seconds * FPS)), each = frames / states.length;

@@ -7,7 +7,7 @@ import { onClips } from '../commands.ts';
 import { player } from '../engine/player.ts';
 import { addKey, exprOf, getPath, keyAt, keysOf, neighbours, removeKey, setPath, setValue, valueAt, type Value } from '../logic/keys.ts';
 import { lockReason, type ChangeOf } from '../logic/timeline.ts';
-import { commit, finishPreview, preview, useEditor } from '../state.ts';
+import { commit, finishPreview, preview, useEd, useEditor } from '../state.ts';
 import { contextFor } from '../viewer/stage.ts';
 import { NumberField, Row, type Live } from './fields.tsx';
 
@@ -34,7 +34,7 @@ export function useWrite(what: ChangeOf) {
 
 export interface Part { label: string; bare?: string; min?: number; max?: number; step?: number; unit?: string; /** Shown value = stored value × factor. */ factor?: number }
 export function Prop({ label, path, parts, fallback, what = 'framing' }: { label: string; path: string; parts: Part[]; fallback: Value; what?: ChangeOf }) {
-  const t = useTarget(), { clip, f, ids } = t, { blocked } = useWrite(what), { key, set } = useEditor(), [editing, setEditing] = useState(false);
+  const t = useTarget(), { clip, f, ids } = t, { blocked } = useWrite(what), { key, set } = useEd('key', 'set'), [editing, setEditing] = useState(false);
   const raw = getPath(clip, path), ctx = contextFor(t.p, t.seq, clip), now = valueAt(raw, f, ctx, fallback), list = Array.isArray(now) ? now : [now];
   const keys = keysOf(raw), expr = exprOf(raw), here = keyAt(raw, f), near = neighbours(raw, f), name = label.toLowerCase();
   const change = (v: Value) => onClips(ids, what, (c) => setPath(c, path, setValue(getPath(c, path) ?? fallback, f, v)));

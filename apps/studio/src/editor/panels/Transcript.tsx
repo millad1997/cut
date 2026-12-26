@@ -1,18 +1,19 @@
 import { flattenCaptions, fpsNumber, framesToSec, setCaptionText, type CaptionClip, type Project, type Sentence, type Sequence, type Track, type Transcript as Script } from '@cut/core';
-import { Fragment, memo, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, memo, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { clock } from '../../lib/format.ts';
 import { toast } from '../../state/ui.ts';
 import { Button, cx, Segmented } from '../../ui/index.tsx';
 import { select } from '../commands.ts';
 import { player } from '../engine/player.ts';
 import { assertFree, lockReason, onTimeline } from '../logic/timeline.ts';
-import { addWords, correctWord, missingRuns, placeWords, removeWords, speakingClips, wordAt, type Spot } from '../logic/words.ts';
+import { addWords, correctWord, missingRuns, placeWords, removeWords, speakingClips, wordAt } from '../logic/words.ts';
 import { commit, preview, useEdited, useEditor, useHead, useSequence } from '../state.ts';
 import { TextArea } from '../inspector/fields.tsx';
 
 type Tab = 'words' | 'subtitles';
 export function Transcript() {
-  const p = useEdited(), seq = useSequence(), [tab, setTab] = useState<Tab | null>(null);
+  // Following a drag a moment late is fine here; holding the drag up is not.
+  const p = useDeferredValue(useEdited()), seq = useDeferredValue(useSequence()), [tab, setTab] = useState<Tab | null>(null);
   const scripts = useMemo(() => (p && seq ? Object.values(p.transcripts).map((t) => ({ t, used: speakingClips(seq, t.assetId).length })).sort((a, b) => b.used - a.used) : []), [p?.transcripts, seq]);
   if (!p || !seq) return null;
   const captions = seq.tracks.filter((t) => t.kind === 'caption'), nested = flattenCaptions(p, seq.id).length;
@@ -55,6 +56,8 @@ function Words({ scripts, seq, p }: { scripts: { t: Script; used: number }[]; se
     let n = 0;
     if (text.trim() && text.trim() !== t.words[i].text && commit('Correct word', (d) => { n = correctWord(d, t.id, i, text); }) && n) toast(`Also corrected in ${n === 1 ? 'one subtitle' : `${n} subtitles`}.`, 'info');
   };
+  const latest = useRef(correct), onCorrect = useCallback((i: number, text: string) => latest.current(i, text), []);
+  latest.current = correct;
   const down = (e: React.PointerEvent) => {
     const w = wordUnder(e.target);
     if (w === null || editing !== null || e.button !== 0) return;
@@ -79,8 +82,8 @@ function Words({ scripts, seq, p }: { scripts: { t: Script; used: number }[]; se
         <button type="button" className="mini-text" aria-pressed={only} onClick={() => setOnly((o) => !o)}>{only ? 'Show everything' : 'Only what is used'}</button>
       </div>
       <div className="script-body" ref={body} tabIndex={0} role="group" aria-label="Transcript. Click a word to go to it, drag to select several" onPointerDown={down} onKeyDown={key} onDoubleClick={(e) => { const w = wordUnder(e.target); if (w !== null) setEditing(w); }}>
-        {sentences.map((s, i) => <Line key={s.id} s={s} t={t} spots={spots} name={s.speaker && s.speaker !== sentences[i - 1]?.speaker ? s.speaker : null}
-          current={current >= s.w0 && current < s.w1 ? current : -1} from={range && range[1] >= s.w0 && range[0] < s.w1 ? Math.max(range[0], s.w0) : -1} to={range && range[1] >= s.w0 && range[0] < s.w1 ? Math.min(range[1], s.w1 - 1) : -1} editing={editing !== null && editing >= s.w0 && editing < s.w1 ? editing : -1} onCorrect={correct} />)}
+        {sentences.map((s, i) => <Line key={s.id} s={s} t={t} used={t.words.slice(s.w0, s.w1).map((_, k) => (spots[s.w0 + k] ? '1' : '0')).join('')} name={s.speaker && s.speaker !== sentences[i - 1]?.speaker ? s.speaker : null}
+          current={current >= s.w0 && current < s.w1 ? current : -1} from={range && range[1] >= s.w0 && range[0] < s.w1 ? Math.max(range[0], s.w0) : -1} to={range && range[1] >= s.w0 && range[0] < s.w1 ? Math.min(range[1], s.w1 - 1) : -1} editing={editing !== null && editing >= s.w0 && editing < s.w1 ? editing : -1} onCorrect={onCorrect} />)}
       </div>
       <div className="panel-foot">
         {range ? <>
@@ -97,7 +100,7 @@ function Words({ scripts, seq, p }: { scripts: { t: Script; used: number }[]; se
 const wordUnder = (el: EventTarget | null): number | null => { const w = (el as HTMLElement | null)?.closest?.('[data-w]') as HTMLElement | null; return w ? Number(w.dataset.w) : null; };
 
 /** One sentence. Only re-rendered when something about it changes, which keeps an hour of speech quick. */
-const Line = memo(function Line({ s, t, spots, name, current, from, to, editing, onCorrect }: { s: Sentence; t: Script; spots: (Spot | null)[]; name: string | null; current: number; from: number; to: number; editing: number; onCorrect(i: number, text: string): void }) {
+const Line = memo(function Line({ s, t, used, name, current, from, to, editing, onCorrect }: { s: Sentence; t: Script; /** One character per word: 1 when it is in the cut. */ used: string; name: string | null; current: number; from: number; to: number; editing: number; onCorrect(i: number, text: string): void }) {
   return (
     <div className="line">
       {name && <Speaker t={t} id={name} />}
@@ -105,7 +108,7 @@ const Line = memo(function Line({ s, t, spots, name, current, from, to, editing,
       <p>{t.words.slice(s.w0, s.w1).map((w, k) => {
         const i = s.w0 + k, f = w.flags ?? [];
         if (i === editing) return <input key={i} className="word-edit" autoFocus aria-label={`Correct “${w.text}”`} defaultValue={w.text} size={Math.max(4, w.text.length + 1)} onFocus={(e) => e.target.select()} onBlur={(e) => onCorrect(i, e.target.value)} onKeyDown={(e) => { e.stopPropagation(); if (e.key === 'Enter') e.currentTarget.blur(); if (e.key === 'Escape') { e.currentTarget.value = w.text; e.currentTarget.blur(); } }} />;
-        return <Fragment key={i}><span data-w={i} className={cx('w', spots[i] ? 'in' : 'out', i === current && 'now', i >= from && i <= to && from >= 0 && 'sel', f.some((x) => x === 'filler' || x === 'repeat' || x === 'false-start') && 'spare', (f.includes('uncertain') || (w.conf ?? 1) < 0.5) && !f.includes('edited') && 'unsure')} title={f.includes('uncertain') ? 'CUT is not sure it heard this right' : w.original ? `Heard as “${w.original}”` : undefined}>{w.text}</span>{' '}</Fragment>;
+        return <Fragment key={i}><span data-w={i} className={cx('w', used[k] === '1' ? 'in' : 'out', i === current && 'now', i >= from && i <= to && from >= 0 && 'sel', f.some((x) => x === 'filler' || x === 'repeat' || x === 'false-start') && 'spare', (f.includes('uncertain') || (w.conf ?? 1) < 0.5) && !f.includes('edited') && 'unsure')} title={f.includes('uncertain') ? 'CUT is not sure it heard this right' : w.original ? `Heard as “${w.original}”` : undefined}>{w.text}</span>{' '}</Fragment>;
       })}</p>
     </div>
   );

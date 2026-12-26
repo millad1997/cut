@@ -77,7 +77,7 @@ describe('changed text', () => {
     const b = page([text('#out > b', '72', { live: '#out' }), text('#out > i', 'kg', { live: '#out' }), text('#side', 'two')]);
     const c = outputChanges(a, b);
     expect(c.map((x) => x.region)).toEqual(['#out', '#side']);
-    expect(c[0]).toMatchObject({ before: '- unit', after: '72 kg', live: true });
+    expect(c[0]).toMatchObject({ before: '- · unit', after: '72 · kg', live: true });
   });
   it('leaves out the control itself and things that move on their own', () => {
     const a = page([text('#field', '1', { field: true }), text('#clock', '10:00'), text('#sum', '2')]);

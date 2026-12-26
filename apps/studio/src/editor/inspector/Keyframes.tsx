@@ -6,7 +6,7 @@ import { animatedPaths, onClip } from '../commands.ts';
 import { player } from '../engine/player.ts';
 import { getPath, keysOf, moveKey, removeKey, setEase, setPath } from '../logic/keys.ts';
 import { follow } from '../pointer.ts';
-import { cancelPreview, commit, finishPreview, preview, useEditor } from '../state.ts';
+import { cancelPreview, commit, finishPreview, preview, useEd } from '../state.ts';
 import { NumberField, Pick, Section, words } from './fields.tsx';
 import { effectName } from './Effects.tsx';
 import { useTarget, useWrite } from './Prop.tsx';
@@ -21,7 +21,7 @@ function nameOf(path: string, clip: unknown): string {
 
 /** Every animated property of the clip on one small time axis. */
 export function Keyframes() {
-  const { clip, f, seq } = useTarget(), { blocked } = useWrite('framing'), { key, set } = useEditor(), box = useRef<HTMLDivElement>(null);
+  const { clip, f, seq } = useTarget(), { blocked } = useWrite('framing'), { key, set } = useEd('key', 'set'), box = useRef<HTMLDivElement>(null);
   const rows = animatedPaths(clip);
   if (!rows.length) return null;
   const x = (n: number) => `${(Math.max(0, Math.min(clip.duration, n)) / clip.duration) * 100}%`, mine = key?.clipId === clip.id ? key : null;
@@ -58,7 +58,7 @@ export function Keyframes() {
 
 const PRESETS: Record<string, [number, number, number, number]> = { inOutCubic: [0.65, 0, 0.35, 1], outCubic: [0.33, 1, 0.68, 1], inCubic: [0.32, 0, 0.67, 0], inOut: [0.45, 0, 0.55, 1], out: [0.5, 1, 0.89, 1], in: [0.11, 0, 0.5, 0], outExpo: [0.16, 1, 0.3, 1], inExpo: [0.7, 0, 0.84, 0], inOutExpo: [0.87, 0, 0.13, 1], outBack: [0.34, 1.56, 0.64, 1], inBack: [0.36, 0, 0.66, -0.56], inOutBack: [0.68, -0.6, 0.32, 1.6], linear: [0.33, 0.33, 0.67, 0.67] };
 const EASE_LABELS: Record<string, string> = { linear: 'Even', hold: 'Hold, then jump', in: 'Ease in', out: 'Ease out', inOut: 'Ease in and out', inCubic: 'Ease in, strong', outCubic: 'Ease out, strong', inOutCubic: 'Smooth (standard)', inExpo: 'Ease in, sharp', outExpo: 'Ease out, sharp', inOutExpo: 'Snap', inBack: 'Wind up', outBack: 'Overshoot', inOutBack: 'Wind up and overshoot', outElastic: 'Elastic', outBounce: 'Bounce' };
-const S = 148, PAD = 34;
+const S = 148, PAD = 40;
 
 /** The curve between two keyframes, with Bézier handles to bend it. */
 export function Easing({ value, span, show, save, set, blocked }: { value: Ease | undefined; span: number; show(e: Ease): void; save(): void; set(e: Ease): void; blocked: string | null }) {

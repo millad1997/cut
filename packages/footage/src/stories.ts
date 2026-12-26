@@ -47,6 +47,8 @@ export interface Story {
   strength: number;
   /** Set when it should not be offered. */
   weak?: string;
+  /** Further evidence the story rests on that is not a beat of its own. */
+  extra?: string[];
   /** What the viewer should know first, from the recording: "Runs a bakery…". */
   who?: string;
 }
@@ -132,7 +134,7 @@ function arc(r: Reel, lines: Line[], keep: Keep, all: Reel[]): Story | null {
       beat = say(r, 'correction', [l], 1, keep, { context: prev ? prev.lines : [], strength: 0.85 });
       if (join('correction')) { prev!.lines.push(l); beat = null; }
     } else if (turned && has(l, 'test')) beat = say(r, 'setup', [l], 2, keep);
-    else if (turned) { if (l.is) suspects.push({ text: l.is, attempt: attempt + 1, right: true }); if (join('turn') || join('correction')) prev!.lines.push(l); else beat = say(r, 'turn', [l], 1, keep, { strength: 0.85 }); } else if (has(l, 'hypothesis') || (has(l, 'attempt') && !has(l, 'failure'))) {
+    else if (turned) { if (l.is) suspects.push({ text: l.is, attempt: attempt + 1, right: true }); if (join('turn') && !l.is) prev!.lines.push(l); else beat = say(r, 'turn', [l], 1, keep, { strength: 0.85 }); } else if (has(l, 'hypothesis') || (has(l, 'attempt') && !has(l, 'failure'))) {
       attempt++;
       if (l.is) suspects.push({ text: l.is, attempt, right: false });
       beat = say(r, 'attempt', [l], attempt === 1 ? 1 : 2, keep, { attempt });

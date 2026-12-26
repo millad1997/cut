@@ -106,6 +106,8 @@ const EPS = 0.002;
 /** Seconds at which a step begins to show, or null when it left no trace in the film. */
 export const startOf = (c: Capture, stepId: string): number | null => c.events.find((e) => e.stepId === stepId && e.type !== 'change' && e.type !== 'settle')?.t ?? null;
 const settledAt = (c: Capture, stepId: string): number | null => c.events.findLast((e) => e.stepId === stepId && e.type === 'settle')?.t ?? null;
+/** The film records a new picture only when something changed, so a step is over once no more pictures belong to it. */
+const stillChanging = (c: Capture, t: number, until: number): boolean => c.frames.some((f) => f.t > t + EPS && f.t < until - EPS);
 
 /** The script steps that lie before a moment of the film, with the last one cut short if it was still going on. */
 export function stepsUntil(c: Capture, t: number, prelude: { target: Target; label: string }[] = []): { steps: ActionStep[]; busy: string | null } {
@@ -118,7 +120,7 @@ export function stepsUntil(c: Capture, t: number, prelude: { target: Target; lab
     const step = structuredClone(s);
     if (i === last) {
       const done = settledAt(c, s.id);
-      if (done !== null && t < done - EPS) busy = s.label || s.type;
+      if (done !== null && t < done - EPS && stillChanging(c, t, done)) busy = s.label || s.type;
       if (s.type === 'type') { const soFar = c.events.findLast((e) => e.stepId === s.id && e.type === 'type' && e.t < t - EPS)?.text ?? ''; if (soFar !== s.value) { step.value = soFar; delete step.waitFor; delete step.expect; } }
     }
     steps.push(step);
@@ -211,7 +213,9 @@ export function suggestCheckpoints(p: Project, seqId: string, limit = 3): Sugges
     if (!s) return;
     const t = startOf(c, s.id)!, hit = frameOf(clip.timeMap, t);
     if (hit === null || origin + hit <= from || origin + hit >= to) return;
-    const before = c.events.findLast((e) => e.t <= t + EPS && e.stepId !== s.id && e.type === 'settle')?.t ?? 0;
+    // The page rests from its last new picture on, or, when something on it never stops moving, from where it was called settled.
+    const settled = c.events.findLast((e) => e.t <= t + EPS && e.stepId !== s.id && e.type === 'settle')?.t ?? 0;
+    const before = Math.min(settled, c.frames.findLast((f) => f.t < t - EPS)?.t ?? 0);
     const lo = Math.max(from - origin, frameOf(clip.timeMap, before) ?? 0, hit - Math.round(fps * 1.5)), hi = hit - 1;
     if (hi < lo) return;
     const calm = hit - clip.pointer.travel - 1, target = c.events.find((e) => e.stepId === s.id && e.rect)?.rect;

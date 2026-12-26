@@ -39,9 +39,10 @@ export class Framer {
   }
 
   /** The subject under (or beside) a clear area for words. The subject's top edge sits right at the edge of the picture. */
-  shared(target: Rect | Rect[], o: { pad?: number } = {}): Framing {
+  shared(target: Rect | Rect[], o: { pad?: number; /** Keeps the box of another shot, so the camera can travel between the two. */ like?: Framing } = {}): Framing {
     const { b, k } = this, r = unionRect(Array.isArray(target[0]) ? (target as Rect[]) : [target as Rect]), page = this.cam.capture.viewport, pad = o.pad ?? 7;
     const across = Math.min(page.width, Math.max(r[2] + pad * 2, (b.layout.picture[2] / page.dpr) / SHARP));
+    if (o.like?.box) { const box = o.like.box, short = r[3] + pad * 2 < (across * box[3]) / box[2]; return { ...o.like, view: this.lockTop(r, box, across, pad, short) }; }
     if (this.wide) {
       const words: Rect = [96 * k, 0, b.layout.hook.maxWidth, b.height];
       if (!this.bleed) { const box = b.layout.picture; return { box: undefined, view: viewFor(r, [box[2], box[3]], { page, pad }), words, captionY: b.layout.caption.y }; }
@@ -79,8 +80,11 @@ export class Framer {
     const custom = this.kind === 'page' && !this.wide;
     return { box: custom ? box : undefined, view, words: this.wordsBelow(box), captionY: custom ? box[3] + 46 * this.k + (this.bottom - box[3] - 46 * this.k) * 0.36 : b.layout.caption.y };
   }
-  /** Set by the first shared shot, so later close shots keep the same division of the frame. */
-  pageSplit = 0;
+  private pageSplit = 0;
+  /** Close shots keep the division of the frame that the cut's main shared shot has. */
+  settle(fr: Framing): void { if (fr.box) this.pageSplit = fr.box[1] + fr.box[3]; }
+  /** Height in page pixels that stays clear of the app's own interface when a subject this wide is on screen. */
+  roomFor(r: Rect): number { const fr = this.shared(r), box = fr.box ?? this.b.layout.picture; return ((Math.min(box[1] + box[3], this.wide ? Infinity : this.bottom) - box[1]) * fr.view[2]) / box[2] - 10; }
   private wordsBelow(box: Rect): Rect {
     const { b, k } = this;
     if (this.kind === 'page') { const y = box[3] + 46 * k; return [this.margin, y, rightLimit(b.destination, b.width, b.height, y, this.bottom, this.margin) - this.margin, this.bottom - y]; }

@@ -4,7 +4,7 @@
  * one script added and one stricter policy on top; every other difference is written down in `changes` and shown to people.
  */
 import { randomBytes } from 'node:crypto';
-import { createServer, request as httpRequest, type IncomingHttpHeaders, type IncomingMessage, type OutgoingHttpHeaders, type Server, type ServerResponse } from 'node:http';
+import { createServer, request as httpRequest, type IncomingHttpHeaders, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { request as httpsRequest } from 'node:https';
 import type { AddressInfo } from 'node:net';
 import type { Duplex } from 'node:stream';
@@ -13,6 +13,7 @@ import { agentSource, startSource } from './agent.ts';
 import { LiveError } from './checkpoint.ts';
 import { PROTOCOL } from './protocol.ts';
 
+type Headers = Record<string, string | string[] | number>;
 const OWN = '/__cut_live__/';
 const HTML_LIMIT = 24 * 1024 * 1024;
 const HOP = new Set(['connection', 'keep-alive', 'proxy-connection', 'transfer-encoding', 'te', 'trailer', 'upgrade', 'proxy-authenticate', 'proxy-authorization']);
@@ -169,11 +170,14 @@ export class DemoProxy {
     }
     const nonce = randomBytes(12).toString('base64url'), body = this.#dress(await readAll(up), nonce);
     delete headers['content-encoding']; delete headers.etag; delete headers['last-modified'];
-    res.writeHead(status, { ...headers, 'content-security-policy': [...this.#policies(up.headers, nonce), this.#fence()], 'cache-control': 'no-store', 'content-length': body.length }).end(body);
+    // One header line per policy: a browser enforces every one of them.
+    res.setHeader('content-security-policy', [...this.#policies(up.headers, nonce), this.#fence()]);
+    delete headers['content-security-policy'];
+    res.writeHead(status, { ...headers, 'cache-control': 'no-store', 'content-length': body.length }).end(body);
   }
 
-  #requestHeaders(h: IncomingHttpHeaders): OutgoingHttpHeaders {
-    const out: OutgoingHttpHeaders = {};
+  #requestHeaders(h: IncomingHttpHeaders): Headers {
+    const out: Headers = {};
     for (const [k, v] of Object.entries(h)) if (v !== undefined && !HOP.has(k) && !PRIVATE.has(k) && !k.startsWith('sec-fetch-')) out[k] = v;
     out.host = this.site.host; out['accept-encoding'] = 'identity';
     if (out.origin === this.origin) out.origin = this.site.origin;
@@ -189,8 +193,8 @@ export class DemoProxy {
       req.on('aborted', () => up.destroy()); req.pipe(up);
     });
   }
-  #answerHeaders(h: IncomingHttpHeaders): OutgoingHttpHeaders {
-    const out: OutgoingHttpHeaders = {};
+  #answerHeaders(h: IncomingHttpHeaders): Headers {
+    const out: Headers = {};
     for (const [k, v] of Object.entries(h)) if (v !== undefined && !HOP.has(k) && k !== 'set-cookie') out[k] = v;
     if (h['set-cookie']) this.#note('cookies', 'The site sets cookies. They are not kept, so parts that depend on a session may behave differently.');
     if (this.allowFraming) {
@@ -225,7 +229,7 @@ export class DemoProxy {
   }
 
   #own(path: string, res: ServerResponse): void {
-    const name = path.slice(OWN.length).split('?')[0], send = (type: string, body: string, extra: OutgoingHttpHeaders = {}) => { res.writeHead(200, { 'content-type': `${type}; charset=utf-8`, 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', ...extra }).end(body); };
+    const name = path.slice(OWN.length).split('?')[0], send = (type: string, body: string, extra: Headers = {}) => { res.writeHead(200, { 'content-type': `${type}; charset=utf-8`, 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', ...extra }).end(body); };
     if (name === 'agent.js') return send('text/javascript', agentSource({ protocol: PROTOCOL, parents: [...this.#parents], site: this.site.href, patienceMs: 5000 }));
     if (name === 'start.js') return send('text/javascript', startSource());
     if (name === 'start') return send('text/html', `<!doctype html><meta charset="utf-8"><title>Live demo</title><script src="${OWN}start.js"></script>`, { 'content-security-policy': `default-src 'self'; frame-ancestors ${[...this.#parents].join(' ')}` });

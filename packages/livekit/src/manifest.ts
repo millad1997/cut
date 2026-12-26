@@ -70,6 +70,7 @@ export type CheckpointData = z.infer<typeof CheckpointData>;
  * unchecked: no comparison was possible.
  */
 export const MatchVerdict = z.enum(['matched', 'close', 'different', 'unchecked']);
+export type MatchVerdict = z.infer<typeof MatchVerdict>;
 export const Match = z.object({
   verdict: MatchVerdict,
   /** 0..1, how alike the live page and the filmed frame are where the camera looks. */

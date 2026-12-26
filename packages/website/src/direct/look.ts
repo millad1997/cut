@@ -50,11 +50,13 @@ export async function inkLines(projectDir: string, c: Capture, sec: number, r: R
   }
   return out;
 }
+/** Neither a solid bar nor the thin arcs that a panel's round corners leave. */
+const isType = (l: InkLine): boolean => l.fill < 0.62 && l.fill > 0.06;
 const union = (rs: Rect[]): Rect => { const x = Math.min(...rs.map((r) => r[0])), y = Math.min(...rs.map((r) => r[1])); return [x, y, Math.max(...rs.map((r) => r[0] + r[2])) - x, Math.max(...rs.map((r) => r[1] + r[3])) - y]; };
 
 /** The part of a result a viewer came for: its largest line of type, with any line of the same size that belongs to it. Null when there is no type. */
 export async function headlineOf(projectDir: string, c: Capture, sec: number, r: Rect): Promise<Rect | null> {
-  const lines = (await inkLines(projectDir, c, sec, r)).filter((l) => l.fill < 0.62 && l.rect[2] / l.rect[3] > 0.7 && l.rect[3] < r[3] * 0.95);
+  const lines = (await inkLines(projectDir, c, sec, r)).filter((l) => isType(l) && l.rect[2] / l.rect[3] > 0.7 && l.rect[3] < r[3] * 0.95);
   if (!lines.length) return null;
   const tall = Math.max(...lines.map((l) => l.rect[3])), big = lines.filter((l) => l.rect[3] >= tall * 0.72);
   const at = big.findIndex((l) => l.rect[3] === tall), group = [big[at]];
@@ -64,7 +66,7 @@ export async function headlineOf(projectDir: string, c: Capture, sec: number, r:
 }
 /** All type inside a rectangle. */
 export async function typeIn(projectDir: string, c: Capture, sec: number, r: Rect): Promise<Rect | null> {
-  const lines = (await inkLines(projectDir, c, sec, r)).filter((l) => l.fill < 0.62);
+  const lines = (await inkLines(projectDir, c, sec, r)).filter(isType);
   return lines.length ? union(lines.map((l) => l.rect)) : null;
 }
 /** The page's own colour along the line where a crop will end, so the ground above the picture continues it. Null when it is not one colour. */

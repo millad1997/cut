@@ -32,7 +32,7 @@ const facing = (l: Lights, n: Vec3): number => { let s = l.ambient; for (const x
 const ramp = (t: number): number => { const x = Math.min(1, Math.max(0, t)); return x * x * (3 - 2 * x); };
 
 /** Returns null when the surface needs no shading at all. */
-export function surfaceShade(f: Frame, cam: Camera, l: Lights, shadow: ShadowMap | null, o: { gloss: number; lit: boolean; fade?: (x: number, y: number) => number }): ((x: number, y: number, out: Shade) => void) | null {
+export function surfaceShade(f: Frame, cam: Camera, l: Lights, shadow: ShadowMap | null, o: { gloss: number; lit: boolean; fade?: (x: number, y: number) => number; /** Where this rectangle starts on the surface the shadows were worked out for. */ dx: number; dy: number }): ((x: number, y: number, out: Shade) => void) | null {
   const back = dot(sub(cam.pos, f.o), f.n) < 0, n: Vec3 = back ? [-f.n[0], -f.n[1], -f.n[2]] : f.n;
   const turned = 1 + dot(n, cam.fwd), front = facing(l, [0, 0, 1]);
   const dim = o.lit && !l.none ? 1 - 0.85 * ramp(turned / 0.1) * (1 - Math.min(1, facing(l, n) / front)) : 1;
@@ -40,7 +40,7 @@ export function surfaceShade(f: Frame, cam: Camera, l: Lights, shadow: ShadowMap
   const fade = o.fade;
   if (!shadow && !lamps.length && dim > 0.999 && !fade) return null;
   return (x, y, out) => {
-    out.m = shadow ? dim * lightLeft(shadow, x, y) : dim;
+    out.m = shadow ? dim * lightLeft(shadow, x + o.dx, y + o.dy) : dim;
     out.s = 0;
     out.a = fade ? fade(x, y) : 1;
     if (!lamps.length) return;

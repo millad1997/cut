@@ -1,13 +1,13 @@
 import { clipEnd, fpsNumber, framesToSec, makeTrack, type Sequence, type Track } from '@cut/core';
 import { Bookmark, Captions, Eye, EyeOff, FoldHorizontal, Lock, LockOpen, Magnet, MoreHorizontal, MousePointer2, Plus, Scissors, SquareSplitHorizontal, StretchHorizontal, Trash2, Volume2, VolumeX, ZoomIn, ZoomOut } from 'lucide-react';
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { mod } from '../../lib/format.ts';
 import { Button, cx, IconButton, Menu, Popover, type MenuItem } from '../../ui/index.tsx';
 import * as cmd from '../commands.ts';
 import { player } from '../engine/player.ts';
 import { remove } from '../logic/timeline.ts';
 import { focusField, openTimeline } from '../nav.ts';
-import { cancelPreview, currentSequence, selected, useEdited, useEditor, useHead, useSequence } from '../state.ts';
+import { cancelPreview, currentSequence, selected, useEd, useEdited, useEditor, useHead, useSequence } from '../state.ts';
 import { useSize } from '../useSize.ts';
 import { LockForm, MarkerForm } from './Forms.tsx';
 import { colours, draw, label } from './draw.ts';
@@ -29,14 +29,14 @@ export function fitTimeline(): void { const seq = currentSequence(); if (seq && 
 
 export function Timeline() {
   const project = useEdited(), seq = useSequence();
-  const { scale, left, selection, range, tool, set } = useEditor();
+  const { selection, range, tool, set } = useEd('selection', 'range', 'tool', 'set');
   const box = useRef<HTMLDivElement>(null), base = useRef<HTMLCanvasElement>(null), over = useRef<HTMLCanvasElement>(null), size = useSize(box);
   const [scrollY, setScrollY] = useState(0), [menu, setMenu] = useState<{ x: number; y: number; hit: Hit } | null>(null), [editing, setEditing] = useState<{ x: number; marker: string } | null>(null);
   const hover = useRef<{ hit: Hit; x: number; y: number } | null>(null), drag = useRef<{ d: Drag; note: Note | null; x: number; y: number; moved: boolean } | null>(null);
   const lanes = useMemo(() => (seq ? lanesOf(seq) : []), [seq]), total = lanesHeight(lanes);
   const chosen = useMemo(() => new Set(selection), [selection]);
-  const live = useRef({ scale, left, scrollY, lanes, seq, range });
-  live.current = { scale, left, scrollY, lanes, seq, range };
+  const live = useRef({ scrollY, lanes, seq });
+  live.current = { scrollY, lanes, seq };
   width = size.w;
 
   useEffect(() => { if (size.w && seq?.id) fitTimeline(); }, [seq?.id, size.w > 0]);
@@ -49,6 +49,7 @@ export function Timeline() {
     const c = base.current;
     if (!c || !project || !seq || !size.w) return;
     const ctx = prepare(c, size.w, size.h);
+    const { scale, left } = useEditor.getState();
     draw(ctx, { p: project, seq, lanes, w: size.w, h: size.h, scale, left, scrollY, selection: chosen, hover: hover.current?.hit.zone === 'clip' ? hover.current.hit.clip.id : null, range, small: player().small, changed: repaint, dragging: !!drag.current?.moved });
   };
   const repaint = useCallback(() => { if (!queued.current) queued.current = requestAnimationFrame(() => { queued.current = 0; paintBase.current(); }); }, []);
@@ -56,7 +57,7 @@ export function Timeline() {
   useEffect(() => { const s = player().smallListeners; s.add(repaint); void document.fonts.ready.then(repaint); return () => { s.delete(repaint); cancelAnimationFrame(queued.current); queued.current = 0; }; }, [repaint]);
 
   const paintOver = useCallback(() => {
-    const c = over.current, { scale, left, scrollY, seq } = live.current;
+    const c = over.current, { scrollY, seq } = live.current, { scale, left } = useEditor.getState();
     if (!c || !seq || !c.parentElement) return;
     const w = c.parentElement.clientWidth, h = c.parentElement.clientHeight, ctx = prepare(c, w, h), k = colours(), x = (f: number) => (f - left) * scale;
     ctx.clearRect(0, 0, w, h);
@@ -77,15 +78,18 @@ export function Timeline() {
   }, []);
   useEffect(() => useHead.subscribe((s, was) => {
     if (s.frame === was.frame) return;
-    const { scale, left, seq } = live.current, w = width;
+    const { seq } = live.current, { scale, left } = useEditor.getState(), w = width;
     // While playing the view turns like a page, so clips hold still under the eye.
     if (s.rate && seq && w && ((s.frame - left) * scale > w * 0.94 || s.frame < left)) set({ left: clampLeft(s.frame - (w * 0.06) / scale, scale, seq, w) });
     else paintOver();
   }), [paintOver, set]);
 
+  // Scrolling and zooming only repaint; nothing in the page has to be rebuilt for them.
+  useEffect(() => useEditor.subscribe((s, was) => { if (s.left !== was.left || s.scale !== was.scale) { repaint(); paintOver(); } }), [repaint, paintOver]);
+
   // ── pointer ──
   const local = (e: { clientX: number; clientY: number }) => { const r = box.current!.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
-  const at = (x: number, y: number): Hit => hitTest(seq!, lanes, { left, scale, scrollY }, range, x, y);
+  const at = (x: number, y: number): Hit => { const { left, scale } = useEditor.getState(); return hitTest(seq!, lanes, { left, scale, scrollY }, range, x, y); };
   const cursorFor = (h: Hit): string => {
     if (h.zone === 'ruler') return h.edge ? 'ew-resize' : h.marker ? 'pointer' : 'default';
     if (h.zone === 'lock') return h.lock ? 'pointer' : 'default';
@@ -112,7 +116,7 @@ export function Timeline() {
   };
   const last = useRef<{ x: number; y: number; altKey: boolean; shiftKey: boolean } | null>(null);
   const stepDrag = useCallback(() => {
-    const d = drag.current, p = last.current, { left, scale, scrollY } = live.current;
+    const d = drag.current, p = last.current, { scrollY } = live.current, { left, scale } = useEditor.getState();
     if (!d || !p) return;
     d.x = p.x; d.y = p.y;
     d.note = d.d.move(left + p.x / scale, p.y - TOP + scrollY, p);
@@ -160,7 +164,7 @@ export function Timeline() {
   }, [cancel]);
   useEffect(() => { // Holding a drag at either end scrolls on.
     const timer = setInterval(() => {
-      const d = drag.current, p = last.current, { left, scale, seq } = live.current;
+      const d = drag.current, p = last.current, { seq } = live.current, { left, scale } = useEditor.getState();
       if (!d?.moved || !p || !seq) return;
       const by = p.x < 28 ? p.x - 28 : p.x > width - 28 ? p.x - width + 28 : 0;
       if (!by) return;
@@ -174,7 +178,7 @@ export function Timeline() {
     const el = box.current!;
     const wheel = (e: WheelEvent) => {
       e.preventDefault();
-      const { scale, left, seq, lanes } = live.current;
+      const { seq, lanes } = live.current, { scale, left } = useEditor.getState();
       if (!seq) return;
       const unit = e.deltaMode === 1 ? 16 : 1, dx = e.deltaX * unit, dy = e.deltaY * unit;
       if (e.ctrlKey || e.metaKey || e.altKey) { zoomTo(scale * Math.exp(-dy * (e.ctrlKey && Math.abs(dy) < 40 ? 0.01 : 0.003)), local(e).x); return; }
@@ -188,7 +192,7 @@ export function Timeline() {
   const doubleClick = (e: ReactPointerEvent<HTMLDivElement> | React.MouseEvent<HTMLDivElement>) => {
     if (!seq) return;
     const { x, y } = local(e), h = at(x, y);
-    if (h.zone === 'ruler' && h.marker) { setEditing({ x: (seq.markers.find((m) => m.id === h.marker)!.frame - left) * scale, marker: h.marker }); return; }
+    if (h.zone === 'ruler' && h.marker) { const { left, scale } = useEditor.getState(); setEditing({ x: (seq.markers.find((m) => m.id === h.marker)!.frame - left) * scale, marker: h.marker }); return; }
     if (h.zone !== 'clip') return;
     if (h.clip.kind === 'sequence') openTimeline(h.clip.sequenceId);
     else if (h.clip.kind === 'text' || h.clip.kind === 'caption') focusField('text');
@@ -264,7 +268,7 @@ function ContextMenu({ at, seq, onClose, onMarker }: { at: { x: number; y: numbe
 }
 
 function TimelineBar({ seq }: { seq: Sequence }) {
-  const { tool, snapping, ripple, scale, set, selection, range } = useEditor();
+  const { tool, snapping, ripple, scale, set, selection, range } = useEd('tool', 'snapping', 'ripple', 'scale', 'set', 'selection', 'range');
   const lockRef = useRef<HTMLButtonElement>(null), [locking, setLocking] = useState(false);
   const canLock = selection.length > 0 || (range.in !== null && range.out !== null), min = Math.min(1, (Math.max(200, width) * 0.6) / seq.duration), t = Math.log(scale / min) / Math.log(MAX_SCALE / min);
   return (
@@ -295,7 +299,7 @@ function AddTrack() {
   return <Menu size="sm" align="start" label="Add a track" trigger={<><Plus size={13} />Track</>} items={[{ label: 'Picture and text', icon: <SquareSplitHorizontal size={14} />, run: () => add('visual', 'Picture') }, { label: 'Subtitles', icon: <Captions size={14} />, run: () => add('caption', 'Subtitles') }, { label: 'Sound', icon: <Volume2 size={14} />, run: () => add('audio', 'Sound') }]} />;
 }
 
-function TrackHead({ lane, seq }: { lane: Lane; seq: Sequence }) {
+const TrackHead = memo(function TrackHead({ lane, seq }: { lane: Lane; seq: Sequence }) {
   const { track } = lane, sound = track.kind === 'audio', [naming, setNaming] = useState(false);
   const alike = seq.tracks.filter((t) => t.kind === track.kind), i = alike.findIndex((t) => t.id === track.id);
   const shift = (by: number) => cmd.change('Reorder tracks', (s) => { const a = s.tracks.findIndex((t) => t.id === track.id), b = s.tracks.findIndex((t) => t.id === alike[i + by].id); const [t] = s.tracks.splice(a, 1); s.tracks.splice(b, 0, t); });
@@ -326,11 +330,11 @@ function TrackHead({ lane, seq }: { lane: Lane; seq: Sequence }) {
       <i className="tl-resize" onPointerDown={resize} aria-hidden />
     </div>
   );
-}
+});
 
 /** The whole cut in miniature. Drag to move the view. */
 function Overview({ seq, width: w }: { seq: Sequence; width: number }) {
-  const { left, scale, set } = useEditor(), ref = useRef<HTMLDivElement>(null);
+  const { left, scale, set } = useEd('left', 'scale', 'set'), ref = useRef<HTMLDivElement>(null);
   const head = useHead((s) => s.settled), total = Math.max(seq.duration, left + w / scale), a = Math.max(0, left / total), b = Math.min(1, (left + w / scale) / total);
   const down = (e: ReactPointerEvent<HTMLDivElement>) => {
     const r = ref.current!.getBoundingClientRect(), f = (x: number) => ((x - r.left) / r.width) * total, start = f(e.clientX), inside = start >= left && start <= left + w / scale, from = inside ? left : start - w / scale / 2;

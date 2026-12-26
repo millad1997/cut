@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { activateOpening, addTrack, at, captionClips, checkExpression, createProject, edit, applyChange, evalExpression, insertClip, keys, LockedError, makeSequence, makeTrack, mapTime, moveClip, openProject, parseSubtitles, rippleDelete, spring, splitClip, toSRT, trimClip, unmapTime, type AudioClip, type Project, type SequenceClip, type VideoClip } from '../src/index.ts';
+import { activateOpening, addTrack, at, captionClips, checkExpression, createProject, edit, applyChange, evalExpression, insertClip, keys, LockedError, makeSequence, makeTrack, mapTime, moveClip, openProject, parseSubtitles, rippleDelete, spring, splitClip, toSRT, trimClip, unmapTime, type AudioClip, type Project, type SequenceClip, type SynthClip, type VideoClip } from '../src/index.ts';
 
 const video = (id: string, start: number, duration: number, sourceIn = 10, extra: Partial<VideoClip> = {}): VideoClip => ({
   id, kind: 'video', name: id, assetId: 'a', start, duration, sourceIn, speed: 1, box: [1080, 1920], fit: 'cover', locked: false, enabled: true,
@@ -71,6 +71,15 @@ describe('timeline edits', () => {
     expect(JSON.stringify(p.sequences.s.tracks.slice(0, 2))).toBe(body);
     p.sequences.o1.duration = 61;
     expect(() => activateOpening(p, 's', 'A')).toThrow(/handoff/);
+  });
+  it('keeps a generated bed playing on through a split', () => {
+    const p = setup();
+    p.sequences.s.tracks.push(makeTrack('audio', 'Music', [{ id: 'bed', kind: 'synth', name: '', generator: 'bed', params: { style: 'x' }, seed: 1, start: 0, duration: 300, locked: false, enabled: true, gain: 0, pan: 0, fadeIn: 0, fadeOut: 0, bus: 'music', fx: [] }]));
+    splitClip(p.sequences.s, 'bed', 90);
+    const [a, b] = p.sequences.s.tracks[2].clips as SynthClip[];
+    expect([a.params.length, a.params.offset, b.params.length, b.params.offset]).toEqual([10, undefined, 10, 3]);
+    trimClip(p.sequences.s, b.id, 'in', 30);
+    expect(b.params).toMatchObject({ length: 10, offset: 4 });
   });
   it('overwrites only the covered part of a clip', () => {
     const p = setup();

@@ -12,7 +12,7 @@ import { Add } from './panels/Add.tsx';
 import { Mixer } from './panels/Mixer.tsx';
 import { Transcript } from './panels/Transcript.tsx';
 import { onKey, SHORTCUTS } from './shortcuts.ts';
-import { cancelPreview, currentProject, useEdited, useEditor, type LeftPanel, type RightPanel } from './state.ts';
+import { cancelPreview, currentProject, useEd, useEdited, useEditor, type LeftPanel, type RightPanel } from './state.ts';
 import { Timeline } from './timeline/Timeline.tsx';
 import { useSize } from './useSize.ts';
 import { PHONE_WIDTH, Viewer } from './viewer/Viewer.tsx';
@@ -33,7 +33,12 @@ export function Editor({ sequenceId }: { sequenceId: string }) {
     s.set({ seqId: sequenceId, selection: [], key: null, crop: false, range: { in: null, out: null }, trail: known ? s.trail : [], enterAt: 0 });
     player().seek(s.enterAt);
   }, [sequenceId]);
-  useEffect(() => { addEventListener('keydown', onKey); return () => removeEventListener('keydown', onKey); }, []);
+  useEffect(() => {
+    // A button keeps the focus after a mouse click, and would then swallow the space bar meant for playback.
+    const click = (e: MouseEvent) => { if (e.detail) (e.target as HTMLElement).closest?.<HTMLElement>('.ed button')?.blur(); };
+    addEventListener('keydown', onKey); addEventListener('click', click);
+    return () => { removeEventListener('keydown', onKey); removeEventListener('click', click); };
+  }, []);
   return ready ? <Layout /> : null;
 }
 // Vite replaces the condition, so none of this reaches a build.
@@ -41,7 +46,7 @@ if (import.meta.env.DEV) void import('./dev/hook.ts').then(({ hook }) => { (wind
 export default Editor;
 
 function Layout() {
-  const { leftPanel, rightPanel, timelineHeight, view, set, help } = useEditor(), ref = useRef<HTMLDivElement>(null), size = useSize(ref), last = useRef<'left' | 'right'>('right');
+  const { leftPanel, rightPanel, timelineHeight, view, set, help } = useEd('leftPanel', 'rightPanel', 'timelineHeight', 'view', 'set', 'help'), ref = useRef<HTMLDivElement>(null), size = useSize(ref), last = useRef<'left' | 'right'>('right');
   const togglePanel = (side: 'left' | 'right', panel: LeftPanel | RightPanel) => { last.current = side; set(side === 'left' ? { leftPanel: leftPanel === panel ? null : (panel as LeftPanel) } : { rightPanel: rightPanel === panel ? null : (panel as RightPanel) }); };
   const both = size.w - RAIL * 2 - LEFT - RIGHT >= MIN_W, tight = size.w - RAIL * 2 - RIGHT < MIN_W;
   const left = leftPanel && (both || !rightPanel || last.current === 'left') ? leftPanel : null, right = rightPanel && (both || !left) ? rightPanel : null;
@@ -80,7 +85,7 @@ function Layout() {
 
 /** Where this timeline sits, while it is one inside another. */
 function Trail() {
-  const p = useEdited(), { trail, seqId } = useEditor(), here = p?.sequences[seqId];
+  const p = useEdited(), { trail, seqId } = useEd('trail', 'seqId'), here = p?.sequences[seqId];
   if (!p || !here) return null;
   const known = trail.filter((id) => p.sequences[id]), path = known.length ? known : containers(p, seqId).slice(0, 1), of = openingOf(p, seqId);
   if (!path.length) return null;

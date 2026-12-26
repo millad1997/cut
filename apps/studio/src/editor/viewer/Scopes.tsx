@@ -4,7 +4,7 @@ import { player } from '../engine/player.ts';
 import { colours } from '../timeline/draw.ts';
 
 type Kind = 'parade' | 'waveform' | 'vector';
-const W = 224, H = 116, SW = 160;
+const W = 188, H = 104, SW = 160;
 
 /** Measures the preview itself, after every effect. Read from a small copy, which is plenty for judging levels. */
 export function Scopes() {

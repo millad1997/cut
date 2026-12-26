@@ -77,7 +77,7 @@ function Desk({ p, seq }: { p: Project; seq: Sequence }) {
         </div>
       </div>
       <p className="panel-hint">{sound === 'updating' || levels.busy ? 'Measuring the mix after your last change.' : 'Bus meters show each bus after its fader and ducking. Master shows what you hear.'}</p>
-      {seq.buses.filter((b) => b.duck).map((b) => <div key={b.id} className="duck"><Row label={`${b.name} under ${seq.buses.find((x) => x.id === b.duck!.by)?.name.toLowerCase() ?? b.duck!.by}`}><NumberField label="Ducking" value={b.duck!.amount} min={-40} max={0} step={0.5} unit="dB" on={busLive(seq, b.id, 'Change ducking', (x, v) => { if (x.duck) x.duck.amount = v; })} /><NumberField label="Ducking release" bare="Back in" value={b.duck!.releaseMs} min={20} max={3000} step={10} unit="ms" on={busLive(seq, b.id, 'Change ducking', (x, v) => { if (x.duck) x.duck.releaseMs = v; })} /></Row></div>)}
+      {seq.buses.filter((b) => b.duck).map((b) => <div key={b.id} className="duck"><Row label={`${b.name} under ${seq.buses.find((x) => x.id === b.duck!.by)?.name.toLowerCase() ?? b.duck!.by}`}><NumberField label="Ducking" value={b.duck!.amount} min={-40} max={0} step={0.5} unit="dB" on={busLive(seq, b.id, 'Change ducking', (x, v) => { if (x.duck) x.duck.amount = v; })} /></Row><Row label="Comes back in"><NumberField label="Ducking release" value={b.duck!.releaseMs} min={20} max={3000} step={10} unit="ms" on={busLive(seq, b.id, 'Change ducking', (x, v) => { if (x.duck) x.duck.releaseMs = v; })} /></Row></div>)}
     </div>
   );
 }
