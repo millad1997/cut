@@ -5,11 +5,16 @@ import type { Project } from '@cut/core';
 import type { FootageAnalysis } from './types.ts';
 
 const fileOf = (dir: string, id: string) => join(dir, 'derived', id, 'analysis.json');
-export async function save(dir: string, a: FootageAnalysis): Promise<void> {
-  const f = fileOf(dir, a.assetId), tmp = `${f}.part-${process.pid}`;
-  await mkdir(join(dir, 'derived', a.assetId), { recursive: true });
-  await writeFile(tmp, JSON.stringify(a));
-  await rename(tmp, f);
+const saving = new Map<string, Promise<void>>();
+/** Two parts of a study can finish at the same moment; they are written one after the other, each with everything known by then. */
+export function save(dir: string, a: FootageAnalysis): Promise<void> {
+  const f = fileOf(dir, a.assetId), tmp = `${f}.part-${process.pid}`, next = (saving.get(f) ?? Promise.resolve()).catch(() => undefined).then(async () => {
+    await mkdir(join(dir, 'derived', a.assetId), { recursive: true });
+    await writeFile(tmp, JSON.stringify(a));
+    await rename(tmp, f);
+  });
+  saving.set(f, next);
+  return next.finally(() => { if (saving.get(f) === next) saving.delete(f); });
 }
 export async function loadAnalysis(dir: string, id: string): Promise<FootageAnalysis | null> {
   try { const a = JSON.parse(await readFile(fileOf(dir, id), 'utf8')) as FootageAnalysis; return a?.version === 1 && a.done ? a : null; } catch { return null; }

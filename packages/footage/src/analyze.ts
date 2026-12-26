@@ -2,18 +2,21 @@
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Asset, Evidence, Progress, Project, Transcript } from '@cut/core';
-import { activity, analyzePicture, bestStills, energyIn, ffmpeg, findFaces, motionSpans, movers, readText, resolveFile, sameSetup, scanVision, type Box } from '@cut/media';
+import { activity, bestStills, energyIn, ffmpeg, findFaces, lookAt, motionSpans, movers, readText, resolveFile, sameSetup, watchPicture, type Box } from '@cut/media';
 import { detectSounds, detectSpeech, transcribe } from '@cut/speech';
 import { measureSound, type Span } from './listen.ts';
 import { followFaces, matchVoices } from './people.ts';
+import { Pieces } from './pieces.ts';
 import { hearAgain } from './rehear.ts';
+import { roomForTwo, sideBySide } from './room.ts';
+import { between, faceTimes, sameView, textTimes, usualRate } from './sampling.ts';
 import { findStories } from './stories.ts';
 import { byName } from './material.ts';
 import { loadAnalyses, loadAnalysis, save } from './shelf.ts';
 import type { Action, Closeup, FootageAnalysis, Part } from './types.ts';
 
 /** Raise one of these when the method behind that part changes. */
-const METHOD: Record<Part, number> = { words: 1, sound: 2, vision: 1, faces: 3, text: 1, closeup: 2 };
+const METHOD: Record<Part, number> = { heard: 1, words: 1, sound: 2, vision: 1, faces: 3, text: 1, closeup: 2 };
 
 export interface AnalyzeOptions { assets: Asset[]; project: Project; projectDir: string; signal: AbortSignal; onProgress: Progress }
 export async function analyzeFootage(o: AnalyzeOptions): Promise<{ transcripts: Transcript[]; evidence: Evidence[]; analyses: Record<string, FootageAnalysis> }> {
@@ -41,73 +44,120 @@ export async function analyzeFootage(o: AnalyzeOptions): Promise<{ transcripts: 
   return { transcripts, evidence: evidence.filter((e) => !e.source.assetId || fresh.has(e.source.assetId) || e.context.some((c) => c.assetId && fresh.has(c.assetId))), analyses };
 }
 
-async function analyzeOne(a: Asset, project: Project, dir: string, signal: AbortSignal, say: (label: string, part: number) => void): Promise<{ analysis: FootageAnalysis; transcript: Transcript | null }> {
+/** Roughly how long the stages of an hour take next to each other, for a progress bar that moves evenly. */
+const WEIGHT = { speech: 4, words: 40, speakers: 30, sound: 16, again: 12, watch: 12, faces: 10, text: 3 };
+type Stage = keyof typeof WEIGHT;
+/** How the note about words that did not get a second listen begins. When it is gone, somebody asked to listen again. */
+const TIME_UP = 'There was no time to listen again to';
+
+/**
+ * Listening and watching do not need each other until faces are matched to voices. Each stage writes down what it found as soon as
+ * it is done, and the long ones do so piece by piece, so a study that was interrupted anywhere goes on from there.
+ */
+async function analyzeOne(a: Asset, project: Project, dir: string, signal: AbortSignal, tell: (label: string, part: number) => void): Promise<{ analysis: FootageAnalysis; transcript: Transcript | null }> {
   const old = await loadAnalysis(dir, a.id), hash = a.file.hash ?? `${a.file.size}:${a.file.mtimeMs}`, durationSec = a.video?.durationSec ?? a.audio?.durationSec ?? 0;
   const x: FootageAnalysis = old ?? { version: 1, assetId: a.id, durationSec, done: {}, sound: null, vision: null, scenes: [], motion: [], actions: [], people: [], faces: { faces: [] }, text: [], stills: [], unusable: [], skipped: [] };
   const stale = (p: Part) => x.done[p] !== `${METHOD[p]}:${hash}`, finish = async (p: Part) => { x.done[p] = `${METHOD[p]}:${hash}`; await save(dir, x); };
   const note = (s: string) => { if (!x.skipped.includes(s)) x.skipped.push(s); };
-  let transcript = a.transcriptId ? project.transcripts[a.transcriptId] ?? null : null, renew = false;
+  const pieces = Pieces.open(dir, a.id, `${hash}:${JSON.stringify(METHOD)}`), written = join(dir, 'derived', a.id, 'transcript.json');
+  let transcript = a.transcriptId ? project.transcripts[a.transcriptId] ?? null : null;
 
-  if (a.audio && a.derived.audio) {
-    const wav = join(dir, a.derived.audio);
+  const hears = !!a.audio && !!a.derived.audio, sees = a.kind === 'video';
+  const share = new Map<Stage, number>(([...(hears ? ['speech', 'words', 'speakers', 'sound', 'again'] : []), ...(sees ? ['watch', 'faces', 'text'] : [])] as Stage[]).map((s) => [s, 0])), all = [...share.keys()].reduce((n, s) => n + WEIGHT[s], 0) || 1;
+  let far = 0;
+  const say = (stage: Stage, label: string, done: number | null = 0) => { share.set(stage, Math.max(share.get(stage) ?? 0, done ?? 0)); far = Math.max(far, [...share].reduce((n, [s, d]) => n + WEIGHT[s] * Math.min(1, d), 0) / all); tell(label, far * 0.98); };
+  const over = (...stages: Stage[]) => { for (const s of stages) share.set(s, 1); };
+
+  const listening = async (signal: AbortSignal, beside: boolean) => {
+    const wav = join(dir, a.derived.audio!);
+    let speech: Span[] | null = null;
+    /** Where people talk. Needed by two stages and looked for once. */
+    const spoken = async () => (speech ??= await soft(() => detectSpeech(wav, { signal, pieces, onProgress: (p) => say('speech', 'finding speech', p) }), (e) => note(`Speech was placed from the transcript only: ${message(e)}`), signal));
     if (!transcript) {
-      say('listening to what is said', 0.05);
+      say('speech', 'listening to what is said');
       try {
-        const cached = stale('sound') ? null : await readFile(join(dir, 'derived', a.id, 'transcript.json'), 'utf8').then((s) => JSON.parse(s) as Transcript, () => null);
-        const t = cached ?? { ...(await transcribe(wav, { assetId: a.id, signal, onProgress: (p) => say((p.label ?? 'listening').toLowerCase(), 0.05 + 0.25 * (p.progress ?? 0)) })), id: `tr_${a.id.replace(/^ast_/, '')}` };
-        if (t.words.length) { transcript = colour(t); renew = true; if (!cached) await writeFile(join(dir, 'derived', a.id, 'transcript.json'), JSON.stringify(transcript)); }
+        // Written down before a pause or a restart: the project does not know about it yet, but it is all there.
+        const cached = stale('heard') && stale('sound') ? null : await readFile(written, 'utf8').then((s) => JSON.parse(s) as Transcript, () => null);
+        const t = cached ?? { ...(await transcribe(wav, { assetId: a.id, signal, pieces, beside, speech: (await spoken()) ?? undefined, onProgress: (p) => say(p.stage === 'speakers' ? 'speakers' : p.stage === 'words' ? 'words' : 'speech', (p.label ?? 'listening').toLowerCase(), p.progress) })), id: `tr_${a.id.replace(/^ast_/, '')}` };
+        if (t.words.length) transcript = colour(t);
+        if (!cached) { await writeFile(written, JSON.stringify(transcript ?? t)); await finish('heard'); }
       } catch (e) { if (signal.aborted) throw e; note(`Nothing was transcribed: ${message(e)}`); }
     }
-    if (transcript && stale('words')) {
-      say('listening again to unclear words', 0.3);
-      const again = await soft(() => hearAgain(transcript!, wav, { signal }), (e) => note(`Unclear words were not listened to again: ${message(e)}`), signal);
+    over('speech', 'words', 'speakers');
+    if (stale('sound')) {
+      say('sound', 'measuring the sound');
+      const heard = (await spoken()) ?? (transcript?.words ?? []).map((w): Span => [w.t0, w.t1]);
+      const m = await measureSound(wav, heard, { signal, onProgress: (p) => say('sound', 'measuring the sound', p * 0.2) }), events = await soft(() => detectSounds(wav, { signal, pieces, beside, onProgress: (p) => say('sound', 'measuring the sound', 0.2 + 0.8 * p) }), (e) => note(`Laughter, clicks and other sounds were not looked for: ${message(e)}`), signal) ?? [];
+      const inPassage = (t: number) => m.passages.some((p) => t > p.t0 - 2.5 && t < p.t1 + 2.5);
+      x.sound = { level: Array.from(m.level, (v) => Math.round(v)), floor: Math.round(m.floor * 10) / 10, speech: heard, passages: m.passages, pairs: m.pairs, jumps: m.jumps.filter((j) => !inPassage(j.t)), clipped: m.clipped, dead: m.dead, events };
+      await finish('sound');
+    }
+    over('sound');
+    const more = !!x.again?.left && !x.skipped.some((s) => s.startsWith(TIME_UP));
+    if (transcript && (stale('words') || more)) {
+      say('again', 'listening again to unclear words');
+      const t = transcript, before = stale('words') ? null : x.again ?? null;
+      const again = await soft(() => hearAgain(t, wav, { signal, pieces, matters: worthOf(a, t, x, project), heard: before?.heard, onProgress: (p) => say('again', 'listening again to unclear words', p) }), (e) => note(`Unclear words were not listened to again: ${message(e)}`), signal);
       if (again) {
-        transcript = again.transcript; x.doubts = again.doubts;
-        if (!transcript.imported) await writeFile(join(dir, 'derived', a.id, 'transcript.json'), JSON.stringify(transcript));
+        transcript = again.transcript; x.again = { heard: again.heard, left: again.left };
+        x.doubts = [...(before ? x.doubts ?? [] : []).filter((d) => !again.doubts.some((y) => Math.abs(y.t0 - d.t0) < 0.02)), ...again.doubts].sort((p, q) => p.t0 - q.t0);
+        if (again.left) note(`${TIME_UP} ${again.left === 1 ? 'one passage' : `${again.left} passages`} with unclear words, because that would have taken too long for a recording of this length. What stories are likely to use came first. The words are marked in the transcript.`);
+        if (!transcript.imported) await writeFile(written, JSON.stringify(transcript));
         await finish('words');
       }
     }
-    if (stale('sound')) {
-      say('measuring the sound', 0.35);
-      const speech = await soft(() => detectSpeech(wav, { signal }), (e) => note(`Speech was placed from the transcript only: ${message(e)}`), signal) ?? (transcript?.words ?? []).map((w): Span => [w.t0, w.t1]);
-      const m = await measureSound(wav, speech, { signal }), events = await soft(() => detectSounds(wav, { signal }), (e) => note(`Laughter, clicks and other sounds were not looked for: ${message(e)}`), signal) ?? [];
-      const inPassage = (t: number) => m.passages.some((p) => t > p.t0 - 2.5 && t < p.t1 + 2.5);
-      x.sound = { level: Array.from(m.level, (v) => Math.round(v)), floor: Math.round(m.floor * 10) / 10, speech, passages: m.passages, pairs: m.pairs, jumps: m.jumps.filter((j) => !inPassage(j.t)), clipped: m.clipped, dead: m.dead, events };
-      await finish('sound');
-    }
-  } else if (a.kind === 'video') note('This clip has no sound.');
+    over('again');
+  };
 
-  if (a.kind === 'video') {
-    const file = a.derived.proxy ? join(dir, a.derived.proxy) : resolveFile(a.file, dir);
+  const file = a.derived.proxy ? join(dir, a.derived.proxy) : resolveFile(a.file, dir);
+  const watching = async (signal: AbortSignal) => {
     if (stale('vision')) {
-      say('watching for movement', 0.45);
-      const [scan, pic] = [await scanVision(file, { signal, onProgress: (p) => say('watching for movement', 0.45 + 0.15 * p) }), await analyzePicture(a, dir, { signal })];
-      x.vision = scan; x.scenes = pic.scenes; x.motion = motionSpans(scan); x.stills = bestStills(scan, 6);
-      await finish('vision');
+      say('watch', 'watching for movement');
+      const { vision, picture } = await watchPicture(file, { signal, pieces, onProgress: (p) => say('watch', 'watching for movement', p) });
+      x.vision = vision; x.scenes = picture.scenes; x.motion = motionSpans(vision); x.stills = bestStills(vision, 6);
       delete x.done.faces;
+      await finish('vision');
     }
+    over('watch');
+  };
+  if (!hears && sees) note('This clip has no sound.');
+  if (hears && sees && (stale('vision') || !transcript) && await roomForTwo()) await sideBySide(signal, (s) => listening(s, true), watching);
+  else { if (hears) await listening(signal, false); if (sees) await watching(signal); }
+
+  if (sees) {
     if (stale('faces')) {
-      say('looking for faces', 0.62);
-      x.faces = await findFaces(file, durationSec, { signal, onProgress: (p) => say('looking for faces', 0.62 + 0.2 * p) });
+      say('faces', 'looking for faces');
+      const times = faceTimes(x.vision!, x.scenes, [...turnsOf(transcript).values()].flat().sort((p, q) => p[0] - q[0]), durationSec);
+      x.faces = await findFaces(file, durationSec, { signal, perSecond: usualRate(durationSec), onProgress: (p) => say('faces', 'looking for faces', p), ...(times && { times, pieces, more: (t) => between(t, durationSec, x.scenes) }) });
       x.skipped = x.skipped.filter((s) => !/face finder|Looking for faces/.test(s));
       if (x.faces.skipped) note(x.faces.skipped);
-      renew = true;
       // A missing helper is tried again next time; a finished search is not.
       if (!x.faces.skipped) await finish('faces');
     }
+    over('faces');
     if (stale('text')) {
-      say('reading text in the picture', 0.85);
-      const times = [...new Set([...x.stills.map((s) => s.t), ...x.scenes.map((s) => Math.min(durationSec - 0.1, s.t + 0.5))])].slice(0, 10), r = await readText(file, times, a.video!, { signal });
+      say('text', 'reading text in the picture');
+      const times = textTimes(x.stills, x.scenes, durationSec), look = (t: number) => lookAt(x.vision!, t);
+      // A view in which nothing could be read is not read a second time.
+      const r = await readText(file, times, a.video!, { signal, onProgress: (p) => say('text', 'reading text in the picture', p), skip: (t, empty) => empty.some((e) => sameView(look(e), look(t))) });
       x.text = r.text;
       if (r.skipped) note(r.skipped); else await finish('text');
     }
-    if (renew || !old) { x.people = matchVoices(followFaces(x.faces), turnsOf(transcript), x.vision); }
+    over('text');
+    x.people = matchVoices(followFaces(x.faces), turnsOf(transcript), x.vision);
     x.actions = findActions(x);
   }
   x.unusable = unusable(x);
   await save(dir, x);
-  say('done', 1);
+  pieces.done();
+  tell('done', 1);
   return { analysis: x, transcript };
+}
+/** How much a stretch is likely to be worth to a cut: the strength of the best story it belongs to, going by the first transcript. */
+function worthOf(a: Asset, t: Transcript, x: FootageAnalysis, project: Project): (t0: number, t1: number) => number {
+  const id = 'first', { stories } = findStories({ assets: { [a.id]: { ...a, transcriptId: id } }, transcripts: { [id]: { ...t, id } }, analyses: { [a.id]: x }, brief: project.brief });
+  const used = stories.filter((s) => !s.weak).flatMap((s) => s.beats.map((b) => ({ t0: b.t0, t1: b.t1, worth: s.strength })));
+  return (t0, t1) => used.reduce((n, u) => (u.t0 < t1 && u.t1 > t0 ? Math.max(n, u.worth) : n), 0);
 }
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 async function soft<T>(f: () => Promise<T>, failed: (e: unknown) => void, signal: AbortSignal): Promise<T | null> { try { return await f(); } catch (e) { if (signal.aborted) throw e; failed(e); return null; } }

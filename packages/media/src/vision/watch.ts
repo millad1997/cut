@@ -43,12 +43,14 @@ export async function watchPicture(file: string, o: WatchOptions = {}): Promise<
   async function watchPart(from: number, to: number | null): Promise<{ seen: Seen; frames: FrameSeries }> {
     const info = v as VideoInfo, whole = o.only !== 'vision', eyes = new Sight(info, from * Sight.rate), shots = new Track(small.width, small.height, fps);
     // Numbers of the first and the last picture of this part, on both clocks. The first ones before it are only for comparing.
-    const a = Math.round(from * fps), z = to === null ? Infinity : Math.round(to * fps), warm = Math.min(WARM, a), last = to === null ? Infinity : to * Sight.rate - from * Sight.rate;
+    const a = Math.round(from * fps), warm = Math.min(WARM, a), end = to ?? info.durationSec, tinies = Math.round(end * fps) - a + warm, wides = Math.ceil(end * Sight.rate - 0.02) - from * Sight.rate + (from ? 1 : 0);
+    // The last picture lasts as long as the others, which ffmpeg forgets when it starts in the middle of a file. How many there are is known.
+    const count = (n: number) => (from || to !== null ? ['-frames:v', String(n)] : []), hold = from && to === null ? 'tpad=stop_mode=clone:stop_duration=1,' : '';
     const zero = from ? `setpts=PTS-${info.startSec.toFixed(6)}/TB-2000` : 'setpts=PTS-STARTPTS-2000', at = (sec: number) => (from ? sec.toFixed(6) : '0');
-    const wide = `fps=${Sight.rate}:round=up:start_time=${at(from - 1 / Sight.rate)},${area(info, { width: sight.width, height: sight.height })}`, tiny = `fps=${rate.num}/${rate.den}:round=up:start_time=${at((a - warm) / fps)},${area(info, small)}`;
+    const wide = `${hold}fps=${Sight.rate}:round=up:start_time=${at(from - 1 / Sight.rate)},${area(info, { width: sight.width, height: sight.height })}`, tiny = `${hold}fps=${rate.num}/${rate.den}:round=up:start_time=${at((a - warm) / fps)},${area(info, small)}`;
     const args = ['-hide_banner', '-nostats', '-loglevel', 'error', '-nostdin', '-threads', process.env.CUT_THREADS ?? '0', ...(from ? ['-copyts', '-ss', (info.startSec - p.containerStartSec + from - 1).toFixed(6)] : []), '-i', file,
       '-filter_complex', whole ? `[0:${p.videoIndex}]settb=AVTB,${zero},split=2[a][b];[a]${wide}[wide];[b]${tiny}[tiny]` : `[0:${p.videoIndex}]settb=AVTB,${zero},${wide}[wide]`,
-      '-map', '[wide]', ...(to === null ? [] : ['-frames:v', String(last + 1)]), '-f', 'rawvideo', 'pipe:1', ...(whole ? ['-map', '[tiny]', ...(to === null ? [] : ['-frames:v', String(z - a + warm)]), '-f', 'rawvideo', 'pipe:3'] : [])];
+      '-map', '[wide]', ...count(wides), '-fps_mode', 'passthrough', '-f', 'rawvideo', 'pipe:1', ...(whole ? ['-map', '[tiny]', ...count(tinies), '-fps_mode', 'passthrough', '-f', 'rawvideo', 'pipe:3'] : [])];
     const child = spawn(tools.ffmpeg, args, { stdio: ['ignore', 'pipe', 'pipe', whole ? 'pipe' : 'ignore'] }), done = waitFor(child, o.signal);
     done.catch(() => undefined);
     let stderr = '';

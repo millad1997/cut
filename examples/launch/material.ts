@@ -82,7 +82,7 @@ export async function gather(cut: Cut, rushes: Rushes): Promise<Stuff> {
 }
 /** An export is named after its opening unless it is the first one. */
 function variantOf(x: ExportRecord, p: Project, m: Made): string | undefined {
-  const v = p.sequences[m.cut.sequenceId].openings?.variants ?? [], n = /-opening-(\d+)-/.exec(x.file)?.[1];
+  const v = p.sequences[m.cut.sequenceId].openings?.variants ?? [], n = /-opening-(\d+)\b/.exec(x.file)?.[1];
   return v[n ? Number(n) - 1 : 0]?.id;
 }
 

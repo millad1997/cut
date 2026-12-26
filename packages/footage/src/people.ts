@@ -6,17 +6,29 @@ import type { Person } from './types.ts';
 const mid = (b: Box): [number, number] => [b[0] + b[2] / 2, b[1] + b[3] / 2];
 /** Links faces from one picture to the next. Steady low scores are usually round objects, so a track has to earn its place. */
 export function followFaces(f: FaceTrack): Person[] {
-  const tracks: { path: { t: number; box: Box; score: number }[] }[] = [], n = f.faces.length;
-  for (const { t, faces } of f.faces) {
+  const tracks: { path: { t: number; box: Box; score: number; look: number }[] }[] = [], n = f.faces.length;
+  for (const [look, { t, faces }] of f.faces.entries()) {
     const free = new Set(tracks);
     for (const face of [...faces].sort((a, b) => b.score - a.score)) {
       const [x, y] = mid(face.box), near = [...free].map((k) => { const last = k.path.at(-1)!, [lx, ly] = mid(last.box), gone = t - last.t; return { k, d: Math.hypot(x - lx, y - ly) + Math.abs(Math.log(face.box[3] / last.box[3])) * 0.12, gone }; }).filter((c) => c.d < 0.2 + Math.min(0.15, c.gone * 0.03) && c.gone < 12).sort((a, b) => a.d - b.d)[0];
-      if (near) { near.k.path.push({ t, box: face.box, score: face.score }); free.delete(near.k); } else if (face.score > 0.55) { const k = { path: [{ t, box: face.box, score: face.score }] }; tracks.push(k); }
+      if (near) { near.k.path.push({ t, box: face.box, score: face.score, look }); free.delete(near.k); } else if (face.score > 0.55) { const k = { path: [{ t, box: face.box, score: face.score, look }] }; tracks.push(k); }
     }
   }
-  const mean = (k: (typeof tracks)[number]) => k.path.reduce((s, p) => s + p.score, 0) / k.path.length, best = Math.max(0, ...tracks.map(mean));
-  return tracks.filter((k) => k.path.length >= Math.max(2, n * 0.04) && (mean(k) >= 0.72 || (best < 0.72 && mean(k) >= 0.6)))
-    .sort((a, b) => b.path.length - a.path.length).slice(0, 6).map((k, i) => ({ id: `p${i + 1}`, seen: Math.round((k.path.length / n) * 100) / 100, path: k.path.map(({ t, box }) => ({ t, box })) }));
+  // A long recording is looked at more often where something happens, so there a look counts for the time it stands for.
+  const times = f.faces.map((x) => x.t), sparse = times.some((t, i) => i > 0 && t - times[i - 1] > FILL), weight = times.map((t, i) => (sparse ? Math.max(1e-3, ((times[i + 1] ?? t) - (times[i - 1] ?? t)) / 2) : 1)), all = weight.reduce((a, b) => a + b, 0) || 1;
+  const share = (k: (typeof tracks)[number]) => k.path.reduce((s, p) => s + weight[p.look], 0) / all, mean = (k: (typeof tracks)[number]) => k.path.reduce((s, p) => s + p.score, 0) / k.path.length, best = Math.max(0, ...tracks.map(mean));
+  return tracks.filter((k) => k.path.length >= Math.max(2, sparse ? 0 : n * 0.04) && share(k) >= (sparse ? 0.02 : 0) && (mean(k) >= 0.72 || (best < 0.72 && mean(k) >= 0.6)))
+    .sort((a, b) => share(b) - share(a)).slice(0, 6).map((k, i) => ({ id: `p${i + 1}`, seen: Math.round(share(k) * 100) / 100, path: filled(k.path) }));
+}
+/** Two looks in a row that found the same face in nearly the same place: it was there all the time in between. */
+const FILL = 2.5;
+function filled(path: { t: number; box: Box; look: number }[]): Person['path'] {
+  return path.flatMap((p, i) => {
+    const q = path[i + 1], own = { t: p.t, box: p.box };
+    if (!q || q.look !== p.look + 1 || q.t - p.t <= FILL) return [own];
+    const n = Math.ceil((q.t - p.t) / 2);
+    return [own, ...Array.from({ length: n - 1 }, (_, k) => ({ t: Math.round((p.t + ((q.t - p.t) * (k + 1)) / n) * 1000) / 1000, box: p.box.map((v, j) => Math.round((v + ((q.box[j] - v) * (k + 1)) / n) * 1000) / 1000) as Box }))];
+  });
 }
 /** The face at a moment: between two sightings it moves evenly, outside them it stays where it was last seen. */
 export function faceAt(p: Person, t: number): Box {

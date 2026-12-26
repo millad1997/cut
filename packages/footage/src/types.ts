@@ -29,7 +29,9 @@ export interface FootageAnalysis {
   unusable: { t0: number; t1: number; why: string }[];
   /** Words nobody could make out, or that were put right by a second listen. */
   doubts?: Doubt[];
+  /** Stretches that had a second listen, and how many with unclear words did not get one because time was up. */
+  again?: { heard: Span[]; left: number };
   /** What was not looked at, in sentences for the user. */
   skipped: string[];
 }
-export type Part = 'words' | 'sound' | 'vision' | 'faces' | 'text' | 'closeup';
+export type Part = 'heard' | 'words' | 'sound' | 'vision' | 'faces' | 'text' | 'closeup';

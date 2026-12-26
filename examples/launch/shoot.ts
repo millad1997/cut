@@ -181,7 +181,7 @@ async function detailTakes(cut: Cut, r: Rushes): Promise<void> {
   say('Rendering every opening of the cuts');
   for (const m of [web, film, r.third]) await cut.done(p, (await cut.call<{ id: string }>('POST', `/api/projects/${p}/cuts/${m.cut.id}/openings/render`, { quality: 'standard' })).id, 45);
   const project = (await cut.project(p)).project, files = await cut.exports(p);
-  for (const m of [web, film, r.third]) m.openings = files.filter((f) => f.cutId === m.cut.id && /-opening-\d+-/.test(f.file));
+  for (const m of [web, film, r.third]) m.openings = files.filter((f) => f.cutId === m.cut.id && /-opening-\d+\b/.test(f.file));
   const session = await openStudio(cut.url);
   const loaded = (t: Take) => t.until('the videos', () => t.sp.page.evaluate(() => { const v = [...document.querySelectorAll('video')]; return v.length > 0 && v.every((x) => x.readyState >= 1); }), 3);
 

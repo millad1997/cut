@@ -11,13 +11,21 @@ import type { Face, FaceOptions, FaceTrack } from './faces.ts';
 import type { Box } from './scan.ts';
 import { browserOptions } from '../browser.ts';
 import { ffmpeg } from '../ffmpeg.ts';
+import { probeCached } from '../probe.ts';
 
 const MODEL = () => join(process.env.CUT_MODELS || join(homedir(), '.cut', 'models'), 'face-blaze-short', 'blaze_face_short_range.tflite');
 const TYPES: Record<string, string> = { js: 'text/javascript', mjs: 'text/javascript', wasm: 'application/wasm', tflite: 'application/octet-stream', html: 'text/html', jpg: 'image/jpeg' };
 const HOST = 'http://faces.invalid';
 
+type Looks = FaceTrack['faces'];
+export interface RunOptions extends Pick<FaceOptions, 'signal' | 'onProgress' | 'perSecond'> {
+  /** Moments to look at instead of evenly, a round at a time. `times: null` ends it, and `known` is everything that was seen by then. */
+  rounds?: AsyncIterator<{ times: number[] | null; known: Looks }>;
+  /** Told about every batch of pictures as soon as it is done. */
+  onPart?(faces: Looks): void;
+}
 /** Does the work. Called in a process of its own; see faces.ts. */
-export async function runFaces(file: string, durationSec: number, o: FaceOptions = {}): Promise<FaceTrack> {
+export async function runFaces(file: string, durationSec: number, o: RunOptions = {}): Promise<FaceTrack> {
   const { signal } = o, rate = o.perSecond ?? (durationSec > 1200 ? 0.5 : durationSec > 120 ? 1 : 2);
   const none = (skipped: string): FaceTrack => ({ faces: [], skipped });
   const model = await readFile(MODEL()).catch(() => null);
@@ -53,14 +61,21 @@ export async function runFaces(file: string, durationSec: number, o: FaceOptions
       (globalThis as any).detector = await vision.FaceDetector.createFromOptions(files, { baseOptions: { modelAssetPath: `${host}/model.tflite`, delegate: 'CPU' }, runningMode: 'IMAGE', minDetectionConfidence: 0.45 });
     }, HOST);
     const BATCH = 12, W = 512, r3 = (x: number) => Math.round(x * 1000) / 1000;
-    /** Looks at the pictures from `from` on, `rate` a second. */
-    const look = async (from: number, to: number, rate: number, tell?: (done: number) => void): Promise<FaceTrack['faces']> => {
-    const out: FaceTrack['faces'] = [], count = Math.max(1, Math.ceil((to - from) * rate));
+    /** Pictures at even distances. */
+    const evenly = (from: number, n: number, rate: number) => ffmpeg(['-ss', String(from), '-i', file, '-an', '-vf', `settb=AVTB,setpts=PTS-STARTPTS-2000,fps=${rate}:round=up:start_time=0,scale=${W}:-2,setparams=range=tv,scale=out_range=pc,tile=1x${n}:nb_frames=${n}`, '-frames:v', '1', '-q:v', '3', '-f', 'image2pipe', '-c:v', 'mjpeg', 'pipe:1'], { signal, capture: 'stdout' });
+    /** Pictures at any moments. Each is reached by a jump of its own, so what lies in between is never decoded. */
+    const singly = (times: number[], fps: number) => ffmpeg([...times.flatMap((t) => ['-threads', '1', '-ss', Math.max(0, (Math.round(t * fps) - 0.5) / fps).toFixed(5), '-i', file]), '-filter_complex', `${times.map((_, i) => `[${i}:v:0]scale=${W}:-2,setsar=1,setparams=range=tv,scale=out_range=pc,trim=end_frame=1[p${i}]`).join(';')};${times.map((_, i) => `[p${i}]`).join('')}${times.length > 1 ? `vstack=inputs=${times.length}` : 'null'}`, '-frames:v', '1', '-q:v', '3', '-f', 'image2pipe', '-c:v', 'mjpeg', 'pipe:1'], { signal, capture: 'stdout' });
+    const evenTimes = (from: number, to: number, rate: number) => Array.from({ length: Math.max(1, Math.ceil((to - from) * rate)) }, (_, i) => from + i / rate);
+    /** Looks at the pictures of these moments. `rate` says that they are evenly apart. */
+    const look = async (times: number[], rate: number | null, to = durationSec, tell?: (done: number) => void): Promise<Looks> => {
+    const out: Looks = [], count = times.length, fps = rate ? 0 : (await probeCached(file)).video?.fps ?? 30;
     for (let i = 0; i < count; i += BATCH) {
       signal?.throwIfAborted();
       const n = Math.min(BATCH, count - i);
       // Rounded up, each picture is the one that is really on screen at its time. Rounded down it would be up to a whole step late.
-      strip = await ffmpeg(['-ss', String(from + i / rate), '-i', file, '-an', '-vf', `settb=AVTB,setpts=PTS-STARTPTS-2000,fps=${rate}:round=up:start_time=0,scale=${W}:-2,setparams=range=tv,scale=out_range=pc,tile=1x${n}:nb_frames=${n}`, '-frames:v', '1', '-q:v', '3', '-f', 'image2pipe', '-c:v', 'mjpeg', 'pipe:1'], { signal, capture: 'stdout' });
+      strip = rate ? await evenly(times[i], n, rate) : await singly(times.slice(i, i + n), fps).catch((e) => { if (signal?.aborted || n === 1) throw e; return Buffer.alloc(0); });
+      // One moment without a picture spoils a whole strip, so the others are then looked at one by one.
+      if (!strip.length && !rate && n > 1) { for (const t of times.slice(i, i + n)) out.push(...await look([t], null, to)); continue; }
       if (!strip.length) break;
       const found = await page.evaluate(async ({ host, i, n }) => {
         const img = await createImageBitmap(await (await fetch(`${host}/strip${i}-${Math.random()}.jpg`)).blob()), h = Math.floor(img.height / n), w = img.width, res: { box: number[]; score: number }[][] = [];
@@ -80,16 +95,25 @@ export async function runFaces(file: string, durationSec: number, o: FaceOptions
         }
         return res;
       }, { host: HOST, i, n });
-      found.forEach((faces, k) => { const t = r3(from + (i + k) / rate); if (t < Math.min(to, durationSec)) out.push({ t, faces: faces.map((f) => ({ box: f.box.map(r3) as Box, score: r3(f.score) })) }); });
+      const part: Looks = [];
+      found.forEach((faces, k) => { const t = r3(times[i + k]); if (t < Math.min(to, durationSec)) part.push({ t, faces: faces.map((f) => ({ box: f.box.map(r3) as Box, score: r3(f.score) })) }); });
+      out.push(...part); o.onPart?.(part);
       tell?.(Math.min(1, (i + n) / count));
     }
     return out;
     };
-    const out = await look(0, durationSec, rate, (d) => o.onProgress?.(d * 0.85));
+    const out: Looks = [];
+    if (o.rounds) for (;;) {
+      const { value } = await o.rounds.next();
+      if (!value.times) { out.push(...value.known); break; }
+      await look(value.times, null, durationSec, (d) => o.onProgress?.(d * 0.85));
+    }
+    else out.push(...await look(evenTimes(0, durationSec, rate), rate, durationSec, (d) => o.onProgress?.(d * 0.85)));
+    out.sort((p, q) => p.t - q.t);
     // Where a face travels between two pictures, the way there is looked at closely, so a camera can walk along with it.
     const walks: [number, number][] = [], best = (f: Face[]) => f.find((x) => x.score > 0.6)?.box;
-    for (let i = 1; i < out.length; i++) { const p = best(out[i - 1].faces), n = best(out[i].faces); if (p && n && Math.hypot(n[0] - p[0], n[1] - p[1]) > 0.025) { const last = walks.at(-1); if (last && out[i - 1].t - last[1] < 0.6) last[1] = out[i].t; else walks.push([out[i - 1].t, out[i].t]); } }
-    for (const [p, q] of walks.slice(0, 40)) { const near = await look(p, q, 8); out.push(...near.filter((x) => !out.some((y) => Math.abs(y.t - x.t) < 0.02))); }
+    for (let i = 1; i < out.length; i++) { const p = best(out[i - 1].faces), n = best(out[i].faces); if (p && n && out[i].t - out[i - 1].t < 1.6 / rate && Math.hypot(n[0] - p[0], n[1] - p[1]) > 0.025) { const last = walks.at(-1); if (last && out[i - 1].t - last[1] < 0.6) last[1] = out[i].t; else walks.push([out[i - 1].t, out[i].t]); } }
+    for (const [p, q] of walks.slice(0, 40)) { const near = await look(evenTimes(p, q, 8), 8, q); out.push(...near.filter((x) => !out.some((y) => Math.abs(y.t - x.t) < 0.02))); }
     out.sort((p, q) => p.t - q.t);
     o.onProgress?.(1);
     return { faces: out };
