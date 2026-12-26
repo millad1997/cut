@@ -16,4 +16,4 @@ Production code must never mention anything in this folder. `npm run test:accept
 
 ## Footage
 
-`node fixtures/footage/make.mjs [repair|marbles|interview|all]` writes to `.cut-test/footage/`. Speech needs the narration model.
+`node fixtures/footage/make.mjs [repair|marbles|interview|founder|all]` writes to `.cut-test/footage/`. Speech needs the narration model.
