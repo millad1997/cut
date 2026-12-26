@@ -17,6 +17,9 @@ import { Screen } from './Screen.tsx';
 
 export { copyText } from './Facts.tsx';
 
+/** Names a batch by the cut that was there first. The one in front changes when the next arrives, and every player would start over. */
+const firstMade = (b: Result[]): string => b.reduce((a, r) => (r.cut.createdAt < a.cut.createdAt ? r : a)).cut.id;
+
 export function Results({ project, batches, jobs }: { project: Project; batches: Result[][]; jobs: Job[] }) {
   const list = batches.flat();
   const [aspect, setAspect] = useState<Aspect>('direction');
@@ -37,7 +40,7 @@ export function Results({ project, batches, jobs }: { project: Project; batches:
         <GuidesControl />
       </header>
       {batches.map((batch, i) => (
-        <div key={batch[0].cut.id} className="batch">
+        <div key={firstMade(batch)} className="batch">
           {batches.length > 1 && <p className="batch-when">{i ? 'Made' : 'Newest, made'} {dayTime(batch[0].cut.createdAt)}</p>}
           <ul className="cuts">{batch.map((r) => <CutColumn key={r.cut.id} project={project} r={r} aspect={aspect} jobs={jobs} phone={phoneOf(r.cut.id)} />)}</ul>
         </div>
