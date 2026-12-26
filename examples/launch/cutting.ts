@@ -74,7 +74,7 @@ export class Table {
     return this.put('Effects', { kind: 'synth', generator, start, duration: length, name: o.name ?? generator, gain: o.gain ?? 0, pan: o.pan ?? 0, params: o.params ?? {}, seed: o.seed ?? 1 + start, bus: o.bus ?? 'sfx', fadeOut: o.fadeOut ?? 0 });
   }
   captions(track: string, words: TimedWord[], preset: keyof typeof CUE_PRESETS = 'standard'): CaptionClip[] { return captionClips(words, FPS_30, CUE_PRESETS[preset], this.id).map((c) => this.put(track, c as never)); }
-  cue(track: string, text: string, start: number, duration: number): CaptionClip { return this.put(track, { kind: 'caption', start, duration, text, words: [] }); }
+  cue(track: string, text: string, start: number, duration: number, y?: number): CaptionClip { return this.put(track, { kind: 'caption', start, duration, text, words: [], y }); }
   mark(frame: number, label: string, kind: Sequence['markers'][number]['kind'] = 'beat'): void { this.markers.push({ id: this.id('mark'), frame, label, kind }); }
 
   done(duration: number, o: Partial<Sequence> = {}): Sequence {

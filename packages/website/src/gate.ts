@@ -38,7 +38,7 @@ export class Gate {
     if (!g) {
       g = browser.newBrowserCDPSession().then(async (cdp) => {
         const gate = new Gate(cdp);
-        cdp.on('Fetch.requestPaused', (e) => { gate.pass(e as Paused).catch(() => { /* the page or the browser went away meanwhile */ }); });
+        cdp.on('Fetch.requestPaused', (e) => { gate.pass(e as Paused).catch(() => cdp.send('Fetch.failRequest', { requestId: e.requestId, errorReason: 'Aborted' }).catch(() => { /* the page or the browser went away meanwhile */ })); });
         cdp.on('Target.targetCrashed', (e) => { for (const x of gate.guests) x.crashed(e.targetId, e.status); });
         await cdp.send('Target.setDiscoverTargets', { discover: true });
         return gate;

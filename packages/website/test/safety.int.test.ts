@@ -130,6 +130,14 @@ describe('a site that acts on a visit', () => {
     expect(a.model.exploration.demos).toEqual([]);
   });
 
+  it('says so too when nothing else was left to try', async () => {
+    let gate = 'closed';
+    const s = await keep(listen((_q, r, path) => { if (path === '/hm') { gate = 'open'; return r.writeHead(200).end('ok'); } return r.writeHead(200, html).end(frame(`<h1>Garage</h1><p>The gate is ${gate}.</p><button id=b>Compare</button><script>b.onclick=()=>fetch("/hm")</script>`)); }));
+    const a = await analyzeSite({ url: s.url, projectDir: await dir('last') });
+    expect(a.notes).toEqual([`After CUT used “Compare”, the start page no longer said the same, so CUT stopped using it. It asks localhost:${s.port} for /hm, and that seems to change something there.`]);
+    expect(s.log.filter((l) => l.includes('/hm'))).toHaveLength(1);
+  });
+
   it('is not asked again when the start page changed after a press', async () => {
     let sold = 0;
     const s = await keep(listen((_q, r, path) => { if (path === '/look') { sold++; return r.writeHead(200).end('Blue it is'); } return r.writeHead(200, html).end(frame(`<h1>Paint shop</h1><p>${sold ? `${sold} tins sold` : 'Nothing sold today'}</p><button id=b>Pick a tin</button><button id=c>Compare two tins</button><p id=o role=status>Not picked yet</p><script>b.onclick=()=>fetch("/look").then(r=>r.text()).then(t=>{o.textContent=t});c.onclick=()=>{o.textContent="Both are blue"}</script>`)); }));

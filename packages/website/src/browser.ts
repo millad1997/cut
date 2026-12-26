@@ -171,7 +171,7 @@ export class SiteSession {
   async close(): Promise<void> {
     await Promise.all([...this.pages].map((p) => p.close()));
     await (await Gate.of(this.browser).catch(() => null))?.leave(this.guest);
-    if (this.ownsBrowser) await this.browser.close().catch(() => {});
+    if (this.ownsBrowser) await within(this.browser.close().catch(() => {}), BROWSER_TIMEOUT / 3);
   }
 
   /** For pages CUT finds by itself: on this site, and not refused by robots.txt. */
@@ -368,7 +368,7 @@ export class SitePage {
     this.doing = 'opening the page';
     this.pressed = this.heldBack = false;
     this.asked.clear(); this.answers = [];
-    if (this.paused) { await this.page.clock.resume(); this.paused = false; }
+    if (this.paused) { await this.answer(this.page.clock.resume()); this.paused = false; }
     let res: Response | null = null;
     const before = this.session.blocked.length;
     const leaving = () => {
@@ -390,11 +390,12 @@ export class SitePage {
     }
     const landed = new URL(this.page.url());
     if (!sameSite(landed, this.session.site)) throw new SiteError('redirected', `${this.session.site.host} sends visitors to ${landed.host}.`, 'Paste that address instead if it is the site you mean.');
-    const type = (await res?.headerValue('content-type')) ?? 'text/html';
+    // The browser reports the headers a moment after the page, and on a busy computer sometimes never.
+    const type = (res && (await within(res.headerValue('content-type'), 5000) ?? res.headers()['content-type'])) ?? 'text/html';
     if (res && res.status() < 400 && !/html|xml/i.test(type)) throw new SiteError('not-a-page', `${url} is a file (${type.split(';')[0]}), not a web page.`);
     await this.freeze();
     let model = await this.lib('model');
-    const facts = async (m: PageModel) => accessProblem({ status: res?.status() ?? 200, url: m.url, title: m.title, text: (await this.page.evaluate(() => document.body?.innerText.slice(0, 3000) ?? '')), passwordFields: m.passwordFields, textLength: m.textLength, challengeFrame: m.challengeFrame }, this.session.site);
+    const facts = async (m: PageModel) => accessProblem({ status: res?.status() ?? 200, url: m.url, title: m.title, text: (await this.answer(this.page.evaluate(() => document.body?.innerText.slice(0, 3000) ?? ''))), passwordFields: m.passwordFields, textLength: m.textLength, challengeFrame: m.challengeFrame }, this.session.site);
     const problem = await facts(model);
     if (problem) throw problem;
     if (model.textLength === 0 && model.media.canvases === 0) {
@@ -422,7 +423,7 @@ export class SitePage {
     }).catch(() => {}), wait(6000)]);
     await this.networkIdle(3000);
     const elapsed = Date.now() - this.installedAt;
-    await this.page.clock.pauseAt(this.session.clockTime + Math.ceil((elapsed + 400) / 10_000) * 10_000);
+    await this.answer(this.page.clock.pauseAt(this.session.clockTime + Math.ceil((elapsed + 400) / 10_000) * 10_000));
     this.paused = true;
     await this.settle({ stableMs: 400, timeoutMs: 6000 });
     await this.lib('tick', 10_000);
@@ -481,7 +482,7 @@ export class SitePage {
   async goLive(): Promise<void> {
     await this.lib('releaseVideos');
     await this.cdp.send('Animation.setPlaybackRate', { playbackRate: 1 });
-    await this.page.clock.resume();
+    await this.answer(this.page.clock.resume());
     this.paused = false;
   }
 

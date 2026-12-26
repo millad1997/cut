@@ -31,6 +31,7 @@ It needs what CUT needs: the browser, ffmpeg and the speech models (`./cut setup
 
 - Waiting is left out. Reading both sources and making three cuts takes some minutes; the real times are in `rushes/rushes.json`.
 - The stories are ticked by hand. In a project with a page and a recording, CUT’s own choice of three can come from one of the two.
+- The last video of the vertical film is a second export of the same cut, without captions in the picture, because CUT may put them where the splice runs. The film writes the line itself.
 - The tall window at the start of the vertical film is a second visit to the same screen. The project it starts is put in the trash.
 - The sample page (Commonday) and the recording are test fixtures: an invented product, a drawn person, computer voices. The end of the film, the post text and the source logs say so.
 

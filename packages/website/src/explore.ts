@@ -400,6 +400,12 @@ export async function explore(session: SiteSession, site: SiteUnderstanding, sta
       out.demos.push(demo);
     } finally { await t.sp.close(); }
   }
+  // Nothing came after the last idea that would have shown what it left behind.
+  const last = before as { plan: Plan; asked: string[] } | null;
+  if (last?.asked.length && !session.demo && steady) {
+    const { sp } = await openReady(session, site, view);
+    try { compare(last.plan, await read(sp)); } catch (e) { if (!(e instanceof Restless)) throw e; } finally { await sp.close(); }
+  }
   out.demos = out.demos.filter((d) => !stopped.has(d.id));
   const held = idle.flatMap((x) => x.refused);
   if (held.length) {

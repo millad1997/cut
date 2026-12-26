@@ -33,7 +33,7 @@ export function vertical(s: Stuff): { cut: Cut; sequences: Sequence[] } {
   });
   const { rushes: r } = s, at = (k: keyof typeof PLAN) => PLAN[k], full: [number, number] = [W, H];
   // The film ends when the last video does.
-  const short = s.third, last = short.cues.findLast((c) => /loose screw/i.test(c.text))!, spent = short.cues.findLast((c) => /forty|40/.test(c.text))!, offset = spent.t0 - 0.5, over = at('both') + f(short.asset.video!.durationSec - offset) - 1, end = over + 10;
+  const short = s.bare, last = short.cues.findLast((c) => /loose screw/i.test(c.text))!, spent = short.cues.findLast((c) => /forty|40/.test(c.text))!, offset = spent.t0 - 0.5, over = at('both') + f(short.asset.video!.durationSec - offset) - 1, end = over + 10;
   const said = (from: number, to: number) => s.words.words.filter((w) => w.t0 >= from - 0.02 && w.t1 <= to + 0.02);
   const listen = s.words.words.find((w) => /^listen/i.test(w.text))!;
 
@@ -120,7 +120,7 @@ export function vertical(s: Stuff): { cut: Cut; sequences: Sequence[] } {
   // Her face stays a moment longer than the file does.
   t.video('Picture', short.asset.id, { start: both, duration: end - both, timeMap: [{ f: 0, s: offset }, { f: over - both, s: offset + (over - both) / FPS }, { f: end - both, s: offset + (over - both) / FPS }], name: short.asset.name, from: offset, box: full, at: { x: keys([0, 740, 'linear'], [single - both - 7, 730, GLIDE], [single - both + 6, W / 2, 'linear']), y: H / 2 }, mask: two.film, evidenceId: 'ev_files', beat: 'Now you can' });
   t.sound('Voice', short.asset.id, { start: both, duration: over - both, name: short.asset.name, from: offset, bus: 'voice', fadeIn: 2, fadeOut: 4, evidenceId: 'ev_files' });
-  for (const c of short.cues) if (c.t0 >= offset) t.cue('Subtitle file only', c.text, both + f(c.t0 - offset), Math.max(6, Math.min(f(c.t1 - c.t0), end - both - f(c.t0 - offset))));
+  for (const c of short.cues) if (c.t0 >= offset) t.cue('Subtitles', c.text.replace(/\s+/g, ' '), both + f(c.t0 - offset), Math.max(6, Math.min(f(c.t1 - c.t0), end - both - f(c.t0 - offset))), 1330);
   label('Now you\ncan.', 'web', 382, both, single, true);
   label('Now you\nshould.', 'film', 1010, both + b(1), single);
   t.fx('whoosh', single + 6, { gain: -5, length: 18, lead: 9, params: { travel: -0.6 } });
