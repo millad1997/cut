@@ -63,12 +63,12 @@ export class Take {
   async skip(sec: number): Promise<void> { for (let left = sec * 1000; left > 1; left -= 100) await this.sp.advance(Math.min(100, left)); }
 
   /** Waits in real time for the server while the page's clock rests. Answers from the server still reach the page. */
-  async until(what: string, test: () => Promise<boolean>, minutes = 45): Promise<void> {
+  async until(what: string, test: () => Promise<boolean>, minutes = 45, stepMs = 1): Promise<void> {
     const from = Date.now();
     while (!(await test())) {
       if (Date.now() - from > minutes * 60_000) throw new Error(`${this.o.name}: ${what} did not happen within ${minutes} minutes.`);
-      await wait(Date.now() - from < 2000 ? 40 : 700);
-      await this.sp.advance(1);
+      await wait(Date.now() - from < 4000 ? 30 : 500);
+      await this.sp.advance(stepMs);
     }
     this.waited += (Date.now() - from) / 1000;
   }
@@ -119,7 +119,7 @@ export class Take {
       const u = ease(i / n), p: [number, number] = [round(from[0] + (to[0] - from[0]) * u, 10), round(from[1] + (to[1] - from[1]) * u, 10)];
       await this.sp.mouse.move(...p);
       // Each picture waits until the page shows this very moment.
-      if (ready) { await this.sp.advance(1); await this.until('the exact frame', ready, 1); }
+      if (ready) { await this.sp.advance(16); await this.until('the exact frame', ready, 1, 16); }
       await this.roll(1 / FPS); this.event({ type: 'slide', point: p, label: 'Scrub' });
     }
     await this.sp.mouse.up();

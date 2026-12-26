@@ -92,7 +92,7 @@ function facts(p: Project, r: Rushes, m: { web: Film; reel: Film; third: Film; r
     e('ev_raw', 'sound', 'The recording as it was dropped in, with its hum.', { assetId: m.raw.id, t0: 0 }, ['problem']),
     e('ev_editor', 'state', `${m.reel.made.cut.name} open in the editor, with its tracks.`, { captureId: 'editor', t0: r.times.scrub }, ['context']),
     e('ev_openings', 'state', 'Three openings of one cut play side by side, and another one is chosen.', { captureId: 'openings', t0: r.times['openings-play'] }, ['context']),
-    e('ev_files', 'state', 'Finished files play inside CUT.', { captureId: 'phones', t0: r.times.phones }, ['payoff']),
+    e('ev_files', 'state', 'Finished files play inside CUT.', { captureId: 'openings', t0: r.times['openings-play'] }, ['payoff']),
   ];
 }
 

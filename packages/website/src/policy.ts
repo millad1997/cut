@@ -5,42 +5,40 @@
  *
  *  1. CUT only reads. Whatever a page tries to send is refused, to every host, the user's own computer included: an admin
  *     page on localhost is as real as one on the internet. The user can mark a site on this computer or the private network
- *     as a demo CUT may change. Then its own writes pass, to exactly that origin. Public sites cannot be marked.
- *  2. Controls that say they delete, pay, send, publish or sign out are not pressed, on a marked demo either.
+ *     as a demo CUT may change. Then its own writes pass, to exactly that origin, all but deletions. Public sites cannot be marked.
+ *  2. Controls that CUT recognises as delete, pay, send, publish or sign out are not pressed, on a marked demo either.
  *
  * A button CUT knows nothing about ("Suggest a colour") may be pressed on a page that is only read. That is how CUT finds out
- * what a product does, and it is safe BECAUSE of rule 1: whatever the button sends is refused before it leaves the browser. No
- * list of words could make it safe, since a page may call its delete button anything, in any language. The lists below
- * do three smaller things: they keep a failed deletion out of a film, they cover servers that change something on a mere GET, and
- * they are what is left on a marked demo. That is why only a person may mark one.
+ * what a product does, and it is safe as far as rule 1 reaches: whatever the button sends is refused before it leaves the browser. No
+ * list of words could make it safe, since a page may call its delete button anything, in any language.
+ *
+ * What rule 1 cannot see is a server that changes something when an address is merely read. There the words in acts.ts are all CUT
+ * has, so three habits stand beside them: CUT opens by itself only links from a site's navigation, compares the start page after each
+ * one, and stops repeating a press that led to a request and then gave another answer. The words also keep a failed deletion out
+ * of a film, and they are what is left on a marked demo. That is why only a person may mark one, and is told that they can miss something.
  */
+import { isLocalHost, isThisComputer, plainHost } from '@cut/core';
+import { actsIn, actsOf, ORDERS, type Reach } from './acts.ts';
 import { SiteError } from './errors.ts';
+import { graphQlBody, isGraphQlPath, isGraphQlRead, operationsOf } from './graphql.ts';
+
+export { isGraphQlRead, isLocalHost };
 
 // ───────────────────────────── addresses ─────────────────────────────
 
 export function parseSiteUrl(input: string): URL {
   const raw = input.trim();
   if (!raw) throw new SiteError('bad-url', 'Paste the address of a website first.');
-  const local = /^(localhost|127\.\d|\[::1\]|0\.0\.0\.0)/i.test(raw);
+  const local = isLocalHost(raw.replace(/^[a-z][a-z0-9+.-]*:\/\//i, '').replace(/[/?#].*$/, '').replace(/:\d+$/, ''));
   // "localhost:3000" would otherwise parse as a URL with the scheme "localhost:".
   const withScheme = /^[a-z][a-z0-9+.-]*:\/\//i.test(raw) ? raw : /^(mailto|javascript|data|file|about|blob|tel):/i.test(raw) ? raw : `${local ? 'http' : 'https'}://${raw}`;
   let url: URL;
   try { url = new URL(withScheme); } catch { throw new SiteError('bad-url', `"${raw.slice(0, 120)}" is not a web address.`, 'Use an address like https://example.com or http://localhost:3000.'); }
   if (url.protocol !== 'http:' && url.protocol !== 'https:') throw new SiteError('bad-url', `CUT opens web pages only, and "${url.protocol}" is not one.`, 'Use an address that starts with http:// or https://.');
   if (url.username || url.password) throw new SiteError('bad-url', 'The address contains a user name or password. Remove it and try again.', 'CUT does not sign in to sites.');
-  if (!isLocalHost(url.hostname) && !url.hostname.includes('.')) throw new SiteError('bad-url', `"${url.hostname}" is not a complete web address.`, 'Use an address like https://example.com or http://localhost:3000.');
+  // A name without a dot can be a computer in the same network, but a single word is far more often an address somebody has not finished.
+  if (/^[^.:/?#\s]+$/.test(raw) && !isThisComputer(url.hostname)) throw new SiteError('bad-url', `"${url.hostname}" is not a complete web address.`, 'Use an address like https://example.com or http://localhost:3000.');
   return url;
-}
-
-/** Hosts that belong to this computer or the private network, where the user is running their own site. */
-export function isLocalHost(hostname: string): boolean {
-  const h = hostname.toLowerCase().replace(/^\[|\]$/g, '');
-  if (h === 'localhost' || h.endsWith('.localhost') || h.endsWith('.local') || h.endsWith('.test') || h.endsWith('.internal')) return true;
-  if (h === '::1' || h === '0.0.0.0' || /^f[cd][0-9a-f]{2}:/.test(h) || /^fe80:/.test(h)) return true;
-  const m = /^(\d+)\.(\d+)\.(\d+)\.(\d+)$/.exec(h);
-  if (!m) return false;
-  const [a, b] = [Number(m[1]), Number(m[2])];
-  return a === 127 || a === 10 || (a === 192 && b === 168) || (a === 172 && b >= 16 && b <= 31) || (a === 169 && b === 254);
 }
 
 const bareHost = (h: string) => h.toLowerCase().replace(/^www\./, '');
@@ -54,15 +52,13 @@ export function sameSite(next: URL, supplied: URL): boolean {
   return next.protocol === supplied.protocol || (supplied.protocol === 'http:' && next.protocol === 'https:');
 }
 
-const isLoopback = (h: string): boolean => /^(localhost|.+\.localhost|0\.0\.0\.0|127(\.\d+){3}|\[?::1\]?)$/i.test(h);
-
 /** Endings under which every customer of a host gets a name of their own, so two sites there are strangers. */
 const SHARED = ['co.uk', 'a.run.app', 'github.io', 'gitlab.io', 'pages.dev', 'workers.dev', 'vercel.app', 'netlify.app', 'web.app', 'firebaseapp.com', 'herokuapp.com', 'onrender.com', 'fly.dev', 'surge.sh', 'glitch.me', 'replit.app', 'repl.co', 'azurewebsites.net', 'cloudfront.net', 'appspot.com', 'ngrok.io', 'ngrok.app', 'ngrok-free.app', 'trycloudflare.com', 'loca.lt', 'deno.dev', 'webflow.io', 'wixsite.com', 'myshopify.com', 'blogspot.com', 'wordpress.com', 'tumblr.com', 'lovable.app', 'framer.app', 'framer.website', 'notion.site', 'carrd.co', 'streamlit.app', 'hf.space'];
 
 /** The part of a host name one owner registers: "example.co.uk" for "api.shop.example.co.uk". Numeric addresses belong to nobody else. */
 export function registrableDomain(hostname: string): string {
-  const h = hostname.toLowerCase().replace(/\.$/, '');
-  if (h.startsWith('[') || /^[\d.]+$/.test(h) || /\.amazonaws\.com$/.test(h)) return h;
+  const h = plainHost(hostname);
+  if (h.includes(':') || /^[\d.]+$/.test(h) || /\.amazonaws\.com$/.test(h)) return h;
   const labels = h.split('.'), ending = SHARED.find((x) => h.endsWith(`.${x}`));
   const own = ending ? ending.split('.').length + 1 : /\.(co|com|net|org|gov|edu|ac|or|ne|go|gob|nom|ltd|plc|me)\.[a-z]{2}$/.test(h) ? 3 : 2;
   return labels.slice(-own).join('.');
@@ -70,19 +66,29 @@ export function registrableDomain(hostname: string): string {
 
 /** Hosts one owner answers for: the same name on any port, names under one registered domain, and every name of this computer. */
 export function sameOwner(a: string, b: string): boolean {
-  return a.toLowerCase() === b.toLowerCase() || (isLoopback(a) && isLoopback(b)) || registrableDomain(a) === registrableDomain(b);
+  return (isThisComputer(a) && isThisComputer(b)) || registrableDomain(a) === registrableDomain(b);
 }
 
-/** What the user marked as demos CUT may change: a list of origins, or `true` for the site at hand. Only sites on this computer or the private network count. */
-export type MayChange = boolean | readonly string[];
+/**
+ * What the user marked as demos CUT may change: a list of origins, `true` for the site at hand, or a function that is asked about an origin
+ * before every request, so that permission taken back ends at once. Only sites on this computer or the private network count.
+ */
+export type MayChange = boolean | readonly string[] | ((origin: string) => boolean);
 export function isDemo(site: URL, marked: MayChange | undefined): boolean {
   if (!marked || !isLocalHost(site.hostname)) return false;
+  if (typeof marked === 'function') return marked(site.origin) === true;
   return marked === true || marked.some((m) => { try { return new URL(m).origin === site.origin; } catch { return false; } });
 }
 
 // ───────────────────────────── requests ─────────────────────────────
 
-export interface RequestInfo { url: string; method: string; resourceType: string; isMainNavigation: boolean; postData?: string | null }
+export interface RequestInfo {
+  url: string; method: string; resourceType: string; isMainNavigation: boolean; postData?: string | null;
+  /** Names in lower case. */
+  headers?: Record<string, string>;
+  /** CUT has pressed or typed something on this page since it was opened, so the request may be the answer to that. */
+  afterPress?: boolean;
+}
 /**
  * write: could change something. leaves: opens another site. action: an address that does something when it is opened.
  * tracker: reports on visitors. elsewhere: data from another host. inside: a public page reaching into this computer or its network.
@@ -91,19 +97,17 @@ export type BlockKind = 'write' | 'leaves' | 'action' | 'tracker' | 'elsewhere' 
 export interface Refusal { allow: false; kind: BlockKind; reason: string }
 export type RequestDecision = { allow: true; /** Goes to another host, which is not told where the visitor is. */ hideReferrer?: true } | Refusal;
 
-/** A GraphQL read is a POST that cannot change anything; sites that load their content this way would otherwise stay blank. */
-export function isGraphQlRead(postData: string | null | undefined): boolean {
-  if (!postData) return false;
-  let body: unknown;
-  try { body = JSON.parse(postData); } catch { return false; }
-  const ops = Array.isArray(body) ? body : [body];
-  return ops.length > 0 && ops.every((o) => {
-    const q = (o as { query?: unknown } | null)?.query;
-    if (typeof q !== 'string') return false;
-    // Texts first: a "#" inside one does not start a comment, and must not hide what follows it.
-    const text = q.replace(/"""[\s\S]*?"""|"(?:\\.|[^"\\\n])*"/g, '""').replace(/#[^\n]*/g, ' ');
-    return /^\s*(query\b|\{|fragment\b)/.test(text) && !/\b(mutation|subscription)\b/.test(text);
-  });
+const READS = /^(GET|HEAD|OPTIONS)$/;
+/**
+ * The method a server will act on. Many read another one than the browser used, from a header, from "?_method=DELETE" or from a field of
+ * the form. Whatever would change more counts.
+ */
+export function realMethod(r: Pick<RequestInfo, 'url' | 'method' | 'postData' | 'headers'>): string {
+  const said: (string | null | undefined)[] = ['x-http-method-override', 'x-http-method', 'x-method-override'].map((h) => r.headers?.[h]);
+  try { for (const [k, v] of new URL(r.url).searchParams) if (/^(_method|_?http_?method|x-http-method(-override)?)$/i.test(k)) said.push(v); } catch { /* judged by the rest */ }
+  for (const re of [/(?:^|&)_method=(\w+)/i, /"_method"\s*:\s*"(\w+)"/i, /name="_method"\r?\n\r?\n(\w+)/i]) said.push(re.exec(r.postData ?? '')?.[1]);
+  const all = [r.method, ...said.filter((x): x is string => Boolean(x?.trim()))].map((m) => m.trim().toUpperCase());
+  return all.find((m) => m === 'DELETE') ?? all.find((m) => !READS.test(m)) ?? all[0];
 }
 
 /** Services whose business is to report on visitors, and what they answer to on hosts that also do other things. */
@@ -111,6 +115,8 @@ const TRACKERS = new Set(`google-analytics.com googletagmanager.com doubleclick.
 amplitude.com heap.io heapanalytics.com fullstory.com clarity.ms plausible.io posthog.com matomo.cloud nr-data.net newrelic.com sentry.io sentry-cdn.com bugsnag.com datadoghq.com datadoghq-browser-agent.com logrocket.com logrocket.io lr-ingest.io mouseflow.com
 crazyegg.com luckyorange.com inspectlet.com smartlook.com quantserve.com quantcount.com scorecardresearch.com chartbeat.com chartbeat.net parsely.com statcounter.com cloudflareinsights.com vercel-insights.com va.vercel-scripts.com usefathom.com simpleanalytics.com
 simpleanalyticscdn.com umami.is goatcounter.com pirsch.io mc.yandex.ru kissmetrics.com rudderstack.com snowplowanalytics.com pendo.io branch.io appsflyer.com adjust.com criteo.com criteo.net taboola.com outbrain.com adroll.com adsrvr.org adnxs.com
+optimizely.com contentsquare.net rollbar.com raygun.io trackjs.com zoominfo.com zi-scripts.com 6sc.co clearbit.com bizible.com piwik.pro etracker.com etracker.de xiti.com at-o.net cxense.com permutive.com rlcdn.com casalemedia.com
+rubiconproject.com pubmatic.com openx.net amazon-adsystem.com adform.net teads.tv smartadserver.com hm.baidu.com cnzz.com umeng.com statsig.com statsigapi.net featureassets.org
 bat.bing.com px.ads.linkedin.com snap.licdn.com ads-twitter.com analytics.twitter.com ads.twitter.com analytics.tiktok.com sc-static.net tr.snapchat.com ct.pinterest.com alb.reddit.com hs-analytics.net hs-scripts.com track.hubspot.com munchkin.marketo.net
 pardot.com omtrdc.net demdex.net 2o7.net everesttech.net bluekai.com krxd.net moatads.com klaviyo.com customer.io braze.com iterable.com onesignal.com`.split(/\s+/));
 const TRACKING_PATHS: [host: RegExp, path: RegExp][] = [[/(^|\.)facebook\.com$/, /^\/tr\b/], [/(^|\.)google\.[a-z.]+$/, /^\/(ads|pagead|ccm|g\/collect|gtag|measurement)\b/], [/(^|\.)linkedin\.com$/, /^\/(px|li\/track)\b/], [/^t\.co$/, /^\/i\/adsct/], [/(^|\.)redditstatic\.com$/, /^\/ads\b/], [/(^|\.)reddit\.com$/, /^\/rp\.gif/]];
@@ -123,44 +129,23 @@ export function isTracker(url: URL): boolean {
   return /(^|[.-])(analytics|telemetry|tracking|trackers?|clickstream)([.-]|$)|^(metrics|stats|pixel|px|beacons?)\./.test(h);
 }
 
-/** Verbs that do something as soon as an address with them is opened. The first list is enough at the start of a part of the path, the second needs the part to itself: "/run" is an action, "/run-club" is a page. */
-const DOES = new Set('delete remove destroy erase purge wipe truncate logout logoff signout signoff unsubscribe optout deactivate disable suspend terminate revoke restart reboot shutdown reset approve reject refund ban kill uninstall unlink rollback impersonate'.split(' '));
-const MAY_DO = new Set('run sync export import archive unarchive cancel confirm publish unpublish send stop execute trigger enable flush deny decline accept subscribe duplicate vote upvote downvote follow unfollow like block unblock deploy redeploy migrate retry resend restore rebuild merge pay checkout'.split(' '));
-const partsOf = (s: string): string[] => s.replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase().split(/[^a-z]+/).filter(Boolean);
-/** "log-out" and "shut_down" are written in two words as often as in one. */
-const verbIn = (part: string, alone: boolean): string | null => {
-  const w = partsOf(part);
-  for (const v of [w[0], w.slice(0, 2).join('')]) if (v && DOES.has(v) && (!alone || w.join('') === v)) return v;
-  return w.length === 1 && !alone && MAY_DO.has(w[0]) ? w[0] : null;
-};
-
-function verbsOf(url: URL, sure: boolean): string[] {
-  const out: (string | null)[] = [];
-  for (const raw of url.pathname.split('/')) {
-    let part = raw; try { part = decodeURIComponent(raw); } catch { /* not encoded properly; read as it is */ }
-    part = part.replace(/\.(php\d?|aspx?|jsp|do|action|cgi|pl|html?)$/i, '');
-    // With any other ending it is a file: "delete.svg" is an icon.
-    out.push(verbIn(part, sure || /\.\w+$/.test(part)));
-  }
-  for (const [k, v] of url.searchParams) {
-    if (/^(_?method|action|do|cmd|command|op|operation|task|act|event)$/i.test(k)) out.push(verbIn(v, sure));
-    // "?delete=3" acts, "?reset=1" acts, "?q=delete" is a search.
-    if (v !== '') out.push(verbIn(k, sure));
-  }
-  return out.filter((v): v is string => v !== null);
-}
 /**
  * The action an address performs when it is merely opened, such as "delete" for /users/3/delete, or null. What the user's own address
- * already says is not held against the pages below it. `sure` keeps to verbs that never name a collection, for data a page loads by itself.
+ * already says is not held against the pages below it. See acts.ts for how far each reach goes.
  */
-export function actionInAddress(url: URL, supplied: URL, sure = false): string | null {
-  const given = new Set(verbsOf(supplied, false));
-  return verbsOf(url, sure).find((v) => !given.has(v)) ?? null;
+export function actionInAddress(url: URL, supplied: URL, reach: Reach = 'wide'): string | null {
+  const said = actsOf(url, reach);
+  if (!said.length) return null;
+  const given = new Set(actsOf(supplied, 'wide'));
+  return said.find((w) => !given.has(w)) ?? null;
 }
 
 export const LEAVES_SITE = 'it leaves the site you gave CUT';
 /** What a page needs from other hosts to look the way it does. Data is not among it. */
 const LOOKS = new Set(['stylesheet', 'font', 'image', 'media', 'texttrack', 'script', 'manifest', 'document']);
+
+/** A GraphQL server also takes its document in the address, and some act on a mutation there. */
+const asksToChange = (url: URL): boolean => [...url.searchParams].some(([k, v]) => /\b(mutation|subscription)\b/i.test(v) && (k.toLowerCase() === 'query' && isGraphQlPath(url.pathname) ? operationsOf(v)?.every((o) => o.kind === 'query') !== true : operationsOf(v)?.some((o) => o.kind !== 'query') === true));
 
 /** Decides about one request of a page. `demo` is true for a site the user marked as one CUT may change. */
 export function decideRequest(r: RequestInfo, supplied: URL, demo = false): RequestDecision {
@@ -178,17 +163,30 @@ export function decideRequest(r: RequestInfo, supplied: URL, demo = false): Requ
   if (!local && isLocalHost(url.hostname)) return no('inside', 'a public page may not reach into this computer or its network');
   if (!near && isTracker(url)) return no('tracker', 'it reports on visitors');
 
-  const method = r.method.toUpperCase();
-  if (method !== 'GET' && method !== 'HEAD' && method !== 'OPTIONS') {
-    if (demo && local && url.origin === supplied.origin) return { allow: true };
+  const method = realMethod(r), own = demo && local && url.origin === supplied.origin;
+  if (!READS.test(method)) {
+    const asks = method === 'POST' && isGraphQlPath(url.pathname) ? graphQlBody(r.postData) : null, reads = asks !== null && asks.every((o) => o.kind === 'query');
+    if (own && !reads) {
+      // A deletion never has to be recognised by its name when it says so itself.
+      if (!/^(POST|PUT|PATCH)$/.test(method)) return no('write', `${method} requests are refused on a demo too`);
+      const act = actionInAddress(url, supplied, 'never') ?? asks?.flatMap((o) => o.fields).flatMap((f) => actsIn(f, 'never'))[0];
+      return act ? no('action', `it says what CUT leaves alone on a demo too ("${act}")`) : { allow: true };
+    }
     if (r.resourceType === 'ping') return no('write', 'tracking pings are not sent');
-    if (method !== 'POST' || !isGraphQlRead(r.postData)) return no('write', demo ? `${method} requests may go only to the demo you marked` : `${method} requests could change something`);
+    // The same site, under any of its names. Another program on this computer is not it, unless it goes by the same name.
+    if (!reads || registrableDomain(url.hostname) !== registrableDomain(supplied.hostname)) return no('write', demo ? `${method} requests may go only to the demo you marked` : `${method} requests could change something`);
+  } else if (asksToChange(url)) return no('write', 'the address asks a GraphQL server to change something');
+
+  const first = r.resourceType === 'document' ? 'early' as const : 'sure' as const, act = actionInAddress(url, supplied, own ? 'never' : first);
+  if (act) return no('action', `the address does something when it is opened ("${act}")`);
+  const wide = r.afterPress && !own && near ? actionInAddress(url, supplied, 'wide') : null;
+  if (wide) return no('write', `its address says that it changes something ("${wide}")`);
+  if (near) return { allow: true };
+
+  if (!LOOKS.has(r.resourceType)) {
+    // Many public sites keep their texts in a content service under another name. What only reads may be read there.
+    return !local && r.resourceType !== 'websocket' && method !== 'OPTIONS' ? { allow: true } : no('elsewhere', 'it is data from another host');
   }
-  if (near) {
-    const act = r.resourceType === 'document' ? actionInAddress(url, supplied) : demo || /^(stylesheet|script|font)$/.test(r.resourceType) ? null : actionInAddress(url, supplied, true);
-    return act ? no('action', `the address does something when it is opened ("${act}")`) : { allow: true };
-  }
-  if (!LOOKS.has(r.resourceType)) return no('elsewhere', 'it is data from another host');
   if (!local) return { allow: true };
   // A picture or script whose address names the local page tells a stranger what is being built here.
   let said = url.search + url.pathname; try { said = decodeURIComponent(said); } catch { /* compared as it is */ }

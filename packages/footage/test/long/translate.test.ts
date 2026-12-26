@@ -1,4 +1,4 @@
-import { createProject, type CaptionClip, toSRT, sequenceCues, type Writer } from '@cut/core';
+import { createProject, edit, type CaptionClip, toSRT, sequenceCues, type Writer } from '@cut/core';
 import { expect, test } from 'vitest';
 import { insertMaster, planMaster } from '../../src/long/master.ts';
 import { longform } from '../../src/long/model.ts';
@@ -37,4 +37,16 @@ test('a translated SRT comes back onto the same cues, even with lines merged', (
   const same = importTranslation(p, id, 'de', toSRT(cues.map((c) => ({ ...c, text: `DE ${c.text}` })))); expect(same.lines.size).toBe(clips.length); expect(same.notes).toEqual([]); expect(same.lines.get(clips[0].id)).toBe(`DE ${clips[0].text}`);
   const fewer = importTranslation(p, id, 'de', toSRT(cues.slice(0, -1).map((c) => ({ ...c, text: `DE ${c.text}` })))); expect(fewer.lines.size).toBe(clips.length - 1); expect(fewer.notes.join(' ')).toMatch(/matched by time/); expect(fewer.check[clips.at(-1)!.id][0]).toMatch(/no line/);
   expect(() => importTranslation(p, id, 'de', 'hello')).toThrow(/No subtitles were found/);
+});
+test('a translation can be added through the store’s own edit, on subtitles that carry a style', async () => {
+  const { p, id } = project(), track = p.sequences[id].tracks.find((x) => x.kind === 'caption')!;
+  for (const c of track.clips as CaptionClip[]) c.style = { size: 40 };
+  const lines = new Map(track.clips.map((c) => [c.id, 'Hola.'])), { project: next } = edit(p, 'Translate', (d) => { addTranslation(d, id, 'es', lines, { from: 'en', engine: 'test', machine: true, at: '', check: {}, reviewed: false }); });
+  const made = next.sequences[id].tracks.find((x) => x.lang === 'es')!; expect(made.clips).toHaveLength(track.clips.length); expect((made.clips[0] as CaptionClip).style).toEqual({ size: 40 });
+  expect(() => edit(next, 'Import', (d) => { importTranslation(d, id, 'de', '1\n00:00:00,000 --> 00:00:02,000\nHallo.\n'); })).not.toThrow();
+});
+test('a name that opens a sentence is checked too, and stray commas are cleaned away', async () => {
+  expect([...namesIn(['Anise, thank you.', 'Honestly, no.', 'Well, then we left.', 'Tomas, you repair clocks.'])]).toEqual(['Anise', 'Tomas']);
+  expect(say('Anise, thank you.', 'Anis, gracias.')).toEqual(['The name “Anise” is missing.']);
+  const r = await translateCues(writer(() => '¿Algo estaba listo?,'), [{ id: 'a', text: 'Was anything ready at all in there?', seconds: 3 }], { from: 'en', to: 'es' }); expect(r.lines.get('a')).toBe('¿Algo estaba listo?');
 });

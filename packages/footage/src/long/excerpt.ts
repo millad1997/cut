@@ -108,7 +108,9 @@ export async function regenerate(ctx: StudioContext, cutId: string, s: Select, o
   /** What is really different, read from the two timelines and not from the plan. */
   const differs = (now: Sequence[]): string[] => {
     const q: Project = { ...p, sequences: { ...p.sequences, ...Object.fromEntries(now.map((x) => [x.id, x])) } }, c = compareExcerpt(p, q, old.id), words = (y: Project) => JSON.stringify([y.sequences[old.id], ...(y.sequences[old.id].openings?.variants ?? []).map((v) => y.sequences[v.sequenceId])].flatMap((x) => x?.tracks.flatMap((t) => t.clips.flatMap((k) => (k.kind === 'text' ? [[k.text, k.style, k.start, k.duration]] : []))) ?? []));
-    return [...EXCERPT_PARTS.filter((k) => c[k] === 'changed' && !(k === 'music' && kept.includes('music') && sameMusic(old, q.sequences[old.id]))).map((k) => PART_NAME[k].toLowerCase()), ...(words(p) !== words(q) ? ['words on screen'] : []), ...(fresh.cut.look !== cut.look ? ['look'] : [])];
+    const real = [...EXCERPT_PARTS.filter((k) => c[k] === 'changed' && !(k === 'music' && kept.includes('music') && sameMusic(old, q.sequences[old.id]))).map((k) => PART_NAME[k].toLowerCase()), ...(words(p) !== words(q) ? ['words on screen'] : [])];
+    // Another look is only a difference when something can be seen of it.
+    return real.length && fresh.cut.look !== cut.look ? [...real, 'look'] : real;
   };
   if (!kept.includes('trims')) {
     const main: Sequence = { ...next, id: old.id, name: old.name, locks: [] };
@@ -132,7 +134,8 @@ export async function regenerate(ctx: StudioContext, cutId: string, s: Select, o
     return seq;
   });
   linkToSource(p, sequences[0], s);
-  return { sequences, gone: [], cut: { ...cut, look: fresh.cut.look, approved: false }, evidence: fresh.evidence ?? [], idea: fresh.idea, kept, changed: differs(sequences) };
+  const changed = differs(sequences);
+  return { sequences, gone: [], cut: { ...cut, ...(changed.length && { look: fresh.cut.look, approved: false }) }, evidence: fresh.evidence ?? [], idea: fresh.idea, kept, changed };
 }
 
 const beds = (s: Sequence) => s.tracks.flatMap((t) => t.clips.filter((c) => (c.kind === 'synth' || c.kind === 'audio') && c.bus === 'music'));

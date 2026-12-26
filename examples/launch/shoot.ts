@@ -16,6 +16,8 @@ export const RUSHES = join(WORK, 'rushes');
 const DESK: View = { width: 1280, height: 720, dpr: 2, mobile: false };
 /** Room for a whole timeline, in the shape of the film, so that the editor can fill the picture exactly. */
 const EDIT: View = { width: 1440, height: 810, dpr: 2, mobile: false };
+/** Tall enough for a dialog with three phones and their buttons. */
+const ROOMY: View = { width: 1440, height: 960, dpr: 2, mobile: false };
 const TALL: View = { width: 620, height: 1102, dpr: 2, mobile: false };
 
 export interface Made { cut: CutRecord; file: ExportRecord; openings: ExportRecord[] }
@@ -170,44 +172,24 @@ function choose(ideas: StoryIdea[]): Wanted[] {
   const good = ideas.filter((i) => i.status !== 'rejected').sort((a, b) => b.score.total - a.score.total), of = (studio: StoryIdea['studio'], kind: StoryIdea['archetype']) => good.find((i) => i.studio === studio && i.archetype === kind) ?? good.find((i) => i.studio === studio);
   const web = of('website', 'recognition'), film = of('footage', 'comparison'), third = of('footage', 'attempt-outcome');
   if (!web || !film || !third) throw new Error(`CUT did not find a story in both inputs: ${good.map((i) => `${i.studio} ${i.title}`).join(', ')}.`);
-  return [{ idea: web, to: 'tiktok' }, { idea: film, to: 'reels' }, { idea: third, to: 'shorts' }];
+  return [{ idea: web, to: 'tiktok' }, { idea: film, to: 'reels' }, { idea: third, to: 'tiktok' }];
 }
 
 /** The second unit: openings side by side, phones playing, the editor, and the same results in a tall window. */
-async function detailTakes(cut: Cut, r: Rushes): Promise<void> {
+export async function detailTakes(cut: Cut, r: Rushes, only?: 'editor'): Promise<void> {
   const p = r.projectId, { web, film } = r;
   say('Rendering every opening of the cuts');
-  for (const m of [web, film, r.third]) await cut.done(p, (await cut.call<{ id: string }>('POST', `/api/projects/${p}/cuts/${m.cut.id}/openings/render`, { quality: 'standard' })).id, 45);
+  const done = await cut.exports(p);
+  for (const m of [web, film, r.third]) if (new Set(done.filter((f) => f.cutId === m.cut.id && f.id !== m.file.id).map((f) => f.file)).size < 2) await cut.done(p, (await cut.call<{ id: string }>('POST', `/api/projects/${p}/cuts/${m.cut.id}/openings/render`, { quality: 'standard' })).id, 45);
   const project = (await cut.project(p)).project, files = await cut.exports(p);
   for (const m of [web, film, r.third]) m.openings = files.filter((f) => f.cutId === m.cut.id && f.id !== m.file.id);
   const session = await openStudio(cut.url);
   const loaded = (t: Take) => t.until('the videos', () => t.sp.page.evaluate(() => { const v = [...document.querySelectorAll('video')]; return v.length > 0 && v.every((x) => x.readyState >= 1); }), 3);
 
-  say('Filming: three finished videos on phones');
-  let t = await Take.open(session, { id: 'phones', name: 'Finished cuts playing in CUT', at: `#/p/${p}`, view: DESK, dir: RUSHES });
-  await t.until('the cuts', () => t.has('.cut video'), 3); await loaded(t);
-  await scrollTo(t, await top(t, '.cuts', 56), 0);
-  await t.roll(0.3);
-  await t.sp.page.evaluate(() => [...document.querySelectorAll('button')].find((b) => /Play all/.test(b.textContent ?? ''))!.click());
-  r.times.phones = t.t;
-  await t.roll(5);
-  for (const [i, b] of (await t.sp.page.evaluate(() => [...document.querySelectorAll('.cut .phone-screen')].map((e) => { const q = e.getBoundingClientRect(); return [q.x, q.y, q.width, q.height] as [number, number, number, number]; }))).entries()) r.spots[`phone${i}`] = b;
-  r.takes.phones = await t.finish();
-
-  say('Filming: the same in a tall window');
-  t = await Take.open(session, { id: 'tall', name: 'Finished cuts in a tall window', at: `#/p/${p}`, view: TALL, dir: RUSHES });
-  await t.until('the cuts', () => t.has('.cut video'), 3); await loaded(t);
-  await scrollTo(t, await top(t, '.results', 70), 0);
-  await t.roll(0.3);
-  await t.sp.page.evaluate(() => [...document.querySelectorAll('button')].find((b) => /Play all/.test(b.textContent ?? ''))!.click());
-  r.times.tall = t.t;
-  await t.roll(4);
-  for (const [i, b] of (await t.sp.page.evaluate(() => [...document.querySelectorAll('.cut .phone-screen')].map((e) => { const q = e.getBoundingClientRect(); return [q.x, q.y, q.width, q.height] as [number, number, number, number]; }))).entries()) r.spots[`tall${i}`] = b;
-  r.takes.tall = await t.finish();
-
-  for (const [id, m] of [['openings', web], ['openings-film', film]] as const) {
-    say(`Filming: the openings of ${m.cut.name}`);
-    t = await Take.open(session, { id, name: `Openings of ${m.cut.name}, side by side`, at: `#/p/${p}`, view: DESK, dir: RUSHES });
+  // Three finished files of one cut on phones next to each other, played from one clock, and then another one is chosen.
+  if (!only) for (const [id, m, view] of [['openings', web, ROOMY]] as const) {
+    say(`Filming: the openings of ${m.cut.name}, ${view.width} px wide`);
+    const t = await Take.open(session, { id, name: `Openings of ${m.cut.name}, side by side`, at: `#/p/${p}`, view, dir: RUSHES });
     await t.until('the cuts', () => t.has('.cut video'), 3);
     await t.sp.page.evaluate((c) => (document.querySelector(`#cut-${c} .openings > .btn`) as HTMLElement).click(), m.cut.id);
     await t.until('the dialog', () => t.has('.compare video'), 2); await loaded(t); await t.skip(0.5);
@@ -227,15 +209,26 @@ async function detailTakes(cut: Cut, r: Rushes): Promise<void> {
   }
 
   say('Filming: the editor');
-  t = await Take.open(session, { id: 'editor', name: `${film.cut.name} in the editor`, at: `#/p/${p}/edit/${film.cut.sequenceId}`, view: EDIT, dir: RUSHES });
+  const t = await Take.open(session, { id: 'editor', name: `${film.cut.name} in the editor`, at: `#/p/${p}/edit/${film.cut.sequenceId}`, view: EDIT, dir: RUSHES });
   await t.until('the timeline', () => t.has('.tl-canvas canvas'), 3);
   const ready = async () => !(await t.has('.stage-wait')) && !(await t.has('.ed-chip'));
-  await t.skip(1); await new Promise((ok) => setTimeout(ok, 4000)); await t.until('the exact frame', ready, 3); await t.skip(0.5);
+  await t.skip(1); await new Promise((ok) => setTimeout(ok, 4000)); await t.until('the exact frame', ready, 3, 16); await t.skip(0.5);
+  // A little more room for the tracks, so that the sound is in the picture too.
+  { const e = await t.need('.ed-split'), x = e[0] + e[2] * 0.7, y = e[1] + e[3] / 2; await t.sp.mouse.move(x, y); await t.sp.mouse.down(); await t.sp.mouse.move(x, y - 84, { steps: 4 }); await t.sp.mouse.up(); await t.sp.mouse.move(700, 300); await t.skip(0.5); await t.until('the exact frame', ready, 3, 16); await t.skip(0.3); }
   await t.roll(0.3);
-  const lane = await t.need('.tl-canvas'), seq = project.sequences[film.cut.sequenceId], px = (f: number) => lane[0] + 8 + (f / seq.duration) * (lane[2] - 40), paid = film.cut.promise?.paidAtFrame ?? Math.round(seq.duration * 0.6);
-  r.spots.lanes = lane; r.spots.stage = await t.need('.ed-stage, [data-testid=preview]'); r.spots.timeline = await t.need('.tl');
+  const heads = await t.sp.page.evaluate(() => { const c = document.querySelector('.tl-heads-clip')!.getBoundingClientRect(); return [...document.querySelectorAll('.tl-head')].map((e) => { const q = e.getBoundingClientRect(); return [q.top, Math.min(q.bottom, c.bottom)]; }).filter(([a, b]) => b - a > 14); });
+  heads.forEach(([a, b], i) => { r.spots[`row${String(i).padStart(2, '0')}`] = [0, a, EDIT.width, b - a]; });
+  const lane = await t.need('.tl-canvas'), paid = film.cut.promise?.paidAtFrame ?? 300;
+  r.spots.lanes = lane; r.spots.stage = await t.need('[data-testid=preview]'); r.spots.timeline = await t.need('.tl');
+  // The playhead runs through the cut on the arrow keys, four frames to a picture, and every picture waits for the exact frame.
+  await t.sp.page.focus('.tl-canvas');
   r.times.scrub = t.t;
-  await t.drag([px(4), lane[1] + 12], [px(paid + 50), lane[1] + 12], 3.4, (u) => u * u * (3 - 2 * u), ready);
+  for (let at = 0; at < paid + 60; at += 4) {
+    for (let k = 0; k < 4; k++) await t.sp.keyboard.press('ArrowRight');
+    await t.sp.advance(17);
+    await t.until('the exact frame', async () => !(await t.has('.stage-wait')), 1, 17);
+    await t.roll(1 / 30);
+  }
   r.times.scrubbed = t.t;
   await t.roll(0.8);
   r.takes.editor = await t.finish();

@@ -23,6 +23,9 @@ export function digitsIn(s: string): string[] {
 /** Capitalised words inside a sentence, and any that start sentences but are names elsewhere. Months and days change with the language and are left out. */
 export function namesIn(lines: string[]): Set<string> {
   const COMMON = /^(?:I|I'm|I'll|I've|I'd|Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday|January|February|March|April|May|June|July|August|September|October|November|December|Mr|Mrs|Ms|Dr|God|English|French|German|Spanish|Italian|Dutch|Christmas|Easter|Okay|OK|Yes|No)$/, out = new Set<string>();
+  // "Anise, thank you." opens with a name; "Honestly, no." and "Well, then." do not.
+  const OPENS = /^(?:Well|And|But|So|Then|Now|Right|Really|Sorry|Oh|Ah|Hey|Hello|Hi|Look|Listen|See|Wait|Please|Thanks|Exactly|True|Sure|Fine|Good|Great|Nice|Wow|Yeah|Yep|Nope|Maybe|Perhaps|Still|Again|Today|Tomorrow|Yesterday|Tonight|Here|There|First|Second|Third|Finally|Instead|However|Also|Anyway|Because|One|Two|Three|Four|Five|Once|Later|Sometimes|Always|Never|Nothing|Everything|Everybody|Everyone|Nobody|People)$|ly$/;
+  for (const s of lines) for (const x of s.matchAll(/(?:^|[.!?…]["”’)]*\s+)["“'(]*(\p{Lu}\p{Ll}{2,}), (?=\p{Ll}|I\b|I')/gu)) if (!COMMON.test(x[1]) && !OPENS.test(x[1])) out.add(x[1]);
   for (const s of lines) { const w = s.split(/\s+/); w.forEach((x, i) => { const t = x.replace(/^[“"'(]+|[”"'),.!?:;…]+$|['’]s$/g, ''); if (i && !/[.!?…:]["”’)]*$/.test(w[i - 1]) && /^\p{Lu}\p{Ll}{2,}/u.test(t) && !COMMON.test(t)) out.add(t); }); }
   return out;
 }
@@ -35,7 +38,7 @@ export function checkLine(o: { from: string; to: string; seconds: number; lang: 
   if (missing.length) out.push(`The number ${missing.join(' and ')} is missing.`);
   if (extra.length) out.push(`The number ${extra.join(' and ')} is not in the original.`);
   // Names can be written in another script; there only the count of lines can be checked, not the name.
-  if (/^(?:es|de|fr|it|pt|nl|pl|sv|da|nb|fi|cs|tr|id|en)/.test(lang)) { const lost = [...names].filter((n) => new RegExp(`(?:^|[^\\p{L}])${n}(?![\\p{L}])`, 'u').test(from) && !bare(to).includes(bare(n).slice(0, Math.max(3, n.length - 1)))); if (lost.length) out.push(`The name ${lost.map((n) => `“${n}”`).join(' and ')} is missing.`); }
+  if (/^(?:es|de|fr|it|pt|nl|pl|sv|da|nb|fi|cs|tr|id|en)/.test(lang)) { const lost = [...names].filter((n) => new RegExp(`(?:^|[^\\p{L}])${n}(?![\\p{L}])`, 'u').test(from) && !bare(to).includes(/^(?:pl|cs|fi|tr)/.test(lang) ? /* these change the end of a name */ bare(n).slice(0, Math.max(3, n.length - 1)) : bare(n))); if (lost.length) out.push(`The name ${lost.map((n) => `“${n}”`).join(' and ')} is missing.`); }
   const cps = to.length / Math.max(0.2, seconds), was = from.length / Math.max(0.2, seconds);
   if (cps > Math.max(FASTEST(lang), was * 1.12)) out.push(`It asks for ${Math.round(cps)} characters a second, which is hard to read in ${seconds.toFixed(1)} seconds.`);
   if (from.split(/\s+/).length >= 5 && bare(from) === bare(to)) out.push('It was not translated.');
@@ -73,7 +76,8 @@ export async function translateCues(writer: Writer, cues: TranslateCue[], o: { f
   }
   return { lines, check, engine: writer.label, kept };
 }
-const tidy = (s: string) => s.replace(/\s+/g, ' ').replace(/^["“](.*)["”]$/, '$1').trim();
+/** Models sometimes put a comma after a question mark, or quotation marks around the whole line. */
+const tidy = (s: string) => s.replace(/\s+/g, ' ').replace(/^["“](.*)["”]$/, '$1').replace(/([.!?…])\s*[,;:]+(?=\s|$)/g, '$1').trim();
 
 // ───────────────────────────── the extra track ─────────────────────────────
 
@@ -88,7 +92,7 @@ export function addTranslation(d: Project, seqId: string, lang: string, lines: M
   const l = editLongform(d), made: string[] = [];
   for (const { seqId: id, track } of cuesOf(d, seqId)) {
     const seq = d.sequences[id], old = seq.tracks.findIndex((t) => t.kind === 'caption' && t.lang === lang && t.id !== track.id), ids = new Map<string, string>();
-    const clips = track.clips.flatMap((c): CaptionClip[] => { if (c.kind !== 'caption') return []; const text = lines.get(c.id); if (text === undefined) return []; const n = newId('cap'); ids.set(c.id, n); const { words: _w, text: _t, ...rest } = c; return [{ ...structuredClone(rest), id: n, text, words: [] }]; });
+    const clips = track.clips.flatMap((c): CaptionClip[] => { if (c.kind !== 'caption') return []; const text = lines.get(c.id); if (text === undefined) return []; const n = newId('cap'); ids.set(c.id, n); const { words: _w, text: _t, ...rest } = c; return [{ ...(JSON.parse(JSON.stringify(rest)) as typeof rest), id: n, text, words: [] }]; });
     const next: Track = { ...makeTrack('caption', `${languageLabel(lang)}, ${info.machine ? 'machine translation' : 'translation'}`, clips), lang, burnIn: false, captionStyle: track.captionStyle ?? subtitleStyle(seq.width, seq.height), captionY: track.captionY, captionMaxWidth: track.captionMaxWidth };
     if (old >= 0) { delete l.translations[seq.tracks[old].id]; seq.tracks[old] = next; } else seq.tracks.splice(seq.tracks.indexOf(track) + 1, 0, next);
     l.translations[next.id] = { lang, ...info, check: Object.fromEntries(Object.entries(info.check).flatMap(([k, v]) => (ids.has(k) ? [[ids.get(k)!, v]] : []))) };

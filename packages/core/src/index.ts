@@ -15,3 +15,4 @@ export * from './captions.ts';
 export * from './research.ts';
 export * from './services.ts';
 export * from './api.ts';
+export * from './address.ts';
