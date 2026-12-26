@@ -29,12 +29,15 @@ export type Trouble =
 export const ENOUGH = 0.55;
 const ACTS: Record<string, RegExp> = {
   tap: /^(?:tap|tapped|taps|tapping|click|clicks|clicked|press|pick|picks|choose|chooses|select|selects|selected|add|adds|added|adding|check|tick|toggle|hit|switch)$/,
-  type: /^(?:type|types|typed|typing|enter|enters|put|write|fill|give)$/, select: /^(?:choose|pick|select|set|switch|change|changed)$/, slide: /^(?:slide|drag|move|set|turn)$/, press: /^(?:press|hit|push)$/, hover: /^(?:point|hover)$/,
+  type: /^(?:type|types|typed|typing|enter|enters|put|write|fill|give|change|changed|set|make|raise|lower)$/, select: /^(?:choose|pick|select|set|switch|change|changed)$/, slide: /^(?:slide|drag|move|set|turn)$/, press: /^(?:press|hit|push)$/, hover: /^(?:point|hover)$/,
 };
 const DROPS = /^(?:drops?|dropped|disappears?|vanish(?:es)?|goes|falls?|gone|narrows?|shrinks?|fewer|out|away|crossed|removes?|rules|dims?|fades?)$/, DROP_VERB = /^(?:drops?|disappears?|vanish(?:es)?|falls?|gone|narrows?|shrinks?|removes?|dims?|fades?)$/;
 const STATE = /^(?:left|remain|remains|remaining|only|works?|working|survives?|available|matches|fits|none|nothing)$/;
 const RESULT = /^(?:answer|result|says?|shows?|gives?|tells?|turns|comes|equals?|costs?|works?|cheaper|better|same|difference)$/;
 
+const OPPOSITES: [RegExp, RegExp][] = [[/^(?:big|bigger|large|larger)$/, /^(?:small|smaller|little)$/], [/^more$/, /^(?:less|fewer)$/], [/^cheaper$/, /^(?:pricier|dearer|expensive)$/], [/^yes$/, /^no$/], [/^(?:faster|quicker)$/, /^slower$/], [/^higher$/, /^lower$/], [/^(?:open|on)$/, /^(?:closed|off)$/]];
+/** The words of an answer that carry it. */
+const contentOf = (t: string): string[] => [...new Set((t.toLowerCase().match(/[\p{L}]{3,}/gu) ?? []).filter((w) => !/^(?:the|and|for|with|that|this|are|was|you|your|all|its|has|have|but|not|one)$/.test(w)))];
 const has = (s: Speech, re: RegExp) => s.tokens.findIndex((w) => re.test(bare(w)));
 /** A control's name as it would be said: every word of it, in order. Short everyday words do not count as a name. */
 function nameAt(s: Speech, name: string): number {
@@ -110,9 +113,12 @@ export function compare(s: Speech, m: Moment, shown: Shown): { score: number; re
   } else {
     const nums = (m.said.match(/\d+(?:\.\d+)?/g) ?? []).map(Number), at = s.tokens.findIndex((w) => { const n = numberOf(w); return n !== null && n > 1 && nums.includes(n); });
     if (at >= 0) give(0.4, `says ${quote(at)}, which is on the page`, at);
-    const words = new Set((m.said.toLowerCase().match(/\p{L}{4,}/gu) ?? [])), same = s.tokens.findIndex((w) => words.has(bare(w)));
-    if (same >= 0) give(0.25, `says ${quote(same)}, as the page does`, same);
+    const head = contentOf(m.said), said = s.tokens.map(bare), same = said.findIndex((w) => head.includes(w)), share = head.length ? head.filter((w) => said.includes(w)).length / head.length : 0;
+    if (same >= 0) give(Math.round((0.12 + 0.4 * share) * 100) / 100, `says ${head.filter((w) => said.includes(w)).map((w) => `“${w}”`).join(' and ')}, as the page does`, same);
     if (score) { const r = has(s, RESULT); if (r >= 0) give(0.2, `says ${quote(r)}`); }
+    // The same words around the opposite one: "the small pack is cheaper" where the page says the big one is.
+    const turned = OPPOSITES.find(([a, b]) => [[a, b], [b, a]].some(([mine, theirs]) => said.some((w) => mine.test(w)) && head.some((w) => theirs.test(w)) && !head.some((w) => mine.test(w)) && !said.some((w) => theirs.test(w))));
+    if (score && turned) { give(0.15, 'says the opposite'); differs = { said: s.text.replace(/[.!?]+$/, ''), shown: `“${m.said.replace(/[.!?]+$/, '')}”` }; }
   }
   if (score && s.points && m.kind !== 'answer') give(0.15, 'points at the screen');
   // What happened to somebody last year is a story, not a description of the page.

@@ -131,8 +131,10 @@ export class Talk {
         const stop = b.frame(s.to), over = c.start + c.duration - stop;
         if (over > 0 && s !== shots[shots.length - 1] && c.duration - over >= 8) c.duration -= over;
         // Quick words come up a moment early, in the silence before them, so there is time to read them.
-        const last = out.at(-1), short = Math.ceil((c.text.length / 19.5) * 30) - c.duration, free = c.start - Math.max(b.frame(s.from), last ? last.start + last.duration : 0), early = Math.max(0, Math.min(short, free, 7));
-        if (early) { c.start -= early; c.duration += early; for (const w of c.words) { w.f0 += early; w.f1 += early; } }
+        const last = out.at(-1), short = Math.ceil((c.text.length / 19.5) * 30) - c.duration, done = last ? last.start + Math.max(1, ...last.words.map((w) => w.f1)) + 2 : 0, free = c.start - Math.max(b.frame(s.from), done), early = Math.max(0, Math.min(short, free, 7));
+        if (early) {
+          if (last && last.start + last.duration > c.start - early) last.duration = c.start - early - last.start;
+          c.start -= early; c.duration += early; for (const w of c.words) { w.f0 += early; w.f1 += early; } }
         // Set a little smaller before it takes a line more than there is room for.
         const style = { ...base, ...place.style }, across = (place.wrap ?? b.layout.caption.wrap) - 2 * (style.box?.padX ?? 0), plain = c.text.replace(/\s+/g, ' ');
         let size = style.size;

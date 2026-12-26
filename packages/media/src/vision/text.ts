@@ -17,7 +17,7 @@ export async function readText(file: string, times: number[], size: { width: num
     const langPath = join(dirname(createRequire(import.meta.url).resolve('@tesseract.js-data/eng/package.json')), '4.0.0_best_int');
     worker = await createWorker('eng', 1, { langPath, gzip: true, cacheMethod: 'none', errorHandler: () => undefined });
     signal?.addEventListener('abort', stop, { once: true });
-    await worker.setParameters({ tessedit_pageseg_mode: PSM.SPARSE_TEXT });
+    await worker.setParameters({ tessedit_pageseg_mode: PSM.SPARSE_TEXT, user_defined_dpi: '150' });
     const w = 1280 * Math.min(1, size.width / size.height);
     for (const [i, t] of times.entries()) {
       signal?.throwIfAborted();

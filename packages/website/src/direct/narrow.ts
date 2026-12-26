@@ -26,7 +26,7 @@ interface Scene extends Narrowing {
   board: Rect; stated: Rect | null; answer: Rect; answers: Rect[]; /** What the result area says a moment before the last choice. */ waiting: Rect | null;
   /** The page states the result and names what is left. Where it only counts, or answers in colour alone, our own type has to name it. */ tells: boolean;
   /** The answer with whole rows of the page above it. */ context: Rect;
-  /** A one-line result is small on its own: the option it talks about and the line together, when they fit one picture. */ pair: Rect | null;
+  /** A one-line result is small on its own: the line together with the option it talks about, or with the options that are gone, when they fit one picture. */ pair: Rect | null;
 }
 const plain = (t: string) => t.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
 
@@ -46,9 +46,11 @@ async function readScene(j: Job, cam: Cam, f: Framer): Promise<Scene> {
   const words = big && type && type[2] <= big[2] * 1.6 && type[3] <= big[3] * 4 ? type : big;
   // Where the page answers in colour alone, the surviving options are the answer.
   const says = plain(n.last.said), tells = !!stated && (!n.left || !!j.shown!.facts.outcome.names.length && j.shown!.facts.outcome.names.every((x) => says.includes(plain(x))));
-  const answer = words ?? (answers.length ? unionRect(answers) : stated ?? options ?? board), both = stated && answers.length ? unionRect([...answers, stated]) : null, room = both ? f.roomFor(board) : 0;
+  const answer = words ?? (answers.length ? unionRect(answers) : stated ?? options ?? board);
+  const room = f.roomFor(board), small = stated && answer[3] < room * 0.12, from = small && !answers.length ? await wholeRowAbove(j.ctx.projectDir, c, done, stated, 180) : 0;
+  const both: Rect | null = !small ? null : answers.length ? unionRect([...answers, stated]) : [stated[0], from, stated[2], stated[1] + stated[3] - from];
   const top = await wholeRowAbove(j.ctx.projectDir, c, done, answer, 90), context: Rect = [answer[0], top, answer[2], answer[1] + answer[3] - top];
-  return { ...n, cam, f, taps, tells, context, pair: both && answer[3] < room * 0.12 && both[3] + 10 < room ? both : null, start: Math.max(0, taps[0].t0 - 0.04), ready, done, off: again('-off'), on: again('-on'), board, stated, waiting, answers, answer };
+  return { ...n, cam, f, taps, tells, context, pair: both && both[3] + 10 < room ? both : null, start: Math.max(0, taps[0].t0 - 0.04), ready, done, off: again('-off'), on: again('-on'), board, stated, waiting, answers, answer };
 }
 /** The part of a wide row that names it, with the place the finger lands. */
 const named = (t: Tap): Rect => (t.rect[2] <= 230 ? t.rect : [t.rect[0], t.rect[1], Math.min(t.rect[2], Math.max(150, t.point[0] - t.rect[0] + 34)), t.rect[3]]);

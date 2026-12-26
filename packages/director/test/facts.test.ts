@@ -71,6 +71,15 @@ describe('guardLine with no result', () => {
   });
 });
 
+describe('guardLine with a result told in words', () => {
+  // No zero is written anywhere here, and the line still says exactly what was shown.
+  const WORDS = ['It shows five guests and seven dishes.', 'Result: Choosing all five guests leaves none of the seven dishes.', 'Said: “Nothing suits everyone”'];
+  it('accepts “not one” for “none of the seven”, and no other count', () => {
+    ok('Seven dishes. Not one works.', WORDS);
+    no('Zero guests.', WORDS, /guests/); no('One dish works.', WORDS, /./); no('Not one works.', ['It shows five guests and seven dishes.', 'Result: Choosing all five guests leaves one of the seven dishes: Ramen.'], /./);
+  });
+});
+
 describe('givesAway', () => {
   it('knows a spoiler from a question', () => {
     expect(givesAway('Noise starts loud. Not the battery. The cable.', HUM.slice(0, 3))).toBe(true); expect(givesAway('One weekend works for all six.', ONE)).toBe(true);

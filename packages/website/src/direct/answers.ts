@@ -201,7 +201,7 @@ function opening(j: Job, rounds: Round[], first: Framing, start: number, id: Ope
       else if (id === 'flip') {
         // Every answer in turn, on the beat: same place, same framing, different words.
         const target = answers(unionRect(rounds.map((r) => r.answer))), n = j.shape === 'outcome' ? rounds.length : Math.max(rounds.length, Math.floor(cut / 0.7)), at = (k: number) => (k * cut) / n;
-        for (let k = 0; k < n; k++) { b.captureClip(c.id, { ...off, at: at(k), spans: held(rounds[k % rounds.length].rest, at(k), at(k + 1)), box: target.box, view: target.view, pointer: { style: 'none' }, beat: 'One answer, then another' }); if (k) b.sfx('tick', { at: at(k), gain: 3 }); }
+        for (let k = 0; k < n; k++) { b.captureClip(c.id, { ...off, at: at(k), spans: held(rounds[k % rounds.length].rest, at(k), at(k + 1)), box: target.box, ...(k ? { view: target.view } : { viewKeys: f.arrive(target, at(1)) }), pointer: { style: 'none' }, beat: 'One answer, then another' }); if (k) b.sfx('tick', { at: at(k), gain: 3 }); }
         home();
       } else b.captureClip(c.id, { ...off, at: 0, spans: held(start, 0, sec), box: first.box, viewKeys: f.arrive(first, sec), beat: label });
       headline(j, b, j.voice.text(said), first, { at: 0, to: sec });

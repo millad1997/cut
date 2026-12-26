@@ -157,7 +157,7 @@ function pages(j: Job, b: CutBuilder, sw: Switch[], acts: Act[], from: number, u
     });
     out.push(clip);
     tapSounds(b, recipe, clip, film, taps);
-    if (taps.some((t) => t.tap === film.last && t.at >= at - 0.05 && t.at < end - 0.1)) { const t = taps.find((x) => x.tap === film.last)!.at + film.last.shown - film.last.t0, accent = outcomeOf(bond).none ? b.sfx('error', { at: t, gain: -8 }) : b.accent('reveal', t); if (accent && !outcomeOf(bond).none && typeof accent.gain === 'number') accent.gain -= 5; }
+    if (taps.some((t) => t.tap === film.last && t.at >= at - 0.05 && t.at < end - 0.1)) { const t = taps.find((x) => x.tap === film.last)!.at + film.last.shown - film.last.t0, accent = outcomeOf(bond).none ? b.sfx('error', { at: t, gain: -10 }) : b.accent('reveal', t); if (accent && !outcomeOf(bond).none && typeof accent.gain === 'number') accent.gain -= 8; }
     if (role === 'detail' && !pl.own === false && stage.tile && s.kind === 'both') mount(j, b, at, end);
     i += group.length;
   }

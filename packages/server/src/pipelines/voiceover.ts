@@ -157,8 +157,11 @@ export function placeVoice(d: Project, o: Placing): Placed {
   if (o.transcript) d.transcripts[o.transcript.id] = o.transcript;
   cut.direction.voice = 'voiceover';
   cut.direction.sound = ['Your own voice.', ...cut.direction.sound.split(/(?<=[.!?”])\s+/).filter((s) => !/narrat|spoken explanation|premise in the first second|your own voice|while the screen shows it/i.test(s))].join(' ');
+  // The narrator is gone from what is heard, and so is the reason to say that a computer spoke.
+  const label = /[^.]*\b(computer-generated voice|synthetic voice|AI voice)\b[^.]*\.\s*([^.]*\bAI label\b[^.]*\.)?\s*/i, disclosed = !!cut.post.disclosure && label.test(cut.post.disclosure);
+  if (removed && disclosed) cut.post.disclosure = cut.post.disclosure!.replace(label, '').trim() || undefined;
   if (translated) notes.push('Translated subtitles belonged to the narration, so they were taken out.');
-  if (open && open.variants.length > 1 && o.pieces.some((p) => p.at < handoff)) notes.push(`Your voice is in the opening that is switched on. ${open.variants.length === 2 ? 'The other opening still sounds' : `The other ${open.variants.length - 1} openings still sound`} as before.`);
+  if (open && open.variants.length > 1 && o.pieces.some((p) => p.at < handoff)) notes.push(`Your voice is in the opening that is switched on. ${open.variants.length === 2 ? 'The other opening still sounds' : `The other ${open.variants.length - 1} openings still sound`} as before.${removed && disclosed ? ' The note about a computer voice was taken out of the post text, so add it again if you switch.' : ''}`);
   return { spill, removed, notes };
 }
 

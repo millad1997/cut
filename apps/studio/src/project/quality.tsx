@@ -2,7 +2,7 @@ import type { Quality } from '@cut/core';
 import { Segmented } from '../ui/index.tsx';
 
 const QUALITY: { value: Quality; label: string; title: string }[] = [
-  { value: 'draft', label: 'Draft', title: 'Half size and quick to make. For choosing, not for posting.' },
+  { value: 'draft', label: 'Draft', title: 'Quickest to make. Full size, with stronger compression. For choosing, not for posting.' },
   { value: 'standard', label: 'Standard', title: 'Full size, ready to post.' },
   { value: 'high', label: 'High', title: 'Full size with less compression. Larger files.' },
   { value: 'max', label: 'Max', title: 'As little compression as possible. Slowest, largest.' },

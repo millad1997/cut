@@ -19,6 +19,7 @@ function narrated(): { p: Project; cut: Cut } {
   b.tracks.push(makeTrack('audio', 'Voice', [voice('vb', 0, 28, 'nar', 3)]));
   main.tracks.push(makeTrack('audio', 'Voice', [voice('v1', 36, 20, 'nar', 6), voice('v2', 80, 25, 'nar', 8)]), makeTrack('caption', 'Subtitle file only', [cap('c1', 36, 20, 'Two left.'), cap('c2', 80, 25, 'Then Sam taps in.')], { burnIn: false, lang: 'en' }));
   p.cuts.push(cut);
+  cut.post.disclosure = 'The narration is a computer-generated voice. Turn on the platform’s AI label if its rules ask for it. Gifted.';
   cut.direction.sound = 'The taps climb in pitch. Narration. Says the premise in the first second while the picture is already moving. Original music.';
   return { p, cut };
 }
@@ -77,6 +78,7 @@ test('the voice replaces the narration in one undoable change, crosses the hando
   expect(next.direction.voice).toBe('voiceover'); expect(next.direction.sound).toBe('Your own voice. The taps climb in pitch. Original music.');
   expect(other).toEqual(before.sequences[other.id]); // the opening that is switched off keeps its own line, and the user is told
   expect(notes.join(' ')).toMatch(/other opening still sounds as before/);
+  expect(next.post.disclosure).toBe('Gifted.');
   expect(applyChange(q, change.inverse)).toEqual(before);
 });
 test('recording again replaces the first take, and speech past the end is reported', () => {

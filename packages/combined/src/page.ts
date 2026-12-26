@@ -145,11 +145,11 @@ export function onWords(words: { t0: number; weight: number }[], n: number, leas
 export const evenly = (n: number, from: number, to: number): number[] => Array.from({ length: n }, (_, i) => from + (n > 1 ? (i * (to - from)) / (n - 1) : 0));
 
 /** Taps stay under the voice: they climb as the choices add up, and the deciding one is lower and a little louder. */
-export function tapSounds(b: CutBuilder, recipe: Recipe, clip: CaptureClip, film: Film, taps: { tap: Tap; at: number }[], quiet = 5): void {
+export function tapSounds(b: CutBuilder, recipe: Recipe, clip: CaptureClip, film: Film, taps: { tap: Tap; at: number }[], quiet = 7): void {
   const h = recipe.look.sound.tap, scale = [0, 2, 4, 7, 9, 12, 14, 16, 19, 21], from = b.sec(clip.start), to = b.sec(clip.start + clip.duration);
   for (const { tap, at } of taps) {
     if (at < from - 0.01 || at > to - 0.02) continue;
     const i = film.taps.indexOf(tap), last = tap === film.last;
-    b.sfx(h.gen, { at, gain: h.gain - quiet + (last ? 3 : 0), params: { ...h.params, pitch: Number(h.params?.pitch ?? 0) + (last ? -5 : scale[Math.min(i, scale.length - 1)]) }, pan: Math.round((tap.point[0] / film.c.viewport.width - 0.5) * 40) / 100, name: `${h.gen}: ${tap.name}` });
+    b.sfx(h.gen, { at, gain: h.gain - quiet + (last ? 2 : 0), params: { ...h.params, pitch: Number(h.params?.pitch ?? 0) + (last ? -5 : scale[Math.min(i, scale.length - 1)]) }, pan: Math.round((tap.point[0] / film.c.viewport.width - 0.5) * 40) / 100, name: `${h.gen}: ${tap.name}` });
   }
 }

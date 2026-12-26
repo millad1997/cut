@@ -50,7 +50,7 @@ export function ImportDialog({ project, onClose, onImport, onPictures }: { proje
   );
 }
 
-export const unconfirmed = (s: ResearchSnapshot): ResearchSnapshot['observations'] => s.observations.filter((o) => o.sourceId === 'import-screenshot' && o.quality <= 0.2 && !o.limitations.some((l) => /^You confirmed/.test(l)));
+export const unconfirmed = (s: ResearchSnapshot): ResearchSnapshot['observations'] => s.observations.filter((o) => o.sourceId === 'import-screenshot' && o.limitations.some((l) => /not confirmed yet/.test(l)));
 /** Which picture a reading came from: the only one that was being read at that time. */
 export function pictureOf(o: ResearchSnapshot['observations'][number], jobs: Job[], projectId: string): string | null {
   const j = jobs.find((x) => { const shots = x.input.screenshots as string[] | undefined; return x.kind === 'research' && shots?.length === 1 && x.startedAt && x.startedAt <= o.retrievedAt && (!x.finishedAt || o.retrievedAt <= x.finishedAt); });

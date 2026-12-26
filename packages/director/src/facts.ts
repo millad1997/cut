@@ -198,7 +198,8 @@ export function guardLine(line: string, facts: string[]): { ok: boolean; problem
       // "Can we find one date?" asks; it does not say there is one.
       if (open && q.value === 1 && !q.unit) continue;
       const sameThing = known.filter((k) => k.unit === q.unit && k.nouns.some((n) => q.nouns.includes(n)));
-      const ok = sameThing.length ? sameThing.some((k) => k.value === q.value) : known.some((k) => k.value === q.value && k.unit === q.unit && !conflicts(k, q));
+      // "Not one works" says what "None of the seven dishes works" shows, although no zero stands there.
+      const ok = sameThing.length ? sameThing.some((k) => k.value === q.value) : known.some((k) => k.value === q.value && k.unit === q.unit && !conflicts(k, q)) || (q.value === 0 && !q.unit && outcome(shown).none);
       if (ok) continue;
       const other = sameThing[0];
       say(other ? `“${q.raw.trim()}” does not match the source, which has “${other.raw.trim()}”.` : because(`“${q.raw.trim()}”`, inClaims.some((k) => k.value === q.value && k.unit === q.unit)));

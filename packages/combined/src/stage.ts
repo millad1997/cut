@@ -69,5 +69,5 @@ export function stageFor(b: CutBuilder, recipe: Recipe, /** Gives the person hal
 /** How many characters fit in the words area of an arrangement, for cutting speech into subtitles. */
 export function capacity(b: CutBuilder, recipe: Recipe, w: Words): number {
   const st = { ...scaleStyle(recipe.look.type.caption, b.layout.k), ...w.style }, across = (w.wrap ?? b.layout.caption.wrap) - 2 * (st.box?.padX ?? 0);
-  return Math.floor(charsPerLine(st, across) * (w.lines === 1 ? 0.95 : w.lines * 0.8));
+  return Math.floor(charsPerLine(st, across) * (w.lines === 1 ? 0.95 : w.lines * 0.88));
 }
