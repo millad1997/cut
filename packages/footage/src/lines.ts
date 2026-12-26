@@ -51,7 +51,7 @@ const RULES: [Tag, RegExp][] = [
   ['agree', /^(?:okay,? so|fair(?: enough| point)?|good point|you(?:'re| are) right|i (?:agree|stand corrected)|true|exactly|alright,? so)\b/],
   ['greeting', /^(?:hi|hello|hey|welcome|good (?:morning|evening|afternoon))\b|\b(?:welcome (?:back|to)|today i(?:'m| am) (?:with|here)|thanks for (?:joining|having|coming)|joining me)\b/],
   ['farewell', /\b(?:thank you(?: so much)?\.?$|thanks for (?:watching|listening)|see you|goodbye|bye)\b|^(?:[\p{L}]+,? )?thank you\b/u],
-  ['superlative', /\b(?:worst|best|biggest|hardest|funniest|weirdest|strangest|scariest|craziest|first|last|only|most \w+|one thing)\b/],
+  ['superlative', /\b(?:worst|best|biggest|hardest|funniest|weirdest|strangest|scariest|craziest|first|last(?! (?:year|month|week|night|time|spring|summer|autumn|fall|winter|\w+day)\b)|only|most \w+|one thing)\b/],
   ['negation', /\b(?:not|no|never|none|nobody|nothing|without|\w+n't)\b/],
 ];
 const REACTION = /^(?:(?:oh|ah|wow|whoa|ooh|ha|haha|yes|yeah|no|what|really|seriously|huh|hey|aha|god|okay)[,.!? ]*)+(?:$|my\b|that|it|this|look|wow|man\b|god\b|no\b|way\b)|^(?:no way|oh my|are you (?:serious|kidding)|you(?:'re| are) kidding|i can't believe|how (?:is|did) that)\b/;
@@ -119,7 +119,7 @@ function lineOf(t: Transcript, words: Word[], w0: number, w1: number, index: num
   if (REACTION.test(s) && own.length <= 9) tags.add('reaction');
   if (EMOTIVE.test(s) && tags.has('success')) tags.add('reaction');
   // "It's not the washer" and "it's this rubber ring": what was ruled out and what is blamed.
-  const not = new RegExp(`\\b(?:it|that|this|problem)(?:'s| is| was)(?: not|n't) (?:actually |just )?(${THING})`, 'u').exec(s), is = new RegExp(`\\b(?:it|that|problem|cause|turns out)(?:'s| is| was| must be| has to be| had to be| might be| could be)? (?:just |actually |probably |only )?(${THING})`, 'u').exec(s);
+  const not = new RegExp(`\\b(?:it|that|this|problem)(?:'s| is| was)(?: not|n't) (?:actually |just )?(${THING})`, 'u').exec(s), is = new RegExp(`\\b(?:(?:it|that|problem|cause)(?:'s| is| was| must be| has to be| had to be| might be| could be)|turns out(?: to be)?) (?:just |actually |probably |only )?(${THING})`, 'u').exec(s);
   const one = /\bit(?:'s| is| was) (?:just |only )?(one [\p{L}\p{N}' -]{3,30}?)[.!?]?$/u.exec(s);
   if (not) tags.add('correction'); else if ((is || one) && !tags.has('hypothesis') && !tags.has('question') && /^(?:it|that|the (?:problem|cause)|turns out)/.test(s)) tags.add('cause');
   const unsure = own.filter((w) => (w.conf ?? 1) < 0.6 && !w.flags?.includes('edited') && /\p{L}{3,}|\d/u.test(w.text)).map((w) => w.text.replace(/[.,!?]+$/, ''));

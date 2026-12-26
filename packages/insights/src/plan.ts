@@ -48,7 +48,7 @@ export function trialReelsPlan(cuts: Cut[], goal: Goal): TrialPlan {
     eligibility: 'Instagram decides which accounts can use Trial Reels and has set a minimum number of followers. If the Trial switch is not on your share screen, your account does not have it, and you can post normally instead.',
     versions: cuts.map((c) => ({ cutId: c.id, name: c.name, difference: c.derivedFrom?.change ?? 'The original version.' })),
     steps: [
-      { title: 'Export', detail: `Export ${two ? 'each version' : 'the cut'} from CUT with the same quality, cover style and post text.` },
+      { title: 'Export', detail: two ? 'Export each version from CUT with the same quality, cover style and post text.' : 'Export the cut from CUT at the quality you normally post.' },
       { title: 'Post as a trial', detail: 'In the Instagram app, turn on Trial before sharing. It is shown to people who do not follow you, and stays off your profile grid until you share it with everyone.' },
       ...(two ? [{ title: 'Keep the rest the same', detail: 'Post the versions close together, at a similar time of day, with the same text and sound. Change nothing else.' }] : []),
       { title: 'Turn off automatic sharing', detail: 'Instagram can share a trial with your followers by itself if it does well in its first 72 hours. Turn that off while testing, or note when it happened, because the numbers after that include followers.' },

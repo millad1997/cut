@@ -13,15 +13,18 @@ export interface AgentConfig {
   parents: string[];
   /** The demo's real address, which its own links may name. */
   site: string;
-  /** Seconds before a missing control counts as missing. */
+  /** Milliseconds before a missing control counts as missing. */
   patienceMs: number;
+  /** The page is CUT's copy on this computer, not the site itself. */
+  proxied: boolean;
 }
 
 export function agentMain(cfg: AgentConfig): void {
   const w = window, here = document.currentScript as HTMLScriptElement | null;
-  if ((w as any).__cutLive) return;
-  Object.defineProperty(w, '__cutLive', { value: true });
   const parents = [...cfg.parents, ...(here?.dataset.player ?? '').split(/\s+/)].filter(Boolean);
+  // On a public demo most visitors come without a player. For them this script does nothing at all.
+  if ((w as any).__cutLive || (w.parent === w && !parents.includes(location.origin))) return;
+  Object.defineProperty(w, '__cutLive', { value: true });
   const problem = here ? new URL(here.src, location.href).searchParams.get('problem') : null;
   let nonce = '', boss = '';
 
@@ -33,6 +36,22 @@ export function agentMain(cfg: AgentConfig): void {
     const m = { cut: cfg.protocol, type: 'ready', path: location.pathname + location.search, ...(problem && { problem }) };
     for (const p of to.length || w.parent !== w ? to : parents) w.parent.postMessage(m, p);
   };
+
+  // ── keeping to itself ──
+  // Every program on this computer that is open at the same address shares its cookies. Browsers that can give the frame its own
+  // do so; in the others the page gets a list that lives as long as it does.
+  if (cfg.proxied && !(w as any).credentialless) {
+    const jar = new Map<string, string>();
+    Object.defineProperty(Document.prototype, 'cookie', {
+      get: () => [...jar].map(([k, v]) => (k ? `${k}=${v}` : v)).join('; '),
+      set: (text: unknown) => {
+        const [pair, ...rest] = String(text).split(';'), i = pair.indexOf('='), name = i < 0 ? '' : pair.slice(0, i).trim(), read = (what: string) => rest.map((x) => x.trim()).find((x) => x.toLowerCase().startsWith(`${what}=`))?.slice(what.length + 1);
+        const age = read('max-age'), ends = read('expires');
+        if (age !== undefined ? Number(age) <= 0 : ends !== undefined && Date.parse(ends) <= Date.now()) jar.delete(name); else jar.set(name, pair.slice(i + 1).trim());
+      },
+    });
+    if ('cookieStore' in w) Object.defineProperty(w, 'cookieStore', { value: undefined });
+  }
 
   // ── finding things, the way the camera did ──
   const clean = (s: string | null | undefined) => (s ?? '').replace(/[\u200b-\u200d\ufeff]/g, '').replace(/\s+/g, ' ').trim();
@@ -211,6 +230,7 @@ export function agentMain(cfg: AgentConfig): void {
     return null;
   };
   w.addEventListener('click', (e) => {
+    if (!boss) return;
     const a = e.composedPath().find((x): x is HTMLAnchorElement => x instanceof HTMLAnchorElement && x.hasAttribute('href'));
     if (!a || e.defaultPrevented || a.getAttribute('href')!.startsWith('#')) return;
     const u = new URL(a.href, location.href), plain = u.origin === location.origin && (!a.target || a.target === '_self') && !a.hasAttribute('download');
@@ -219,8 +239,9 @@ export function agentMain(cfg: AgentConfig): void {
     const path = a.hasAttribute('download') ? (notice('blocked', 'a download'), null) : stay(a.href);
     if (path) location.assign(path);
   });
-  w.open = ((href?: string | URL) => { const path = href ? stay(String(href)) : null; if (path) location.assign(path); return null; }) as typeof w.open;
-  document.addEventListener('submit', (e) => { const f = e.target as HTMLFormElement, u = new URL(f.action || location.href, location.href); if (u.origin === new URL(cfg.site).origin && u.origin !== location.origin) f.action = u.pathname + u.search; else if (u.origin !== location.origin) { e.preventDefault(); notice('left', u.host); } }, true);
+  const open = w.open;
+  w.open = ((href?: string | URL, ...more: [string?, string?]) => { if (!boss) return open.call(w, href, ...more); const path = href ? stay(String(href)) : null; if (path) location.assign(path); return null; }) as typeof w.open;
+  document.addEventListener('submit', (e) => { if (!boss) return; const f = e.target as HTMLFormElement, u = new URL(f.action || location.href, location.href); if (u.origin === new URL(cfg.site).origin && u.origin !== location.origin) f.action = u.pathname + u.search; else if (u.origin !== location.origin) { e.preventDefault(); notice('left', u.host); } }, true);
   const told = new Set<string>();
   document.addEventListener('securitypolicyviolation', (e) => { let host = e.blockedURI; try { host = new URL(e.blockedURI).host; } catch { /* a word such as "inline" */ } if (!told.has(host)) { told.add(host); notice('blocked', host); } });
   let lastMove = 0;

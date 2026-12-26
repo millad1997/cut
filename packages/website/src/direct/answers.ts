@@ -193,10 +193,12 @@ function opening(j: Job, rounds: Round[], first: Framing, start: number, id: Ope
       f.paint(b, sec);
       const back = 0.36, cut = sec - back - 0.36, states = [last.rest, ...rounds.slice(0, -1).map((r) => r.rest).reverse(), start];
       const home = () => { b.captureClip(c.id, { ...off, at: cut, spans: rewind(states, back), box: first.box, view: first.view, pointer: { style: 'none' }, beat: 'Back to the start' }); b.captureClip(c.id, { ...off, spans: held(start, b.now, sec), box: first.box, view: first.view, beat: 'Before anything is typed' }); b.sfx('whoosh', { at: cut + back * 0.6, dur: 0.5, gain: -6 }); };
-      if (id === 'answer') { const target = f.close(last.answer, { pad: 22, panel: true }); b.captureClip(c.id, { ...off, at: 0, spans: held(last.rest, 0, cut), box: target.box, viewKeys: f.arrive(target, cut, 1.35), pointer: { style: 'none' }, beat: 'The answer' }); home(); }
+      // Where words stand on the page's own ground, the answer is framed below them; close up they would cover it.
+      const answers = (r: Rect): Framing => (f.bleed && !f.wide ? f.shared(r, { pad: 16 }) : f.close(r, { pad: 22, panel: true }));
+      if (id === 'answer') { const target = answers(last.answer); b.captureClip(c.id, { ...off, at: 0, spans: held(last.rest, 0, cut), box: target.box, viewKeys: f.arrive(target, cut, 1.35), pointer: { style: 'none' }, beat: 'The answer' }); home(); }
       else if (id === 'flip') {
         // Every answer in turn, on the beat: same place, same framing, different words.
-        const target = f.close(unionRect(rounds.map((r) => r.answer)), { pad: 22, panel: true }), n = Math.max(rounds.length, Math.floor(cut / 0.7)), at = (k: number) => (k * cut) / n;
+        const target = answers(unionRect(rounds.map((r) => r.answer))), n = Math.max(rounds.length, Math.floor(cut / 0.7)), at = (k: number) => (k * cut) / n;
         for (let k = 0; k < n; k++) { b.captureClip(c.id, { ...off, at: at(k), spans: held(rounds[k % rounds.length].rest, at(k), at(k + 1)), box: target.box, view: target.view, pointer: { style: 'none' }, beat: 'One answer, then another' }); if (k) b.sfx('tick', { at: at(k), gain: 3 }); }
         home();
       } else b.captureClip(c.id, { ...off, at: 0, spans: held(start, 0, sec), box: first.box, viewKeys: f.arrive(first, sec), beat: label });

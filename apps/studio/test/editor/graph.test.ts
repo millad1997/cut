@@ -39,6 +39,13 @@ describe('effects as nodes', () => {
     expect(edges(g)).toEqual(['a>b', 'b>c', 'c>result', 'clip>a']);
     expect(() => removeNode(g, 'clip')).toThrow(/always stay/);
   });
+  it('lays a loose source over the picture when it is combined', () => {
+    const g = line(), s = addNode(g, 'noise', null), m = addNode(g, 'merge', s);
+    expect(edges(g)).toEqual(['a>b', 'b>c', `c>${m}`, 'clip>a', `${m}>result`, `${s}>${m}.over`].sort());
+    expect(problemsOf(g)).toEqual([]);
+    const t = addNode(g, 'solid', null), k = addNode(g, 'mask', t);
+    expect(edges(g)).toEqual(expect.arrayContaining([`${m}>${k}`, `${t}>${k}.mask`, `${k}>result`]));
+  });
   it('gives every input one picture', () => {
     const g = line();
     connect(g, 'a', 'result', 'in');

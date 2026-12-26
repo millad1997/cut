@@ -70,13 +70,18 @@ export const elementRect = (l: Pick<DomLayer, 'rect'>, view: { width: number; he
 const isFacts = (d: unknown): d is DemoFacts => !!d && typeof d === 'object' && 'steps' in d && 'outcome' in d;
 const ACTIONS = new Set(['tap', 'type', 'press', 'select', 'slide', 'hover', 'drag']);
 
+/** A value as the visitor reads it: a menu shows a name where the page keeps a code. */
+function shown(c: Capture, step: Capture['script'][number], value: string | undefined, t: number): string | undefined {
+  const own = step.type === 'select' ? c.anchors.find((a) => a.id.startsWith('control') && a.target.selector === step.target?.selector) : undefined;
+  return (own && textAt(c, own.id, t).replace(/\s+/g, ' ').trim()) || value;
+}
 function stepsOf(c: Capture, facts: DemoFacts): Step[] {
   const main = c.script.filter((s) => ACTIONS.has(s.type) && !/-(off|on)$/.test(s.id)), steps = main.flatMap((s): Step[] => {
     const mine = c.events.filter((e) => e.stepId === s.id), first = mine.find((e) => e.point || e.rect), f = facts.steps.find((x) => x.id === s.id);
     const rect = mine.find((e) => e.rect && e.type !== 'change')?.rect ?? (s.target ? c.anchors.find((a) => a.target.selector === s.target!.selector)?.track.at(-1)?.rect : null);
     if (!first || !rect) return [];
-    const settled = mine.find((e) => e.type === 'settle')?.t ?? first.t + 0.6;
-    return [{ id: s.id, t: first.t, settled, rect, name: f?.name || s.target?.text || s.target?.name || '', kind: s.type, ...(f?.value !== undefined ? { value: f.value } : s.value !== undefined && s.type === 'type' ? { value: s.value } : {}), ...(f?.left !== undefined ? { left: f.left } : {}), said: textAt(c, 'result', settled), strokes: mine.filter((e) => e.type === 'type' || e.type === 'key').map((e) => e.t - first.t) }];
+    const settled = mine.find((e) => e.type === 'settle')?.t ?? first.t + 0.6, value = shown(c, s, f?.value ?? (s.type === 'type' ? s.value : undefined), settled);
+    return [{ id: s.id, t: first.t, settled, rect, name: f?.name || s.target?.text || s.target?.name || '', kind: s.type, ...(value !== undefined ? { value } : {}), ...(f?.left !== undefined ? { left: f.left } : {}), said: textAt(c, 'result', settled), strokes: mine.filter((e) => e.type === 'type' || e.type === 'key').map((e) => e.t - first.t) }];
   });
   // A film waits between steps, and it must wait before the next touch, never on it.
   steps.forEach((s, i) => { const next = steps[i + 1]; if (next) s.settled = Math.max(s.t, Math.min(s.settled, next.t - 0.04)); });
@@ -100,10 +105,17 @@ export function readMaterial(p: Project, wide: boolean): Material {
     const ids = facts.steps.filter((s) => !/-(off|on)$/.test(s.id)).map((s) => s.id);
     // The same steps filmed at another width count as the same demonstration only when they end in the same words.
     const same = shots.filter((c) => ids.every((id) => c.script.some((s) => s.id === id)) && (c === own || textAt(c, 'result', 1e9) === textAt(own, 'result', facts.outcome.t0)));
-    const capture = same.find((c) => c.viewport.mobile !== wide) ?? own, steps = stepsOf(capture, facts);
-    if (!steps.length) continue;
-    const end = steps.at(-1)!.settled, result = rectAt(capture, 'result', end), options = rectAt(capture, 'options', end), answers = capture.anchors.filter((a) => a.id.startsWith('answer')).flatMap((a) => { const r = rectAt(capture, a.id, end); return r ? [r] : []; });
-    return { site, product: p.brand.name || site.productName, capture, steps, facts, proof, result, answers: facts.outcome.type === 'none' ? [] : answers, options, panel: panelOf(capture, [...steps.map((s) => s.rect), ...(result ? [result] : []), ...(options ? [options] : [])]), known, headline, copy, spots: [], lift: null };
+    const reads = [same.find((c) => c.viewport.mobile !== wide) ?? own, ...same].filter((c, i, all) => all.indexOf(c) === i).flatMap((capture) => {
+      const steps = stepsOf(capture, facts);
+      if (!steps.length) return [];
+      const end = steps.at(-1)!.settled, result = rectAt(capture, 'result', end), options = rectAt(capture, 'options', end);
+      return [{ capture, steps, end, result, options, panel: panelOf(capture, [...steps.map((s) => s.rect), ...(result ? [result] : []), ...(options ? [options] : [])]) }];
+    });
+    // Pages that stretch across a wide window leave a strip to film; the phone's version of the same thing is then easier to read.
+    const flat = (r: (typeof reads)[number]) => r.panel[2] / r.panel[3], first = reads[0], other = reads.slice(1).sort((a, b) => flat(a) - flat(b))[0], use = first && other && flat(first) > STRIP && flat(other) < flat(first) * 0.8 ? other : first;
+    if (!use) continue;
+    const { capture, steps, end, result, options } = use, answers = capture.anchors.filter((a) => a.id.startsWith('answer')).flatMap((a) => { const r = rectAt(capture, a.id, end); return r ? [r] : []; });
+    return { site, product: p.brand.name || site.productName, capture, steps, facts, proof, result, answers: facts.outcome.type === 'none' ? [] : answers, options, panel: shaped(capture, use.panel), known, headline, copy, spots: [], lift: null };
   }
   // Nothing to operate: the page's own sections are the material. The whole page as one picture beats a film of scrolling.
   const still = [...shots].sort((a, b) => (a.frames.length - b.frames.length) || (Number(b.viewport.mobile !== wide) - Number(a.viewport.mobile !== wide)))[0], spots = sectionsOf(still, wide);
@@ -132,9 +144,24 @@ function clampTo(c: Capture, r: Rect, maxH = Infinity): Rect {
   const x = Math.max(0, r[0]), y = Math.max(0, r[1]), w = Math.min(c.viewport.width, r[0] + r[2]) - x, h = Math.min(c.viewport.height, r[1] + r[3], y + maxH) - y;
   return [Math.round(x), Math.round(y), Math.round(w), Math.round(h)];
 }
+/** Wider than this many times its height, an area is a strip. */
+const STRIP = 2.5;
+const partsOf = (c: Capture): Rect[] => c.layers.filter((l) => l.verified.ok && !l.id.startsWith('page')).map((l) => elementRect(l, c.viewport));
+/** Takes in what stands next to a strip, nearest first, until it has a shape that fills a frame. */
+function shaped(c: Capture, r: Rect): Rect {
+  let u = r;
+  const gap = (q: Rect) => Math.max(u[1] - q[1] - q[3], q[1] - u[1] - u[3]), near = [...partsOf(c), ...c.anchors.flatMap((a) => { const q = a.track.at(-1)?.rect; return q ? [q] : []; })].filter((q) => q[2] * q[3] > 0 && q[3] < c.viewport.height * 0.6);
+  while (u[2] / u[3] > STRIP) {
+    const next = near.filter((q) => gap(q) >= 0 && unionOf([u, q])[3] < u[2] / 1.2).sort((a, b) => gap(a) - gap(b))[0];
+    if (!next) break;
+    u = unionOf([u, next]);
+  }
+  const lack = u[2] / STRIP - u[3];
+  return clampTo(c, lack > 0 ? [u[0], u[1] - lack * 0.4, u[2], u[3] + lack] : u);
+}
 /** Whole components, never half of one: any part of the page that holds something needed is included entirely. */
 function panelOf(c: Capture, needed: Rect[]): Rect {
-  const page = c.viewport.width * c.viewport.height, parts = c.layers.filter((l) => l.verified.ok && !l.id.startsWith('page')).map((l) => elementRect(l, c.viewport)).filter((r) => r[2] * r[3] < page * 0.6);
+  const page = c.viewport.width * c.viewport.height, parts = partsOf(c).filter((r) => r[2] * r[3] < page * 0.6);
   let u = unionOf([...needed, ...parts.filter((r) => needed.some((n) => inside(n, r, 0.8)))]);
   // Something that sticks out of the area by a little belongs to it.
   for (const r of parts) if (inside(r, u, 0.5) && !inside(r, u, 0.999) && r[2] < u[2] * 1.3 && r[3] < u[3] * 0.6) u = unionOf([u, r]);
@@ -170,23 +197,38 @@ export function liftOf(c: Capture, r: Rect, pictures: Pixels[]): Lift | null {
 
 /**
  * Room around the working area that cuts through nothing. On each side it looks outwards for empty rows (or columns) in the
- * filmed picture; a line of text that sits too close to be left out is taken in whole.
+ * filmed picture; a line of text that sits too close to be left out is taken in whole. All sides end on the same ground
+ * where that is possible, so a card is taken with its own edge and never cut through its padding.
  */
 export function withRoom(c: Capture, r: Rect, pictures: Pixels[]): Rect {
-  const k = pictures[0].width / c.viewport.width, [x0, y0, x1, y1] = [r[0], r[1], r[0] + r[2], r[1] + r[3]], REACH = 96;
-  const quiet = (side: number, d: number): boolean => pictures.every(({ data, width, height }) => {
-    const across = side % 2 === 0, at = Math.round((side === 0 ? x0 - d : side === 2 ? x1 + d - 1 : side === 1 ? y0 - d : y1 + d - 1) * k), from = Math.round((across ? y0 : x0) * k), to = Math.round((across ? y1 : x1) * k);
-    if (at < 0 || at >= (across ? width : height)) return false;
-    let odd = 0, first = -1;
-    for (let i = from; i < to; i += 2) { const o = (across ? i * width + at : at * width + i) * 4; if (first < 0) { first = o; continue; } if (Math.abs(data[o] - data[first]) + Math.abs(data[o + 1] - data[first + 1]) + Math.abs(data[o + 2] - data[first + 2]) > 18) odd++; }
-    return odd <= (to - from) / 2 / 200;
-  });
-  /** Distances between which nothing is cut. */
-  const gap = (n: number): [number, number] => {
-    for (let d = 2, run = 0; d <= REACH; d++) { run = quiet(n, d) ? run + 1 : 0; if (run >= 9) { let e = d; while (e < d + 40 && quiet(n, e + 1)) e++; return [d - 6, e - 2]; } }
-    return [0, 0];
+  const k = pictures[0].width / c.viewport.width, [x0, y0, x1, y1] = [r[0], r[1], r[0] + r[2], r[1] + r[3]], REACH = 96, last = pictures[pictures.length - 1];
+  /** The one colour of the line `d` px outside of a side, or null when something is on it. */
+  const quiet = (side: number, d: number): number | null => {
+    let color: number | null = null;
+    for (const { data, width, height } of pictures) {
+      const across = side % 2 === 0, at = Math.round((side === 0 ? x0 - d : side === 2 ? x1 + d - 1 : side === 1 ? y0 - d : y1 + d - 1) * k), from = Math.round((across ? y0 : x0) * k), to = Math.round((across ? y1 : x1) * k);
+      if (at < 0 || at >= (across ? width : height)) return null;
+      let odd = 0, first = -1;
+      for (let i = from; i < to; i += 2) { const o = (across ? i * width + at : at * width + i) * 4; if (first < 0) { first = o; continue; } if (Math.abs(data[o] - data[first]) + Math.abs(data[o + 1] - data[first + 1]) + Math.abs(data[o + 2] - data[first + 2]) > 18) odd++; }
+      if (odd > (to - from) / 2 / 200) return null;
+      if (data === last.data) color = (data[first] << 16) | (data[first + 1] << 8) | data[first + 2];
+    }
+    return color;
   };
-  const gaps = [0, 1, 2, 3].map(gap), want = Math.max(8, Math.min(30, ...gaps.filter((g) => g[1] > 0).map((g) => g[1]))), out = gaps.map(([lo, hi]) => Math.min(hi, Math.max(lo, want)));
+  const alike = (a: number, b: number) => Math.abs((a >> 16) - (b >> 16)) + Math.abs(((a >> 8) & 255) - ((b >> 8) & 255)) + Math.abs((a & 255) - (b & 255)) <= 8;
+  /** Stretches between which nothing is cut, nearest first, with the colour they show. */
+  const gaps = [0, 1, 2, 3].map((n) => {
+    const out: { lo: number; hi: number; color: number }[] = [];
+    for (let d = 2, from = 0, was: number | null = null; d <= REACH + 40; d++) {
+      const now = quiet(n, d);
+      if (now === null || was === null || !alike(now, was)) { from = d; was = now; }
+      if (now !== null && d - from === 8) out.push({ lo: from + 3, hi: d - 2, color: now });
+      else if (now !== null && d - from > 8) out[out.length - 1].hi = d - 2;
+    }
+    return out.filter((g) => g.lo <= REACH);
+  });
+  const shared = gaps.flat().map((g) => g.color).map((color) => ({ color, sides: gaps.filter((s) => s.some((g) => alike(g.color, color))).length, far: Math.max(...gaps.map((s) => s.find((g) => alike(g.color, color))?.lo ?? 0)) })).sort((a, b) => b.sides - a.sides || a.far - b.far)[0];
+  const chosen = gaps.map((s) => (shared && s.find((g) => alike(g.color, shared.color))) || s[0] || { lo: 0, hi: 0 }), want = Math.max(8, Math.min(30, ...chosen.filter((g) => g.hi > 0).map((g) => g.hi))), out = chosen.map(({ lo, hi }) => Math.min(hi, Math.max(lo, want)));
   return clampTo(c, [r[0] - out[0], r[1] - out[1], r[2] + out[0] + out[2], r[3] + out[1] + out[3]]);
 }
 
@@ -216,8 +258,8 @@ export function halves(s: string): [string, string] | [string] {
   for (let i = 2; i < w.length - 1; i++) { const a = w.slice(0, i).join(' ').length, b = w.slice(i).join(' ').length, c = Math.abs(a - b) + (/^(a|an|the|of|to|in|on|for|and|or|is|are|your|every)$/i.test(w[i - 1]) ? 9 : 0); if (c < cost) { cost = c; best = i; } }
   return [w.slice(0, best).join(' '), w.slice(best).join(' ')];
 }
-/** "Price (Small pack)" → "Small pack, price" */
-const label = (name: string): string => { const m = /^(.*?)\s*\((.*)\)$/.exec(name); return m ? `${cap(m[2])}, ${m[1].toLowerCase()}` : cap(name); };
+/** "Price (Small pack)" → "Small pack, price"; "Weight (g)" → "Weight, g". */
+const label = (name: string): string => { const m = /^(.*?)\s*\((.*)\)$/.exec(name); return !m ? cap(name) : /\p{L}{3}/u.test(m[2]) ? `${cap(m[2])}, ${m[1].toLowerCase()}` : `${cap(m[1])}, ${m[2]}`; };
 
 export function linesFor(m: Material, avoid: string[] = []): Lines {
   const f = m.facts, warnings: string[] = [], quote = m.headline?.source.quote ?? '';
@@ -228,20 +270,22 @@ export function linesFor(m: Material, avoid: string[] = []): Lines {
   else if (quote && fine(quote, 80)) premise = halves(quote);
   else premise = [m.product];
   // The page's own sentences are quoted as they are, unless they boast. The headline comes back only if the film has not opened on it.
-  const own = (s: string) => fine(s, 60) || (s.length <= 60 && !styleProblems(s, { avoid }).length && !/\b(best|fastest|easiest|cheapest|free|instant\w*|sav(e|es|ing)|trusted|loved|guarantee\w*|only|every|always|never|\d+x)\b|[#%$€£]/i.test(s));
-  const opened = premise.join(' ') === quote, close = [opened ? '' : quote, ...m.copy, m.site.promise].filter((s) => s && own(s)).map(stop)[0] ?? '';
+  const hint = /^(press|click|tap|hover|scroll|type|select|choose|drag|swipe|enter|fill in|toggle)\b/i, own = (s: string) => !hint.test(s) && (fine(s, 60) || (s.length <= 60 && !styleProblems(s, { avoid }).length && !/\b(best|fastest|easiest|cheapest|free|instant\w*|sav(e|es|ing)|trusted|loved|guarantee\w*|only|every|always|never|\d+x)\b|[#%$€£]/i.test(s)));
+  const opened = premise.join(' ') === quote, rest = premise.reduce((t, l) => t.replace(new RegExp(l.replace(/[^\p{L}\p{N} ]/gu, '\\$&'), 'i'), ''), quote).trim();
+  const close = [opened ? '' : rest, ...m.copy, m.site.promise].filter((s) => /\p{L}{3}/u.test(s) && own(s)).map(stop)[0] ?? '';
   // A page that is only read speaks for itself; its headline is kept for the end.
   if (!f) return { premise, readout: [], start: null, turn: '', outcome: '', close: quote && own(quote) ? stop(quote) : close, warnings };
 
   const last = m.steps.at(-1)!, before = m.steps.slice(0, -1).filter((s) => s.name === last.name && s.value !== undefined).at(-1), o = f.outcome;
   const turn = first([
-    last.value !== undefined && before ? `From ${before.value} to ${last.value}.` : '',
+    last.value !== undefined && before && !/[\s,]/.test(`${before.value}${last.value}`) ? `From ${before.value} to ${last.value}.` : '',
     last.value !== undefined ? `${label(last.name)}: ${last.value}.` : '',
     m.steps.length > 1 && last.name.length < 24 ? `Then ${last.name}.` : '',
     last.name.length < 30 ? stop(cap(last.name)) : '',
   ], '');
-  // The page's own words for the result. Separate blocks are joined with a middle dot when they are read; the first that is a sentence speaks for them.
-  const blocks = textAt(m.capture, 'result', last.settled).split(' · ').map((x) => x.replace(/\s+/g, ' ').trim()).filter(Boolean), said = blocks.find((x) => /\p{L}{2,}\s+\S/u.test(x)) ?? blocks[0] ?? '';
+  // The page's own words for the result. Separate blocks are joined with a middle dot when they are read, and a number that was typed in begins one of its own; the first that is a sentence speaks for them.
+  const typed = new Set(m.steps.map((s) => s.value).filter((v) => v && /^\d/.test(v))), apart = (x: string) => x.replace(/(\d ?[°%$€£]?\p{L}{0,2}) (\d[\d.,]*)/gu, (all, a, b) => (typed.has(b) ? `${a} · ${b}` : all));
+  const blocks = apart(textAt(m.capture, 'result', last.settled)).split(' · ').map((x) => x.replace(/\s+/g, ' ').trim()).filter(Boolean), said = blocks.find((x) => /\p{L}{2,}\s+\S/u.test(x)) ?? blocks[0] ?? '';
   const sentence = /^(.{6,}?[.?!])(?:\s|$)/.exec(said)?.[1] ?? said, bare = o.names.reduce((t, n) => t.replace(n, ''), said).replace(/[\s:,]+$/, '').replace(/\s+/g, ' ').trim(), many = f.options?.sure ? f.options.many : 'options';
   const outcome = first([
     sentence.length <= 48 ? stop(spell(sentence)) : '', sentence.length <= 48 ? stop(sentence) : '', bare.split(' ').length > 2 ? stop(spell(bare)) : '',
@@ -250,7 +294,14 @@ export function linesFor(m: Material, avoid: string[] = []): Lines {
     said.length <= 60 ? stop(said) : '',
   ], '');
   if (!outcome) warnings.push('The result is shown without a line of its own, because no wording short enough was supported by the page.');
-  const readout = m.steps.slice(0, -1).map((s) => (s.left !== undefined ? { value: String(s.left), label: `${s.left === 1 ? f.options?.one ?? 'option' : many} left` } : s.value !== undefined ? { value: s.value, label: label(s.name) } : { value: s.name, label: '' }));
+  // The page's own short answer to a step says more than what was put in.
+  const answer = (x: Step): string => { const a = apart(x.said).split(' · ')[0].trim(); return a.length <= 9 && /\d/.test(a) ? a : ''; };
+  const readout = m.steps.slice(0, -1).map((s) => {
+    if (s.left !== undefined) return { value: String(s.left), label: `${s.left === 1 ? f.options?.one ?? 'option' : many} left` };
+    if (s.value === undefined) return { value: s.name, label: '' };
+    const a = answer(s), full = `${s.name}: ${s.value}`;
+    return a && full.length <= 34 ? { value: a, label: full } : { value: s.value, label: label(s.name) };
+  });
   const start = f.options?.sure && m.steps[0].left !== undefined ? { value: String(f.options.count), label: `${many} open` } : null;
   return { premise, readout, start, turn, outcome, close, warnings };
 }

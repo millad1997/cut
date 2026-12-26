@@ -64,7 +64,7 @@ export function PostPage({ data, postId, projectId }: { data: InsightsState; pos
               {drop && report && edit ? <DropDetail key={drop.id} seen={{ drop, report, curve, record }} edit={edit} exact onReplay={replay} onPick={(d) => { setItem(d.id); replay(d.moment.replay.from, d.moment.replay.to); }} onClose={() => setItem(null)} />
                 : guess ? <GuessDetail issue={guess} onClose={() => setItem(null)} />
                   : report && <p className="ap-chart-say">{!report.drops.length ? 'Nobody left unusually fast at any one moment. The audience thinned out steadily.' : `${plural(report.drops.length, 'moment')} lost people faster than the rest of this video. Pick a numbered mark to replay it.`}{report.rises.length > 0 && ` The line rises at ${report.rises.map((r) => at(r.fromSec)).join(', ')}, which means people replayed that part.`}</p>}
-              <details className="weak ap-points"><summary>The {curve.points.length} measured points</summary><ul className="mono">{curve.points.map((q) => <li key={q.t}>{at(q.t)}<b>{Math.round(q.pct * 10) / 10}%</b></li>)}</ul><p>From {curve.source}, under the heading “{curve.asReportedName}”.</p></details>
+              <details className="weak ap-points"><summary>The {curve.points.length} measured points</summary><ul className="mono">{curve.points.map((q) => <li key={q.t}>{at(q.t)}<b>{Math.round(q.pct * 10) / 10}%</b></li>)}</ul><p>From {curve.source}{curve.asReportedName && `, under the heading “${curve.asReportedName}”`}.</p></details>
             </>
           )}
         </section>

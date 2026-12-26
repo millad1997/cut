@@ -3,7 +3,7 @@
  * sound, its own words on screen and its own ending; the facts and the chronology inside the body stay the same.
  */
 import type { CutPlan, DirectOptions, StoryIdea, StudioContext } from '@cut/core';
-import { CutBuilder, cutScope, finishCut, guardLine, factsFrom, readingSec, recipeFor, rightLimit, type OpeningSpec, type Recipe } from '@cut/director';
+import { CutBuilder, cutScope, finishCut, fitText, guardLine, factsFrom, readingSec, recipeFor, rightLimit, scaleStyle, type OpeningSpec, type Recipe, type TextSpot } from '@cut/director';
 import { Cutter, type Framing, type Placed } from './cutter.ts';
 import type { Line } from './lines.ts';
 import { clock, materialOf, plain, reels, upper, type Reel } from './material.ts';
@@ -35,7 +35,8 @@ export async function direct(ctx: StudioContext, idea: StoryIdea, options: Direc
   if (voices.length > 1) c.lead = voices.sort((p, q) => talkTime(story, q) - talkTime(story, p))[0];
   c.bare = story.assetIds.every((id) => !reel.get(id)?.asset.video);
   const openings = story.shape === 'arc' ? directArc(d) : story.shape === 'tries' ? directTries(d) : directExchange(d);
-  for (const w of new Set(story.beats.flatMap((x) => x.lines.flatMap((l) => l.unsure.map((u) => `Check the word “${u}” at ${clock(l.t0)}: it was not heard clearly.`))))) d.warnings.push(w);
+  const doubtful = story.beats.flatMap((x) => x.lines.flatMap((l) => (c.used.has(l.id) ? (reel.get(l.assetId)?.transcript?.words ?? []).slice(l.w0, l.w1).filter((w) => (w.conf ?? 1) < 0.9 && !w.flags?.includes('edited') && /\p{L}{4,}|\d/u.test(w.text)) : [])));
+  if (doubtful.length) d.warnings.push(`Listen to ${doubtful.length === 1 ? 'this word' : 'these words'} once. ${doubtful.length === 1 ? 'It was' : 'They were'} heard less clearly than the rest: ${doubtful.slice(0, 6).map((w) => `“${plain(w.text).replace(/[,;:]$/, '')}” at ${clock(w.t0)}`).join(', ')}.`);
   if (story.assetIds.some((id) => !reel.get(id)?.asset.video)) d.warnings.push('This recording has no picture, so the words are shown on a plain background. Add a photo or a clip to put behind them.');
   for (const x of story.beats) for (const u of reel.get(x.assetId)?.analysis.unusable ?? []) if (Math.min(u.t1, x.t1) - Math.max(u.t0, x.t0) > 0.2 && !d.warnings.some((w) => w.startsWith(u.why))) d.warnings.push(`${u.why} (${clock(u.t0)} in “${reel.get(x.assetId)!.asset.name}”)`);
   if (story.inserts.length && usesInsert(b, story)) d.warnings.push(`The closer view comes from “${reel.get(story.inserts[0].assetId)!.asset.name}”. CUT matched it by colour and file order, so check that it shows the same thing.`);
@@ -111,13 +112,14 @@ export function commonLength(openers: Opener[], aim = 3): number {
 export const asSpecs = (c: Cutter, openers: Opener[]): OpeningSpec[] => openers.map((o) => ({ label: o.label, hypothesis: o.hypothesis, build: (b, s) => { const own = c.on(b); own.lead = c.lead; o.build(own, s); own.subtitles(); } }));
 
 /** A spoken line stretched into the silence around it, so that it fills an opening exactly. */
-export function lineOpener(d: Directing, lines: Line[], o: { kind?: Opener['kind']; label: string; hypothesis: string; framing?: (c: Cutter) => Framing | undefined; hook?: string; /** The headline is what is being said, so it needs no subtitle. */ spoken?: boolean }): Opener {
+export function lineOpener(d: Directing, lines: Line[], o: { kind?: Opener['kind']; label: string; hypothesis: string; framing?: (c: Cutter) => Framing | undefined; hook?: string; /** The headline is what is being said, so it needs no subtitle. */ spoken?: boolean; /** Who is talking. The silence after the line is then spent on the face of whoever heard it. */ listener?: string }): Opener {
   const first = lines[0], last = lines[lines.length - 1], base = d.c.measure(lines, { head: 0.04, tail: 0.08 }), before = Math.min(0.7, Math.max(0, first.gap - 0.08)), after = Math.min(1.1, Math.max(0, last.after - 0.14));
   return {
     kind: o.kind ?? 'line', label: o.label, hypothesis: o.hypothesis, min: base, max: base + before + after,
     build: (c, s) => {
       const extra = Math.max(0, s - base), tail = Math.min(after, extra * 0.75), head = Math.min(before, extra - tail), f = o.framing?.(c);
-      const t = c.talk(lines, { head: 0.04 + head, tail: 0.08 + tail, reactions: false, captions: !o.spoken, ...(f && { framing: () => f }) });
+      const quiet = tail - 0.12, watch = o.listener && f?.type !== 'stack' && quiet >= 0.6;
+      const t = c.talk(lines, { head: 0.04 + head, tail: 0.08 + tail, reactions: false, captions: !o.spoken, ...(f && { framing: () => f }), ...(watch && { close: { sec: quiet, framing: { type: 'one', subject: { type: 'person', not: o.listener } } } }) });
       if (t.to > s) c.b.endAt(s); else c.holdTo(t.to, s);
       if (o.hook) hookOn(c, d, o.hook, s, { over: f });
     },
@@ -129,7 +131,20 @@ export function hookOn(c: Cutter, d: Directing, text: string, to: number, o: { e
   if (!g.ok) { d.warnings.push(`The opening text “${text}” was left out: ${g.problems[0]}`); return; }
   // Over two stacked pictures the words sit on the seam, where they cover neither face nor thing.
   const l = c.b.layout, [px, py, pw, ph] = l.picture, seam = o.over?.type === 'stack' && !o.over.beside && l.hook.y >= py && l.hook.x >= px, y = Math.round(py + ph * 0.48), room = 2 * Math.min(rightLimit(c.b.destination, c.b.width, c.b.height, y - 130 * l.k, y + 130 * l.k, 60 * l.k) - c.b.width / 2, pw * 0.42);
-  c.b.hook(text, { at: o.at ?? 0, to, ...(d.recipe.destination === 'shorts' && { animOut: STILL }), ...(seam && { spot: { x: px + pw / 2, y, anchor: [0.5, 0.5], align: 'center', maxWidth: Math.round(room), maxHeight: Math.round(ph * 0.15), maxLines: 3 }, style: { align: 'center' as const, size: 84 }, minSize: 60 }), ...(o.emphasis && text.includes(o.emphasis) && { emphasis: o.emphasis }) });
+  const off = seam ? {} : offFaces(c, text, o.at ?? 0, to);
+  c.b.hook(text, { at: o.at ?? 0, to, ...off, ...(d.recipe.destination === 'shorts' && { animOut: STILL }), ...(seam && { spot: { x: px + pw / 2, y, anchor: [0.5, 0.5], align: 'center', maxWidth: Math.round(room), maxHeight: Math.round(ph * 0.15), maxLines: 3 }, style: { align: 'center' as const, size: 84 }, minSize: 60 }), ...(o.emphasis && text.includes(o.emphasis) && { emphasis: o.emphasis }) });
+}
+/** Moves a headline off the faces under it: a little smaller where it is, or else below the chin and above the subtitles. */
+function offFaces(c: Cutter, text: string, from: number, to: number): { spot?: Partial<TextSpot>; minSize?: number } {
+  const { hook: h, caption, k } = c.b.layout, { hook, caption: cap } = c.recipe.look.type, style = { ...scaleStyle(hook, k), align: h.align }, pad = 2 * (style.box?.padY ?? 0), x0 = h.x - h.maxWidth * h.anchor[0];
+  const faces = c.faces(from, to).filter((r) => r[0] < x0 + h.maxWidth && r[0] + r[2] > x0);
+  if (!faces.length || h.anchor[1] === 0.5) return {};
+  const top = Math.min(...faces.map((r) => r[1])), chin = Math.max(...faces.map((r) => r[1] + r[3])), min = 62 * k, air = 16 * k, up = h.anchor[1] === 0;
+  const fit = (room: number) => fitText(text, style, { maxWidth: h.maxWidth, maxHeight: room, maxLines: h.maxLines, min }), tall = fit(h.maxHeight).height + pad, y0 = up ? h.y : h.y - tall;
+  if (y0 + tall < top || y0 > chin) return {};
+  const here = up ? top - air - h.y - pad : h.y - chin - air - pad, below = caption.y - cap.size * cap.lineHeight * k - chin - 2 * air - pad;
+  if (here > min && fit(here).ok) return { spot: { maxHeight: here }, minSize: 62 };
+  return below > min && fit(below).ok ? { spot: { y: Math.round(chin + air), anchor: [h.anchor[0], 0], maxHeight: below }, minSize: 62 } : {};
 }
 export const quote = (s: string): string => `“${s.replace(/[“”"]/g, '').trim()}”`;
 const numberIn = (s: string): string | undefined => /[$€£]?\d[\d,.]*\d|[$€£]?\d/.exec(s)?.[0];
@@ -325,7 +340,7 @@ function directExchange(d: Directing): OpeningSpec[] {
     return [{ l: [l], v: punch(l) }, ...(answered ? [{ l: [l, next], v: punch(l) + 0.25 }] : [])];
   }).filter((x) => length(x.l) <= 4.3).sort((x, y) => y.v - x.v).map((x) => x.l);
   const objection = told.find((l) => l.tags.has('disagree')), aim = Math.max(3, readingSec(onScreen) + 0.35);
-  if (ask) openers.push(lineOpener(d, ask, { kind: 'problem', label: premise.tags.has('question') ? 'The question first' : 'The claim first', hypothesis: 'Hearing the question asked should help people decide quickly that this is for them.', framing: () => (talkers > 1 && (dest !== 'tiktok' || !objection) ? pair(ask[0].t0) : undefined), hook: objection ? quote(objection.text) : onScreen, spoken: !objection }));
+  if (ask) openers.push(lineOpener(d, ask, { kind: 'problem', label: premise.tags.has('question') ? 'The question first' : 'The claim first', hypothesis: 'Hearing the question asked should help people decide quickly that this is for them.', framing: () => (talkers > 1 && (dest !== 'tiktok' || !objection) ? pair(ask[0].t0) : undefined), hook: onScreen, spoken: ask.length === 1, ...(talkers > 1 && { listener: host }) }));
   if (end) openers.push(lineOpener(d, [end], { kind: 'result', label: 'The ending first', hypothesis: 'Opening on where it ends up should make people want to know how it got there.', hook: onScreen }));
   const lineFrom = (l: Line[]) => lineOpener(d, l, { label: l.length > 1 ? 'The strongest line and the reaction' : 'The strongest line first', hypothesis: 'The most surprising complete sentence should earn more sends than the question does.', hook: onScreen });
   // The strongest line that can play for as long as the other openings do.
@@ -369,9 +384,12 @@ if (lesson) {
     // The advice stays up until the next piece of it, so it can be read, tried and photographed.
     const lead = told[0], first = marks[0]?.at ?? c.now;
     if (first - handoff > 1.2) b.hook(lead.text, { at: handoff, to: first, animOut: STILL });
-    // Two at a time, one under the other, so nothing that is still on screen has to move.
-    const { hook, safe } = b.layout, room = Math.min(230 * b.layout.k, (safe[1] + safe[3] - hook.y) / 2);
-    marks.forEach((m, i) => { const s = b.step(i + 1, m.text, { at: m.at, to: marks[i - (i % 2) + 2]?.at ?? c.now, spot: { y: Math.round(hook.y + (i % 2) * room) } }); if (i % 2 === 0 && marks[i + 1]) for (const t of [s.number, s.text]) t.transform.opacity = dimAt(b.frame(marks[i + 1].at) - t.start); });
+    // Two at a time, one under the other, so nothing that is still on screen has to move. Where there is no room for two, one by one.
+    const { hook, safe, k } = b.layout, num = recipe.look.type.number, two = hook.maxHeight >= 390 * k, top = two ? hook.y - 24 * k : hook.y, room = Math.min(230 * k, safe[1] + safe[3] - top - (Math.min(num.size, 230) * Math.max(1, num.lineHeight) + 12) * k);
+    marks.forEach((m, i) => {
+      const second = two && i % 2 === 1, until = marks[two ? i - (i % 2) + 2 : i + 1]?.at ?? c.now, s = b.step(i + 1, m.text, { at: m.at, to: until, spot: { y: Math.round(top + (second ? room : 0)) } }), next = marks[i + 1];
+      for (const t of [s.number, s.text]) { if (until === c.now) t.animOut = STILL; if (two && !second && next) t.transform.opacity = dimAt(b.frame(next.at) - t.start); }
+    });
   }
   if (s.who && talkers > 1 && dest !== 'tiktok' && !lesson) {
     const who = plain(s.who), l = b.layout, [px, py, , ph] = l.picture, bleed = recipe.look.framing.layout === 'bleed', { panel, panelInk } = recipe.look.palette;

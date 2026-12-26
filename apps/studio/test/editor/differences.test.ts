@@ -54,7 +54,7 @@ describe('what changed between two versions', () => {
   it('looks inside the opening and notices a different one', () => {
     const p = project(), q = edit(p, 't', (d) => { (d.sequences.o1.tracks[0].clips[0] as { text: string }).text = 'Hello'; }).project;
     expect(told(p, q)).toEqual([['Opening: “First” is now “Hello”', 0, 0]]);
-    expect(told(p, edit(p, 't', (d) => activateOpening(d, 's', 'v2')).project).map((x) => x[0])).toContain('Opens with “Second” instead of “First”');
+    expect(told(p, edit(p, 't', (d) => activateOpening(d, 's', 'v2')).project).map((x) => x[0])).toEqual(['Opens with “Second” instead of “First”']);
   });
   it('says when the cut is newer than the version', () => {
     const p = project(), q = structuredClone(p);

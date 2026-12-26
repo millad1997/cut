@@ -50,6 +50,7 @@ function blocks(lines: ReadLine[]): ReadLine[][] {
   }
   return out;
 }
+interface Span { zone: Zone; from: number; to: number; win: Window }
 interface Zone { y0: number; y1: number; em: number; seen: number; colors: [number, number, number][] }
 const SIDE = 720, TRACK = 360;
 
@@ -88,7 +89,7 @@ export async function measureText(file: string, o: TextOptions): Promise<Group<W
     if (!zones.length) return { certainty: asked >= 8 ? 'good' : 'fair', data: null, notes: ['CUT found no words on screen, so there is nothing to learn from this reference here.'] };
 
     // ── 2. when they change ──
-    const tk = TRACK / Math.min(o.size.width, o.size.height), tw = Math.round((o.size.width * tk) / 2) * 2, th = Math.round((o.size.height * tk) / 2) * 2, rate = 12, spans: { zone: Zone; from: number; to: number; win: Window }[] = [];
+    const tk = TRACK / Math.min(o.size.width, o.size.height), tw = Math.round((o.size.width * tk) / 2) * 2, th = Math.round((o.size.height * tk) / 2) * 2, rate = 12, spans: Span[] = [];
     for (const win of o.windows) {
       const trackers = zones.map((z) => new Follow(tw, th, z));
       await eachFrame(file, { win, fps: rate, width: tw, height: th, format: 'gray', signal: o.signal }, (d) => trackers.forEach((t) => t.add(d)));
@@ -101,7 +102,7 @@ export async function measureText(file: string, o: TextOptions): Promise<Group<W
     // A very wordy film is sampled: reading every caption would take minutes and change nothing.
     const MOST = 90, step = Math.max(1, spans.length / MOST), chosen = spans.sort((a, b) => a.from - b.from).filter((_, i) => Math.floor(i / step) !== Math.floor((i - 1) / step) || i === 0);
     const cues: (Cue & { zone: Zone; key: string })[] = [];
-    let unread = 0;
+    const lost: Span[] = [];
     for (const [i, s] of chosen.entries()) {
       o.signal?.throwIfAborted();
       // Late in its life everything has arrived, even when words appear one after another.
@@ -110,7 +111,7 @@ export async function measureText(file: string, o: TextOptions): Promise<Group<W
       let lines = s.zone.colors.length ? await own(onlyColors(rgba, W, hh, s.zone.colors)) : [];
       if (!lines.length) lines = await own(grayOf(rgba, W, hh));
       o.onProgress?.(0.55 + (0.45 * (i + 1)) / chosen.length);
-      if (!lines.length) { unread++; continue; }
+      if (!lines.length) { lost.push(s); continue; }
       const words = lines.flatMap((l) => l.words), big = words.filter((x) => /[\p{L}]{2,}/u.test(x.text)), px = { data: f.data, width: W, height: H }, em = median(lines.map(heightOf));
       const seen = big.sort((a, b) => b.text.length - a.text.length).slice(0, 6).map((x) => lookOf(px, [x.box[0] - 1, x.box[1] + y0 - 1, x.box[2] + 1, x.box[3] + y0 + 1], em)).filter((x): x is WordLook => !!x);
       const letters = words.map((x) => x.text).join('').replace(/[^\p{L}]/gu, ''), top = Math.min(...lines.map((l) => l.box[1])), bottom = Math.max(...lines.map((l) => l.box[3])), left = Math.min(...lines.map((l) => l.box[0])), right = Math.max(...lines.map((l) => l.box[2]));
@@ -119,7 +120,8 @@ export async function measureText(file: string, o: TextOptions): Promise<Group<W
         em: (em / Math.min(W, H)) * 1080, box: [left / W, (top + y0) / H, (right - left) / W, (bottom - top) / H], lefts: lines.map((l) => l.box[0] / W), rights: lines.map((l) => l.box[2] / W), look: common(seen), stem: seen.length ? median(seen.map((x) => x.stem)) / em : null,
       });
     }
-    return summarise(joinSame(cues), seconds, spans.length > chosen.length ? spans.length : 0, unread);
+    const once = onePlace(cues), unread = lost.filter((s) => !once.some((c) => during(s, c) > 0.5 && Math.min(s.zone.y1, c.box[1] + c.box[3]) > Math.max(s.zone.y0, c.box[1]))).length;
+    return summarise(joinSame(once), seconds, spans.length > chosen.length ? Math.round((spans.length * once.length) / Math.max(1, cues.length)) : 0, unread);
   } finally { o.signal?.removeEventListener('abort', stop); frames.close(); await reader.close().catch(() => undefined); }
 }
 
@@ -144,6 +146,14 @@ function onlyColors(rgba: Uint8Array, w: number, h: number, colors: [number, num
   const g = new Uint8Array(w * h);
   for (let i = 0, j = 0; i < g.length; i++, j += 4) { let d = 999; for (const c of colors) d = Math.min(d, Math.abs(rgba[j] - c[0]) + Math.abs(rgba[j + 1] - c[1]) + Math.abs(rgba[j + 2] - c[2])); g[i] = clamp((d - 36) * 3.4, 0, 255); }
   return g;
+}
+/** Part of `a` during which `b` is there too. */
+const during = (a: { from: number; to: number }, b: { from: number; to: number }) => Math.max(0, Math.min(a.to, b.to) - Math.max(a.from, b.from)) / Math.max(0.01, a.to - a.from);
+/** A smeared frame can make one place look like two. Words at the same spot at the same time count once, for the place seen more often. */
+export function onePlace<T extends { from: number; to: number; box: [number, number, number, number]; zone: { seen: number } }>(cues: T[]): T[] {
+  const cover = (a: T, b: T) => { const w = Math.min(a.box[0] + a.box[2], b.box[0] + b.box[2]) - Math.max(a.box[0], b.box[0]), h = Math.min(a.box[1] + a.box[3], b.box[1] + b.box[3]) - Math.max(a.box[1], b.box[1]); return w > 0 && h > 0 ? (w * h) / Math.max(1e-6, Math.min(a.box[2] * a.box[3], b.box[2] * b.box[3])) : 0; }, kept: T[] = [];
+  for (const c of [...cues].sort((a, b) => b.zone.seen - a.zone.seen)) if (!kept.some((k) => k.zone !== c.zone && during(c, k) > 0.5 && cover(c, k) > 0.5)) kept.push(c);
+  return kept.sort((a, b) => a.from - b.from);
 }
 /** The same words found twice in a row were on screen the whole time. */
 function joinSame<T extends Cue & { zone: Zone; key: string }>(cues: T[]): T[] {

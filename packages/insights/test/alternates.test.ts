@@ -50,6 +50,7 @@ describe('one-change alternates', () => {
     expect(contentHash(all, root.id, { withoutOpening: true })).toBe(contentHash(p, 'main', { withoutOpening: true }));
     const a = creativeVersion(p, 'main'), b = creativeVersion(all, root.id);
     expect([a.bodyHash === b.bodyHash, a.hash === b.hash, b.openingLabel]).toEqual([true, false, 'The answer first']);
+    expect(r.prediction.text, 'compares the two openings that are swapped, whatever note either was written with').toMatch(/^“The answer first” may hold more of the people who see it than “The problem” does\. At 2 s, where both openings join/);
   });
   it('holds the result longer, using real footage and its real sound', () => {
     const { r, root } = make('hold-result', 11);

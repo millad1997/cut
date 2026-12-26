@@ -55,13 +55,31 @@ export function admitAgent(policy: string, agentUrl: string, nonce: string): { p
   if (own === s) d[d.indexOf(s)] = next; else d.push(next);
   return { policy: d.map((x) => x.join(' ')).join('; '), changed: true };
 }
+/** A policy may name the site's own address. In the live copy that address is another one, and everything on it must stay allowed. */
+export function moveHome(policy: string, site: URL, copy: string): { policy: string; changed: boolean } {
+  let changed = false;
+  const d = directives(policy).filter(([name]) => !/^(upgrade-insecure-requests|block-all-mixed-content)$/i.test(name) || !(changed = true)).map(([name, ...list]) => [name, ...list.map((x) => {
+    const own = [site.origin, site.host].find((o) => x.toLowerCase() === o || x.toLowerCase().startsWith(`${o}/`));
+    if (own) changed = true;
+    return own ? copy + x.slice(own.length) : x;
+  })]);
+  return { policy: changed ? d.map((x) => x.join(' ')).join('; ') : policy, changed };
+}
 const withoutAncestors = (policy: string): string => directives(policy).filter((d) => d[0].toLowerCase() !== 'frame-ancestors').map((x) => x.join(' ')).join('; ');
 const list = (h: string | string[] | undefined): string[] => (h === undefined ? [] : (Array.isArray(h) ? h : [h]).flatMap((x) => x.split(',')).map((x) => x.trim()).filter(Boolean));
 
+/** One entry of frame-ancestors, as browsers read it: *, a scheme, or an address in which the first name and the port may be *. */
+function admits(entry: string, player: URL): boolean {
+  if (entry === '*' || entry.toLowerCase() === player.protocol) return true;
+  const m = /^(?:([a-z][a-z0-9+.-]*):\/\/)?(\*\.)?([^:/]+)(?::(\d+|\*))?\/?$/i.exec(entry);
+  if (!m) return false;
+  const host = m[3].toLowerCase(), port = player.port || (player.protocol === 'https:' ? '443' : '80'), scheme = `${(m[1] ?? 'http').toLowerCase()}:`;
+  return (scheme === player.protocol || (scheme === 'http:' && player.protocol === 'https:')) && (m[2] ? player.hostname.endsWith(`.${host}`) : player.hostname === host) && (m[4] === '*' || (m[4] ?? (player.protocol === 'https:' ? '443' : '80')) === port);
+}
 /** Whether a browser would refuse to show this answer inside the player, and in which words the site says so. */
 export function refusesFrame(h: IncomingHttpHeaders, player: string): string | null {
   const policies = list(h['content-security-policy']).map(directives), ancestors = policies.map((d) => sources(d, 'frame-ancestors')).filter((x) => x !== undefined);
-  for (const a of ancestors) if (!a.slice(1).some((s) => s === '*' || s === player || s === new URL(player).protocol)) return `frame-ancestors ${a.slice(1).join(' ') || "'none'"}`;
+  for (const a of ancestors) if (!a.slice(1).some((s) => admits(s, new URL(player)))) return `frame-ancestors ${a.slice(1).join(' ') || "'none'"}`;
   // Browsers ignore the older header when the newer one is there.
   const x = ancestors.length ? [] : list(h['x-frame-options']);
   return x.some((v) => /^(deny|sameorigin)$/i.test(v)) ? `X-Frame-Options: ${x.join(', ')}` : null;
@@ -118,7 +136,7 @@ export class DemoProxy {
   private constructor(server: Server, site: URL, parents: string[], allowFraming: boolean) {
     this.#server = server; this.site = site; this.allowFraming = allowFraming; this.#parents = new Set(parents);
     this.origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-    this.#note('agent', 'CUT adds one script to each page, which replays the recorded steps.');
+    this.#note('agent', 'CUT adds one script to each page. It replays the recorded steps, and cookies the page sets are forgotten when it closes.');
     this.#note('fence', 'The page may only load from its own site and from https addresses, and cannot leave its site.');
     server.on('request', (req: IncomingMessage, res: ServerResponse) => { this.#serve(req, res).catch(() => { if (!res.headersSent) res.writeHead(502, { 'content-type': 'text/plain' }); res.end('The live demo could not be reached.'); }); });
     server.on('upgrade', (req: IncomingMessage, socket: Duplex, head: Buffer) => this.#upgrade(req, socket, head));
@@ -137,6 +155,7 @@ export class DemoProxy {
   startPath(path: string): string { return `${OWN}start?to=${encodeURIComponent(path)}`; }
   close(): Promise<void> { return new Promise((r) => { this.#server.close(() => r()); this.#server.closeAllConnections(); }); }
   #note(key: string, text: string): void { this.#changes.set(key, text); }
+  #noteHome(): void { this.#note('home', `Where the site’s own policy names ${this.site.host} or asks for https, it is adapted to the live copy.`); }
 
   /** Null when the request may be answered. Other sites in the same browser, and names that merely point here, may not ask. */
   #stranger(req: IncomingMessage): string | null {
@@ -205,7 +224,8 @@ export class DemoProxy {
   }
   #policies(h: IncomingHttpHeaders, nonce: string): string[] {
     return list(h['content-security-policy']).map((p) => {
-      const r = admitAgent(this.allowFraming ? withoutAncestors(p) : p, `${this.origin}${OWN}agent.js`, nonce);
+      const own = moveHome(this.allowFraming ? withoutAncestors(p) : p, this.site, this.origin), r = admitAgent(own.policy, `${this.origin}${OWN}agent.js`, nonce);
+      if (own.changed) this.#noteHome();
       if (r.changed) this.#note('policy', 'The site’s script policy is widened by one entry, for CUT’s own script.');
       return r.policy;
     }).filter(Boolean);
@@ -222,6 +242,9 @@ export class DemoProxy {
     const own = this.site.origin.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     const linked = s.replace(new RegExp(`(\\s(?:src|href|action|poster)\\s*=\\s*["']?)${own}(?=(/)|["'?#\\s>])`, 'gi'), (_m, before: string, slash?: string) => before + (slash ? '' : '/'));
     if (linked !== s) { this.#note('links', `Links that name ${this.site.host} in full are pointed at the live copy.`); s = linked; }
+    // A policy written into the page itself. CUT's script stands before it, so only the address matters.
+    const ruled = s.replace(/<meta\b[^>]*content-security-policy[^>]*>/gi, (tag) => tag.replaceAll(this.site.origin, this.origin).replace(/upgrade-insecure-requests\s*;?/i, ''));
+    if (ruled !== s) { this.#noteHome(); s = ruled; }
     const tag = `<script src="${OWN}agent.js" nonce="${nonce}"></script>`;
     const at = /<head(\s[^>]*)?>/i.exec(s) ?? /<html(\s[^>]*)?>/i.exec(s) ?? /<!doctype[^>]*>/i.exec(s);
     const i = at ? at.index + at[0].length : 0;
@@ -230,7 +253,7 @@ export class DemoProxy {
 
   #own(path: string, res: ServerResponse): void {
     const name = path.slice(OWN.length).split('?')[0], send = (type: string, body: string, extra: Headers = {}) => { res.writeHead(200, { 'content-type': `${type}; charset=utf-8`, 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', ...extra }).end(body); };
-    if (name === 'agent.js') return send('text/javascript', agentSource({ protocol: PROTOCOL, parents: [...this.#parents], site: this.site.href, patienceMs: 5000 }));
+    if (name === 'agent.js') return send('text/javascript', agentSource({ protocol: PROTOCOL, parents: [...this.#parents], site: this.site.href, patienceMs: 5000, proxied: true }));
     if (name === 'start.js') return send('text/javascript', startSource());
     if (name === 'start') return send('text/html', `<!doctype html><meta charset="utf-8"><title>Live demo</title><script src="${OWN}start.js"></script>`, { 'content-security-policy': `default-src 'self'; frame-ancestors ${[...this.#parents].join(' ')}` });
     res.writeHead(404).end();

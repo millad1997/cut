@@ -181,6 +181,8 @@ function insertsFor(r: Reel, beats: Beat[], all: Reel[], keep: Keep): Insert[] {
 
 // ───────────────────────────── two people talk ─────────────────────────────
 
+/** "Ten weekends. No, sorry, eight." A slip of the tongue put right at once: true, but nobody's best line. */
+export const slip = (l: Line): boolean => l.not === undefined && l.tags.has('correction') && l.tags.has('number');
 const PRONOUN_START = /^(?:he|she|they|it|that|this|those|these|him|her|them)\b/;
 /** How well a sentence stands on its own as a hook: concrete, short, with something at stake. */
 export function punch(l: Line): number {
@@ -190,7 +192,7 @@ export function punch(l: Line): number {
   if (n < 4) v -= 0.25; if (n > 18) v -= 0.12;
   if (PRONOUN_START.test(s) && !/^(?:that is why|it is not|it's not)/.test(s)) v -= 0.18;
   if (/^(?:and|but|so|then|because)\b/.test(s)) v -= 0.08;
-  return v - l.unsure.length * 0.15 - (l.tags.has('greeting') || l.tags.has('farewell') ? 0.4 : 0);
+  return v - l.unsure.length * 0.15 - (slip(l) ? 0.5 : 0) - (l.tags.has('greeting') || l.tags.has('farewell') ? 0.4 : 0);
 }
 function exchange(r: Reel, u: Unit, all: Line[], keep: Keep): Story | null {
   const has = (l: Line, t: Parameters<Line['tags']['has']>[0]) => l.tags.has(t), host = r.host, open = all[0];
@@ -242,20 +244,32 @@ function whoIs(r: Reel): string | undefined {
 
 // ───────────────────────────── one person tells or shows something ─────────────────────────────
 
-function monologue(r: Reel, lines: Line[], keep: Keep): Story | null {
-  const len = lines[lines.length - 1].t1 - lines[0].t0, steps = lines.filter((l) => l.tags.has('instruction')), words = new Set(lines.flatMap((l) => [...l.stems])).size;
+/** "Watch what happens when I add this" promises the next sentence. */
+const RAISES = /\b(?:(?:watch|look|guess|see) (?:what|this|how)|watch|listen|here(?:'s| is) (?:why|how|what|the)|the (?:reason|trick|problem|thing) is)\b/;
+const raises = (l?: Line) => !!l && (l.tags.has('question') || RAISES.test(norm(l.text)));
+function monologue(r: Reel, all: Line[], keep: Keep): Story | null {
+  // "Hi, I'm…" and "thanks for watching" say who is talking, not why to listen.
+  const polite = (l: Line) => l.tags.has('greeting') || l.tags.has('farewell'), a0 = all.findIndex((l) => !polite(l)), z0 = all.findLastIndex((l) => !polite(l));
+  if (a0 < 0) return null;
+  const lines = all.slice(a0, z0 + 1), len = lines[lines.length - 1].t1 - lines[0].t0, words = new Set(lines.flatMap((l) => [...l.stems])).size;
   if (words < 8) return null;
   // The densest stretch that starts with a sentence able to stand alone.
   let from = 0, to = lines.length - 1, best = -1;
   if (len > 55) for (let a = 0; a < lines.length; a++) for (let b = a + 1; b < lines.length && lines[b].t1 - lines[a].t0 <= 55; b++) {
-    if (lines[b].t1 - lines[a].t0 < 14) continue;
+    if (lines[b].t1 - lines[a].t0 < 14 || raises(lines[b])) continue;
     const v = punch(lines[a]) + punch(lines[b]) + lines.slice(a, b + 1).reduce((s, l) => s + punch(l), 0) / (b - a + 1) + (lines[a].gap > 1 ? 0.15 : 0) + (lines[b].after > 1 ? 0.15 : 0);
     if (v > best) { best = v; from = a; to = b; }
   }
-  const own = lines.slice(from, to + 1), lead = own[0], last = own[own.length - 1], strongest = [...own].sort((a, b) => punch(b) - punch(a))[0];
-  const beats = own.map((l) => say(r, l === lead ? 'setup' : l === last ? 'button' : l === strongest ? 'payoff' : 'turn', [l], l === lead || l === last || l === strongest || l.tags.has('instruction') || l.tags.has('negation') ? 1 : 2, keep, { strength: 0.5 + punch(l) * 0.45, context: own.slice(Math.max(0, own.indexOf(l) - 1), own.indexOf(l)) }));
-  return { key: evidenceKey(r, 'talk', lead.t0), shape: 'exchange', archetype: steps.length >= 2 ? 'tutorial' : 'moment', assetIds: [r.asset.id], title: plain(strongest.text), beats, premise: lead.text, suspects: [], inserts: [], payoffId: (beats.find((b) => b.lines[0] === strongest) ?? beats[beats.length - 1]).evidenceId, strength: Math.min(1, 0.35 + punch(strongest) * 0.3 + Math.min(0.2, words * 0.01)), weak: len < 6 ? 'There is not enough said here for a clip.' : undefined };
+  const own = lines.slice(from, to + 1), lead = own[0], last = own[own.length - 1], span = last.t1 - lead.t0, top = (l: Line[]) => [...l].sort((a, b) => punch(b) - punch(a))[0], strongest = top(own);
+  // What it comes to is said in the second half, best of all right after a sentence that promised it; the last sentence closes it.
+  const worth = (l: Line) => punch(l) + (raises(own[own.indexOf(l) - 1]) ? 0.25 : 0), paid = own.slice(Math.ceil(own.length / 2), -1).filter((l) => !raises(l) && !slip(l)).sort((a, b) => worth(b) - worth(a))[0] ?? last, chain = span <= 34;
+  const beats = own.map((l, i) => {
+    // Told in one breath, a story is a chain. A slip and what it corrects go together, and are the first to go.
+    const slipped = slip(l) || (own[i + 1] && slip(own[i + 1]) && /^(?:no|sorry|wait)\b/.test(norm(own[i + 1].text)));
+    const held = chain || l === lead || l === last || l === paid || l === strongest || l.tags.has('instruction') || l.tags.has('negation') || raises(l) || raises(own[i - 1]) || referredTo(l, own[i + 1]);
+    return say(r, l === lead ? 'setup' : l === paid ? 'payoff' : l === last ? 'button' : 'turn', [l], slipped ? 3 : held ? 1 : 2, keep, { strength: 0.5 + punch(l) * 0.45, context: own.slice(Math.max(0, i - 1), i) });
+  });
+  return { key: evidenceKey(r, 'talk', lead.t0), shape: 'exchange', archetype: own.filter((l) => l.tags.has('instruction')).length >= 2 ? 'tutorial' : 'moment', assetIds: [r.asset.id], title: plain(strongest.text), beats, premise: lead.text, suspects: [], inserts: [], payoffId: beats[own.indexOf(paid)].evidenceId, strength: Math.min(1, 0.35 + punch(strongest) * 0.3 + Math.min(0.2, words * 0.01)), weak: span < 6 || own.length < 2 ? 'There is not enough said here for a clip.' : undefined };
 }
-
 
 export function movingBox(v: VisionScan, a: number, b: number): Beat['box'] | null { return movers(activity(v, a, b), v, 0.12)[0]?.box ?? null; }

@@ -6,7 +6,7 @@ import type { Player, State } from './player.ts';
 export function GuidedLayer({ player, state: s, guided, win }: { player: Player; state: State; guided: Guided; win: RefObject<HTMLDivElement | null> }) {
   const [at, setAt] = useState<{ x: number; y: number; k: number } | null>(null);
   useLayoutEffect(() => {
-    const read = () => { const w = win.current, stage = w?.parentElement; if (!w || !stage) return; const r = w.getBoundingClientRect(), o = stage.getBoundingClientRect(); setAt({ x: r.left - o.left + stage.scrollLeft, y: r.top - o.top + stage.scrollTop, k: r.width / guided.window.width }); };
+    const read = () => { const w = win.current, stage = w?.closest('.stage'); if (!w || !stage) return; const r = w.getBoundingClientRect(), o = stage.getBoundingClientRect(); setAt({ x: r.left - o.left + stage.scrollLeft, y: r.top - o.top + stage.scrollTop, k: r.width / guided.window.width }); };
     // The player lays the window out right after its state changes, so look again once it has.
     const later = () => requestAnimationFrame(read);
     read(); later();

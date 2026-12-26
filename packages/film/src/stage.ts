@@ -46,6 +46,8 @@ export class Stage {
   corners(r: Rect, z = 0): Vec3[] { const c = this.spot(r, z), x = r[2] / 2, y = r[3] / 2; return [[c[0] - x, c[1] + y, z], [c[0] + x, c[1] + y, z], [c[0] + x, c[1] - y, z], [c[0] - x, c[1] - y, z]]; }
   /** Width of the world to see so that w × h fits, with `room` as the share of the frame left free. */
   see(w: number, h: number, room = 0.12): number { return Math.max(w, h * this.aspect) / (1 - room); }
+  /** Lens width for close shots: small things are filmed from nearer, where the same lens would blur more. */
+  get lens(): number { return this.look.lens * Math.min(1.15, Math.max(0.4, this.panel.w / 760)); }
   /** Height of the floor: just below the panel, so it stands on air and throws a shadow. */
   get ground(): number { return -this.panel.h / 2 - Math.max(16, this.panel.h * 0.05); }
 
@@ -103,7 +105,7 @@ export class Stage {
   scene(start: number, duration: number, name: string, planes: Plane[], camera: Scene3DClip['camera'], o: Partial<Scene3DClip> = {}): Scene3DClip {
     const { look } = this;
     return {
-      ...this.base(start, duration, this.width / 2, this.height / 2), kind: 'scene3d', name, ...(this.m.proof ? { evidenceId: this.m.proof.id } : {}), box: [this.width, this.height], planes: [...this.window(duration), ...planes], camera: { motionBlur: { samples: 12, shutter: 0.5 }, ...camera },
+      ...this.base(start, duration, this.width / 2, this.height / 2), kind: 'scene3d', name, ...(this.m.proof ? { evidenceId: this.m.proof.id } : {}), box: [this.width, this.height], planes: [...this.window(duration), ...planes], camera: { motionBlur: { samples: 16, shutter: 0.5 }, ...camera },
       lights: look.lights, floor: { y: this.ground, reflect: look.floor.reflect, fade: look.floor.fade * (this.panel.h / 550), color: look.floor.color }, background: look.background, ...o,
     };
   }

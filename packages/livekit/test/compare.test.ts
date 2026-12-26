@@ -1,6 +1,9 @@
 import { createCanvas } from '@napi-rs/canvas';
 import { describe, expect, it } from 'vitest';
-import { likeness, planes, verdictOf } from '../src/compare.ts';
+import { renderFrame, type RenderHost } from '@cut/renderer';
+import { compareShots, likeness, planes, verdictOf } from '../src/compare.ts';
+import { pagesAt } from '../src/pages.ts';
+import { clip, film, project } from './helpers.ts';
 
 /** A mostly empty page with a heading, rows and one result. */
 function page(o: { result?: string; tint?: string; dx?: number; row?: number } = {}) {
@@ -39,5 +42,26 @@ describe('telling pages apart', () => {
   it('never calls an empty page a match for a full one, and says when both are empty', () => {
     expect(verdictOf(likeness(page(), blank(255)))).toBe('different');
     expect(likeness(blank(255), blank(255))).toMatchObject({ blank: true });
+  });
+});
+
+describe('the swap in the picture', () => {
+  /** A filmed page of 400×800 at two pixels per point, drawn into a real frame of the film by CUT's renderer. */
+  const shoot = async (transform: object) => {
+    const c = createCanvas(800, 1600), g = c.getContext('2d');
+    g.fillStyle = '#f4f5ef'; g.fillRect(0, 0, 800, 1600);
+    for (let i = 0; i < 16; i++) { g.fillStyle = i % 2 ? '#173b2f' : '#b7d8c8'; g.fillRect(40 + (i % 3) * 60, 30 + i * 98, 600, 60); g.fillStyle = '#7a2f22'; g.font = '700 44px sans-serif'; g.fillText(`Row ${i}`, 60, 78 + i * 98); }
+    const p = project([film([clip({ transform: { ...clip().transform, ...transform }, pointer: { style: 'none', color: '#fff', size: 1, travel: 12 } })])]), out = createCanvas(1080, 1920);
+    const host = { createCanvas: (w: number, h: number) => createCanvas(w, h), image: () => c } as unknown as RenderHost;
+    renderFrame(out.getContext('2d') as never, p, 'seq_a', 30, host);
+    const [page] = pagesAt(p, 'seq_a', 30), live = c.toBuffer('image/png');
+    return { measure: (placement = page.placement) => compareShots({ live, filmed: live, window: { width: 400, height: 800 }, filmedScroll: 0, filmedDensity: 2, placement, frame: out.toBuffer('image/png'), frameSize: { width: 1080, height: 1920 } }), placement: page.placement! };
+  };
+  it('changes nothing when the page lies where the film has it, straight, turned or tilted', async () => {
+    for (const t of [{}, { rotation: 8 }, { rotY: 24, rotX: 10 }, { skewX: 6, scale: 0.8 }]) { const s = await shoot(t); expect((await s.measure()).swap, JSON.stringify(t)).toBeLessThan(0.006); }
+  });
+  it('shows a page that lies a little off', async () => {
+    const s = await shoot({ rotY: 24 }), q = s.placement.quad!;
+    expect((await s.measure({ ...s.placement, quad: [[q[0][0], q[0][1] + 24], q[1], q[2], q[3]] })).swap).toBeGreaterThan(0.02);
   });
 });

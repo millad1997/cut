@@ -70,6 +70,8 @@ function outcomeArea(s: Scene, height: number): Rect {
   const starts = [...s.taps.map((t) => t.rect[1]), ...s.answers.map((r) => r[1])].map((y) => y + 7).filter((y) => y >= bottom - h && y < s.stated![1]), top = starts.length ? Math.min(...starts) : bottom - h;
   return [all[0], top, all[2], bottom - top];
 }
+/** What was chosen and what came of it in one picture, below a clear area for words. */
+const outcome = (s: Scene): Framing => s.f.shared(outcomeArea(s, s.f.roomFor(s.board)));
 /** The payoff as large as it stays sharp. `like` keeps the picture area, for a camera that travels there. */
 const onAnswer = (s: Scene, like?: Framing): Framing => (!s.pair || s.f.bleed ? s.f.close(s.answer, { pad: 22, panel: true }) : s.f.shared(s.pair, { pad: 5, like }));
 const across = (s: Scene, t: Tap) => t.point[0] / s.cam.capture.viewport.width;
@@ -185,7 +187,7 @@ function turnAndAnswer(j: Job, s: Scene, other: Scene | null, wide: Framing, fro
   const { b, voice } = j, last = s.taps.at(-1)!, quick = j.recipe.pace === 'quick', saidAt = from + 0.1;
   const tap = nextBeat(j, Math.max(voice.spoken ? saidAt + voice.sec('turn') + 0.08 : from + readable(j, voice.text('turn')) - 0.1, from + 0.8)), press = tap + 0.13;
   // The finger is seen landing, from the second angle when there is one; then the cut goes wide on the change it causes.
-  const near = other && j.recipe.destination === 'shorts' ? other : s, tn = near.taps.at(-1)!, clear = near.f.bleed && !near.f.wide, close = near.f.wide ? near.f.shared(named(tn), { pad: 60 }) : clear ? near.f.shared(withResult(near, rowsOf(near, [tn])[2] < 260 ? rowsOf(near, [tn]) : named(tn)), { pad: 10, low: true }) : near.f.close(named(tn), { pad: 34 });
+  const near = other && j.recipe.destination === 'shorts' ? other : s, tn = near.taps.at(-1)!, clear = near.f.bleed && !near.f.wide, close = near.f.wide ? near.f.shared(named(tn), { pad: 60 }) : clear ? near.f.shared(withResult(near, rowsOf(near, [tn])[2] < 260 ? rowsOf(near, [tn]) : named(tn)), { pad: 6, low: true }) : near.f.close(named(tn), { pad: 34 });
   b.captureClip(near.cam.capture.id, { ...shotOf(near), at: from, box: close.box, view: close.view, drift: 0.05, ...(clear ? {} : { highlights: [{ rect: tn.rect, style: 'spotlight' as const, from: 0, pad: 5 }] }), beat: 'The last one', evidenceId: evidenceOf(j.idea, 'turn'), spans: playPins(near.cam.capture, [{ src: tn.t0 - Math.max(0.05, (tn.t0 - near.ready) * 0.5), at: from }, { src: tn.t0, at: tap }, { src: tn.t0 + 0.1, at: press }]) });
   b.beat('The last one', from);
   voice.say(b, 'turn', saidAt);
@@ -235,7 +237,7 @@ function taken(j: Job, s: Scene, wide: Framing, at: number): number {
 }
 /** The whole outcome in the safe part of the frame, one last line, and the name. */
 function closing(j: Job, s: Scene, at: number): void {
-  const { b, voice } = j, fin = s.f.shared(outcomeArea(s, s.f.roomFor(s.board))), need = closingSec(j);
+  const { b, voice } = j, fin = outcome(s), need = closingSec(j);
   b.captureClip(s.cam.capture.id, { ...shotOf(s), at, spans: held(s.done, at, at + need), box: fin.box, view: fin.view, pointer: { style: 'none' }, beat: 'Last line', evidenceId: evidenceOf(j.idea, 'payoff') });
   b.beat('Last line', at);
   voice.say(b, 'button', at + 0.12);
@@ -314,7 +316,7 @@ function steps(j: Job, s: Scene, wide: Framing, handoff: number): number {
   const shown = b.timeOf(two, s.taps.at(-1)!.shown) ?? at2.at(-1)! + 0.13;
   verdict(j, s, shown);
   // Step three: read the outcome, then hear it.
-  const area = s.f.shared(outcomeArea(s, s.f.roomFor(s.board))), end3 = nextBeat(j, end2 + need('step3', 1.3));
+  const area = outcome(s), end3 = nextBeat(j, end2 + need('step3', 1.3));
   b.captureClip(c.id, { ...shotOf(s), at: end2, spans: held(s.done, end2, end3), box: area.box, view: area.view, pointer: { style: 'none' }, transition: 'cut', beat: 'Step 3', evidenceId: evidenceOf(j.idea, 'payoff') });
   step(3, end2, end3, area);
   if (!voice.has('lesson')) return end3;
@@ -386,7 +388,8 @@ function opening(j: Job, s: Scene, wide: Framing, start: Start, id: OpeningId, s
       s.f.paint(b, sec);
       const still = (from: number, to: number, viewKeys: ViewKey[]) => b.captureClip(c.id, { ...shotOf(s), at: from, spans: held(start.at, from, to), box: framing.box, viewKeys, beat: label });
       if (id === 'answer') {
-        const target = onAnswer(s), late = start.at === s.ready, back = Math.min(0.5, 0.09 * s.taps.length), cut = sec - back - 0.42;
+        // Where words stand on the page's own ground, the outcome is framed below them; close up they would cover it.
+        const target = s.f.bleed && !s.f.wide ? outcome(s) : onAnswer(s), late = start.at === s.ready, back = Math.min(0.5, 0.09 * s.taps.length), cut = sec - back - 0.42;
         b.captureClip(c.id, { ...shotOf(s), at: 0, spans: held(s.done, 0, cut), box: target.box, viewKeys: s.f.arrive(target, cut, 1.35), pointer: { style: 'none' }, beat: 'The answer' });
         const states = late ? [s.done, s.ready] : [s.done, ...s.taps.slice(0, -1).map((t) => t.rest).reverse(), s.start];
         b.captureClip(c.id, { ...shotOf(s), at: cut, spans: rewind(states, back), box: wide.box, view: wide.view, pointer: { style: 'none' }, beat: 'Back to the start' });

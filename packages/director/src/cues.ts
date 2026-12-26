@@ -2,6 +2,8 @@
 import type { CueOptions, TimedWord } from '@cut/core';
 
 const WEAK_END = /^(?:a|an|the|this|that|my|your|our|his|her|their|its|of|to|in|on|at|for|from|with|by|as|and|or|but|so|if|is|are|was|were|be|been|i|we|you|they|he|she|it|not|no|very|really|just|only|can|could|will|would|do|does|did|have|has|had|it's|i'm|we're|don't)$/i;
+/** Words that open a new phrase, so the eye may rest in front of them. */
+const PHRASE_START = /^(?:and|but|so|or|because|not|when|while|before|after|until|if|that|which|who|where|then|with|without)$/i;
 const bare = (w: string) => w.replace(/[’‘]/g, "'").replace(/[^\p{L}\p{N}']/gu, '');
 
 /** `cuts` are the seconds at which the sound jumps to another place; a subtitle never runs across one. */
@@ -29,6 +31,7 @@ function split(run: TimedWord[], o: CueOptions): TimedWord[][] {
     if (!last && !/[,;:]$/.test(run[b - 1].text) && WEAK_END.test(bare(run[b - 1].text))) c += 0.8;
     if (!last && /[,;:]["”’)]?$/.test(run[b - 1].text)) c -= 0.35;
     if (!last && run[b].t0 - run[b - 1].t1 > 0.18) c -= 0.2;
+    if (!last && b - a > 1 && PHRASE_START.test(bare(run[b].text)) && !WEAK_END.test(bare(run[b - 1].text))) c -= 0.25;
     if (sec < o.minSec) c += 0.3;
     // One word on its own splits a phrase, unless a pause or a comma already did.
     if (b - a === 1 && n > 1 && !(last && a > 0 && /[,;:]$/.test(run[a - 1].text))) c += 0.6;

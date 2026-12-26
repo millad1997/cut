@@ -90,6 +90,8 @@ export async function buildLive(o: BuildOptions): Promise<{ record: LiveRecord; 
       }
       if (whyNotLive) warnings.push(`${cp.label}: not live. ${whyNotLive}`);
       else if (match.verdict !== 'matched') warnings.push(`${cp.label}: ${match.note}`);
+      // The page is right, but the film shows more than the page there: light, type, a part of it lifted off.
+      else if (match.swap !== null && match.swap > 0.03) warnings.push(`${cp.label}: about ${Math.round(match.swap * 100)}% of the picture changes when the page takes over, because the film shows something on or over the page there. A checkpoint at another moment may be smoother.`);
 
       const plan = d.fallback === 'guided' ? planGuided(c, d.captureTime) : null;
       const guided = plan && await writeGuided({ capture: c, plan, window: d.window, scroll, projectDir, outDir: out, folder: `states/${i + 1}`, signal, onProgress: (n, total) => say('recording', 'Saving the guided recording', 0.65 + (0.3 * n) / total) });
@@ -154,7 +156,7 @@ async function copyPlayer(from: string, to: string, publicDemo?: string): Promis
   const policy = `default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; font-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src ${demo ?? "'none'"}`;
   const html = await readFile(join(from, 'index.html'), 'utf8');
   await writeFile(join(to, 'index.html'), html.replace(/<head>/i, `<head>\n    <meta name="cut-live" content="folder" />\n    <meta http-equiv="Content-Security-Policy" content="${policy}" />`));
-  if (demo) await writeFile(join(to, 'cut-live-demo.js'), agentSource({ protocol: PROTOCOL, parents: [], site: `${demo}/`, patienceMs: 5000 }));
+  if (demo) await writeFile(join(to, 'cut-live-demo.js'), agentSource({ protocol: PROTOCOL, parents: [], site: `${demo}/`, patienceMs: 5000, proxied: false }));
 }
 
 const readMe = (title: string, film: string, demo?: string) => `${title}
@@ -171,6 +173,7 @@ Live demo: ${demo}
 The player opens this address inside the film. For that, two things are needed on the demo's side:
   1. The page includes the script cut-live-demo.js from this folder, as its first script, with the player's address:
      <script src="cut-live-demo.js" data-player="https://the-address-of-this-player"></script>
+     It does nothing for people who visit the page without the player.
   2. The page may be framed by the player's address (no X-Frame-Options, or a matching frame-ancestors rule).
 If the demo does not answer, viewers get the guided recording instead, and are told so.
 ` : `

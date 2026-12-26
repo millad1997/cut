@@ -82,6 +82,9 @@ export class Player {
     if (video.error) this.#set({ failed: 'The film could not be played. The file may be missing, or this browser cannot show it.' });
     const size = new ResizeObserver(() => this.layout());
     size.observe(stage); this.#off.push(() => size.disconnect());
+    // The demo's own script reports links that lead away. When code in the page leaves without a link, the browser stops it and says so here.
+    const stopped = (e: SecurityPolicyViolationEvent) => { const c = this.state.checkpoint; if (c && /^(frame|child)-src/.test(e.effectiveDirective)) void this.#swapToRecording(c, 'The demo tried to open an address outside its own site, so it was closed.'); };
+    document.addEventListener('securitypolicyviolation', stopped); this.#off.push(() => document.removeEventListener('securitypolicyviolation', stopped));
     this.#watchFilm();
     this.layout();
     // The film never waits for a demo: this may take seconds when a site is slow to answer.
@@ -112,6 +115,7 @@ export class Player {
     this.#stage.style.setProperty('--film-w', `${f.w}px`); this.#stage.style.setProperty('--film-x', `${f.x}px`); this.#stage.style.setProperty('--film-b', `${this.#stage.clientHeight - f.y - f.h}px`);
     const c = this.state.checkpoint;
     if (!c) return;
+    if (this.state.phase === 'aligned') this.#gate.style.clipPath = this.#edges(false);
     if (this.state.phase === 'live') this.#settle(c); else this.#place(this.state.phase === 'opening' ? this.#open(c) : this.#aligned(c) ?? this.#open(c));
   }
   #aligned(c: LiveCheckpoint): Pose | null { return c.placement && alignedPose(this.#film, this.manifest.video, c.placement, c.window); }
@@ -132,18 +136,23 @@ export class Player {
     this.#stage.scrollTo({ left: v.scroll[0], top: v.scroll[1], behavior: 'instant' });
   }
   #unscroll(): [number, number] { const s = this.#stage, at: [number, number] = [s.scrollLeft, s.scrollTop]; s.removeAttribute('data-large'); s.scrollTo({ left: 0, top: 0, behavior: 'instant' }); return at; }
+  get #gate(): HTMLElement { return this.#window.parentElement!; }
+  /** Where the film ends, as a clip; `open` is the whole stage. */
+  #edges(open: boolean): string { const f = this.#film, s = this.#stage; return open ? 'inset(0px)' : `inset(${[f.y, s.clientWidth - f.x - f.w, s.clientHeight - f.y - f.h, f.x].map((n) => `${Math.max(0, n)}px`).join(' ')})`; }
   get #content(): HTMLElement | null { return this.#window.querySelector<HTMLElement>('.window-content'); }
   #place(p: Pose): void {
     this.#window.style.transform = poseTransform(p);
     this.#window.style.setProperty('--px', String(1 / p.scale)); this.#window.style.setProperty('--cut', `${p.clip[2]}px`);
     if (this.#content) this.#content.style.clipPath = poseClip(p);
   }
-  async #move(from: Pose, to: Pose, ms: number): Promise<void> {
+  async #move(from: Pose, to: Pose, ms: number, opening: boolean): Promise<void> {
+    this.#gate.style.clipPath = this.#edges(!opening);
     if (!calm.matches) {
       // Out of a camera's view, the browser would find its own way between two matrices, through shapes no page can have.
       const how = { duration: ms, easing: EASE }, size = { width: this.#window.offsetWidth, height: this.#window.offsetHeight }, way = from.matrix || to.matrix ? wayBetween(from, to, size, 24) : [from, to];
-      await Promise.all([this.#window.animate(way.map((p) => ({ transform: poseTransform(p) })), how), this.#content?.animate(way.map((p) => ({ clipPath: poseClip(p) })), how)].map((a) => a?.finished)).catch(() => {});
+      await Promise.all([this.#window.animate(way.map((p) => ({ transform: poseTransform(p) })), how), this.#content?.animate(way.map((p) => ({ clipPath: poseClip(p) })), how), this.#gate.animate([opening, !opening].map((o) => ({ clipPath: this.#edges(!o) })), how)].map((a) => a?.finished)).catch(() => {});
     }
+    this.#gate.style.clipPath = opening ? 'none' : this.#edges(false);
     this.#place(to);
   }
   async #fade(from: number, to: number, ms: number): Promise<void> {
@@ -268,6 +277,7 @@ export class Player {
     // Only something that is what the film shows may take its place without a seam.
     const from = this.#aligned(c), seamless = from !== null && (ready.kind === 'live' ? ready.same : ready.replay.guided.exact), to = this.#open(c);
     this.#place(seamless ? from : to);
+    this.#gate.style.clipPath = seamless ? this.#edges(false) : 'none';
     await this.#fade(0, 1, 200);
     if (visit !== this.#visit) return;
     if (seamless) {
@@ -276,7 +286,7 @@ export class Player {
       await sleep(calm.matches ? 0 : 60);
       if (visit !== this.#visit) return;
       this.#set({ phase: 'opening' });
-      await this.#move(this.#aligned(c) ?? from, this.#open(c), 680);
+      await this.#move(this.#aligned(c) ?? from, this.#open(c), 680, true);
     } else this.#set({ phase: 'opening' });
     if (visit !== this.#visit) return;
     this.#set({ phase: 'live' });
@@ -368,7 +378,7 @@ export class Player {
     this.stay();
     const visit = ++this.#visit, back = this.#aligned(c), from = shifted(this.#view(c).pose, this.#unscroll());
     this.#set({ phase: 'returning', restarting: false, guidedStep: null });
-    if (back) await this.#move(from, back, 560); else this.#place(from);
+    if (back) await this.#move(from, back, 560, false); else this.#place(from);
     if (visit !== this.#visit) return;
     await this.#fade(1, 0, 220);
     if (visit !== this.#visit) return;

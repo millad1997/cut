@@ -17,25 +17,25 @@ export type PartRole = 'board' | 'answer' | 'result' | 'detail';
 export interface Part { role: PartRole; label: string; asset: Asset; /** CSS px of the page. */ rect: Rect; /** Rounded corners the picture does not have itself, CSS px. */ radius?: number }
 export interface Parts { ground: Asset; list: Part[]; /** Share of pixels that differ from the filmed frame when everything lies flat. */ diff: number }
 
-const MAX = 90, LIMIT = 0.004;
+const MAX = 90, LIMIT = 0.004, /** The website studio stores up to sixteen layers and the page. */ FULL = 17;
 const overlap = (a: Rect, b: Rect): number => { const w = Math.min(a[0] + a[2], b[0] + b[2]) - Math.max(a[0], b[0]), h = Math.min(a[1] + a[3], b[1] + b[3]) - Math.max(a[1], b[1]); return w > 0 && h > 0 ? w * h : 0; };
 const within = (a: Rect, b: Rect, share = 0.7): boolean => overlap(a, b) >= share * a[2] * a[3];
 
-/** Stored layers, or a fresh and finer set when the site still answers. A set that stopped at its limit may lack pieces. */
+/** Stored layers, or a fresh and finer set when the site still answers. A set that stopped at its limit lacks pieces: half a grid would rise, so it is not used. */
 async function layersOf(ctx: StudioContext, c: Capture): Promise<DomLayer[]> {
   const file = join(ctx.projectDir, 'captures', c.id, `film-layers-${hashString(c.frames.at(-1)!.hash).slice(0, 8)}.json`), stored = c.layers.filter((l) => l.verified.ok);
   if (existsSync(file)) try { return JSON.parse(await readFile(file, 'utf8')) as DomLayer[]; } catch { /* Made again below. */ }
-  if (stored.length > 1 && c.layers.length < 17) return stored;
-  const shot = await readShot(ctx.projectDir, c.id);
-  if (!shot) return stored;
+  if (stored.length > 1 && c.layers.length < FULL) return stored;
+  const usable = c.layers.length < FULL ? stored : [], shot = await readShot(ctx.projectDir, c.id);
+  if (!shot) return usable;
   let session: SiteSession | null = null;
   try {
     session = await SiteSession.open({ url: new URL(shot.plan.url), clockTime: shot.plan.clockTime, signal: ctx.signal });
     const fresh = (await extractLayers(session, { capture: c, plan: shot.plan, projectDir: ctx.projectDir, max: MAX })).filter((l) => l.verified.ok);
-    if (fresh.length > stored.length) { await writeFile(file, JSON.stringify(fresh)); return fresh; }
+    if (fresh.length > usable.length) { await writeFile(file, JSON.stringify(fresh)); return fresh; }
   } catch (e) { if (ctx.signal.aborted) throw e; /* The site is not running any more; what was stored is still good. */ }
   finally { await session?.close().catch(() => {}); }
-  return stored;
+  return usable;
 }
 
 async function open(dir: string, file: string): Promise<Canvas> {
@@ -87,7 +87,9 @@ async function fromLayers(ctx: StudioContext, m: Material): Promise<Parts | null
   if (!page || all.length < 2) return null;
   const dpr = c.viewport.dpr, [px, py, pw, ph] = m.panel, W = Math.round(pw * dpr), H = Math.round(ph * dpr), at = layerTime(page);
   const items = all.filter((l) => l !== page).map((l) => ({ l, r: elementRect(l, c.viewport) })).filter((x) => overlap(x.r, m.panel) > 0.5 * x.r[2] * x.r[3]);
-  if (!items.length) return null;
+  // A section as large as the panel is not something that lies on it: it is the ground.
+  const under = items.filter((x) => overlap(x.r, m.panel) > 0.9 * pw * ph), rest = items.filter((x) => !under.includes(x));
+  if (!rest.length) return null;
 
   // Groups: the result with what is in it, the answer's own column or row, and every other board with the rest of its content.
   const small = (r: Rect) => r[2] * r[3] < 0.12 * pw * ph;
@@ -96,8 +98,8 @@ async function fromLayers(ctx: StudioContext, m: Material): Promise<Parts | null
     const column = Math.abs(r[0] + r[2] / 2 - a[0] - a[2] / 2) < a[2] * 0.2 && r[2] < a[2] * 1.4 && r[2] > a[2] * 0.6, row = Math.abs(r[1] + r[3] / 2 - a[1] - a[3] / 2) < a[3] * 0.2 && r[3] < a[3] * 1.4 && r[3] > a[3] * 0.6;
     return column || row;
   });
-  const boards = items.filter((x) => x.l.depth === 1 && !inResult(x.r) && !answers(x.r)), groups: { role: PartRole; label: string; members: typeof items }[] = boards.map((b) => ({ role: 'board', label: b.l.label, members: [b] }));
-  for (const x of items) {
+  const top = Math.min(...rest.map((x) => x.l.depth)), boards = rest.filter((x) => x.l.depth === top && !inResult(x.r) && !answers(x.r)), groups: { role: PartRole; label: string; members: typeof items }[] = boards.map((b) => ({ role: 'board', label: b.l.label, members: [b] }));
+  for (const x of rest) {
     if (boards.includes(x)) continue;
     if (isResult(x.r) || (inResult(x.r) && !small(x.r))) { const g = groups.find((q) => q.role === 'result'); if (g) g.members.push(x); else groups.push({ role: 'result', label: x.l.label, members: [x] }); }
     else if (inResult(x.r)) groups.push({ role: 'detail', label: x.l.label, members: [x] });
@@ -111,6 +113,7 @@ async function fromLayers(ctx: StudioContext, m: Material): Promise<Parts | null
   const pictures = new Map<string, Canvas>(await Promise.all([page, ...items.map((x) => x.l)].map(async (l) => [l.id, await open(dir, l.file)] as const)));
   const ground = createCanvas(W, H), again = createCanvas(W, H), pen = again.getContext('2d');
   ground.getContext('2d').drawImage(pictures.get(page.id)!, -Math.round(px * dpr), -Math.round(py * dpr));
+  for (const { l } of under) ground.getContext('2d').drawImage(pictures.get(l.id)!, Math.round(l.rect[0] * dpr) - Math.round(px * dpr), Math.round(l.rect[1] * dpr) - Math.round(py * dpr));
   pen.drawImage(ground, 0, 0);
   const cut = groups.map((g) => {
     const u = unionOf(g.members.map((x) => x.l.rect)), x0 = Math.max(Math.round(px * dpr), Math.round(u[0] * dpr)), y0 = Math.max(Math.round(py * dpr), Math.round(u[1] * dpr)), x1 = Math.min(Math.round(px * dpr) + W, Math.round((u[0] + u[2]) * dpr)), y1 = Math.min(Math.round(py * dpr) + H, Math.round((u[1] + u[3]) * dpr));

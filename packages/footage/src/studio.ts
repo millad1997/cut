@@ -63,7 +63,7 @@ const blank = (key: string, o: Partial<StoryIdea>): StoryIdea => ({ id: `idea_${
 function shortfall(f: Found, n: number): string {
   if (!n) return 'Nothing in these recordings makes a complete story yet. Longer clips, or clips with speech or a repeated try, would help.';
   const weak = f.stories.filter((s) => s.weak).length, aside = f.aside.length;
-  return `${n === 1 ? 'One idea is' : `${n} ideas are`} strong enough. ${[weak ? `${weak} more ${weak === 1 ? 'passage is' : 'passages are'} too thin to stand alone` : '', aside ? `${aside} ${aside === 1 ? 'was' : 'were'} left out because somebody asked` : ''].filter(Boolean).join(', and ') || 'The rest of the recording repeats them'}.`;
+  return `${n === 1 ? 'One idea is' : `${n} ideas are`} strong enough. ${[weak ? `${weak} more ${weak === 1 ? 'passage is' : 'passages are'} too thin to stand alone` : '', aside ? `${aside} ${aside === 1 ? 'was' : 'were'} left out because somebody asked` : ''].filter(Boolean).join(', and ') || (n === 1 ? 'The rest of the recording belongs to the same story' : 'The rest of the recording repeats them')}.`;
 }
 
 function ideasFrom(s: Story, evidence: Record<string, Evidence>): StoryIdea[] {
@@ -107,7 +107,7 @@ function ideasFrom(s: Story, evidence: Record<string, Evidence>): StoryIdea[] {
   }
   const asked = s.beats.find((b) => b.role === 'setup'), paid = s.beats.find((b) => b.evidenceId === s.payoffId)!, told = s.beats.filter((b) => b.role !== 'setup'), step = told.flatMap((b) => b.lines).find((l) => l.tags.has('instruction'));
   // What people send is the line itself; who it is for is whoever has asked the same question.
-  const strongest = told.flatMap((b) => b.lines).filter((l) => l.w1 - l.w0 >= 4 && l.t1 - l.t0 < 6).sort((a, b) => punch(b) - punch(a))[0], sent = strongest ? quote(strongest.text) : '', asker = asked && /\?$/.test(s.premise) ? `Anyone who would ask ${quote(s.premise)}` : 'People who know this situation';
+  const strongest = told.flatMap((b) => b.lines).filter((l) => l.w1 - l.w0 >= 4 && l.text.length <= 80).sort((a, b) => punch(b) - punch(a))[0], sent = strongest ? quote(strongest.text) : '', asker = asked && /\?$/.test(s.premise) ? `Anyone who would ask ${quote(s.premise)}` : 'People who know this situation';
   const words: Partial<Record<Archetype, [viewer: string, share: string, why: string]>> = {
     disagreement: ['People who have heard this repeated and never checked', 'Tell me if you still believe the other version.', 'Two people disagree and one gives a reason'], tutorial: ['Someone who is about to do this themselves', step ? `${imperative(step.text) ?? plain(step.text)}.` : sent, 'You can try it straight away'],
     anecdote: [asker, sent, 'You want to know what happened next, and so does the person asking'], 'question-answer': [asker, sent, 'One question gets a real answer'], moment: [asker, sent, 'It is a complete thought in under a minute'],

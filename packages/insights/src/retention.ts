@@ -32,22 +32,23 @@ export function parseRetention(o: RetentionOptions): RetentionResult {
   const problems: Problem[] = [];
   const no = (code: Extract<RetentionResult, { ok: false }>['code'], reason: string): RetentionResult => ({ ok: false, code, reason, problems });
   const src = cleanText(o.text).trim();
-  let headers: string[] = [], rows: { line: number; cells: string[] }[] = [], delimiter = '';
+  let headers: string[] = [], rows: { line: number; cells: string[] }[] = [], delimiter = '', headed = true;
   if (/^[[{]/.test(src)) {
     let raw: any;
     try { raw = JSON.parse(src); } catch (e) { return no('not-a-curve', `This is not valid JSON: ${(e as Error).message}`); }
     const list: unknown = Array.isArray(raw) ? raw : raw?.points ?? raw?.retention ?? raw?.rows;
     if (!Array.isArray(list)) return no(Object.keys(raw ?? {}).some((k) => AVERAGES.has(matchMetric(k)?.name ?? '')) ? 'aggregate-only' : 'not-a-curve', Object.keys(raw ?? {}).some((k) => AVERAGES.has(matchMetric(k)?.name ?? '')) ? refuseAggregate('an average') : 'No list of points was found in this file.');
     const objects = list.every((x) => x && typeof x === 'object' && !Array.isArray(x));
+    headed = objects;
     headers = objects ? [...new Set(list.flatMap((x) => Object.keys(x as object)))] : ['time', 'retention'];
     rows = list.map((x, i) => ({ line: i + 1, cells: (objects ? headers.map((h) => (x as Record<string, unknown>)[h]) : Array.isArray(x) ? x : []).map((v) => (v === null || v === undefined ? '' : String(v))) }));
   } else {
     delimiter = o.delimiter ?? detectDelimiter(src) ?? (/^\S+[ ]+\S+$/m.test(src) && src.split('\n').filter((l) => l.trim()).every((l) => l.trim().split(/\s+/).length === 2) ? ' ' : ',');
     const table = parseDelimited(src, delimiter);
     problems.push(...table.problems);
-    const headed = table.rows.findIndex((r) => r.cells.some((c) => RETENTION_Y.test(c)) || (r.cells.length > 1 && X_NAME.test(normHeader(r.cells[0]))));
-    if (headed >= 0 && headed < 10) { headers = table.rows[headed].cells; rows = table.rows.slice(headed + 1); }
-    else { headers = (table.rows[0]?.cells ?? []).map((c, i) => (parseNumber(c, '.') || parseNumber(c, ',') || parseDuration(c) !== null ? ['time', 'retention'][i] ?? `Column ${i + 1}` : c)); rows = headers.some((h, i) => h !== table.rows[0]?.cells[i]) ? table.rows : table.rows.slice(1); }
+    const heading = table.rows.findIndex((r) => r.cells.some((c) => RETENTION_Y.test(c)) || (r.cells.length > 1 && X_NAME.test(normHeader(r.cells[0]))));
+    if (heading >= 0 && heading < 10) { headers = table.rows[heading].cells; rows = table.rows.slice(heading + 1); }
+    else { headers = (table.rows[0]?.cells ?? []).map((c, i) => (parseNumber(c, '.') || parseNumber(c, ',') || parseDuration(c) !== null ? ['time', 'retention'][i] ?? `Column ${i + 1}` : c)); headed = headers.every((h, i) => h === table.rows[0]?.cells[i]); rows = headed ? table.rows.slice(1) : table.rows; }
   }
   const norm = headers.map(normHeader);
   const average = headers.map((h) => matchMetric(h)).find((m) => m && AVERAGES.has(m.name));
@@ -74,19 +75,20 @@ export function parseRetention(o: RetentionOptions): RetentionResult {
   if (raw.length < 5) return average && raw.length < 2 ? no('aggregate-only', refuseAggregate(average.label.toLowerCase())) : no('too-few-points', `This has ${raw.length === 1 ? 'one usable point' : `${raw.length} usable points`}. CUT needs at least five measured points, because joining up fewer would mostly be guesswork.`);
 
   const maxT = Math.max(...raw.map((r) => r.t)), maxP = Math.max(...raw.map((r) => r.p));
-  const xh = headers[x], dur = o.durationSec ?? null;
+  // Without headings of their own, columns are called by their place, never by a name the user did not write.
+  const xh = headers[x], xName = headed ? `“${xh}”` : x === 0 ? 'the first column' : `column ${x + 1}`, dur = o.durationSec ?? null;
   let xUnit: XUnit | null = o.xUnit ?? (clock || /\bsec|\(s\)/i.test(xh) ? 'seconds' : /ratio/i.test(xh) ? 'ratio' : /%|percent/i.test(xh) || raw.some((r) => r.xPct) || (/position/i.test(xh) && (maxT > 95 || !dur)) ? 'percent' : null);
   if (!xUnit) {
     if (dur && Math.abs(maxT - dur) <= Math.max(1, dur * 0.08) && !(maxT > 95 && maxT <= 100.5)) xUnit = 'seconds';
     else if (maxT <= 1.0001) xUnit = 'ratio';
     else if (dur && maxT <= dur * 1.05 && /^(times?|timestamp|elapsed time)$/.test(norm[x])) xUnit = 'seconds';
     else if (maxT > 95 && maxT <= 100.5 && dur && Math.abs(dur - maxT) > 10) xUnit = 'percent';
-    else return no('needs-unit', `CUT cannot tell whether “${xh}” is seconds or percent of the video. It runs up to ${maxT}${dur ? ` and the video is ${dur} seconds long` : ''}. Choose one.`);
-    problems.push({ level: 'info', column: xh, message: `“${xh}” was read as ${xUnit === 'seconds' ? 'seconds' : 'a share of the video'}.` });
+    else return no('needs-unit', `CUT cannot tell whether ${xName} is seconds or percent of the video. It runs up to ${maxT}${dur ? ` and the video is ${dur} seconds long` : ''}. Choose one.`);
+    problems.push({ level: 'info', column: xh, message: `${xName.charAt(0).toUpperCase()}${xName.slice(1)} was read as ${xUnit === 'seconds' ? 'seconds' : 'a share of the video'}.` });
   }
   if (xUnit === 'percent' && maxT <= 1.0001) xUnit = 'ratio';
   if (xUnit !== 'seconds' && !dur) return no('needs-duration', 'This graph is measured in percent of the video. Give the length of the video that was posted so CUT can place it on the timeline.');
-  if (xUnit !== 'seconds' && maxT > (xUnit === 'percent' ? 100.5 : 1.005)) return no('needs-unit', `“${xh}” goes past the end of the video when read as a share of it. It may be in seconds.`);
+  if (xUnit !== 'seconds' && maxT > (xUnit === 'percent' ? 100.5 : 1.005)) return no('needs-unit', `${xName.charAt(0).toUpperCase()}${xName.slice(1)} goes past the end of the video when read as a share of it. It may be in seconds.`);
   const yUnit = o.yUnit ?? (raw.some((r) => r.pctSign) || /%|percent/i.test(headers[y]) ? 'percent' : maxP <= 5 ? 'ratio' : 'percent');
 
   const kx = xUnit === 'seconds' ? 1 : dur! / (xUnit === 'percent' ? 100 : 1), ky = yUnit === 'ratio' ? 100 : 1;
@@ -110,7 +112,7 @@ export function parseRetention(o: RetentionOptions): RetentionResult {
   const resolutionPct = [1, 0.5, 0.1, 0.01].find((q) => points.every((p) => Math.abs(p.pct / q - Math.round(p.pct / q)) < 1e-6)) ?? 0.001;
   return {
     ok: true, problems, detected: { x: xUnit, y: yUnit, xColumn: headers[x], yColumn: headers[y] },
-    curve: { id: newId('curve'), postId: o.postId ?? null, takenAt: o.takenAt ?? null, durationSec, points, spacingSec: Math.round(median(points.slice(1).map((p, i) => p.t - points[i].t)) * 1000) / 1000, resolutionPct, views: o.views ?? null, source: o.name, asReportedName: headers[y], notes },
+    curve: { id: newId('curve'), postId: o.postId ?? null, takenAt: o.takenAt ?? null, durationSec, points, spacingSec: Math.round(median(points.slice(1).map((p, i) => p.t - points[i].t)) * 1000) / 1000, resolutionPct, views: o.views ?? null, source: o.name, asReportedName: headed ? headers[y] : '', notes },
   };
 }
 

@@ -21,6 +21,8 @@ import { Stage } from './stage.ts';
 export type FilmKind = 'launch' | 'hero-loop' | 'teaser';
 export interface FilmOptions { kind: FilmKind; size?: { width: number; height: number }; targetSec?: [number, number]; /** A look id; otherwise the page decides. */ look?: string; variation?: number }
 export const DEFAULT_SEC: Record<FilmKind, [number, number]> = { launch: [26, 34], 'hero-loop': [7, 9], teaser: [12, 17] };
+/** A product that shows itself in a single action is told sooner. */
+const ONE_ACTION_SEC: [number, number] = [20, 24];
 
 async function readPicture(dir: string, file: string): Promise<Pixels> {
   const i = await loadImage(await readFile(join(dir, file))), c = createCanvas(i.width, i.height).getContext('2d');
@@ -71,8 +73,8 @@ function launch(p: Prepared, score: Score, teaser: boolean, said: Spoken | null)
   const first = m.steps.length > 1 ? unionOf(m.steps.map((s) => s.rect)) : last.rect, controls = m.facts?.kind === 'input' && early.length ? early.slice(0, 2).map((s) => s.rect) : [first], later = m.facts?.kind === 'input' && early.length > 2 ? unionOf(early.slice(2).map((s) => s.rect)) : (m.options ?? m.result ?? last.rect);
   if (spoken) shots.push(aside(st, { start: 0, length: F(premise) }, { said: spoken }));
   else if (premise > 0) shots.push(signpost(st, { start: 0, length: F(premise) }, { lines: lines.premise, first: unionOf(controls), second: later }));
-  // With a single action there is nothing to work through; the whole panel is seen once before the camera leans in.
-  if (!early.length && !teaser && leanFrom > premise) shots.push(work(st, { start: F(premise), length: F(leanFrom) - F(premise) }, { steps: [], at: [], readout: [], start: null }));
+  // With a single action there is nothing to work through: the page is passed slowly, as it is before anything happens.
+  if (!early.length && !teaser && leanFrom > premise) shots.push(glide(st, { start: F(premise), length: F(leanFrom) - F(premise) }, { area: m.panel, side: 1, close: false }));
   if (early.length && leanFrom > premise) {
     const at = rhythm(leanFrom - premise, least).map((b) => premise + b), near = early.length > 2 ? early.length >> 1 : 0, cut = near ? at[near] - 1 : premise, close = near > 0 && (cut - premise) * beat > 1.7;
     // The first actions from close by, following the hand; then back, to see what they add up to.
@@ -134,8 +136,8 @@ function soundsFor(cues: Cue[], steps: Step[], look: FilmLook, none: boolean): S
 // ───────────────────────────── the plan ─────────────────────────────
 
 export async function plan(ctx: StudioContext, o: FilmOptions): Promise<CutPlan> {
-  const size = o.size ?? { width: 1920, height: 1080 }, target = o.targetSec ?? DEFAULT_SEC[o.kind], scope = hashJson([ctx.project.id, ctx.project.seed, o.kind, size, o.look ?? '', o.variation ?? 0]).slice(0, 7);
-  const p = await prepare(ctx, { size, look: o.look, scope }), { stage: st, m, look, lines, warnings } = p, seed = (ctx.project.seed + (o.variation ?? 0) * 97) % 100000;
+  const size = o.size ?? { width: 1920, height: 1080 }, scope = hashJson([ctx.project.id, ctx.project.seed, o.kind, size, o.look ?? '', o.variation ?? 0]).slice(0, 7);
+  const p = await prepare(ctx, { size, look: o.look, scope }), { stage: st, m, look, lines, warnings } = p, target = o.targetSec ?? (o.kind === 'launch' && m.steps.length === 1 ? ONE_ACTION_SEC : DEFAULT_SEC[o.kind]), seed = (ctx.project.seed + (o.variation ?? 0) * 97) % 100000;
   ctx.onProgress({ stage: 'film', label: 'Composing the music and laying out the shots', progress: 0.5 });
   ctx.signal.throwIfAborted();
   let laid: Laid;

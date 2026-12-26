@@ -37,6 +37,18 @@ export function restOf(a: unknown, ctx: AnimContext, fallback: number): number {
   return after > before && after > ctx.duration * 0.2 ? last.v : first.v;
 }
 
+/**
+ * Index of the first key that belongs to the end of the clip. Movement that stops well before the end is all entrance, and
+ * keeps its pace on a longer clip. Otherwise the exit begins at the last hold, or halfway when nothing holds still.
+ */
+function exitOf(keys: Key<number>[], duration: number): number {
+  if (keys.at(-1)!.f < duration * 0.75) return keys.length;
+  const hold = keys.findLastIndex((k, i) => i < keys.length - 1 && (k.ease === 'hold' || k.v === keys[i + 1].v));
+  if (hold >= 0) return hold + 1;
+  const half = keys.findIndex((k) => k.f > duration / 2);
+  return half < 0 ? keys.length : half;
+}
+
 /** The movement of a clip as a preset, or a sentence about why there is none to keep. */
 export function takeMotion(c: Clip, s: Sequence, name: string, ctx: AnimContext): Motion | string {
   if (!('transform' in c)) return 'Only clips in the picture have movement to keep.';
@@ -45,7 +57,8 @@ export function takeMotion(c: Clip, s: Sequence, name: string, ctx: AnimContext)
     const a = (c.transform as Record<string, unknown>)[way], keys = keysOf(a) as Key<number>[] | null, expr = exprOf(a), rest = restOf(a, ctx, RESTING[way]);
     if (expr !== null) moves.push({ way, expr });
     if (!keys || keys.length < 2) continue;
-    moves.push({ way, keys: keys.map((k) => { const late = k.f > c.duration / 2; return { from: late ? 'end' : 'start', sec: tidy((late ? c.duration - k.f : k.f) / fps), v: tidy(TIMES.includes(way) ? k.v / (rest || 1) : (k.v - rest) / unit(way, s)), ...(k.ease !== undefined && { ease: k.ease }) }; }) });
+    const exit = exitOf(keys, c.duration);
+    moves.push({ way, keys: keys.map((k, i) => { const late = i >= exit; return { from: late ? 'end' : 'start', sec: tidy((late ? c.duration - k.f : k.f) / fps), v: tidy(TIMES.includes(way) ? k.v / (rest || 1) : (k.v - rest) / unit(way, s)), ...(k.ease !== undefined && { ease: k.ease }) }; }) });
   }
   const text = c.kind === 'text' && (c.animIn || c.animOut) ? { ...(c.animIn && { in: c.animIn }), ...(c.animOut && { out: c.animOut }) } : undefined;
   const effects = (c as VisualClip).effects.filter((e) => e.enabled && (e.type === 'shake' || e.type === 'motion-blur' || Object.values(e.params).some((v) => keysOf(v) || exprOf(v) !== null)));

@@ -9,7 +9,7 @@ import { activity, lookAt, movers, union, type Box } from '@cut/media';
 import { levelVoices, roomTone, seconds, trim, type Piece, type Removed } from './assemble.ts';
 import type { Line } from './lines.ts';
 import type { Reel } from './material.ts';
-import { faceAt } from './people.ts';
+import { faceAt, unseen } from './people.ts';
 import { bodyOf, cropAt, cropSize, fits, frame, personFor, type FrameOptions, type Subject } from './reframe.ts';
 import type { Beat, Insert } from './stories.ts';
 
@@ -121,10 +121,17 @@ export class Cutter {
   }
   /** Where part of the source lands on the canvas, for keeping words off it. */
   keepSeen(area: Box, clip: VideoClip | undefined, at: number, to: number): void {
-    const c = clip?.crop, crop = (Array.isArray(c) ? c : c && typeof c === 'object' && 'keys' in c ? c.keys[c.keys.length - 1].v : null) as Vec4 | null;
-    if (!clip || !crop) return;
-    const x0 = (clip.transform.x as number) - clip.box[0] / 2, y0 = (clip.transform.y as number) - clip.box[1] / 2, sx = clip.box[0] / crop[2], sy = clip.box[1] / crop[3];
-    this.b.keepClear([x0 + (area[0] - crop[0]) * sx, y0 + (area[1] - crop[1]) * sy, area[2] * sx, area[3] * sy], at, to);
+    const r = clip && onCanvas(area, clip, Infinity);
+    if (r) this.b.keepClear(r, at, to);
+  }
+  /** Where faces are on the canvas during a stretch of the cut, looked up four times a second. */
+  faces(from: number, to: number): Rect[] {
+    const { b } = this, out: Rect[] = [];
+    for (const c of this.shown) for (let t = Math.max(from, b.sec(c.start)); t < Math.min(to, b.sec(c.start + c.duration)); t += 0.25) {
+      const at = c.sourceIn + (t - b.sec(c.start)) * c.speed;
+      for (const p of this.reel(c.assetId).analysis.people) { const r = unseen(p, at) < 1.5 && onCanvas(faceAt(p, at), c, b.frame(t) - c.start), half = c.box[0] / 2; if (r && r[0] + r[2] > (c.transform.x as number) - half && r[0] < (c.transform.x as number) + half) out.push(r); }
+    }
+    return out;
   }
   private shown: VideoClip[] = [];
   /** Holds everything that is on screen at `from` until `to`, both halves of a shared frame included. */
@@ -288,6 +295,8 @@ export class Cutter {
       if (to - n.at > 0.3) clips.push(...b.captionLines([{ text: n.text, at: n.at, to }], picture ? { y: picture.y, style: picture.style } : page ? { y: page.y, style: page.style } : {}));
     }
     if (this.onPicture) for (const c of clips) c.text = this.wrapped(c.text, look);
+    // Larger words beside the picture are broken again: the app's buttons may reach further in at this height.
+    else if (page && !this.bare) for (const c of clips) { const st = { ...scaleStyle(look.type.caption, b.layout.k), ...page.style }, half = st.size * 1.6, left = b.layout.hook.x; c.text = breakText(c.text.replace(/\s+/g, ' '), st, rightLimit(b.destination, b.width, b.height, page.y - half, page.y + half, left) - left - 8); }
     for (const c of clips) { const mid = b.sec(c.start + c.duration / 2); if (this.seams.some((s) => mid > s.from && mid < s.to)) { c.y = this.seam; c.text = this.fitted(c.text, { ...scaleStyle(look.type.caption, b.layout.k), ...c.style }, this.seam); } }
     if (voices.length > 1 || this.lead !== undefined) { const other = otherVoice(look, this.onPicture ? look.palette.panel : undefined), full = scaleStyle(look.type.caption, b.layout.k); for (const c of clips) if (c.speaker && c.speaker !== (this.lead ?? main)) c.style = { ...full, ...c.style, ...other, ...(c.words.length < 2 && { highlight: undefined }) }; }
   }
@@ -319,6 +328,11 @@ export class Cutter {
   }
   /** Writes what was taken out onto the timeline, where the editor offers to put it back. */
   recordRemoved(): void { for (const x of this.removed.filter((r, i, a) => a.findIndex((y) => y.assetId === r.assetId && y.from === r.from && y.to === r.to) === i)) this.b.mark('note', `Taken out: ${x.text ? `“${x.text}”` : x.why.toLowerCase()}`, 0, { removed: x }); }
+}
+/** A part of the source in canvas pixels, `f` frames into the clip. */
+function onCanvas(area: Box, clip: VideoClip, f: number): Rect | null {
+  const c = clip.crop, crop = (Array.isArray(c) ? c : c && typeof c === 'object' && 'keys' in c ? (c.keys.findLast((k) => k.f <= f) ?? c.keys[0]).v : [0, 0, 1, 1]) as Vec4, sx = clip.box[0] / crop[2], sy = clip.box[1] / crop[3];
+  return [(clip.transform.x as number) - clip.box[0] / 2 + (area[0] - crop[0]) * sx, (clip.transform.y as number) - clip.box[1] / 2 + (area[1] - crop[1]) * sy, area[2] * sx, area[3] * sy];
 }
 export const grow = ([x, y, w, h]: Box, k: number): Box => { const X = Math.max(0, x - w * k), Y = Math.max(0, y - h * k); return [X, Y, Math.min(1 - X, w * (1 + 2 * k)), Math.min(1 - Y, h * (1 + 2 * k))]; };
 /** Pulls the side of a box in when a face would be cut in half by it. */

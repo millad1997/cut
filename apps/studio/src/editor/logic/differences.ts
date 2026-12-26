@@ -68,11 +68,11 @@ function recount(a: Clip, b: Clip): Clip {
 const level = (c: Clip): unknown => ('gain' in c ? c.gain : null);
 
 /** Changes inside one clip that is in both states. */
-function inside(a: Clip, now: Clip, p: Project): { text: string; kind: Difference['kind'] }[] {
+function inside(a: Clip, now: Clip, p: Project, opening: boolean): { text: string; kind: Difference['kind'] }[] {
   const b = recount(a, now), out: { text: string; kind: Difference['kind'] }[] = [], name = nameOf(b, p), x = a as Record<string, unknown>, y = b as Record<string, unknown>;
   if (a.enabled !== b.enabled) out.push({ text: `${name} switched ${b.enabled ? 'on' : 'off'}`, kind: 'picture' });
   if ((a.kind === 'text' || a.kind === 'caption') && 'text' in b && a.text !== b.text) out.push({ text: `“${short(a.text)}” is now “${short(b.text)}”`, kind: 'words' });
-  if (a.kind === 'sequence' && b.kind === 'sequence' && a.sequenceId !== b.sequenceId) out.push({ text: `${name} plays another timeline`, kind: 'picture' });
+  if (!opening && a.kind === 'sequence' && b.kind === 'sequence' && a.sequenceId !== b.sequenceId) out.push({ text: `${name} plays another timeline`, kind: 'picture' });
   if (!same(framing(a), framing(b))) out.push({ text: `${b.kind === 'caption' ? 'Position' : 'Framing or movement'} of ${name}`, kind: 'picture' });
   if (!same(look(a), look(b))) {
     const what = [
@@ -129,7 +129,8 @@ export function differences(then: Project, now: Project, seqId: string, depth = 
     // A trim that pulled the next shot along is already told as time taken out.
     const told = (!!next && next.by - d === grew) || pairs.some((x) => x.a.clip === a.clip && x.b.clip !== b.clip);
     if (Math.abs(grew) > 1 && !told && !long && b.clip.kind !== 'caption' && !(b.clip.kind === 'audio' && b.clip.linkId) && !(line.some((x) => x.b === b) && !next)) put('time', `${nameOf(b.clip, now)} ${sec(grew, s1)} ${grew > 0 ? 'longer' : 'shorter'}`, n, t);
-    for (const c of inside(a.clip, b.clip, now)) put(c.kind, c.text, n, t);
+    // Which opening is in use is told by its name, further down.
+    for (const c of inside(a.clip, b.clip, now, b.clip.id === s1.openings?.clipId)) put(c.kind, c.text, n, t);
   }
   if (movedCues) put('words', movedCues === 1 ? 'One subtitle moved' : `${movedCues} subtitles moved`, firstCue![0], firstCue![1]);
   const mapBack = (f: number): number => Math.max(0, f - expected(f)), forward = (f: number): number => { let r = 0; for (const s of steps) if (s.at - s.by <= f) r = s.by; return Math.max(0, Math.min(s1.duration - 1, f + r)); };

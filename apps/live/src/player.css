@@ -39,6 +39,8 @@ video, canvas, svg, iframe { display: block; border: 0; }
 .room[data-idle] { cursor: none; }
 .room[data-idle] .title, .room[data-idle] .controls { opacity: 0; }
 
+/* The film's edges crop the live page too, until it opens. */
+.gate { position: absolute; inset: 0; pointer-events: none; }
 /* The live page. Its transform and clip come from the player, so that it can lie exactly over the film. */
 .window { position: absolute; left: 0; top: 0; transform-origin: 0 0; pointer-events: none; --px: 1; --cut: 0px; }
 .window::before { content: ''; position: absolute; inset: 0 0 var(--cut) 0; border-radius: calc(8px * var(--px)); opacity: 0; box-shadow: 0 0 0 calc(1px * var(--px)) var(--line), 0 calc(16px * var(--px)) calc(48px * var(--px)) rgb(0 0 0 / 0.5); transition: opacity var(--slow); }

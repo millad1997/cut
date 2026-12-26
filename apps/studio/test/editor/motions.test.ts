@@ -26,6 +26,14 @@ describe('movement presets', () => {
     const keys = (short.transform.y as { keys: { f: number }[] }).keys.map((k) => k.f);
     expect(keys).toEqual([...keys].sort((a, b) => a - b)); expect(keys.at(-1)).toBe(12);
   });
+  it('keeps its pace when it finishes well before the end', () => {
+    const keysOn = (from: VisualClip, length: number) => { const to = box({}, length); giveMotion(to, tall, take(from, tall), ctxOf(to)); return (to.transform.y as { keys: { f: number }[] }).keys.map((k) => k.f); };
+    const y = (...keys: [number, number][]) => box({ y: { keys: keys.map(([f, v]) => ({ f, v })) } }, 60);
+    expect(keysOn(y([11, 900], [41, 960]), 142)).toEqual([11, 41]);
+    expect(keysOn(y([0, 900], [60, 960]), 142)).toEqual([0, 142]);
+    // The way out starts where it stops holding still, even when that is before the middle.
+    expect(keysOn(y([0, 900], [10, 960], [25, 960], [60, 1200]), 142)).toEqual([0, 10, 107, 142]);
+  });
   it('knows where a clip rests', () => {
     const k = (...v: [number, number][]) => ({ keys: v.map(([f, n]) => ({ f, v: n })) }), ctx = { fps: 30, duration: 90 };
     expect([restOf(k([0, 5], [10, 9]), ctx, 0), restOf(k([80, 9], [90, 5]), ctx, 0), restOf(k([0, 1], [90, 1.1]), ctx, 0), restOf(7, ctx, 0)]).toEqual([9, 9, 1, 7]);

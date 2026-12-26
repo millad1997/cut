@@ -8,7 +8,7 @@ import { emOf, lookOf, weightNumber, weightOf } from '../src/glyphs.ts';
 import { rhythmOf, shotsOf, transitionsOf } from '../src/measure.ts';
 import { windowsFor } from '../src/scan.ts';
 import { pool, share, spread } from '../src/stats.ts';
-import { Follow, summarise, type Cue } from '../src/text.ts';
+import { Follow, onePlace, summarise, type Cue } from '../src/text.ts';
 import { findJoins } from '../src/transitions.ts';
 import { gradePixels } from '@cut/renderer/grade.ts';
 import { film, mixPx, world } from './small.ts';
@@ -77,6 +77,12 @@ group('colour', () => {
     expect(gradeTowards(typicalPixels(), { brightness: 0.1, contrast: 0.9, saturation: 0.6, warmth: 0.4 }, 0)).toEqual({ exposure: 0, contrast: 0, saturation: 1, temperature: 0 });
     expect(gradeTowards(typicalPixels(), { brightness: 0.42, contrast: 0.73, saturation: 0, warmth: 0 }).saturation).toBe(0);
   });
+  it('keeps skin looking like skin, however far away the reference is', () => {
+    for (const want of [{ brightness: 0.8, contrast: 0.95, saturation: 0.5, warmth: 0.4 }, { brightness: 0.15, contrast: 0.3, saturation: 0.05, warmth: -0.3 }]) {
+      const p = gradeTowards(typicalPixels(), want);
+      for (const skin of [[232, 190, 160], [122, 78, 54]]) { const c = Uint8ClampedArray.from([...skin, 255]); gradePixels(c, p); expect(c[0], `${skin} became ${[...c]}`).toBeGreaterThan(c[2]); expect((c[0] - c[2]) / c[0]).toBeLessThan((skin[0] - skin[2]) / skin[0] + 0.2); }
+    }
+  });
   it('lists the main colours by how much they cover', () => { const p = paletteOf([...Array(6).fill([200, 30, 30]), ...Array(3).fill([20, 20, 200]), [240, 240, 240]]); expect(p[0]).toMatchObject({ share: 0.6 }); expect(p).toHaveLength(3); });
 });
 
@@ -108,6 +114,10 @@ group('letters', () => {
     const w = 360, h = 200, f = new Follow(w, h, { y0: 0.4, y1: 0.6, em: 0.18 }), c = createCanvas(w, h), x = c.getContext('2d');
     ['ONE THING', 'BEFORE YOU', '', 'BUY A LAMP'].forEach((t, k) => { for (let i = 0; i < 12; i++) { x.fillStyle = '#223'; x.fillRect(0, 0, w, h); x.fillStyle = '#445'; x.fillRect((i * 9 + k * 40) % w, 0, 60, h); x.fillStyle = '#fff'; x.font = '900 36px "Inter"'; x.textAlign = 'center'; x.fillText(t, w / 2, 112); const d = x.getImageData(0, 0, w, h).data; f.add(Uint8Array.from({ length: w * h }, (_, q) => d[q * 4])); } });
     expect(f.spans(12)).toEqual([[0, 12], [12, 24], [36, 48]]);
+  });
+  it('counts words once when a smeared frame made one place look like two', () => {
+    const a = { seen: 12 }, ghost = { seen: 1 }, cue = (zone: { seen: number }, from: number, y = 0.6) => ({ zone, from, to: from + 0.8, box: [0.3, y, 0.4, 0.05] as [number, number, number, number] });
+    expect(onePlace([cue(ghost, 0), cue(a, 0), cue(a, 1), cue(ghost, 1), cue(ghost, 1, 0.2)])).toEqual([cue(a, 0), cue(a, 1), cue(ghost, 1, 0.2)]);
   });
   it('leaves out a mark that never goes away and notices capitals', () => {
     const cue = (zone: object, from: number, to: number, o: Partial<Cue> = {}): Cue & { zone: object } => ({ zone, from, to, words: 2, chars: [10], upper: 9, letters: 9, em: 90, box: [0.3, 0.6, 0.4, 0.04], lefts: [0.3], rights: [0.7], look: null, stem: 0.15, ...o }), a = {}, mark = {};

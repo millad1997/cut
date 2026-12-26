@@ -255,7 +255,8 @@ class Editor {
     return {
       span: { from: 0, to: o.handoff }, move: (f) => (f < o.handoff ? null : f),
       pieces: [{ from: 0, to: o.handoff, src: null }, { from: o.handoff, to: this.t.duration, src: o.handoff }], warnings: [],
-      summary: `The first ${this.s(o.handoff)} is now “${v.label}” instead of “${was}”. Everything after it is the same.`, why: v.hypothesis || 'A different first few seconds may hold more of the people who see it.',
+      summary: `The first ${this.s(o.handoff)} is now “${v.label}” instead of “${was}”. Everything after it is the same.`, // The note an opening was written with compares it to other openings, not always to this one, so it is not a reason here.
+      why: `“${v.label}” may hold more of the people who see it than “${was}” does.`,
       at: { before: o.handoff, after: o.handoff, what: `${this.s(o.handoff)}, where both openings join the same video` },
     };
   }
@@ -399,7 +400,7 @@ export function verifyOneChange(p: Project, before: Sequence, after: Sequence, p
     const same = after.tracks.flatMap((t) => t.clips).filter((x) => x.id === c.id)[0];
     if (!same) { if (c.start >= change.from && clipEnd(c) <= change.to) continue; throw new Error(`“${c.name || c.kind}” is missing`); }
     const bare = (x: Clip) => { const { start: _s, duration: _d, ...rest } = x as Clip & Record<string, unknown>; return hashJson(JSON.parse(JSON.stringify(rest, (k, v) => (k === 'keys' ? (v as { v: unknown }[]).map((y) => y.v) : v)))); };
-const delta = after.duration - before.duration, over = change.from === change.to ? c.start < change.from && clipEnd(c) >= change.from : spans(c, change.from, change.to);
+    const delta = after.duration - before.duration, over = change.from === change.to ? c.start < change.from && clipEnd(c) >= change.from : spans(c, change.from, change.to);
     if (same.start !== c.start + (c.start >= change.to && !over ? delta : 0) || (same.duration !== c.duration && !(over && same.duration === c.duration + delta))) throw new Error(`“${c.name || c.kind}” moved or changed length`);
     if (bare(same) !== bare(c)) throw new Error(`“${c.name || c.kind}” changed`);
   }
@@ -429,7 +430,7 @@ function predict(m: Made, ed: Editor, kind: AlternateKind, drop: Drop | null, cu
   const now = measured === null ? '' : ` In this post it was ${Math.round(measured)}%.`;
   return {
     metric: 'retention', direction: 'up', before: { sec: before, pct: measured }, after: { sec: after }, minimumDifference: minimum, viewersPerVersion: need,
-text: `${m.why} At ${m.at.what}${after !== before ? ` (${secs(before)} in the original, ${secs(after)} here)` : ''}, a larger share should still be watching than in the original.${now} Believe a gap of ${minimum} points or more, with about ${need.toLocaleString('en')} views on each version. Anything smaller could be chance.${views ? '' : ' The number of viewers behind the original is not recorded, so that figure assumes a middling audience.'}`,
+    text: `${m.why} At ${m.at.what}${after !== before ? ` (${secs(before)} in the original, ${secs(after)} here)` : ''}, a larger share should still be watching than in the original.${now} Believe a gap of ${minimum} points or more, with about ${need.toLocaleString('en')} views on each version. Anything smaller could be chance.${views ? '' : ' The number of viewers behind the original is not recorded, so that figure assumes a middling audience.'}`,
     reverseIf: `If the share still watching there is ${minimum} points lower with about ${need.toLocaleString('en')} views on each, ${{ 'payoff-forward': 'the setup was earning its time, so put the result back', 'tighten-setup': 'the pause was doing work, so put it back', 'swap-opening': 'the original opening is the better one', 'hold-result': 'the hold is too long, so go back to the original length', 'remove-beat': 'the beat was helping, so put it back' }[kind]}. A gap smaller than ${minimum} points either way settles nothing.`,
     caveat: 'Two separate posts reach different people at different times, so a gap between them is a hint about this change, not proof of it. Repeat it before you rely on it.',
   };

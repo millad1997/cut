@@ -64,7 +64,7 @@ export const RetentionCurve = z.object({
   /** Smallest step in the reported percentages (1 when they were rounded to whole numbers). */
   resolutionPct: z.number(),
   views: z.number().nullable(),
-  source: z.string(), asReportedName: z.string(), notes: z.array(z.string()),
+  source: z.string(), /** The heading it came under. Empty when there was none. */ asReportedName: z.string(), notes: z.array(z.string()),
 });
 export type RetentionCurve = z.infer<typeof RetentionCurve>;
 

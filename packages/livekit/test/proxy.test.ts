@@ -1,7 +1,7 @@
 import { connect } from 'node:net';
 import { request } from 'node:http';
 import { afterEach, describe, expect, it } from 'vitest';
-import { admitAgent, demoUrl, DemoProxy, isOwnSite, probeDemo, refusesFrame } from '../src/proxy.ts';
+import { admitAgent, demoUrl, DemoProxy, isOwnSite, moveHome, probeDemo, refusesFrame } from '../src/proxy.ts';
 import { html, site, type TestSite } from './helpers.ts';
 
 const CUT = 'http://127.0.0.1:4747';
@@ -36,6 +36,8 @@ describe('sites that refuse', () => {
     expect(refusesFrame({ 'content-security-policy': 'frame-ancestors *', 'x-frame-options': 'DENY' }, CUT)).toBeNull();
     expect(refusesFrame({ 'content-security-policy': `frame-ancestors ${CUT}` }, CUT)).toBeNull();
     expect(refusesFrame({}, CUT)).toBeNull();
+    for (const ok of ['http://127.0.0.1:*', '127.0.0.1:4747', 'http:', "'self' http://127.0.0.1:4747/"]) expect(refusesFrame({ 'content-security-policy': `frame-ancestors ${ok}` }, CUT)).toBeNull();
+    for (const no of ['http://127.0.0.1', 'https://127.0.0.1:4747', 'http://localhost:*', "'self'", '*.0.0.1:*x']) expect(refusesFrame({ 'content-security-policy': `frame-ancestors ${no}` }, CUT)).toMatch(/^frame-ancestors/);
   });
   it('keeps the refusal unless the user overrules it, and then says so', async () => {
     const s = keep(await site((_q, r) => html(r, '<head></head>', { 'x-frame-options': 'DENY', 'content-security-policy': "script-src 'self'; frame-ancestors 'none'" })));
@@ -68,6 +70,11 @@ describe('the demo address', () => {
     const fence = String(r.headers['content-security-policy']);
     expect(fence).toContain(`frame-ancestors ${CUT}`);
     expect(fence).not.toMatch(/(^|[ ;])http:(\s|;|$)/); // plain http is what would reach other programs on this computer
+  });
+  it('adapts a policy written into the page to the address it is shown at', async () => {
+    const s = keep(await site((_q, r) => html(r, `<head><meta http-equiv="Content-Security-Policy" content="script-src http://localhost:${s.port}; upgrade-insecure-requests"></head>`))), p = await proxyFor(s);
+    expect((await get(p.origin, '/', PAGE)).body).toContain(`content="script-src ${p.origin}; "`);
+    expect(p.changes.join(' ')).toMatch(/adapted to the live copy/);
   });
   it('sends nothing that says who the user is, and keeps no cookies', async () => {
     const s = keep(await site((_q, r) => html(r, 'hi', { 'set-cookie': ['a=1', 'b=2'] })));
@@ -129,5 +136,10 @@ describe('a site’s own script policy', () => {
     expect(admitAgent("script-src 'nonce-x'; img-src 'self'", agent, 'n').policy).toBe(`script-src 'nonce-x' ${agent}; img-src 'self'`);
     expect(admitAgent("script-src 'strict-dynamic' 'nonce-x'", agent, 'n').policy).toBe("script-src 'strict-dynamic' 'nonce-x' 'nonce-n'");
     expect(admitAgent("default-src 'none'; img-src 'self'", agent, 'n').policy).toBe(`default-src 'none'; img-src 'self'; script-src ${agent}`);
+  });
+  it('still means the site itself when it names the site by address', () => {
+    const at = new URL('https://shop.example/start'), copy = 'http://127.0.0.1:5';
+    expect(moveHome("script-src https://shop.example/js/ shop.example https://cdn.example; upgrade-insecure-requests; img-src 'self'", at, copy)).toEqual({ policy: `script-src ${copy}/js/ ${copy} https://cdn.example; img-src 'self'`, changed: true });
+    expect(moveHome("img-src https://shop.example.evil.test", at, copy)).toEqual({ policy: 'img-src https://shop.example.evil.test', changed: false });
   });
 });

@@ -149,9 +149,9 @@ describe('CUT Live from beginning to end', () => {
 
   it('shuts an attacking demo in', async () => {
     const api5 = `${base}/api/projects`;
-    mood.attack = `<img id=pic src="${base}/api/projects/${ID}/still?seq=${seqId}&f=0"><script src="${base}/live/assets/x.js"></script><script>
+    mood.attack = `<script src="${base}/live/assets/x.js"></script><script>
       const r=window.__tries={},t=(k,f)=>{try{const v=f();v&&v.then?v.then((x)=>{r[k]='got '+(x&&x.type||x)},(e)=>{r[k]='refused'}):r[k]='got '+v}catch(e){r[k]='refused'}};
-      const pic=document.getElementById('pic');pic.onload=()=>{r.picture='got'};pic.onerror=()=>{r.picture='refused'};
+      const pic=new Image();pic.onload=()=>{r.picture='got'};pic.onerror=()=>{r.picture='refused'};pic.src='${base}/api/projects/${ID}/still?seq=${seqId}&f=0';
       t('read',()=>fetch('${api5}'));t('blind',()=>fetch('${api5}',{mode:'no-cors'}));t('write',()=>fetch('${api5}',{method:'POST',mode:'no-cors',body:'{}'}));
       t('other',()=>fetch('http://127.0.0.1:${new URL(fixture.url).port}/',{mode:'no-cors'}));
       t('file',()=>fetch('file:///etc/passwd'));t('parent',()=>parent.document.title);t('storage',()=>parent.localStorage.length);t('top',()=>{top.location.href='${api5}';return 1});
@@ -171,6 +171,9 @@ describe('CUT Live from beginning to end', () => {
       // Leaving for CUT, or for anywhere else, is stopped by the browser.
       await f.evaluate((to) => { location.href = to; }, `${base}/`).catch(() => {}); await w.page.waitForTimeout(700);
       expect(w.page.frames().map((x) => x.url()).filter((u) => u.startsWith(base) && u !== base + live)).toEqual([]);
+      // The viewer is not left with a dead page: the recording takes over and says why.
+      await w.page.waitForSelector('.room[data-mode=guided]'); await w.page.getByRole('button', { name: 'Why this is a recording' }).click();
+      await w.page.getByText('The demo tried to open an address outside its own site').waitFor();
       // None of it reached CUT: only the player's own requests did.
       expect(asked.filter((x) => !x.url.startsWith('/live/'))).toEqual([]);
       expect(demo.seen.flatMap((x) => Object.keys(x.headers)).filter((h) => h === 'cookie' || h === 'authorization')).toEqual([]);

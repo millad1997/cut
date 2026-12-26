@@ -136,6 +136,13 @@ describe('explanations and predictions', () => {
 });
 
 describe('units in headings', () => {
+  it('does not invent headings for points typed without any', () => {
+    const text = '0 100\n3 70\n6 52\n9 44\n12 40\n15 38', ask = parseRetention({ text, name: 'Pasted text' });
+    expect(ask).toMatchObject({ ok: false, code: 'needs-unit' });
+    expect(!ask.ok && ask.reason).toMatch(/^CUT cannot tell whether the first column is seconds/);
+    const r = parseRetention({ text, name: 'Pasted text', xUnit: 'seconds', durationSec: 15.5 });
+    expect(r.ok && [r.curve.asReportedName, r.curve.points.length]).toEqual(['', 6]);
+  });
   it('believes "seconds" over "position", and still asks when a bare position could be either', () => {
     const text = (h: string) => `${h},Still watching (%)\n${Array.from({ length: 12 }, (_, i) => `${i},${100 - i * 5}`).join('\n')}`;
     expect(parseRetention({ text: text('Video position (seconds)'), name: 'a.csv', durationSec: 30 })).toMatchObject({ ok: true, detected: { x: 'seconds' } });

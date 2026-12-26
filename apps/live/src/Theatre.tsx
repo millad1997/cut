@@ -32,7 +32,7 @@ export function Theatre({ player, onReload }: { player: Player; onReload(): void
           {m.captions.map((c, i) => <track key={c.lang} kind="captions" srcLang={c.lang} label={c.label} src={`./${c.src}`} default={i === 0} />)}
         </video>
         {cue && !handing && <p className="cue"><span>{cue}</span></p>}
-        <div className="window" ref={win} style={{ opacity: 0 }} inert={!['aligned', 'opening', 'live'].includes(s.phase) || s.restarting} data-open={s.phase === 'live' || undefined} />
+        <div className="gate"><div className="window" ref={win} style={{ opacity: 0 }} inert={!['aligned', 'opening', 'live'].includes(s.phase) || s.restarting} data-open={s.phase === 'live' || undefined} /></div>
         {s.mode === 'guided' && s.phase === 'live' && s.checkpoint?.guided && <GuidedLayer player={player} state={s} guided={s.checkpoint.guided} win={win} />}
         {s.phase === 'start' && (
           <button type="button" className="begin" onClick={() => void player.play()}>

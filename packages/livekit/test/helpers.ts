@@ -1,6 +1,6 @@
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { createProject, makeSequence, makeTrack, type Capture, type CaptureClip, type Project, type Sequence, type SequenceClip } from '@cut/core';
+import { createProject, makeSequence, makeTrack, type Capture, type CaptureClip, type Project, type Scene3DClip, type Sequence, type SequenceClip } from '@cut/core';
 
 export interface TestSite { url: string; port: number; seen: { method: string; url: string; headers: IncomingMessage['headers'] }[]; close(): Promise<void> }
 export async function site(answer: (req: IncomingMessage, res: ServerResponse) => void, port = 0): Promise<TestSite> {
@@ -32,7 +32,7 @@ export const clip = (extra: Partial<CaptureClip> = {}): CaptureClip => ({
   id: 'clip_a', kind: 'capture', name: 'Shot', start: 0, duration: 120, locked: false, enabled: true, blend: 'normal', effects: [], captureId: 'cap_a', timeMap: [{ f: 0, s: 0 }, { f: 120, s: 4 }], box: [800, 1200], view: [200, 400, 400],
   transform: { x: 540, y: 960, scale: 1, rotation: 0, anchor: [0.5, 0.5], opacity: 1 }, pointer: { style: 'touch', color: '#fff', size: 1, travel: 12 }, device: 'none', radius: 40, highlights: [], ...extra,
 });
-export const film = (clips: (CaptureClip | SequenceClip)[], extra: Partial<Sequence> = {}): Sequence => ({ ...makeSequence({ id: 'seq_a', name: 'Film', width: 1080, height: 1920, duration: 120, tracks: [makeTrack('visual', 'Picture', clips)] }), ...extra });
+export const film = (clips: (CaptureClip | SequenceClip | Scene3DClip)[], extra: Partial<Sequence> = {}): Sequence => ({ ...makeSequence({ id: 'seq_a', name: 'Film', width: 1080, height: 1920, duration: 120, tracks: [makeTrack('visual', 'Picture', clips)] }), ...extra });
 export function project(sequences: Sequence[], captures: Capture[] = [capture()]): Project {
   const p = createProject('Test', {}, 'prj_test');
   for (const s of sequences) p.sequences[s.id] = s;

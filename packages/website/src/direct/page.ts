@@ -19,6 +19,8 @@ interface Panel {
   /** What our type shows next to it, one after another: a few words of ours, or the line itself, sentence by sentence, when the page sets it too small for a phone. */
   words: { text: string; sec: number }[]; framing: Framing;
 }
+/** Seconds at the end of an opening for coming back to the first picture. */
+const APART = 0.55;
 /** Page type smaller than this on a 1080-wide canvas is repeated in our own. */
 const LEGIBLE = 84;
 const same = (a: string, b: string) => { const k = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]/gu, ''); return !!a && !!b && (k(a) === k(b) || k(b).includes(k(a)) && k(a).length > 12); };
@@ -43,6 +45,8 @@ export async function directPage(ctx: StudioContext, idea: StoryIdea, base: Reci
   f.settle(shared);
   /** A line or two under a quote of it. Cuts may move the split for that; one travelling camera keeps the picture where it is. */
   const short = (rect: Rect): boolean => !take && f.bleed && !f.wide && !items && rect[3] < 70;
+  /** The line itself is the main thing then, so it is set larger and stands right on top of the original. */
+  const big = (rect: Rect, text: string) => (short(rect) && text.startsWith('“') ? { v: 1 as const, size: 1.25 } : {});
   /** With words of ours the two share the frame; without, a full-bleed look gives the line all of it. */
   const frame = (rect: Rect, words: string): Framing => (words || !f.bleed ? f.shared(rect, { pad: airAbove(rect), ...(short(rect) ? { low: true } : { like: shared }) }) : f.close(rect, { pad: 16 }));
   const panel = async (rect: Rect, text: string, own: string, role: string, evidenceId?: string, label = ''): Promise<Panel> => {
@@ -60,7 +64,9 @@ export async function directPage(ctx: StudioContext, idea: StoryIdea, base: Reci
   if (!panels.length) throw new Error('None of the lines this idea quotes are on the page any more. Read the site again.');
   const open: Panel = items ? { ...panels[0], rect: first, words: [{ text: idea.hook, sec: 0 }], framing: frame(first, idea.hook) } : panels.shift()!, hookWords = open.words[0]?.text ?? '', asks = /^guess\b/i.test(idea.hook);
 
-  const handoff = nextBeat(j, Math.max(2, readable(j, idea.hook, true), voice.spoken ? voice.sec('hook') + 0.1 : 0), j.beat > 0.8 ? 0.5 : 1);
+  // The opening that starts on the line itself: quoted when it is short enough, and never the words the body begins with.
+  const paid = panels.find((x) => x.role === 'payoff') ?? panels[0], quote = panels.length > 1 ? paid.words[0] : paid.words.length > 1 ? paid.words.at(-1) : undefined, brief = !!quote && readable(j, quote.text, true) + APART < 3.2, teaser = brief ? quote!.text : 'This is on their website.';
+  const handoff = nextBeat(j, Math.max(2, readable(j, idea.hook, true), readable(j, teaser, true) + APART, voice.spoken ? voice.sec('hook') + 0.1 : 0), j.beat > 0.8 ? 0.5 : 1);
   b.openingUntil(handoff);
   const move = Math.min(0.8, recipe.look.motion.camera), color = recipe.look.palette.accent, shot = { matte: f.foot, sounds: false, pointer: { style: 'none' as const } };
   let at = handoff;
@@ -92,7 +98,7 @@ export async function directPage(ctx: StudioContext, idea: StoryIdea, base: Reci
     const { from, to } = times[i], shift = take ? move * 0.5 : 0;
     b.beat(x.role === 'payoff' ? 'The line' : 'Setting it up', from);
     if (items) numbered(j, b, i + 1, bare(x.text), from + shift, Math.min(to + shift, at), shared);
-    else cues(x, from + shift, to).forEach((c, n) => { headline(j, b, c.text, x.framing, { at: c.at, to: c.to, ...(short(x.rect) && c.text.startsWith('“') ? { v: 1 as const, size: 1.25 } : {}) }); if (n) b.sfx('tick', { at: c.at, gain: 2 }); });
+    else cues(x, from + shift, to).forEach((c, n) => { headline(j, b, c.text, x.framing, { at: c.at, to: c.to, ...big(x.rect, c.text) }); if (n) b.sfx('tick', { at: c.at, gain: 2 }); });
     if (x.role === 'payoff') b.accent('reveal', from + shift); else b.sfx('tick', { at: from + shift, gain: 2 });
   });
   const k = Math.max(0, panels.findIndex((x) => x.role === 'payoff'));
@@ -108,7 +114,7 @@ export async function directPage(ctx: StudioContext, idea: StoryIdea, base: Reci
   j.quiet.push({ from: Math.max(handoff, times[k].from - 0.7), to: times[k].from });
   breath(j);
 
-  const openings = openingsOf(j, { open, payoff: panels[k], home, shared, frame }), built: CutBuilder[] = [b];
+  const openings = openingsOf(j, { open, teaser, payoff: panels[k], home, shared, frame, big }), built: CutBuilder[] = [b];
   f.paint(b, b.now);
   b.room();
   const plan = await finishCut(ctx, { idea, recipe, builder: b, openings: openings.map((x) => ({ ...x, build: (q: CutBuilder, sec: number) => { built.push(q); x.build(q, sec); } })), covers: [{ at: 0, label: 'First frame' }, ...j.covers] });
@@ -121,21 +127,21 @@ export async function directPage(ctx: StudioContext, idea: StoryIdea, base: Reci
 }
 
 /** Three ways onto the page, all arriving at the same line. */
-function openingsOf(j: Job, o: { open: Panel; payoff: Panel; home?: Block; shared: Framing; frame(r: Rect, words: string): Framing }): OpeningSpec[] {
+function openingsOf(j: Job, o: { open: Panel; teaser: string; payoff: Panel; home?: Block; shared: Framing; frame(r: Rect, words: string): Framing; big(r: Rect, text: string): { v?: 1; size?: number } }): OpeningSpec[] {
   const { f, cam: { capture } } = j, shot = { matte: f.foot, sounds: false, pointer: { style: 'none' as const }, transition: null }, ease = j.recipe.look.motion.ease, end = o.open.framing;
   const from = (rect: Rect, own: string, spoken: boolean) => (b: CutBuilder, sec: number) => {
-    const near = o.frame(rect, own), still = near.view.every((v, i) => Math.abs(v - end.view[i]) < 4), apart = JSON.stringify(near.box) !== JSON.stringify(end.box), cut = b.sec(b.frame(sec - 0.55)), [x, y, w] = near.view;
+    const near = o.frame(rect, own), still = near.view.every((v, i) => Math.abs(v - end.view[i]) < 4), apart = JSON.stringify(near.box) !== JSON.stringify(end.box), cut = b.sec(b.frame(sec - APART)), [x, y, w] = near.view;
     f.paint(b, sec);
     if (still) b.captureClip(capture.id, { ...shot, at: 0, spans: held(0, 0, sec), box: end.box, viewKeys: f.arrive(end, sec, 1.3), beat: 'Opening' });
     else if (apart) { b.captureClip(capture.id, { ...shot, at: 0, spans: held(0, 0, cut), box: near.box, viewKeys: f.arrive(near, cut, 1.3), beat: 'Opening' }); b.captureClip(capture.id, { ...shot, spans: held(0, cut, sec), box: end.box, view: end.view, beat: 'Opening' }); }
     else b.captureClip(capture.id, { ...shot, at: 0, spans: held(0, 0, sec), box: end.box, viewKeys: [...f.arrive(near, cut).slice(0, 2), { t: cut, view: [x, y, w * 0.98], ease }, { t: sec - 0.04, view: end.view }], beat: 'Opening' });
-    if (own) headline(j, b, own, near, { at: 0, to: apart ? cut : sec }); else if (!f.bleed || near.box) kicker(j, b, 0, sec, o.shared);
+    if (own) headline(j, b, own, near, { at: 0, to: apart ? cut : sec, ...o.big(rect, own) }); else if (!f.bleed || near.box) kicker(j, b, 0, sec, o.shared);
     if (spoken) j.voice.say(b, 'hook', 0.05);
   };
   const { home, open, payoff } = o, top = home && !same(home.text, open.text) ? home : null;
   return [
     { label: 'The idea’s own line', hypothesis: 'The most specific line should hold more people than the name of the place.', build: from(open.rect, open.words[0]?.text ?? '', true) },
-    { label: 'The line itself first', hypothesis: 'Showing the odd detail before any context should raise early watch time if curiosity is the draw.', build: from(payoff.rect, 'This is on their website.', false) },
+    { label: 'The line itself first', hypothesis: 'Showing the odd detail before any context should raise early watch time if curiosity is the draw.', build: from(payoff.rect, o.teaser, false) },
     top ? { label: 'The headline of the page', hypothesis: 'The site’s own headline should attract people who already have this need.', build: from(top.rect, '', false) }
       : { label: 'Who is speaking', hypothesis: 'Naming the place first should lose more viewers early, and keep the ones who would go.', build: from(open.rect, `${j.site}.`, false) },
   ];
