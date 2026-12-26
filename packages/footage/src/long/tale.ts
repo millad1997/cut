@@ -21,6 +21,8 @@ export interface Tale { told: Told[]; reels: Reel[]; silent: Reel[]; because: st
 export interface TaleOptions { targetSec: [number, number]; size?: { width: number; height: number }; destination?: Destination; assetIds?: string[]; topic?: string; variation?: number; look?: string }
 
 const BEGIN = /\b(?:my name is|i am here|yesterday|today|day one|first day|it (?:all )?(?:starts|started|began)|the plan|(?:i|we) (?:want|wanted|decided|would like) to|(?:i|we)(?:'m| am|'re| are) going to|(?:i|we) bought|once upon|so this is|the idea)\b/;
+/** Who is telling it, which nobody can work out later. */
+const WHO = /\b(?:my name is|i(?:'m| am) called|i(?:'m| am) (?:a|an|the) \w+|call me)\b/;
 const TROUBLE = /\b(?:rotten|broken|broke|wrong|not nice|bad news|problem|worst|afraid|fell|on the floor|collapsed|leak\w*|stuck|lost|crazy|(?:did|does|do|could|can|would|will|was|is) not|didn't|doesn't|couldn't|can't|cannot|won't|nobody|too (?:late|small|big|deep|expensive)|did not plan|gave up|give up|selling it)\b/;
 const TURN = /\b(?:then|but|so i|finally|suddenly|instead|turned out|the solution|tried|helped|in two days|started|and now|we finished|she said|he said)\b/;
 const END = /\b(?:in the end|finally|at last|has been open|is open|finished|we did it|it works|looking back|i(?:'ve| have) learned|i learned|people ask me|the hardest part|if you have|if i could|now we|today is the|was afraid|years later|still)\b/;
@@ -39,7 +41,9 @@ function blocksOf(r: Reel, order: number): Block[] {
   }
   flush();
   const rate = (own: Line[], re: RegExp, tags: Parameters<Line['tags']['has']>[0][]) => Math.min(1, own.reduce((n, l) => n + (re.test(norm(l.text)) ? 0.45 : 0) + (tags.some((t) => l.tags.has(t)) ? 0.25 : 0), 0));
-  return out.map((own): Block => {
+  /** "Hello. Is it on? Yes, it is on." is said to the camera, not to the people who watch. */
+  const chat = (l: Line) => housekeeping(l) || /\b(?:is it (?:on|recording|running)|it is (?:on|recording|running)|can you (?:see|hear) me|testing)\b/.test(norm(l.text)) || (l.tags.has('greeting') && l.w1 - l.w0 <= 3) || /^(?:okay|so|right|well|hello|hi)[.!]?$/.test(norm(l.text));
+  return out.flatMap((all) => { const a = all.findIndex((l) => !chat(l)), z = all.findLastIndex((l) => !chat(l)); return a < 0 ? [] : [all.slice(a, z + 1)]; }).map((own): Block => {
     const last = own[own.length - 1], first = own[0], best = Math.max(...own.map(punch)), aside = own.some((l) => ASIDE.test(norm(l.text))) ? 0.45 : 0, poor = own.every(housekeeping) || own.reduce((n, l) => n + l.w1 - l.w0, 0) < 6 ? 0.6 : 0;
     return { id: `${r.asset.id}:${first.index}`, reel: r, order, lines: own, sec: last.t1 - first.t0, begins: rate(own, BEGIN, ['intro']), trouble: rate(own, TROUBLE, ['problem', 'failure']), turns: rate(own, TURN, ['success', 'attempt', 'correction', 'cause', 'result']), ends: rate(own, END, ['success']) * 0.7 + Math.min(0.3, last.after * 0.12) + Math.max(0, punch(last)) * 0.2, thread: 0, worth: best * 0.6 + Math.min(0.3, own.reduce((n, l) => n + l.stems.size, 0) * 0.02) - aside - poor - own.reduce((n, l) => n + l.unsure.length, 0) * 0.05 };
   });
@@ -57,26 +61,43 @@ export function planTale(m: Material, o: TaleOptions, when: Record<string, Recor
   const value = (b: Block) => b.worth + b.thread * 0.45, told = new Map<string, Told>(), seconds = () => [...told.values()].reduce((n, t) => n + t.block.sec, 0) + Math.max(0, told.size - 1) * 0.3, room = (b: Block, cap = hi) => seconds() + b.sec <= cap;
   const take = (b: Block | undefined, role: TaleRole, why: string) => { if (b && !told.has(b.id)) told.set(b.id, { block: b, role, why }); }, of = (i: number) => blocks.filter((b) => b.order === i), top = (l: Block[], f: (b: Block) => number) => [...l].sort((a, b) => f(b) - f(a))[0], n = spoken.length;
 
-  const start = top(of(0), (b) => b.begins * 1.1 + value(b) - of(0).indexOf(b) * 0.12), later = blocks.filter((b) => (n > 1 ? b.order === n - 1 : of(0).indexOf(b) > of(0).indexOf(start)));
-  take(start, 'beginning', 'Says who this is and how it began.');
+  /** The best run of whole sentences of a block that fits into a share of the piece. A question is never left without its answer. */
+  const tight = (b: Block | undefined, most: number, f: (l: Line, i: number, n: number) => number): Block | undefined => {
+    if (!b || b.sec <= most) return b;
+    let best: Line[] = [], score = -Infinity;
+    b.lines.forEach((first, i) => { for (let j = i; j < b.lines.length && b.lines[j].t1 - first.t0 <= most; j++) { const own = b.lines.slice(i, j + 1), v = own.reduce((s, l) => s + f(l, b.lines.indexOf(l), b.lines.length), 0) + own.length * 0.12 - (/^(?:(?:and|but|so|then) )?(?:it|that|this|he|she|they)\b/.test(norm(first.text)) ? 1.1 : 0) - (own[own.length - 1].tags.has('question') ? 1 : 0) - (i && b.lines[i - 1].tags.has('question') ? 1 : 0); if (v > score) { score = v; best = own; } } });
+    return best.length ? { ...b, lines: best, sec: best[best.length - 1].t1 - best[0].t0 } : b;
+  };
+  const opening = of(0).slice(0, 4), start = opening.find((b) => WHO.test(norm(b.lines.map((l) => l.text).join(' ')))) ?? top(of(0), (b) => b.begins * 1.1 + value(b) - of(0).indexOf(b) * 0.12), later = blocks.filter((b) => (n > 1 ? b.order === n - 1 : of(0).indexOf(b) > of(0).indexOf(start)));
+  const first = tight(start, hi * 0.24, (l) => punch(l) + (BEGIN.test(norm(l.text)) ? 0.5 : 0))!;
+  take(first, 'beginning', 'Says who this is and how it began.');
   const goal = of(0).find((b) => b !== start && of(0).indexOf(b) > of(0).indexOf(start) && /\b(?:plan|want to|going to|goal|idea)\b/.test(norm(b.lines.map((l) => l.text).join(' '))));
-  if (goal && room(goal, hi * 0.5)) take(goal, 'beginning', 'Says what is supposed to happen.');
+  const aimed = tight(goal, hi * 0.16, (l) => punch(l) + (BEGIN.test(norm(l.text)) ? 0.6 : 0));
+  if (aimed && room(aimed, hi * 0.42)) take(aimed, 'beginning', 'Says what is supposed to happen.');
   const finish = top(later, (b) => b.ends * 1.2 + value(b) + (later.indexOf(b) / Math.max(1, later.length)) * 0.35);
-  if (finish) take(finish, 'end', 'Says how it came out.'); else notes.push('The recordings do not say how this ended, so the piece stops at the last thing that is told.');
+  const close = tight(finish, hi * 0.26, (l, i, n) => punch(l) + (END.test(norm(l.text)) ? 0.4 : 0) + (i / n) * 0.2);
+  if (close) take(close, 'end', 'Says how it came out.'); else notes.push('The recordings do not say how this ended, so the piece stops at the last thing that is told.');
   // Every recording in between gets its say: what went wrong first, and what was done about it.
   const middle = Array.from({ length: Math.max(0, n - 2) }, (_, i) => i + 1), share = (hi - seconds()) / Math.max(1, middle.length);
   for (const i of middle) {
-    const own = of(i), bad = top(own, (b) => b.trouble + value(b) * 0.9);
+    const own = of(i), bad = top(own, (b) => b.trouble + value(b) * 0.9 - (b.trouble > 0.2 ? b.turns * 0.45 : 0));
     if (!bad || value(bad) < 0.25) { notes.push(`“${spoken[i].asset.name}” adds nothing to this story, so it is not used.`); continue; }
-    if (!room(bad)) continue;
-    take(bad, bad.trouble > 0.2 ? 'development' : 'turn', bad.trouble > 0.2 ? 'Something goes wrong.' : 'Something changes.');
+    // In a short piece every recording gets an equal part of what is left.
+    const told1 = tight(bad, Math.max(6, share * 0.52), (l) => punch(l) + (TROUBLE.test(norm(l.text)) ? 0.5 : 0))!;
+    if (!room(told1)) continue;
+    take(told1, bad.trouble > 0.2 ? 'development' : 'turn', bad.trouble > 0.2 ? 'Something goes wrong.' : 'Something changes.');
     const fix = top(own.filter((b) => own.indexOf(b) > own.indexOf(bad)), (b) => b.turns + value(b) * 0.8 + (own.indexOf(b) === own.indexOf(bad) + 1 ? 0.25 : 0));
-    if (fix && value(fix) > 0.2 && room(fix, Math.min(hi, seconds() + Math.max(share, fix.sec)))) take(fix, 'turn', 'What was done about it.');
+    const done = tight(fix, Math.max(6, share * 0.56), (l) => punch(l) + (TURN.test(norm(l.text)) ? 0.5 : 0));
+    if (done && fix && value(fix) > 0.42 && done.sec >= 2.5) {
+      if (room(done)) take(done, 'turn', 'What was done about it.');
+      // A problem that is told and never solved is worse than one that is left out.
+      else if (bad.trouble > 0.2 && middle.length > 1) { told.delete(told1.id); notes.push(`What went wrong in “${spoken[i].asset.name}” is left out, because there is no room to say how it was solved.`); }
+    }
   }
   // Then the best of the rest, close to what is already told, until the length is right.
   const aim = lo + (hi - lo) * 0.62, near = (b: Block) => [...told.values()].some((t) => t.block.order === b.order && Math.abs(of(b.order).indexOf(t.block) - of(b.order).indexOf(b)) === 1), words = (b: Block) => new Set(b.lines.flatMap((l) => [...l.stems]));
   for (let guard = 0; guard < 200 && seconds() < aim; guard++) {
-    const next = top(blocks.filter((b) => !told.has(b.id) && value(b) > 0.38 && room(b) && !(b.order === n - 1 && finish && b.lines[0].t0 > finish.lines[0].t0 && b.ends < 0.35)), (b) => value(b) + (near(b) ? 0.15 : 0) - Math.max(0, ...[...told.values()].map((t) => overlap(words(b), words(t.block)) / Math.max(3, words(b).size))) * 0.5);
+    const next = top(blocks.filter((b) => !told.has(b.id) && value(b) > 0.42 && b.sec >= 2.5 && room(b) && !(b.order === n - 1 && finish && b.lines[0].t0 > finish.lines[0].t0 && b.ends < 0.35)), (b) => value(b) + (near(b) ? 0.15 : 0) - Math.max(0, ...[...told.values()].map((t) => overlap(words(b), words(t.block)) / Math.max(3, words(b).size))) * 0.5);
     if (!next) break;
     const e = finish && (next.order > finish.order || (next.order === finish.order && next.lines[0].t0 > finish.lines[0].t0));
     take(next, next.order === 0 && next.lines[0].t0 < start.lines[0].t0 + 40 ? 'beginning' : e ? 'end' : next.trouble > next.turns ? 'development' : 'turn', e ? 'Looks back at it.' : next.trouble > next.turns ? 'Adds what stood in the way.' : 'Adds what moved it forward.');

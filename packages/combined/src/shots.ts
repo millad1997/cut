@@ -1,7 +1,7 @@
 /** Lays the shots of the page over the person: one running film, a camera for every part of it, and the taps underneath the voice. */
 import type { CaptureClip, Ease, Key, Rect, StoryIdea, StudioContext, Evidence, Vec3 } from '@cut/core';
-import { moveSize, type CameraStop, type CutBuilder, type Recipe, type SourceSpan } from '@cut/director';
-import { pointerColour } from '@cut/website/direct/frame.ts';
+import { moveSize, type CameraStop, type CutBuilder, type Recipe, type SourceSpan, type ViewKey } from '@cut/director';
+import { pointerColour, type Framing } from '@cut/website/direct/frame.ts';
 import type { Bond } from './bond.ts';
 import { slice, tapSounds, type Act, type Film, type Scene } from './page.ts';
 import type { Length, Switch } from './script.ts';
@@ -78,10 +78,15 @@ export function titled(j: Job, b: CutBuilder, scene: Scene, until: number, role:
   const look = { at: 0, transition: null, sounds: false, spans: run, matte: fr.matte, pointer: acts.length ? { color: pointerColour(fr.matte, recipe.look), size: film.c.viewport.mobile ? FINGER : 1 } : { style: 'none' as const }, name: NAME[scene], beat: NAME[scene], evidenceId: scene === 'answer' ? bond.shown.main.id : (bond.shown.setup ?? bond.shown.main).id };
   // Full-frame looks: the page's own colour carries on under the words. It lies below the page, so no edge of it shows.
   if (fr.box && film.framer.bleed) b.add(role === 'detail' ? 'detail' : 'ground', { kind: 'texture', at: 0, dur: until, name: 'Page ground', texture: 'solid', colors: [film.framer.wide ? fr.matte : fr.ground], ...at([0, 0, b.width, b.height]) });
-  const clip = b.captureClip(film.c.id, { ...look, role, box: fr.box, viewKeys: film.framer.arrive(fr, until, scene === 'answer' ? film.done : 0), highlights: o.count && film.options ? [{ rect: film.options, style: 'box', pad: 4, from: 0.7, to: until }] : [] });
+  const clip = b.captureClip(film.c.id, { ...look, role, box: fr.box, viewKeys: settling(film, fr, scene === 'answer' ? film.done : 0, until), highlights: o.count && film.options ? [{ rect: film.options, style: 'box', pad: 4, from: 0.7, to: until }] : [] });
   if (fr.under) b.captureClip(film.c.id, { ...look, role: 'detail', box: fr.under.box, view: fr.under.view });
   if (acts.length) sounds(j, b, clip, acts[0].taps, 0, until);
   return { clip, words: fr.words };
+}
+/** The camera comes to rest over the whole of the opening. A page on which nothing happens would otherwise be a photograph. */
+function settling(film: Film, fr: Framing, sec: number, until: number): ViewKey[] {
+  const own = film.framer.arrive(fr, until, sec), [x, y, w] = fr.view, box = fr.box ?? film.b.layout.picture, tall = box[3] / box[2], from: Vec3 = own.length > 1 ? own[0].view : [x, y + (w * 0.055 * tall) / 2, w * 1.055];
+  return [{ t: 0, view: from, ease: { bezier: [0.16, 0.6, 0.3, 1] } }, { t: until - 0.1, view: fr.view }];
 }
 const at = ([x, y, w, h]: Rect) => ({ box: [w, h], transform: { x: x + w / 2, y: y + h / 2 } });
 /** The look's ground rising into the picture where words stand on somebody's picture. */

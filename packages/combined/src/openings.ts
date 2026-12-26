@@ -18,7 +18,7 @@ export interface Ways { handoff: number; specs: Way[]; used: Speech[]; /** The s
 const BREATH = 0.4;
 
 export function openingsFor(j: Job): Ways {
-  const { b, bond, recipe, stage, shape } = j, { roles: r } = bond, page = askedOn(j.ctx.project), o = outcomeOf(bond, page?.asks ? page.text : null), gap = 0.2, own = (shape === 'test' && r.count) || null, P = r.problem, told = shape === 'answer' || shape === 'person';
+  const { b, bond, recipe, stage, shape } = j, final = j.film.last, { roles: r } = bond, page = askedOn(j.ctx.project), o = outcomeOf(bond, page?.asks ? page.text : null), gap = 0.2, own = (shape === 'test' && r.count) || null, P = r.problem, told = shape === 'answer' || shape === 'person';
   // A claim that is checked is heard the way it was made, mistake and correction included.
   const whole = own ? bond.troubles.find((t) => t.kind === 'corrected' && t.speech.line === own.line)?.speech ?? own : null;
   const spare = bond.speech.find((s) => !r.told.includes(s) && s !== r.count && !r.after.includes(s) && !s.leans && s.line.t1 - s.line.t0 < 4.5) ?? null, loop = j.length === 'loop' && r.turn ? r.turn : null;
@@ -39,7 +39,7 @@ export function openingsFor(j: Job): Ways {
   };
   /** Where the page ends above the words, nothing of the person may show below it. */
   const under = (scene: 'start' | 'answer') => (j.film.framer.page ? j.film.titled(scene).box : undefined);
-  const used: Speech[] = lead ? [lead] : [], specs: Way[] = [], hasFace = !!bond.reel.asset.video, final = j.film.last;
+  const used: Speech[] = lead ? [lead] : [], specs: Way[] = [], hasFace = !!bond.reel.asset.video;
 
   if (lead && hasFace) specs.push({ kind: 'person', label: whole ? 'The claim first' : 'The person first', hypothesis: whole?.correction ? 'A person getting a number wrong and putting it right should hold people until the page settles it.' : whole ? 'Hearing the claim first gives people something to check against the page.' : 'A face saying what went wrong should keep more people past two seconds than a page does.', build: (q, until) => {
     // Something else than what is being said would be read against it, so then the words said are left to the subtitle file.
@@ -64,6 +64,12 @@ export function openingsFor(j: Job): Ways {
     const { words } = titled(j, q, 'start', until, 'picture');
     headline(j, q, mine('line') ?? o.dare, 0, until, { words });
     if (!recipe.bed) new Talk(q, bond, recipe, stage, 'light').room(0, until);
+  } });
+  else if (loop) specs.push({ kind: 'line', label: 'The line first', hypothesis: 'Saying what is about to happen while the page does it should hold people who watch without sound.', build: (q, until) => {
+    const { t, heard } = talkOn(q, loop, until, true), step = bond.matches.find((m) => m.speech === loop && m.moment.steps.at(-1)?.id === final.id);
+    t.person([{ from: 0, to: until, kind: 'page' }], until, undefined, under('answer'));
+    const { words } = titled(j, q, 'answer', until, hasFace ? 'detail' : 'picture', { tap: Math.min(until - 0.5, (heard.at(step?.cue ?? 0)?.t0 ?? heard.first) + 0.04) });
+    headline(j, q, mine('line') ?? quote(loop.text), 0, until, { words });
   } });
   else if (line) { used.push(line); specs.push({ kind: 'line', label: 'The line first', hypothesis: 'The strongest sentence, large enough to read without sound, should earn more sends than a face does.', build: (q, until) => {
     const { t } = talkOn(q, line, until, true);

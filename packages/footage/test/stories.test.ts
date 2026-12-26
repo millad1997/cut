@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { motionSpans } from '@cut/media';
+import { motionSpans, whenItMoves } from '@cut/media';
 import { mendTurns, readLines, readUnits } from '../src/lines.ts';
 import { findStories } from '../src/stories.ts';
 import { analysis, asset, passage, scan, script, talk } from './helpers.ts';
@@ -102,6 +102,12 @@ describe('silent recordings', () => {
     expect(claims).toMatch(/lower right moves that stayed still in the try before/);
     // Nothing is said about success, failure, or what the things are.
     expect(claims).not.toMatch(/fail|success|work(s|ed)\b|falls|wins/i);
+  });
+  it('finds the picture in which something large is hit, not the one in which something small arrives', () => {
+    const size = 48 * 48, raw = new Uint8Array(40 * size).fill(120), box = (f: number, x: number, y: number, w: number, h: number) => { for (let j = y; j < y + h; j++) for (let i = x; i < x + w; i++) raw[f * size + j * 48 + i] = 20; };
+    for (let f = 0; f < 40; f++) { if (f >= 8) box(f, Math.min(20, f - 8), 40, 3, 3); box(f, f < 20 ? 28 : 28 + (((f - 19) * 5) % 11), 8, 10, 26); }
+    expect(whenItMoves(raw, size)).toBe(20);
+    expect(whenItMoves(new Uint8Array(20 * size).fill(9), size)).toBeNull();
   });
   it('makes no story out of tries that look the same', () => {
     const same = () => [...start, ...line(2.6, 10, 6, 6)];

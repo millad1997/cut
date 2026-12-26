@@ -66,7 +66,7 @@ describe('a recording with a wrong guess, a fix and a reaction', () => {
     expect(pace.filter((v, i) => i && Math.sign(v) !== Math.sign(pace[i - 1]) && Math.abs(v) > 0.25 && Math.abs(pace[i - 1]) > 0.25)).toEqual([]);
   });
   it('plays before and after untouched and equally loud', () => {
-    for (const p of plans) for (const c of p.sequences.flatMap((q) => q.tracks.flatMap((t) => t.clips))) if (c.kind === 'audio') { expect(c.clean).toBe(false); expect(c.fx).toEqual([]); expect(Math.abs(c.gain as number)).toBeLessThanOrEqual(s.ctx.project.evidence[c.evidenceId!]?.kind === 'action' ? 14 : 6); }
+    for (const p of plans) for (const c of p.sequences.flatMap((q) => q.tracks.flatMap((t) => t.clips))) if (c.kind === 'audio') { expect(c.clean).toBe(false); expect(c.fx).toEqual([]); expect(Math.abs(c.gain as number)).toBeLessThanOrEqual(s.ctx.project.evidence[c.evidenceId!]?.kind === 'action' ? 10 : 6); }
   });
   it('exports a film whose words, captions and timing agree', async () => {
     const plan = plans[0], q = withPlan(s.ctx.project, plan), main = plan.sequences[0], file = join(OUT, 'test-repair.mp4');

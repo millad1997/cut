@@ -1,9 +1,9 @@
-import { mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { readFile, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { createCanvas, loadImage } from '@napi-rs/canvas';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { importAsset } from '../src/asset.ts';
+import { importAsset, wasReplaced } from '../src/asset.ts';
 import { buildDerived, wavLayout, type ThumbIndex, type Waveform } from '../src/derived.ts';
 import { ffmpeg } from '../src/ffmpeg.ts';
 import { openFrameReader } from '../src/frames.ts';
@@ -176,11 +176,32 @@ describe('derived files', () => {
     expect(await buildDerived(a, dir)).toEqual(d);
     expect(statSync(join(dir, d.proxy!)).mtimeMs).toBe(t);
   });
-  it('starts over when another recording is put behind the same asset', async () => {
-    const a = await importAsset(await cfr()), first = await buildDerived(a, dir, { only: ['audio', 'proxy'] });
-    const b = { ...(await importAsset(await silent())), id: a.id, derived: first };
-    expect(await buildDerived(b, dir, { only: ['proxy'] })).toEqual({ proxy: first.proxy });
-    expect((await probe(join(dir, first.proxy!))).video!.width).toBe(320);
+  it('starts over when another recording is put behind the same asset, and leaves the files of the first one alone', async () => {
+    const a = await importAsset(await cfr()), first = await buildDerived(a, dir, { only: ['audio', 'proxy'] }), notes = join(dir, 'derived', a.id, 'analysis.json'), wide = (await probe(join(dir, first.proxy!))).video!.width;
+    writeFileSync(notes, 'about the first');
+    const b = { ...(await importAsset(await silent())), id: a.id, derived: first }, second = await buildDerived(b, dir, { only: ['proxy'] });
+    expect(second).toEqual({ proxy: `derived/${a.id}/${b.file.hash!.slice(0, 12)}/proxy.mp4` });
+    expect((await probe(join(dir, second.proxy!))).video!.width).toBe(320);
+    expect([wide, (await probe(join(dir, first.proxy!))).video!.width]).toEqual([wide, wide]);
+    expect(wide).not.toBe(320);
+    // What was written down about a recording lies under a fixed name, so it goes and comes back with it.
+    expect(existsSync(notes)).toBe(false);
+    writeFileSync(notes, 'about the second');
+    expect(await buildDerived({ ...a, derived: first }, dir, { only: ['audio', 'proxy'] })).toEqual(first);
+    expect(readFileSync(notes, 'utf8')).toBe('about the first');
+    await buildDerived({ ...b, derived: second }, dir, { only: ['proxy'] });
+    expect(readFileSync(notes, 'utf8')).toBe('about the second');
+  });
+  it('does not make working files from a file that was replaced under the same name', async () => {
+    const file = join(dir, 'takes.mp4');
+    copyFileSync(await cfr(), file);
+    const a = await importAsset(file);
+    expect(await wasReplaced(a.file)).toBe(false);
+    utimesSync(file, 1, 1);
+    expect(await wasReplaced(a.file)).toBe(false); // a new date alone means nothing
+    copyFileSync(await silent(), file);
+    expect(await wasReplaced(a.file)).toBe(true);
+    await expect(buildDerived(a, dir)).rejects.toThrow(/Another file has been saved under the name/);
   });
   it('stops when cancelled and leaves no partial files', async () => {
     const a = await importAsset(await cfr()), c = new AbortController();

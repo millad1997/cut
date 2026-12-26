@@ -35,7 +35,7 @@ export function directArc(d: Directing): OpeningSpec[] {
   /** Hands at work are much quieter than a voice. Raised until they can be heard, and no further than the room allows. */
   const level = r.analysis.sound?.level ?? [], voice = voiceLevel(c, s), lift = (x: Beat): number => {
     const own = level.slice(Math.floor(x.t0 * 100), Math.ceil(x.t1 * 100)).sort((p, q) => p - q), top = own[Math.floor(own.length * 0.95)] ?? -60;
-    return Math.round(Math.max(0, Math.min(14, voice - 12 - top, voice - 28 - (r.analysis.sound?.floor ?? -60))) * 10) / 10;
+    return Math.round(Math.max(0, Math.min(10, voice - 12 - top, voice - 32 - (r.analysis.sound?.floor ?? -60))) * 10) / 10;
   };
 
   // ── the body ── Scenes are planned first, so that the openings can be chosen around what the body already says.
@@ -58,7 +58,7 @@ export function directArc(d: Directing): OpeningSpec[] {
   const work = (x: Beat, sec: number, need: Beat['need']) => {
     const from = x.hits?.length ? Math.max(x.t0, x.hits[0] - 0.25) : x.t0, n = Math.min(sec, x.t1 - from);
     const f: Framing = insert && x.role === 'turn' ? { type: 'insert', insert, part: 'change' } : { type: 'one', subject: { type: 'boxes', boxes: [x.box!, ...faceBox(r, from)] }, zoom: 0.9 };
-    if (once(x)) add({ name: 'work', need, sec: n, least: Math.min(1, n), lay: (dur) => { c.hear(r.asset.id, from, from + dur, f, { beat: 'The fix', evidenceId: x.evidenceId, gain: lift(x) }); } });
+    if (once(x)) add({ name: 'work', need, sec: n, least: Math.min(1, n), lay: (dur) => { c.hear(r.asset.id, from, from + dur, f, { beat: 'The fix', evidenceId: x.evidenceId, gain: lift(x), fadeIn: 0.14, fadeOut: 0.18 }); } });
   };
   const covered = (x: Beat) => { // The loose part is shown while it is being named, once the speaker has been seen saying so.
     if (!insert?.still || !x.lines.length) return {};

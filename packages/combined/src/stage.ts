@@ -25,16 +25,17 @@ export interface Fill { rect: Rect; page: number }
 export function stageFor(b: CutBuilder, recipe: Recipe, fill: Fill, /** Gives the person half the frame instead of a tile, for when their face is the point. */ halves = false): Stage {
   const l = b.layout, { width: W, height: H, k } = l, look = recipe.look, bleed = look.framing.layout === 'bleed', wide = W > H * 1.15, [px, py, pw, ph] = l.picture, [sx, sy, sw, sh] = l.safe, bottom = sy + sh;
   const own = (clear: Rect): Place => ({ box: l.picture, own: true, clear }), inBox = ([x, y, w, h]: Rect): Rect => [x - px, y - py, w, h], cap = look.type.caption, line = cap.size * cap.lineHeight * k;
-  const half = (n: number, scale = 1) => (n * line * scale) / 2 + (cap.box?.padY ?? 0) * k, whole = own(inBox(l.stage)), radius = look.framing.radius ? Math.round(Math.max(14, look.framing.radius * 0.6) * k) : 0;
+  const half = (n: number, scale = 1) => (n * line * scale) / 2 + (cap.box?.padY ?? 0) * k, seen0 = inBox([l.stage[0], l.stage[1], Math.min(l.stage[2], l.stage[0] + l.stage[2] > W ? W - 26 * k - l.stage[0] : Infinity), l.stage[3]]), whole = own(seen0), radius = look.framing.radius ? Math.round(Math.max(14, look.framing.radius * 0.6) * k) : 0;
   /** Canvas height in which the board and its answer can be seen together at a size people can still read. */
   const tall = ((fill.rect[3] + 18) * W) / Math.max(fill.rect[2] + 16, Math.min(fill.page, (fill.rect[2] + 16) * 1.2));
 
-  if (wide) {
+  // A frame that is not clearly upright has no room for one above the other.
+  if (wide || (bleed && W > H * 0.85)) {
     if (bleed) {
       // Two panels side by side, and the words on a strip of their own below both.
-      const w = Math.round(W * 0.655), y = Math.round(bottom - half(1) - 4 * k), top = Math.round(y - half(1) - 14 * k), low = Math.round(bottom - half(2) - 6 * k);
+      const w = Math.round(W * (wide ? 0.655 : 0.62)), y = Math.round(bottom - half(1) - 4 * k), top = Math.round(y - half(1) - 14 * k), low = Math.round(bottom - half(2) - 6 * k);
       return { bleed, wide, shade: null, face: own([0, sy, W, low - half(2) - sy]), page: own([0, sy, W, low - half(2) - 20 * k - sy]), shared: { box: [0, 0, w, top], own: false, clear: [16 * k, 24 * k, w - 32 * k, top - 48 * k] },
-        tile: { box: [w + Math.round(6 * k), 0, W - w - Math.round(6 * k), top], radius: 0, at: [0.5, 0.36], head: 0.26, where: 'beside it' }, words: { face: { y: low, lines: 2 }, both: { y, lines: 1 }, page: { y: low, lines: 2 } }, byline: { on: 'face', x: sx, y: low - half(2) - 34 * k, maxWidth: W * 0.4 } };
+        tile: { box: [w + Math.round(6 * k), 0, W - w - Math.round(6 * k), top], radius: 0, at: [0.5, 0.36], head: 0.26, where: 'beside it' }, words: { face: { y: low, lines: 2 }, both: { y, lines: 1 }, page: { y: low, lines: 2 } }, byline: { on: 'face', x: sx, y: low - half(2) - 34 * k, maxWidth: W * (wide ? 0.4 : 0.8) } };
     }
     const x = l.hook.x, col = l.hook.maxWidth, th = Math.round(H * 0.3), tile: Rect = [x, Math.round(bottom - th), Math.round(th * 0.95), th], y = Math.round((sy + tile[1]) / 2);
     const words: Words = { y, lines: 4, wrap: col, style: { align: 'left' } };

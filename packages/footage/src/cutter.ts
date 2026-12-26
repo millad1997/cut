@@ -15,7 +15,7 @@ import type { Beat, Insert } from './stories.ts';
 
 /** How one shot is framed. `stack` shows two things at once in a tall picture; `wide` keeps the whole width and leaves room above and below. */
 export type Framing =
-  | { type: 'one'; subject: Subject; zoom?: number; push?: number; at?: [number, number]; /** Uses only the part of the picture area that no app covers, which makes a wider frame. */ short?: boolean; /** Fills the whole canvas, whatever the look's own frame is: for faces that react and moments without words. */ full?: boolean }
+  | { type: 'one'; subject: Subject; zoom?: number; /** Instead of `zoom`: 1 for this person's usual size, less for closer. */ step?: number; push?: number; at?: [number, number]; /** Uses only the part of the picture area that no app covers, which makes a wider frame. */ short?: boolean; /** Fills the whole canvas, whatever the look's own frame is: for faces that react and moments without words. */ full?: boolean }
   | { type: 'stack'; top: Subject; bottom: Subject; topZoom?: number; bottomZoom?: number; /** Next to each other instead of one above the other, for wide picture areas. */ beside?: boolean }
   | { type: 'wide'; box?: Box }
   /** Starts on one thing and widens to what explains it. */
@@ -212,10 +212,13 @@ export class Cutter {
     return Math.min(1, Math.max(0.42, Math.max((box[2] * 1.12) / w, ((p ? box[3] * 0.72 : box[3]) * 1.12) / h)));
   }
 
-  /** In a picture that is wider than a phone, one person would stand small in the middle of a room. Head, shoulders and hands fill it instead. */
-  private near(r: Reel, s: Subject, t: number): number {
-    const aspect = this.box[2] / this.box[3];
-    return this.recipe.look.framing.layout === 'bleed' || s.type !== 'person' || this.b.width > this.b.height ? 1 : Math.min(1, Math.max(0.62, this.closeUp(r.analysis, s, t, aspect, this.src(r.asset.id)) * 1.12));
+  /**
+   * How close one person is seen. In a picture that is wider than a phone they would stand small in the middle of a room, so head,
+   * shoulders and hands fill it. `step` is 1 for the usual size and less for the closer one a cut changes to.
+   */
+  private near(r: Reel, s: Subject, t: number, step: number): number {
+    if (this.recipe.look.framing.layout === 'bleed' || s.type !== 'person' || this.b.width > this.b.height) return step;
+    return Math.min(1, Math.max(0.74, this.closeUp(r.analysis, s, t, this.box[2] / this.box[3], this.src(r.asset.id)) * 1.12)) * (step < 0.9 ? 0.86 : 1);
   }
   /** Two takes of one framing in a row show as a twitch. A clear change of size hides the join. */
   private sized(assetId: string, offset: number, key: string, jump: number, at: number): number {
@@ -268,7 +271,7 @@ export class Cutter {
     for (const [i, s] of shots.entries()) for (const part of this.divide(s, laid, r, voices && o.reactions !== false)) {
       const offset = s.piece.piece.from - s.piece.at, c = o.cover && { a: start + o.cover.from, z: Math.min(end, start + o.cover.to), ...o.cover };
       const draw = (a: number, z: number, f: Framing) => { if (z - a > 0.02) pictures.push(...this.shoot(id, a + offset, z - a, f, { at: a, beat: o.beat, evidenceId: o.evidenceId, linkId: s.piece.sound.linkId, transition: i === 0 && a === start ? o.transition : null })); };
-      const f = part.framing, zoomed: Framing = f.type === 'one' && f.zoom === undefined ? { ...f, zoom: this.near(r, f.subject, part.from + offset) * this.sized(id, offset, `${f.subject.type}:${'speaker' in f.subject ? f.subject.speaker : ''}`, s.piece.piece.jump, part.from) } : f;
+      const f = part.framing, zoomed: Framing = f.type === 'one' && f.zoom === undefined ? { ...f, zoom: this.near(r, f.subject, part.from + offset, f.step ?? this.sized(id, offset, `${f.subject.type}:${'speaker' in f.subject ? f.subject.speaker : ''}`, s.piece.piece.jump, part.from)) } : f;
       if (!c || c.z <= part.from + 0.02 || c.a >= part.to - 0.02) { draw(part.from, part.to, zoomed); continue; }
       draw(part.from, Math.max(part.from, c.a), zoomed);
       const from = Math.max(part.from, c.a), to = Math.min(part.to, c.z);
@@ -295,8 +298,8 @@ export class Cutter {
     const pick = (target: number) => cuts.reduce<(typeof cuts)[number] | null>((p, c) => (!p || Math.abs(c.t - target) - (c.full ? 0.5 : 0) < Math.abs(p.t - target) - (p.full ? 0.5 : 0) ? c : p), null);
     const mid = pick(s.from + len * 0.5);
     if (!mid) return [s];
-    if (listener && len > 4.4 && this.recipe.look.framing.layout !== 'page') { const z = Math.min(s.to - 1.2, mid.t + 1.35); return [{ from: s.from, to: mid.t, framing: s.framing }, { from: mid.t, to: z, framing: { type: 'one', subject: { type: 'person', not: s.speaker } } }, { from: z, to: s.to, framing: { ...s.framing, zoom: 0.82 } }]; }
-    return [{ from: s.from, to: mid.t, framing: { ...s.framing, zoom: s.framing.zoom ?? 1 } }, { from: mid.t, to: s.to, framing: { ...s.framing, zoom: (s.framing.zoom ?? 1) > 0.9 ? 0.8 : 1 } }];
+    if (listener && len > 4.4 && this.recipe.look.framing.layout !== 'page') { const z = Math.min(s.to - 1.2, mid.t + 1.35); return [{ from: s.from, to: mid.t, framing: s.framing }, { from: mid.t, to: z, framing: { type: 'one', subject: { type: 'person', not: s.speaker } } }, { from: z, to: s.to, framing: { ...s.framing, step: 0.82 } }]; }
+    return s.framing.zoom === undefined ? [{ from: s.from, to: mid.t, framing: { ...s.framing, step: 1 } }, { from: mid.t, to: s.to, framing: { ...s.framing, step: 0.8 } }] : [{ from: s.from, to: mid.t, framing: s.framing }, { from: mid.t, to: s.to, framing: { ...s.framing, zoom: s.framing.zoom > 0.9 ? 0.8 : 1 } }];
   }
   /** The cleaned copy is only for talk in a noisy room, and only when one was made. Passages that are the story never use it. */
   private noisy(r: Reel): boolean { const s = r.analysis.sound; if (!r.asset.derived.audioClean || !s) return false; const voice = s.level.filter((v) => v > s.floor + 10).sort((a, b) => a - b); return (voice[Math.floor(voice.length * 0.7)] ?? 0) - s.floor < 32; }

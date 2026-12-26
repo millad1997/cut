@@ -12,7 +12,7 @@ import { evidence, materialOf, reels, type Material, type Reel } from '../materi
 import { frame, personFor } from '../reframe.ts';
 import { findStories, punch, type Beat, type Story } from '../stories.ts';
 import { ideasFrom } from '../studio.ts';
-import { compareExcerpt, EXCERPT_PARTS, frameNear, keptParts, longform, masterFor, PART_NAME, sourceSpan, type ExcerptPart, type Select } from './model.ts';
+import { compareExcerpt, EXCERPT_PARTS, frameNear, keptParts, longform, masterFor, PART_NAME, sourceSpan, toAngle, toEvent, type ExcerptPart, type Select } from './model.ts';
 
 const within = (l: Pick<Line, 't0' | 't1'>, t0: number, t1: number) => (l.t0 + l.t1) / 2 >= t0 && (l.t0 + l.t1) / 2 <= t1;
 /** The approved passage as a story: beats that were found stay what they are, sentences somebody added are kept for certain. */
@@ -61,9 +61,33 @@ export async function directSelect(ctx: StudioContext, s: Select, o: { destinati
   const plan = await direct({ ...ctx, project }, idea, { destination: o.destination, targetSec: o.targetSec, variation: o.variation, ...(o.look && { look: o.look }) }, story);
   const need = new Set([...idea.evidence, ...story.beats.map((b) => b.evidenceId)]);
   plan.evidence = [...need].map((id) => facts[id]).filter((e) => e && !ctx.project.evidence[e.id]);
+  const closer = throughAngles(ctx.project, r, s.assetId, plan.sequences);
+  if (closer.length) plan.cut.direction = { ...plan.cut.direction, shots: `${plan.cut.direction.shots} ${closer.map((a) => `“${a}”`).join(' and ')} ${closer.length === 1 ? 'gives' : 'give'} the nearer view, in step with the sound.` };
   linkToSource(ctx.project, plan.sequences[0], s);
   return { ...plan, idea };
 }
+/** When another camera at the same event was closer to whoever is in a shot, the shot is taken from that camera at the same moment. Returns the cameras that were used. */
+function throughAngles(p: Project, r: Reading, assetId: string, sequences: Sequence[]): string[] {
+  const g = Object.values(longform(p).groups).find((x) => x.soundId === assetId), own = r.reels.get(assetId), used = new Set<string>();
+  if (!g || !own) return [];
+  const sound = g.angles.find((a) => a.assetId === assetId);
+  for (const seq of sequences) for (const t of seq.tracks) for (const c of t.clips) {
+    if (c.kind !== 'video' || c.assetId !== assetId || c.timeMap || !sound) continue;
+    const sec = framesToSec(c.duration, seq.fps) * c.speed, mid = c.sourceIn + sec / 2, now = (Array.isArray(c.crop) ? c.crop : c.crop && 'keys' in c.crop ? c.crop.keys[0].v : [0, 0, 1, 1]) as Vec4, at = now[0] + now[2] / 2;
+    const who = own.analysis.people.filter((x) => x.speaker && Math.abs(centre(x, mid) - at) < now[2] / 2).sort((a, b) => Math.abs(centre(a, mid) - at) - Math.abs(centre(b, mid) - at))[0], voice = who?.speaker;
+    // Two people in one frame stay in the frame that was composed for both.
+    if (!voice || own.analysis.people.filter((x) => Math.abs(centre(x, mid) - at) < now[2] / 2 - 0.02).length > 1) continue;
+    const best = g.angles.filter((a) => a.assetId !== assetId && !a.wide && (a.shows[voice] ?? 0) > (sound.shows[voice] ?? 0) * 1.25).sort((a, b) => b.shows[voice] - a.shows[voice])[0], reel = best && r.reels.get(best.assetId), size = best && p.assets[best.assetId]?.video;
+    if (!best || !reel || !size) continue;
+    const from = toAngle(best, toEvent(sound, c.sourceIn)), to = from + sec * best.rate;
+    if (from < 0.05 || to > size.durationSec - 0.05) continue;
+    const shot = frame(reel.analysis, size, { type: 'person' }, from, to, { aspect: c.box[0] / c.box[1], zoom: now[3] > 0.9 ? 1 : 0.88 });
+    Object.assign(c, { assetId: best.assetId, sourceIn: from, speed: c.speed * best.rate, angle: best.assetId, crop: keyed(shot.crop, seq, c.speed) });
+    used.add(best.label);
+  }
+  return [...used];
+}
+const keyed = (crop: ReturnType<typeof frame>['crop'], seq: Sequence, speed: number): VideoClip['crop'] => (typeof crop[0] === 'object' ? { keys: (crop as { t: number; crop: Vec4 }[]).map((k) => ({ f: Math.round((k.t * seq.fps.num) / seq.fps.den / speed), v: k.crop })) } : (crop as Vec4));
 /** Writes where an excerpt came from into it, and links it to the master of that recording. */
 export function linkToSource(p: Project, seq: Sequence, s: Pick<Select, 'id' | 'assetId' | 't0' | 't1'>): void {
   const m = masterFor(p, s.assetId);
@@ -161,7 +185,7 @@ function reframeShots(seq: Sequence, p: Project, r: Reading, variation: number):
     if (!who || (now && Math.abs(centre(who, mid) - at) > now[2] / 2)) continue;
     const zoom = high > 0.9 ? 0.8 : n % 2 ? 1 : 0.92, shot = frame(reel.analysis, v, { type: 'person', speaker: who.speaker }, c.sourceIn, c.sourceIn + sec, { aspect, zoom });
     n++;
-    (c as VideoClip).crop = Array.isArray(shot.crop) && typeof shot.crop[0] === 'object' ? { keys: (shot.crop as { t: number; crop: Vec4 }[]).map((k) => ({ f: Math.round((k.t * seq.fps.num) / seq.fps.den / c.speed), v: k.crop })) } : (shot.crop as Vec4);
+    c.crop = keyed(shot.crop, seq, c.speed);
   }
 }
 const centre = (x: Reading['material']['analyses'][string]['people'][number], t: number) => { const k = x.path.reduce((a, b) => (Math.abs(b.t - t) < Math.abs(a.t - t) ? b : a)); return k.box[0] + k.box[2] / 2; };

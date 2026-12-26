@@ -4,7 +4,7 @@ import { FONT_FAMILIES, FONTS } from '@cut/renderer';
 import { BED_STYLES } from '@cut/audio';
 import { contrast } from '../src/color.ts';
 import { coveredBy } from '../src/layout.ts';
-import { LOOKS, withBrand } from '../src/looks.ts';
+import { LOOKS, withBrand, withGround } from '../src/looks.ts';
 import { directionOf, readTrend, recipeFor } from '../src/recipe.ts';
 import { evidence, idea, project } from './helpers.ts';
 
@@ -39,6 +39,15 @@ describe('looks', () => {
     const dim = withBrand(LOOKS['premium-minimal'], { name: '', colors: ['#EEEEEE'], fonts: ['Comic Sans'], avoid: [] }, FONT_FAMILIES);
     expect(dim.look.palette.accent).toBe(LOOKS['premium-minimal'].palette.accent); expect(dim.notes).toHaveLength(2);
     expect(withBrand(LOOKS['premium-minimal'], { name: '', colors: ['#8A1C4A'], fonts: [], avoid: [] }, FONT_FAMILIES).look.palette.accent).toBe('#8A1C4A');
+  });
+  it('move to another ground without losing their legibility', () => {
+    for (const ground of ['#173B2F', '#101418', '#F3F5EF']) {
+      const l = withGround(LOOKS.editorial, ground);
+      expect(l.palette.ground).toBe(ground); expect(l.framing.texture!.colors[0]).toBe(ground); expect(l.type.hook.family).toBe(LOOKS.editorial.type.hook.family);
+      for (const t of [l.type.hook, l.type.caption, l.type.number]) expect(contrast(t.color, ground), ground).toBeGreaterThan(7);
+      expect(contrast(l.type.label.color, ground), ground).toBeGreaterThan(4.5); expect(contrast(l.palette.accent, ground), ground).toBeGreaterThan(3);
+    }
+    expect(LOOKS.editorial.palette.ground).toBe('#3B0B16');
   });
 });
 

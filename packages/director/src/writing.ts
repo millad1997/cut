@@ -117,7 +117,7 @@ export async function postCopy(ctx: Pick<StudioContext, 'writer' | 'project' | '
   const safe = (s: string) => (s && guardLine(s, facts).ok && !styleProblems(s).length && !seen.some((x) => x.length > 8 && (x.includes(plainly(s)) || plainly(s) === x)) ? s : '');
   const first = safe(share) || safe(payoff) || hook, extra = CONCRETE.test(first) ? '' : safe(sentence(o.detail ?? '')) || safe(payoff);
   const second = safe(payoff) && safe(payoff) !== first ? safe(payoff) : '', name = o.productName && !plainly(first).includes(plainly(o.productName)) ? `Filmed on ${o.productName}.` : '';
-  const join = (list: string[], by = ' ') => list.filter((x, i, a) => x && a.indexOf(x) === i).join(by);
+  const join = (list: string[], by = ' ') => list.filter((x, i, a) => x && a.indexOf(x) === i).map((x) => x.replace(/([^.!?…,])([”"])$/, '$1.$2')).join(by);
   const base: Record<string, { caption: string; purpose: string; max: number }> = {
     tiktok: { caption: join([first, extra, name]), purpose: 'TikTok caption: one casual sentence that adds something the video does not say', max: 140 },
     reels: { caption: join([first, join([second, name])], '\n\n'), purpose: 'Instagram caption: the thought someone would send to a friend with this video, one or two short sentences', max: 180 },

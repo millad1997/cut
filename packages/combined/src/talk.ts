@@ -90,7 +90,7 @@ export class Talk {
       for (const s of shots) {
         const f0 = Math.max(begin, F(s.from)), f1 = Math.min(stop, F(s.to));
         if (f1 <= f0) continue;
-        const tile = s.kind === 'both' ? stage.tile : null, hidden = over ?? (stage.page.own ? null : stage.page.box), place: Place = s.kind === 'page' && hidden ? { ...stage.face, box: hidden, own: false } : stage.face, box = tile?.box ?? place.box, aspect = box[2] / box[3], at = b.sec(f0), from = at + offset, live = b.sec(Math.max(1, Math.min(f1, Math.max(talks, f0 + 1)) - f0)), len = Math.min(live, Math.max(1 / 30, v.durationSec - from));
+        const tile = s.kind === 'both' ? stage.tile : null, hidden = over ?? (!stage.page.own ? stage.page.box : stage.bleed ? null : inside(stage.page.box, this.recipe.look.framing.rotate ? 0.06 : 0.006)), place: Place = s.kind === 'page' && hidden ? { ...stage.face, box: hidden, own: false } : stage.face, box = tile?.box ?? place.box, aspect = box[2] / box[3], at = b.sec(f0), from = at + offset, live = b.sec(Math.max(1, Math.min(f1, Math.max(talks, f0 + 1)) - f0)), len = Math.min(live, Math.max(1 / 30, v.durationSec - from));
         const who = { type: 'person' as const, speaker: p.piece.speaker }, zoom = tile ? this.zoomFor(p.piece.speaker, from, aspect, src, tile.head) : close(at + live / 2);
         const crop = framed(a, src, who, from, from + len, { aspect, zoom, ...(tile ? { at: tile.at, dead: 0.2 } : { push: this.recipe.look.framing.drift || undefined }) }).crop;
         const clip = b.videoClip(reel.asset.id, { at, from, to: from + len, hold: b.sec(f1 - f0) - len > 0.01 ? b.sec(f1 - f0) - len : 0, sound: 'none', transition: null, crop, name: s.kind === 'page' ? 'Under the page' : s.kind === 'both' ? 'Beside the page' : 'To camera', beat: p.sound.beat, evidenceId: p.sound.evidenceId, ...(tile ? { box: tile.box, radius: tile.radius } : place.own ? {} : { box: place.box }) }).picture;
@@ -155,4 +155,6 @@ export class Talk {
   /** The cleaned copy is for noisy rooms only, and only when one was made. */
   private noisy(): boolean { const s = this.reel.analysis.sound; if (!this.reel.asset.derived.audioClean || !s) return false; const v = s.level.filter((x) => x > s.floor + 10).sort((p, q) => p - q); return (v[Math.floor(v.length * 0.7)] ?? 0) - s.floor < 32; }
 }
+/** A little smaller, so that nothing of it shows at the edges of what lies on top. */
+const inside = ([x, y, w, h]: Rect, by: number): Rect => [x + w * by, y + w * by, w * (1 - 2 * by), h - 2 * w * by];
 const short = (s: string) => (s.length > 44 ? `${s.slice(0, 42).trimEnd()}…` : s);

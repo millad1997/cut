@@ -5,7 +5,8 @@ import { createCanvas, loadImage } from '@napi-rs/canvas';
 import { createProject, DEFAULT_RENDER, Project, type CutPlan } from '@cut/core';
 import { checkPixels } from '@cut/director';
 import { renderSequence, renderStill } from '@cut/export';
-import { probe } from '@cut/media';
+import { ffmpeg, probe } from '@cut/media';
+import { createNarrator, transcribe } from '@cut/speech';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { analyzeSite, studio } from '../src/index.ts';
 import { serveSites } from './server.ts';
@@ -46,5 +47,22 @@ describe('from an address to cuts', () => {
         expect(r.loudness!.lufs).toBeGreaterThan(-16); expect(r.loudness!.truePeak).toBeLessThanOrEqual(-0.9);
       }
     }
+  });
+  it('says every name on its own tap, whole and alone', async ({ skip }) => {
+    const narrator = await createNarrator();
+    if (!narrator) return skip('No voice is installed on this computer.');
+    const { project, dir } = await read('solver/'), ctx = { ...context(project, dir), narrator };
+    try {
+      const idea = (await studio.propose(ctx)).find((i) => i.id.includes('_predicament_'))!, plan = await studio.direct(ctx, idea, { destination: 'tiktok' }), take = plan.assets.find((a) => a.origin === 'narration')!;
+      const clips = plan.sequences[0].tracks.flatMap((t) => t.clips).filter((c) => c.kind === 'audio' && /^(Omar|Bea|Kofi|Lou|Ines)\.$/.test(c.name));
+      expect(clips.length).toBe(4);
+      for (const c of clips) if (c.kind === 'audio') {
+        const wav = join(dir, 'one.wav');
+        await ffmpeg(['-y', '-ss', String(c.sourceIn), '-t', String(c.duration / 30), '-i', join(dir, take.file.path), wav]);
+        const heard = (await transcribe(wav, { assetId: 'one', lang: 'en', diarize: false })).words.map((w) => w.text.replace(/\W/g, ''));
+        // The recogniser spells names its own way ("Coffee" for Kofi), but it may hear one word only, and that one from its first letter.
+        expect(heard, c.name).toHaveLength(1); expect(heard[0][0].toLowerCase().replace('k', 'c'), c.name).toBe(c.name[0].toLowerCase().replace('k', 'c'));
+      }
+    } finally { narrator.close(); }
   });
 });

@@ -1,8 +1,8 @@
-import { mkdirSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { copyFileSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { activateOpening, DEFAULT_RENDER, type Project, type RenderSettings } from '@cut/core';
-import { importAsset, openFrameReader, probe } from '@cut/media';
+import { buildDerived, importAsset, openFrameReader, probe } from '@cut/media';
 import { cfr, flashBeep, OUT, readBarcode, vfr, vfrKept } from '../../media/test/testmedia.ts';
 import { inspectExport } from '../src/inspect.ts';
 import { chooseFormat } from '../src/formats.ts';
@@ -159,6 +159,20 @@ describe('resuming and reuse', () => {
     const alive = (pid: number) => { try { process.kill(pid, 0); return true; } catch { return false; } };
     for (let i = 0; i < 100 && kids.some(alive); i++) await new Promise((r) => setTimeout(r, 100));
     expect(kids.filter(alive)).toEqual([]);
+  });
+  it('refuses to put the picture of one version on the sound of another when a file was replaced', async () => {
+    const file = join(dir, 'replaced.mp4');
+    copyFileSync(await cfr(), file);
+    const a = await importAsset(file);
+    a.name = 'take two';
+    a.derived = await buildDerived(a, dir, { only: ['audio', 'proxy'] });
+    const p = project({ width: 320, height: 180, duration: 15, assets: [a], visual: [[video(a.id, 0, 15, 320, 180)]] });
+    copyFileSync(await vfr(), file);
+    await expect(run(p, 'replaced-out.mp4', { quality: 'standard' })).rejects.toThrow(/saved under the name of “take two”/);
+    await run(p, 'replaced-draft.mp4', { quality: 'draft' }); // made of working copies throughout, so nothing is mixed
+    expect((await renderStill({ project: p, projectDir: dir, sequenceId: 'main', frame: 5, format: 'png' })).length).toBeGreaterThan(0);
+    a.derived = {};
+    await expect(run(p, 'replaced-draft2.mp4', { quality: 'draft' })).rejects.toThrow(/saved under the name/);
   });
   it('says which file is missing instead of rendering around it', async () => {
     const a = await importAsset(await cfr());

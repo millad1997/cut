@@ -77,6 +77,31 @@ describe('on a cut of a page', () => {
     expect(now.style.size).toBeLessThan(was.style.size); expect(now.style.size).toBeGreaterThan(was.style.size * 0.55);
     expect(q.sequences.m).toEqual(p.sequences.m);
   });
+  it('leaves the opening alone when the part it plays in is locked', async () => {
+    const p = pageCut(), lock = (from: number, to: number) => { p.sequences.m.locks = [{ id: 'k', from, to, trackIds: [], what: ['all'], reason: 'approved' }]; };
+    p.sequences.o2 = { ...structuredClone(p.sequences.o1), id: 'o2' };
+    p.sequences.m.openings!.variants.push({ id: 'b', label: 'B', hypothesis: '', sequenceId: 'o2' });
+    lock(0, 300);
+    for (const wish of ['Change “When you’re the one planning” to “Else”', 'Make the hook say “Else”', 'Make it look more expensive', 'Turn the music down', 'Put the payoff first', 'Captions off']) expect((await ask(p, wish)).r, wish).toMatchObject({ changes: [], skipped: [{ why: expect.any(String) }] });
+    // Only the opening is approved: the rest takes the new look, the opening and its alternative keep theirs, and so does the ground under all of it.
+    lock(0, 60);
+    const { q } = await ask(p, 'Make it look more expensive');
+    expect([q.sequences.o1, q.sequences.o2, q.sequences.m.background]).toEqual([p.sequences.o1, p.sequences.o2, p.sequences.m.background]);
+    expect((q.sequences.m.tracks[1].clips[0] as TextClip).style.family).not.toBe((p.sequences.m.tracks[1].clips[0] as TextClip).style.family);
+    // Several wishes at once, and taking the lock off, which is asked for by a person.
+    expect((await ask(p, 'Unlock everything')).q.sequences.m.locks).toEqual([]);
+  });
+  it('keeps covers and the payoff on their shots when it takes time out or adds some', async () => {
+    const p = pageCut();
+    p.cuts[0].covers = [{ frame: 210, label: 'The answer' }];
+    const shorter = await ask(p, 'Remove the second shot'), n = 300 - shorter.q.sequences.m.duration;
+    expect(n).toBeGreaterThan(0);
+    expect([shorter.q.cuts[0].promise!.paidAtFrame, shorter.q.cuts[0].covers[0].frame]).toEqual([203 - n, 210 - n]);
+    expect(shorter.q.sequences.m.markers).toEqual([]);
+    delete p.sequences.m.openings;
+    const longer = await ask(p, 'Put the payoff first');
+    expect(longer.q.cuts[0].promise!.paidAtFrame - 203).toBe(longer.q.sequences.m.duration - 300);
+  });
   it('leaves locked clips in the old look and says how many', async () => {
     const p = pageCut();
     (p.sequences.m.tracks[1].clips[0] as TextClip).locked = true;

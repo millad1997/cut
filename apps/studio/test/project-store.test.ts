@@ -148,7 +148,7 @@ describe('project store', () => {
     await vi.waitFor(() => expect(store().saving).toBe('offline'));
     store().edit('Seed', (d) => { d.seed = 7; });
     await store().load('elsewhere').catch(() => {});
-    expect(useUi.getState().toasts.at(-1)).toMatchObject({ message: '2 edits to “ten minutes of work” are not saved yet.', tone: 'warn' });
+    expect(useUi.getState().toasts.at(-1)).toMatchObject({ message: '2 edits to “start” are not saved yet.', tone: 'warn' });
     server.down = false;
     await store().load('elsewhere');
     expect(store().payload!.project.name).toBe('another');

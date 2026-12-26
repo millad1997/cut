@@ -54,7 +54,8 @@ function goals(a: FootageAnalysis, s: Subject, from: number, to: number): Goal[]
 export interface FrameOptions { aspect: number; zoom?: number; /** Where the subject sits in the frame, 0..1. Defaults to a face a little above the middle. */ at?: [number, number]; /** Fraction of the crop the subject may wander before the camera moves. */ dead?: number; /** Seconds of a normal move. */ move?: number; push?: number }
 export function frame(a: FootageAnalysis, src: Frame, s: Subject, from: number, to: number, o: FrameOptions): Shot {
   const g = goals(a, s, from, to), size = cropSize(src, o.aspect, o.zoom), len = to - from, face = s.type === 'person' && !!personFor(a, s, (from + to) / 2);
-  const at = o.at ?? (face ? [0.5, 0.4] : [0.5, 0.5]), dead = (o.dead ?? 0.13) * size[0], deadY = 0.16 * size[1];
+  // In a close view a face sits lower, so that its hair stays in the picture.
+  const placed = o.at ?? (face ? [0.5, 0.4] : [0.5, 0.5]), high = face ? Math.max(...g.map((x) => x.box[3])) / size[1] : 0, at: [number, number] = [placed[0], Math.max(placed[1], Math.min(0.5, high * 1.15))], dead = (o.dead ?? 0.13) * size[0], deadY = 0.16 * size[1];
   const fill = Math.max(...g.map((x) => x.box[2] / size[0]));
   // Split the span into holds: as long as every position fits in the dead zone, the camera does not move.
   const holds: { t0: number; t1: number; at: [number, number] }[] = [];

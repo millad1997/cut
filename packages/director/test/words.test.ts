@@ -57,6 +57,13 @@ describe('post copy and test plan', () => {
     const p = await postCopy({ project: project(), writer: null, signal, research: null }, idea(), 'shorts', facts, {});
     expect(p.title.length).toBeLessThanOrEqual(100); expect(p.caption.length).toBeLessThanOrEqual(100); expect(p.searchPhrases).toEqual([]); expect(p.hashtags).toEqual([]); expect(p.disclosure).toBeUndefined();
   });
+  it('names the product once, adds a detail to a vague line and never repeats the title', async () => {
+    const c = { project: project(), writer: null, signal, research: null }, i = idea({ title: 'One weekend works', payoff: 'One weekend works', hook: 'Six friends. Eight weekends.', shareLine: 'This is us every time' }), f = [...facts, 'Six friends and 8 weekends are listed. Sam was asked last.'];
+    const p = await postCopy(c, i, 'tiktok', f, { productName: 'Commonday', detail: 'It came down to Sam', phrases: [{ phrase: 'find a weekend for friends', why: 'From the page. Not measured.' }] });
+    expect(p.caption).toBe('This is us every time. It came down to Sam. Filmed on Commonday.'); expect(p.caption).not.toMatch(/One weekend works/); expect(p.searchPhrases).toHaveLength(1);
+    const q = await postCopy(c, idea({ shareLine: 'Closed: “Mondays, when Sam sleeps”' }), 'tiktok', ['Said: “Mondays, when Sam sleeps”', 'Closed'], { productName: 'Commonday' });
+    expect(q.caption).toBe('Closed: “Mondays, when Sam sleeps.” Filmed on Commonday.');
+  });
   it('never runs separate topic words together into one tag', async () => {
     const p = project(); p.brief.topic = 'weekends, friends, group trips';
     const tags = (await postCopy({ project: p, writer: null, signal, research: null }, idea(), 'tiktok', facts, {})).hashtags;
