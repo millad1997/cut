@@ -38,6 +38,8 @@ export function directTries(d: Directing): OpeningSpec[] {
   const start = motionOf(prev).from + 0.1, stop = Math.min(motionOf(prev).to, length(prev)), side = d.idea.archetype === 'comparison' && attempts.length >= 2 && !!change;
   const openers: Opener[] = [], scenes: Scene[] = [], add = (x: Scene) => scenes.push(x);
   const stays = paid.need === 1 && s.strength >= 0.75, title = s.premise;
+  /** Only the story knows whether a single thing was moved between the tries. The film says no more than that. */
+  const single = s.premise.includes('One thing changed.');
   /** Both tries from the same start. `from` is how far into the run this part begins. */
   const race = (o: Cutter, from: number, dur: number, at: number) => o.race([{ assetId: prev.assetId, start: motionOf(prev).from + offset, stop: motionOf(prev).to, name: name(prev) }, { assetId: last.assetId, start: motionOf(last).from + offset, stop: motionOf(last).to, name: name(last) }], { from, dur, at, area: raceArea(), ...(from === 0 && { close: begins() }), evidenceId: last.evidenceId });
   /** Where both runs begin, for a first look from close by. */
@@ -46,7 +48,7 @@ export function directTries(d: Directing): OpeningSpec[] {
   // How much of the very start is left out, so that the hit falls on a strong beat of a race that begins with the film.
   const offset = side ? late(b.nextBar.bind(b), b.snap.bind(b), hit - motionOf(last).from) : 0;
 
-  if (side) openers.push({ kind: 'problem', label: 'Both tries at once', hypothesis: 'Two runs from the same start should make people look for the difference and stay for the end.', min: 1.6, max: Math.max(1.8, stop - start - 1.4), build: (o, sec) => { race(o, 0, sec, 0); hookOn(o, d, change ? 'Same start. One thing changed.' : 'Same start.', sec, { room: RACE_HEAD }); } });
+  if (side) openers.push({ kind: 'problem', label: 'Both tries at once', hypothesis: 'Two runs from the same start should make people look for the difference and stay for the end.', min: 1.6, max: Math.max(1.8, stop - start - 1.4), build: (o, sec) => { race(o, 0, sec, 0); hookOn(o, d, change ? single ? 'Same start. One thing changed.' : 'Same start. A different setup.' : 'Same start.', sec, { room: RACE_HEAD }); } });
   else openers.push({ kind: 'problem', label: 'The first try, from the start', hypothesis: 'Starting with the first try, with the goal already in the picture, should be easier to follow than starting with the ending.', min: 1.4, max: Math.max(1.6, motionOf(attempts[0]).to - motionOf(attempts[0]).from - 1.4), build: (o, sec) => {
     // Close on what moves for a moment, because it is small, and wide enough to see where it could get before two seconds are over.
     const x = attempts[0], t = motionOf(x).from + 0.1, cut = b.snap(1.2), shot = { beat: name(x), evidenceId: x.evidenceId };
@@ -55,7 +57,7 @@ export function directTries(d: Directing): OpeningSpec[] {
     hookOn(o, d, title, sec, { alone: true });
   } });
   openers.push({ kind: 'result', label: 'The last moment first', hypothesis: 'Showing where it ends up should raise watch time if people want to see how it got there.', min: 1.4, max: length(paid) - hit + 0.6, build: (o, sec) => { o.shoot(paid.assetId, Math.max(0, hit - 0.6), sec, near(paid.box), { at: 0, beat: 'The result', evidenceId: paid.evidenceId }); hookOn(o, d, stays ? (attempts.length === 2 ? 'Two tries to get here.' : `${attempts.length} tries to get here.`) : 'The last try.', sec, { alone: true }); } });
-  if (change) openers.push({ kind: 'line', label: 'The one change first', hypothesis: 'Starting on hands at work should earn more saves, because it shows the part people can copy.', min: 1.4, max: change.t1 - change.t0, build: (o, sec) => { o.shoot(change.assetId, change.t0, sec, near(change.box), { at: 0, beat: 'The change', evidenceId: change.evidenceId }); o.things = [{ assetId: change.assetId, box: change.box ?? [0.2, 0.2, 0.6, 0.6] }]; hookOn(o, d, 'Only this changed.', sec, { alone: true }); } });
+  if (change) openers.push({ kind: 'line', label: single ? 'The one change first' : 'The change first', hypothesis: 'Starting on hands at work should earn more saves, because it shows the part people can copy.', min: 1.4, max: change.t1 - change.t0, build: (o, sec) => { o.shoot(change.assetId, change.t0, sec, near(change.box), { at: 0, beat: 'The change', evidenceId: change.evidenceId }); o.things = [{ assetId: change.assetId, box: change.box ?? [0.2, 0.2, 0.6, 0.6] }]; hookOn(o, d, single ? 'Only this changed.' : 'This is what changed.', sec, { alone: true }); } });
   openers.sort((x, y) => Number(y.kind === 'problem') - Number(x.kind === 'problem'));
   const handoff = Math.max(b.snap(commonLength(openers, 2.6)), 1.4);
   b.openingUntil(handoff);
@@ -64,7 +66,7 @@ export function directTries(d: Directing): OpeningSpec[] {
     const t0 = b.now, dur = Math.min(beat(t0 + n, t0 + 1.2) - t0, change.t1 - change.t0), span = Math.min(change.t1 - change.t0, dur * 1.5), box = change.box ?? [0.2, 0.2, 0.6, 0.6] as Box;
     const shot = b.videoClip(change.assetId, { from: change.t0, to: change.t0 + span, speed: span / dur, sound: 'none', transition: null, beat: 'The change', evidenceId: change.evidenceId, crop: cropFor(d, change) }).picture;
     c.shown.push(shot); c.things.push({ assetId: change.assetId, box });
-    line(final ? 'This is all that changed.' : 'This is what changed.', t0 + 0.08, b.now - 0.05, change.evidenceId);
+    line(final && single ? 'This is all that changed.' : 'This is what changed.', t0 + 0.08, b.now - 0.05, change.evidenceId);
   } });
   /**
    * The hit on a bar line, everything before it in one run without a jump, and a look at what it did. A closer clip of the same

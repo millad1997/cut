@@ -67,6 +67,9 @@ function tries(group: Reel[], all: Reel[], keep: Keep): Story | null {
   const moved = changes(L, background(P, start(prevTry) + 1.6), background(L, start(lastTry) + 1.6)).filter((m) => m.share > 0.15), spot = moved.length ? union(moved.map((m) => m.box)) : null;
   const between = group.filter((r) => order(r) > order(prevTry) && order(r) < order(lastTry) && !set.includes(r)), before = group.filter((r) => order(r) < order(firstTry));
 
+  // One object that is moved leaves two marks: where it was and where it is. More than that, or several adjustments on film, is not "one thing".
+  const single = between.length <= 1 && moved.length <= 2;
+
   const beats: Beat[] = [];
   for (const r of before) { const m = [...r.analysis.motion].sort((a, b) => b.strength - a.strength)[0]; beats.push(see(r, 'setup', m.from, Math.min(m.to + 0.3, r.analysis.durationSec), 'The setup is put together before the first try.', 2, keep, { kind2: 'action', box: m.box })); }
   set.forEach((r, i) => {
@@ -75,7 +78,7 @@ function tries(group: Reel[], all: Reel[], keep: Keep): Story | null {
     beats.push(see(r, i ? 'turn' : 'attempt', from, stop, i ? `Try ${i + 1}, the ${word.toLowerCase()}, has the same start in the same place.` : `Try ${i + 1}, the first.${last ? '' : ` The movement stopped in ${side([stopAt[0] - 0.02, stopAt[1] - 0.02, 0.04, 0.04])}. It stops here.`}`, 1, keep, { attempt: i + 1, roles: i ? ['turn', 'attempt'] : ['attempt', 'hook'], data: { stops: stopAt.map((x) => Math.round(x * 100) / 100) } }));
     if (r === prevTry) for (const c of between) {
       const m = [...c.analysis.motion].sort((a, b) => b.strength - a.strength)[0];
-      beats.push(see(c, 'correction', Math.max(0, m.from - 0.1), Math.min(m.to + 0.2, c.analysis.durationSec), spot ? `Between the two tries, something in ${side(spot)} of the picture is moved. This is all that changed.` : 'Something is adjusted between the two tries.', 1, keep, { kind2: 'action', roles: ['correction', 'turn'], box: spot ?? m.box, strength: 0.8 }));
+      beats.push(see(c, 'correction', Math.max(0, m.from - 0.1), Math.min(m.to + 0.2, c.analysis.durationSec), spot ? `Between the two tries, something in ${side(spot)} of the picture is moved. ${single ? 'No other part of the setup looks different.' : 'Other parts of the setup look different too.'}` : 'Something is adjusted between the two tries.', 1, keep, { kind2: 'action', roles: ['correction', 'turn'], box: spot ?? m.box, strength: 0.8 }));
     }
   });
   const claim = fresh ? `This time something in ${side(top.box)} moves that stayed still in the try before. Try ${set.length - 1} never got here.` : `The liveliest moment of the last try is in ${side(top.box)}.`;
@@ -86,10 +89,10 @@ function tries(group: Reel[], all: Reel[], keep: Keep): Story | null {
     return { assetId: r.asset.id, still: a > 0.8 ? [0.1, a] : null, change: [a, b] as [number, number], after: null, evidenceId: keep(evidence(r.asset, { kind: 'visual', claim: `“${r.asset.name}” looks like a nearer view of the same thing. This match is a guess.`, basis: 'observed', roles: ['turn'], t0: 0, t1: b, strength: 0.6, data: { why: near.why } })), of: { assetId: near.of, t0: near.t0, t1: near.t1 } };
   });
   const topic = folderName(group), count = set.length === 2 ? 'Two' : set.length === 3 ? 'Three' : String(set.length);
-  const frameId = keep(evidence(firstTry.asset, { kind: 'visual', claim: `${count} tries are filmed in the same place and begin with the same movement.${spot || between.length ? ' One thing is changed between them.' : ''}`, basis: 'observed', roles: ['context', 'hook'], t0: 0, t1: firstTry.analysis.durationSec, strength: 0.75, context: set.slice(1).map((r) => ({ assetId: r.asset.id, t0: 0, t1: r.analysis.durationSec })) }));
+  const frameId = keep(evidence(firstTry.asset, { kind: 'visual', claim: `${count} tries are filmed in the same place and begin with the same movement.${spot || between.length ? single ? ' One thing is changed between them.' : ' More than one thing is changed between them.' : ''}`, basis: 'observed', roles: ['context', 'hook'], t0: 0, t1: firstTry.analysis.durationSec, strength: 0.75, context: set.slice(1).map((r) => ({ assetId: r.asset.id, t0: 0, t1: r.analysis.durationSec })) }));
   return {
-    extra: [frameId], key: `tries:${firstTry.asset.file.hash?.slice(0, 12) ?? firstTry.asset.id}`, shape: 'tries', archetype: 'attempt-outcome', assetIds: [...new Set(beats.map((b) => b.assetId))], title: `${topic ? `${topic}: ` : ''}${ORDINAL[0].toLowerCase()} try, ${between.length ? 'one change, ' : ''}${(ORDINAL[set.length - 1] ?? 'last').toLowerCase()} try`,
-    beats, premise: `${count} tries.${between.length || spot ? ' One thing changed.' : ''}`, suspects: [], inserts, payoffId: paid.evidenceId, strength: Math.min(1, 0.55 + (fresh ? 0.2 : 0) + (between.length ? 0.1 : 0) + (spot ? 0.05 : 0)),
+    extra: [frameId], key: `tries:${firstTry.asset.file.hash?.slice(0, 12) ?? firstTry.asset.id}`, shape: 'tries', archetype: 'attempt-outcome', assetIds: [...new Set(beats.map((b) => b.assetId))], title: `${topic ? `${topic}: ` : ''}${ORDINAL[0].toLowerCase()} try, ${between.length ? single ? 'one change, ' : 'changes, ' : ''}${(ORDINAL[set.length - 1] ?? 'last').toLowerCase()} try`,
+    beats, premise: `${count} tries.${between.length || spot ? single ? ' One thing changed.' : ' Then something changed.' : ''}`, suspects: [], inserts, payoffId: paid.evidenceId, strength: Math.min(1, 0.55 + (fresh ? 0.2 : 0) + (between.length ? 0.1 : 0) + (spot ? 0.05 : 0)),
     weak: fresh || spot ? undefined : 'The tries look the same from start to finish, so there is no outcome to show.',
   };
 }
