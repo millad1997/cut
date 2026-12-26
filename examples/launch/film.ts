@@ -95,7 +95,8 @@ function opening(t: Table, room: Space, s: Stuff): void {
   const card = room.video(s.raw.id, 9.4, [300, 169], n, { name: 'IMG_2041', radius: 10, ...ride(0, 0, 0) }), second = room.video(s.close.id, 1, [300, 169], n, { name: 'IMG_2042', radius: 10, crop: [0, 0.2, 1, 0.3164], ...ride(18, 22, -16, -4) });
   const name = room.sign('speaker-repair', n, { size: 22, at: [0, 0, 0], anchor: [0, 0.5], style: { family: 'Geist Mono', weight: 500, tracking: 0, color: COLOR.on, box: { color: COLOR.film, padX: 22, padY: 12, radius: 10, mode: 'line' } } }), tag: Plane = { ...name.plane, ...ride(-62, -92, 12) };
 
-  const lines = room.splice([0, 0, 1], tall, LEAN, { width: 7, gap: 9, opacity: keys([0, 0, 'linear'], [meet - 3, 0, 'linear'], [meet, 1, 'hold'], [gone, 1, 'linear'], [gone + 8, 0, 'linear']) as never });
+  // A little in front, so that the halves do not cover the lines while they begin to swing.
+  const lines = room.splice([0, 0, 40], tall, LEAN, { width: 7, gap: 9, opacity: keys([0, 0, 'linear'], [meet - 3, 0, 'linear'], [meet, 1, 'hold'], [gone, 1, 'linear'], [gone + 8, 0, 'linear']) as never });
   const all = cornersOf([0, 0, 0], w, h), poses: Pose[] = [
     { f: 0, at: [16, 46, 0], see: 1590, yaw: 6, pitch: 2, lens: 0, focus: [0, 0, 0] }, { f: meet, at: [0, 46, 0], see: 1420, yaw: 0, pitch: 2, lens: 0, focus: [0, 0, 0], slow: 0.4 }, { f: open, at: [0, 42, 0], see: 1390, yaw: -1, pitch: 2, lens: 0, focus: [0, 0, 0], slow: 0.5 },
     { f: home + 4, ...holdAll(all, { yaw: 0, pitch: 4 }, ASPECT, 0.02), lens: 0, focus: [0, 0, 0] },
