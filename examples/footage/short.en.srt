@@ -1,0 +1,48 @@
+1
+00:00:03,100 --> 00:00:04,367
+I was sure it
+was the cable,
+
+2
+00:00:04,367 --> 00:00:05,533
+so I bought
+a new one.
+
+3
+00:00:05,633 --> 00:00:07,033
+New cable,
+same song.
+
+4
+00:00:07,300 --> 00:00:09,033
+So it must be
+the power supply.
+
+5
+00:00:09,133 --> 00:00:10,167
+No, wait.
+
+6
+00:00:10,167 --> 00:00:11,633
+It’s not the power supply.
+
+7
+00:00:11,733 --> 00:00:12,900
+It’s this ground wire.
+
+8
+00:00:13,267 --> 00:00:14,533
+It isn’t even touching.
+
+9
+00:00:14,933 --> 00:00:15,933
+One loose screw.
+
+10
+00:00:19,067 --> 00:00:20,200
+[electrical hum]
+
+11
+00:00:20,367 --> 00:00:23,200
+[same sound,
+no hum]

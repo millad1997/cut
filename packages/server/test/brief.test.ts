@@ -17,3 +17,8 @@ test('a local writer may name the topic, within limits', async () => {
   expect((await nameTopic(writer({ topic: 'visit https://x.test now', audience: '' }), 'text', d, [], go)).topic).toBe(d.topic);
   expect((await nameTopic(writer({ topic: 'swimming', audience: '' }, false), 'text', d, [], go)).topic).toBe(d.topic);
 });
+
+test('small words that carry no subject never become the topic', () => {
+  const s = { url: 'http://x/', title: 'Commonday', productName: 'Commonday', description: 'Commonday lines up everyone’s free weekends and shows the ones that work for the whole group.', promise: 'Find the weekend everyone can make', audience: '', claims: [], capturedAt: '' } as never;
+  expect(draftFromSite(s).topic).toBe('weekend, group');
+});
