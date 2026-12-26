@@ -10,9 +10,9 @@ import {
 import { bedGrid } from '@cut/audio';
 import { breakText, captureRect, charsPerLine, checkCut, contrast, coverCrop, getLook, groupWords, layoutFor, LOOKS, measureText, scaleStyle, type Look } from '@cut/director';
 import { gradeTowards, isNeutral } from './colour.ts';
-import { resolveLook, SHAKE_PX, transitionOf, type LearnedLook } from './look.ts';
+import { regrounded, resolveLook, SHAKE_PX, transitionOf, type LearnedLook } from './look.ts';
 import { clamp, mix, quantile, round } from './stats.ts';
-import type { GroupId, Learned } from './types.ts';
+import { GROUPS, type GroupId, type Learned } from './types.ts';
 
 export type Picture = VideoClip | CaptureClip | ImageClip;
 /** What was measured in the user's own footage. Without it, colour and framing do less and say so. */
@@ -58,7 +58,8 @@ export function applyLook(p: Project, cutId: string, look: LearnedLook, o: Apply
   // The same checks every cut gets, minus what was already true of the original.
   const before = new Set(checkCut(p, cut)), whole: Project = { ...p, looks: { ...p.looks, [look.id]: look }, sequences: { ...p.sequences, ...Object.fromEntries(sequences.map((s) => [s.id, s])) } };
   made.warnings = [...cut.warnings, ...checkCut(whole, made).filter((x) => !before.has(x))];
-  return { cut: made, sequences, changes, skipped };
+  const order = (a: Note, b: Note) => GROUPS.indexOf(a.group) - GROUPS.indexOf(b.group);
+  return { cut: made, sequences, changes: changes.sort(order), skipped: skipped.sort(order) };
 }
 const textOf = (c: Note[], g: GroupId[]) => c.filter((x) => g.includes(x.group)).map((x) => x.text).join(' ');
 
@@ -96,7 +97,7 @@ export function dropStyled(d: Project, cutId: string): void {
 
 class Styler {
   private p: Project; private cut: Cut; private own: Look; private to: LearnedLook; private l: Learned; private facts: Facts; private on: (g: GroupId) => number; private say: (g: GroupId, t: string) => void; private no: (g: GroupId, t: string) => void;
-  private n = { punched: 0, merged: 0, joins: 0, blended: 0, plain: 0, pushed: 0, still: 0, shaken: 0, graded: 0, reframed: 0, cues: 0, before: 0, words: 0, locked: 0, shots: 0, captured: 0, films: 0 };
+  private n = { punched: 0, merged: 0, joins: 0, blended: 0, plain: 0, pushed: 0, still: 0, shaken: 0, graded: 0, reframed: 0, cues: 0, before: 0, words: 0, texts: 0, grounds: 0, locked: 0, shots: 0, captured: 0, films: 0 };
   private grades = new Map<string, ReturnType<typeof gradeTowards>>();
   private rand: () => number;
   /** A new cut in this look, which already has the joins its builder gave it. */
@@ -263,8 +264,8 @@ class Styler {
       // and completely when this is where the promise is kept.
       const t0 = mapTime(c.timeMap, from - c.start) - 0.3, t1 = mapTime(c.timeMap, to - c.start), pressed = cap.events.filter((e) => e.rect && e.type !== 'settle' && e.t >= t0 && e.t <= t1).map((e) => ({ rect: e.rect })), shown = c.highlights.map((h) => ({ rect: h.rect, anchorId: h.anchorId })), proof = this.proof(c), paid = this.cut.promise?.paidAtFrame, pays = paid !== undefined && paid >= c.start && paid < clipEnd(c);
       if (!pressed.length && !shown.length && !proof) return false;
-      const [W, H] = c.box, trial = { ...c, transform: { ...c.transform, x: W / 2, y: H / 2 }, view: zoomView(c.view, z, this.focus(c, from, to)) } as CaptureClip, part = (m: { rect?: Rect; anchorId?: string }, f: number) => { const r = captureRect(trial, m, cap, f - c.start, fps); return !r ? 1 : (Math.max(0, Math.min(W, r[0] + r[2]) - Math.max(0, r[0])) * Math.max(0, Math.min(H, r[1] + r[3]) - Math.max(0, r[1]))) / (r[2] * r[3] || 1); };
-      return [from, Math.round((from + to) / 2), to - 1].every((f) => [...pressed, ...shown].every((m) => part(m, f) > 0.98) && (!proof || part({ rect: proof }, f) > (pays ? 0.98 : 0.62)));
+      const at = this.focus(c, from, to), seen = (m: { rect?: Rect; anchorId?: string }, f: number) => { const was = this.visible(c, c.view, m, f - c.start, fps); return was < 0.05 ? 1 : this.visible(c, zoomView(c.view, z, at), m, f - c.start, fps) / was; };
+      return [from, Math.round((from + to) / 2), to - 1].every((f) => [...pressed, ...shown].every((m) => seen(m, f) > 0.98) && (!proof || seen({ rect: proof }, f) > (pays ? 0.98 : 0.68)));
     }
     const src = this.size(c), crop = src && this.cropOf(c, src), narrow = crop ? Math.min(...crops(crop).map((q) => q[2])) : 0;
     return !!src && narrow * z * src.width >= c.box[0] * 0.42;
@@ -298,6 +299,8 @@ class Styler {
     for (const c of t.clips) {
       const face = c.kind === 'video' || c.kind === 'image' ? this.faceOf(c) : undefined;
       if ((c.kind !== 'video' && c.kind !== 'image') || !face || !this.free(s, t, c)) continue;
+      // The reference says how large a face is in a whole picture. In a split screen that would make one head larger than the other.
+      if (c.box[0] * c.box[1] < s.width * s.height * 0.75) continue;
       const src = this.size(c), crop = src && this.cropOf(c, src);
       if (!src || !crop) continue;
       const first = crops(crop)[0], now = face[3] / first[3], goal = mix(now, want.size, a), sharp = (c.box[0] * 0.42) / (first[2] * src.width), z = clamp(now / goal, Math.max(0.5, Math.min(1, sharp)), Math.min(1.6, 1 / Math.max(first[2], first[3])));
@@ -332,11 +335,27 @@ class Styler {
       if (all.some((c) => c.kind === 'capture')) this.no('camera', 'Handheld movement was kept off the website shots, because shaking interface text is hard to read.');
     }
   }
-  private canPush(s: Sequence, c: CaptureClip, z: number): boolean { const must = this.subjects(c), cap = this.p.captures[c.captureId]; if (!must.length || !cap) return z > 0.9; const trial = { ...c, transform: { ...c.transform, x: c.box[0] / 2, y: c.box[1] / 2 }, view: zoomView(c.view, z, this.focus(c)) } as CaptureClip; return must.every((m) => { const r = captureRect(trial, m, cap, c.duration - 1, s.fps.num / s.fps.den); return !r || (r[0] >= 0 && r[1] >= 0 && r[0] + r[2] <= c.box[0] && r[1] + r[3] <= c.box[1]); }); }
+  /** A push may not hide more of what a shot is about than the original did. */
+  private canPush(s: Sequence, c: CaptureClip, z: number): boolean { const must = this.subjects(c), f = c.duration - 1, fps = s.fps.num / s.fps.den, next = zoomView(c.view, z, this.focus(c)); return must.length && this.p.captures[c.captureId] ? must.every((m) => this.visible(c, next, m, f, fps) >= this.visible(c, c.view, m, f, fps) - 0.02) : z > 0.9; }
+  /** How much of something on the page a camera shows, 0..1, at a frame counted from the start of the clip. */
+  private visible(c: CaptureClip, view: CaptureClip['view'], m: { rect?: Rect; anchorId?: string }, f: number, fps: number): number { const [W, H] = c.box, r = captureRect({ ...c, transform: { ...c.transform, x: W / 2, y: H / 2 }, view }, m, this.p.captures[c.captureId], f, fps); return !r ? 1 : (Math.max(0, Math.min(W, r[0] + r[2]) - Math.max(0, r[0])) * Math.max(0, Math.min(H, r[1] + r[3]) - Math.max(0, r[1]))) / (r[2] * r[3] || 1); }
 
   // ── colour ──
 
+  /** The ground around pictures that do not fill the frame. The page in front of it keeps its own colours. */
+  private ground(s: Sequence): void {
+    const own = this.own.palette, next = this.to.palette.ground, was = own.ground.toLowerCase(), hexed = (c: string) => /^#[0-9a-f]{6}$/i.test(c);
+    if (this.fresh || this.own.framing.layout === 'bleed' || next.toLowerCase() === was || !hexed(was)) return;
+    const { shade, ink } = regrounded(own, next), behind = s.tracks.flatMap((t) => t.clips.flatMap((c) => (c.kind === 'texture' && c.colors[0]?.toLowerCase() === was ? [{ t, c }] : []))), words = s.tracks.flatMap((t) => t.clips.flatMap((c) => (c.kind === 'text' && !c.style.box ? [{ t, c }] : [])));
+    // All or nothing: a locked headline must not end up on a colour it cannot be read on.
+    if ((!behind.length && s.background.toLowerCase() !== was) || ![...behind, ...words].every(({ t, c }) => this.free(s, t, c))) return;
+    if (s.background.toLowerCase() === was) s.background = next;
+    for (const { c } of behind) c.colors = c.colors.map((x) => (hexed(x) ? shade(x) : x));
+    for (const { c } of words) { c.style.color = ink(c.style.color); for (const p of c.spans) if (p.color) p.color = ink(p.color, 3); }
+    this.n.grounds++;
+  }
   private colour(s: Sequence): void {
+    this.ground(s);
     const a = this.on('colour'), want = this.l.targets.colour!, mine = this.own.framing.grade.filter((g) => g.type === 'color'), preset = this.to.framing.grade.find((g) => g.type === 'color')?.params;
     for (const t of s.tracks) for (const c of t.clips) {
       if ((c.kind !== 'video' && c.kind !== 'image') || !this.free(s, t, c)) continue;
@@ -367,7 +386,7 @@ class Styler {
         this.recue(s, t, wrap, a >= 0.5);
         for (const c of t.clips) if (c.kind === 'caption') this.dressCue(c, t.captionStyle, old, wrap, t.captionMaxWidth ?? wrap);
       }
-      for (const c of t.clips) if (c.kind === 'text' && this.free(s, t, c, 'captions')) this.dressText(c, k);
+      for (const c of t.clips) if (c.kind === 'text') { this.n.texts++; if (this.free(s, t, c, 'captions')) this.dressText(c, k); }
     }
   }
   /** Shows the same words in smaller or larger groups. Subtitles somebody rewrote by hand are left as they are. */
@@ -412,10 +431,12 @@ class Styler {
   /** Headlines and labels take the weight and case, and shrink a little when that makes them wider. */
   private dressText(c: TextClip, k: number): void {
     const names = new Set([this.p.brand.name, ...this.p.sites.map((x) => x.productName)].filter(Boolean).map((x) => x.toLowerCase())); // a name is spelled the way its owner spells it
-    const t = c.role === 'hook' || c.role === 'title' ? this.to.type.hook : c.role === 'callout' ? this.to.type.callout : this.to.type.label;
-    if (c.style.weight === t.weight && c.style.uppercase === t.uppercase || /^\d{1,2}$/.test(c.text.trim()) || names.has(flat(c.text).toLowerCase())) return;
-    const was = measureText(c.text, c.style, c.maxWidth, c.maxLines), next = { ...c.style, weight: c.style.family === t.family ? t.weight : c.style.weight, uppercase: t.uppercase };
-    for (let i = 0; i < 24; i++) { const m = measureText(c.text, next, c.maxWidth, c.maxLines); if (m.lines <= was.lines && m.height <= was.height * 1.04 && m.size >= next.size * 0.995) break; next.size = round(next.size * 0.97, 1); if (next.size < 30 * k) break; }
+    const role = c.role === 'hook' || c.role === 'title' ? 'hook' : c.role === 'callout' ? 'callout' : 'label', t = this.to.type[role], had = this.own.type[role], count = /^\d{1,2}$/.test(c.text.trim()), swap = t.family !== had.family && (c.style.family === had.family || c.style.family === this.own.type.number.family);
+    if ((!swap && (count || (c.style.weight === t.weight && c.style.uppercase === t.uppercase))) || names.has(flat(c.text).toLowerCase())) return;
+    const was = measureText(c.text, c.style, c.maxWidth, c.maxLines), next = { ...c.style, weight: swap || c.style.family === t.family ? t.weight : c.style.weight, uppercase: t.uppercase, ...(swap && { family: t.family, italic: false, lineHeight: count ? c.style.lineHeight : t.lineHeight, tracking: t.tracking }) };
+    for (let i = 0; i < 40; i++) { const m = measureText(c.text, next, c.maxWidth, c.maxLines); if (m.lines <= was.lines && m.height <= was.height * 1.04 && m.size >= next.size * 0.995 && (!count || m.width <= was.width * 1.02)) break; next.size = round(next.size * 0.97, 1); if (next.size < 30 * k) break; }
+    // A numeral stands in line with the words beside it, whatever its size.
+    if (count && typeof c.transform.y === 'number') c.transform.y = round(c.transform.y + (0.5 - c.transform.anchor[1]) * (was.height - measureText(c.text, next, c.maxWidth, c.maxLines).height), 1);
     c.style = next;
     this.n.words++;
   }
@@ -465,9 +486,9 @@ class Styler {
     }
     if (this.on('transitions')) { const t = l.targets.transitions!; if (n.blended) this.say('transitions', `${n.blended} of ${plural(n.joins, 'join')} ${n.blended === 1 ? 'is' : 'are'} now ${{ dissolve: 'a dissolve', dip: 'a dip to black', whip: 'a whip', slide: 'a slide', cut: 'a cut' }[t.kind]}${n.blended === 1 ? '' : ' each'}.`); else if (n.plain) this.say('transitions', `${plural(n.plain, 'transition')} became straight cuts.`); else if (t.kind !== 'cut' && t.share > 0) this.no('transitions', n.joins ? 'There are too few joins here for one of them to change.' : 'This cut has no joins between shots to change.'); }
     if (this.on('camera')) { if (n.pushed) this.say('camera', `${plural(n.pushed, 'shot')} ${n.pushed === 1 ? 'moves' : 'move'} slowly ${l.targets.camera!.push > 0 ? 'closer' : 'back'}.`); if (n.shaken) this.say('camera', `${plural(n.shaken, 'shot')} ${n.shaken === 1 ? 'has' : 'have'} a slight handheld movement.`); if (n.still && !n.pushed) this.say('camera', 'The slow push of the original is gone, because the reference keeps still.'); }
-    if (this.on('colour')) { if (n.graded) this.say('colour', `${plural(n.graded, 'shot')} ${n.graded === 1 ? 'is' : 'are'} graded towards the reference, each from its own colours.`); else if (n.captured) this.no('colour', 'Website shots keep their own colours, so the product looks the way it really does.'); if (n.graded && n.captured) this.no('colour', 'Website shots keep their own colours.'); }
+    if (this.on('colour')) { if (n.grounds) this.say('colour', 'The ground around the shots takes the main colour of the reference.'); if (n.graded) this.say('colour', `${plural(n.graded, 'shot')} ${n.graded === 1 ? 'is' : 'are'} graded towards the reference, each from its own colours.`); if (n.captured) this.no('colour', 'Website shots keep their own colours, so the product looks the way it really does.'); }
     if (this.on('framing')) { if (n.reframed) this.say('framing', `${plural(n.reframed, 'shot')} ${n.reframed === 1 ? 'is' : 'are'} framed so faces have the size they have in the reference.`); else this.no('framing', n.films ? 'No shot was reframed, because CUT found no face in them or they already match.' : 'Website shots keep their framing, because the reference only says how people are framed.'); }
-    if (this.on('captions')) { if (n.cues) this.say('captions', `Subtitles follow the size, weight and ground of the reference’s words${n.cues !== n.before ? `, in ${n.cues} groups instead of ${n.before}` : ''}. Every word is the same.`); if (n.words) this.say('captions', `${plural(n.words, 'headline or label', 'headlines and labels')} took on the same weight and case.`); if (!n.cues && !n.words) this.no('captions', 'There are no words on screen in this cut.'); }
+    if (this.on('captions')) { if (n.cues) this.say('captions', `Subtitles follow the size, weight and ground of the reference’s words${n.cues !== n.before ? `, in ${n.cues} groups instead of ${n.before}` : ''}. Every word is the same.`); if (n.words) this.say('captions', `${plural(n.words, 'headline or label', 'headlines and labels')} took on the same weight and case.`); if (!n.cues && !n.words) this.no('captions', n.texts ? 'The headlines and labels already have the weight and case of the reference’s words.' : 'There are no words on screen in this cut.'); }
     if (n.locked) this.no('rhythm', 'Parts you locked were left alone.');
   }
 }

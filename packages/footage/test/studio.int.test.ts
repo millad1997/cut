@@ -10,7 +10,7 @@ import { analyzeFootage, studio } from '../src/index.ts';
 import { FOOTAGE, OUT, openBench } from './bench.ts';
 
 const contextOf = (project: Project, dir: string): StudioContext => ({ project, projectDir: dir, writer: null, narrator: null, research: null, signal: new AbortController().signal, onProgress: () => {} });
-async function study(name: 'repair' | 'marbles' | 'interview') {
+async function study(name: 'repair' | 'marbles' | 'interview' | 'founder') {
   if (!existsSync(join(FOOTAGE, name))) await (await import(`../../../fixtures/footage/${name}.mjs`))[name](join(FOOTAGE, name));
   const b = await openBench(name), r = await analyzeFootage({ assets: Object.values(b.project.assets), project: b.project, projectDir: b.dir, signal: new AbortController().signal, onProgress: () => {} });
   for (const t of r.transcripts) { b.project.transcripts[t.id] = t; b.project.assets[t.assetId].transcriptId = t.id; }
@@ -73,6 +73,21 @@ describe('a conversation', () => {
       // Listeners are shown at the very moment they listened: every picture keeps the time of the sound under it.
       const main = p.sequences[0], sounds = main.tracks.flatMap((x) => x.clips).filter((c) => c.kind === 'audio');
       for (const v of main.tracks.flatMap((x) => x.clips)) if (v.kind === 'video') expect(sounds.some((a) => a.kind === 'audio' && a.start < clipEnd(v) && clipEnd(a) > v.start && Math.abs((v.sourceIn - v.start / 30) - (a.sourceIn - a.start / 30)) < 0.05)).toBe(true);
+    }
+  });
+});
+
+describe('one person talking to the camera', () => {
+  it('starts on the story, keeps a promise together with its answer, and leaves headlines off the face', async () => {
+    const { ctx, good } = await study('founder'), text = (p: CutPlan, i: number) => p.sequences[i].tracks.flatMap((t) => t.clips).flatMap((c) => (c.kind === 'text' || c.kind === 'caption' ? [c.text.replace(/\s+/g, ' ')] : [])).join(' ');
+    expect(good[0].hook).not.toMatch(/^.?(?:hi|hello)\b/i);
+    for (const destination of ['tiktok', 'reels', 'shorts'] as const) {
+      const p = await studio.direct(ctx, good[0], { destination }), body = text(p, 0);
+      // Whoever is told to watch what happens has to see what happened.
+      if (/watch what happens/i.test(body)) expect(body).toMatch(/watch what happens.*one weekend left/i);
+      // A slip of the tongue is either whole, with its correction, or not there; no opening is built on it.
+      expect(/10 weekends/.test(body)).toBe(/sorry,? eight/.test(body));
+      for (let i = 1; i < p.sequences.length; i++) expect(text(p, i)).not.toMatch(/10 weekends/);
     }
   });
 });

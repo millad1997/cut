@@ -40,7 +40,7 @@ export function LooksDialog({ project }: { project: Project }) {
 }
 
 function LookPage({ project, look }: { project: Project; look: LearnedLook }) {
-  const { library, loadLibrary, close, show } = useLooks(), kept = library?.find((l) => l.id === look.id), same = !!kept && stableStringify(kept) === stableStringify(look), inUse = project.brief.look === look.id, [naming, setNaming] = useState(false), n = look.learned.references.length;
+  const { library, loadLibrary, close, show } = useLooks(), kept = library?.find((l) => l.id === look.id), same = !!kept && kept.label === look.label && stableStringify(kept.learned) === stableStringify(look.learned), inUse = project.brief.look === look.id, [naming, setNaming] = useState(false), n = look.learned.references.length;
   const keep = async () => { try { await looksApi.keep(project.id, look.id); await loadLibrary(); toast(kept ? 'Updated the copy in your library.' : `${look.label} is now in your library, for every project.`, 'ok'); } catch (e) { toastError(e, 'The look was not kept.'); } };
   const remove = () => { deleteLook(look); show(''); toast(`Deleted ${look.label} from this project.`, 'ok', { action: { label: 'Undo', run: () => void useProject.getState().undo() } }); };
   return (

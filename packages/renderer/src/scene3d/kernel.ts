@@ -8,7 +8,7 @@ interface Exports {
   __heap_base: WebAssembly.Global; setup(): number;
   premultiply(px: number, n: number): number; unmultiply(px: number, n: number): void;
   halve(src: number, w: number, h: number, dst: number, nw: number, nh: number): void;
-  fill(params: number): void; room(params: number): void; sides(params: number): void; shadow(params: number): void; enlarge(cells: number, nx: number, out: number, w: number, h: number): void;
+  fill(params: number): void; room(params: number): void; sides(params: number): void; shadow(params: number): void; enlarge(cells: number, nx: number, out: number, w: number, h: number, solid: number): void;
   soften(px: number, w: number, h: number, spare: number): void; overlay(half: number, w: number, h: number, out: number, W: number, H: number, k: number): void;
   expose(src: number, n: number, sum: number, square: number): void; develop(sum: number, n: number, count: number, out: number, square: number): void;
 }

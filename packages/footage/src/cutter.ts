@@ -120,12 +120,14 @@ export class Cutter {
     const own = personFor(a, s, t);
     return a.people.some((p) => { if (p === own || p.seen < 0.3 || unseen(p, t) > 2) return false; const [x, , w] = faceAt(p, t), l = Math.max(x - w * 0.15, crop[0]), r = Math.min(x + w * 1.15, crop[0] + crop[2]); return r - l > w * 0.05 && r - l < w * 1.25; });
   }
-  /** Where one voice's face is on the canvas, and whether somebody else is in the picture with them. */
+  /** Where one voice's face is on the canvas, null while they are not in the picture, and whether somebody else is in the picture with them. */
   faceOf(speaker: string | undefined, assetId: string, at: number): { face: Rect; alone: boolean } | null {
-    const { b } = this, clip = this.shown.find((c) => c.assetId === assetId && c.start <= b.frame(at) && c.start + c.duration > b.frame(at)), a = this.reel(assetId).analysis;
-    if (!clip) return null;
-    const t = clip.sourceIn + (at - b.sec(clip.start)) * clip.speed, p = personFor(a, { type: 'person', speaker }, t), face = p && onCanvas(faceAt(p, t), clip, b.frame(at) - clip.start);
-    return face ? { face, alone: this.faces(at, at + 0.2).length < 2 } : null;
+    const { b } = this, f = b.frame(at), a = this.reel(assetId).analysis;
+    for (const clip of this.shown) if (clip.assetId === assetId && clip.start <= f && clip.start + clip.duration > f) {
+      const t = clip.sourceIn + (at - b.sec(clip.start)) * clip.speed, p = personFor(a, { type: 'person', speaker }, t), face = p && onCanvas(faceAt(p, t), clip, f - clip.start), x = clip.transform.x as number, y = clip.transform.y as number;
+      if (face && Math.abs(face[0] + face[2] / 2 - x) < clip.box[0] / 2 && Math.abs(face[1] + face[3] / 2 - y) < clip.box[1] / 2) return { face, alone: this.faces(at, at + 0.2).length < 2 };
+    }
+    return null;
   }
   /** Continues the picture's own edge colours above and below it, so a wide shot sits in the frame instead of between black bars. */
   private extend(assetId: string, from: number, at: number, dur: number): void {
@@ -313,7 +315,7 @@ export class Cutter {
     // Larger words beside the picture are broken again: the app's buttons may reach further in at this height.
     else if (page && !this.bare) for (const c of clips) { const st = { ...scaleStyle(look.type.caption, b.layout.k), ...page.style }, half = st.size * 1.6, left = b.layout.hook.x; c.text = breakText(c.text.replace(/\s+/g, ' '), st, rightLimit(b.destination, b.width, b.height, page.y - half, page.y + half, left) - left - 8); }
     for (const c of clips) { const mid = b.sec(c.start + c.duration / 2); if (this.seams.some((s) => mid > s.from && mid < s.to)) { c.y = this.seam; if (look.type.caption.align !== 'center') c.style = { ...scaleStyle(look.type.caption, b.layout.k), ...c.style, align: 'center' }; c.text = this.fitted(c.text, { ...scaleStyle(look.type.caption, b.layout.k), ...c.style }, this.seam); } }
-    if (voices.length > 1 || this.lead !== undefined) { const other = otherVoice(look, this.onPicture ? look.palette.panel : undefined), full = scaleStyle(look.type.caption, b.layout.k); for (const c of clips) if (c.speaker && c.speaker !== (this.lead ?? main)) c.style = { ...full, ...c.style, ...other, ...(c.words.length < 2 && { highlight: undefined }) }; }
+    if (voices.length > 1 || this.lead !== undefined) { const other = otherVoice(look, this.onPicture ? look.palette.panel : undefined), full = scaleStyle(look.type.caption, b.layout.k); for (const c of clips) if (c.speaker && c.speaker !== (this.lead ?? main)) c.style = { ...full, ...c.style, ...other, ...(c.words.length < 2 && { highlight: { mode: 'none' as const } }) }; }
   }
   /** Two centred lines on a panel, low in the picture and clear of the app's interface. */
   pictureCaption(look: Look): { y: number; cues: { maxChars: number }; style: Partial<TextStyle> } {

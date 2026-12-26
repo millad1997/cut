@@ -1,5 +1,5 @@
 import { clipEnd, isAnimated, openProject, type Anim, type Clip, type Project, type Rect, type Sequence, type Vec3, type VideoClip } from '@cut/core';
-import { checkCut } from '@cut/director';
+import { checkCut, contrast, measureText } from '@cut/director';
 import { describe as group, expect, it } from 'vitest';
 import { addStyled, applyLook, dropStyled, finishPlan, storyOf, type Facts, type StyledRecord } from '../src/apply.ts';
 import { toneOf, typicalPixels } from '../src/colour.ts';
@@ -62,6 +62,22 @@ group('styling an existing cut', () => {
     const dark = typicalPixels().map((v, i) => (i % 4 === 3 ? 255 : v * 0.6)), { main } = style('cut_film', only(slow, 'colour'), { pixels: { a: typicalPixels(), b: Uint8ClampedArray.from(dark) } }), grade = (id: string) => pics(main).find((c) => c.kind === 'video' && c.assetId === id)!, g = (c: Clip) => (c.kind === 'video' ? c.effects.find((e) => e.type === 'color')!.params : {}) as { exposure: number; saturation: number };
     expect(toneOf(Uint8ClampedArray.from(dark)).brightness).toBeLessThan(0.3); expect(g(grade('b')).exposure).toBeGreaterThan(g(grade('a')).exposure); expect(g(grade('a')).saturation).toBeLessThan(0.8);
     const site = style('cut_site', only(slow, 'colour')); expect(clips(site.main).some((c) => c.kind === 'capture' && c.effects.some((e) => e.type === 'color'))).toBe(false); expect(site.s.skipped.map((x) => x.text).join()).toMatch(/keep their own colours/);
+  });
+  it('puts the ground of a website cut in the reference’s colour, with every word readable on it', () => {
+    const { p, main, s } = style('cut_site', only(fast, 'colour')), o = p.sequences[p.cuts[1].sequenceId], words = clips(main).filter((c) => c.kind === 'text' && !c.style.box);
+    expect(main.background).not.toBe(o.background); expect(s.changes.map((x) => x.text).join()).toMatch(/ground around the shots/); expect(words.length).toBeGreaterThan(0);
+    for (const c of words) if (c.kind === 'text') expect(contrast(c.style.color, main.background), c.text).toBeGreaterThan(4.5);
+    // A headline somebody locked keeps its colour, so the ground has to stay as well.
+    const q = project(), t = clips(q.sequences[q.cuts[1].sequenceId]).find((c) => c.kind === 'text')!; t.locked = true; expect(style('cut_site', only(fast, 'colour'), undefined, q).main.background).toBe(o.background);
+    // A full-frame picture has no ground to colour.
+    expect(style('cut_film', only(fast, 'colour')).main.background).toBe(p.sequences[p.cuts[0].sequenceId].background);
+  });
+  it('brings in heavier letters when the cut’s own typeface has none, and keeps the words inside their place', () => {
+    const p = project(), main = p.sequences[p.cuts[1].sequenceId]; p.cuts[1].look = 'editorial';
+    for (const q of [main, ...main.openings!.variants.map((v) => p.sequences[v.sequenceId])]) for (const c of clips(q)) if (c.kind === 'text') Object.assign(c.style, { family: 'Instrument Serif', weight: 400 });
+    const { main: now } = style('cut_site', only(fast, 'captions'), undefined, p), before = clips(main).filter((c) => c.kind === 'text'), after = clips(now).filter((c) => c.kind === 'text');
+    after.forEach((c, i) => { const b = before[i]; if (c.kind !== 'text' || b.kind !== 'text' || c.text === 'Commonday') return; expect(c.style.family).not.toBe('Instrument Serif'); expect(c.style.weight).toBeGreaterThanOrEqual(700); expect(measureText(c.text, c.style, c.maxWidth, c.maxLines).height).toBeLessThanOrEqual(measureText(b.text, b.style, b.maxWidth, b.maxLines).height * 1.05); });
+    expect(after.find((c) => c.kind === 'text' && c.text === 'Commonday')).toMatchObject({ style: { family: 'Instrument Serif' } }); // a name is spelled the way its owner spells it
   });
   it('keeps your own grade', () => { const p = project(), c = pics(p.sequences[p.cuts[0].sequenceId])[1]; if (c.kind === 'video') c.effects.push({ id: 'mine', type: 'color', enabled: true, params: { exposure: 0.5 } }); const { main, s } = style('cut_film', only(slow, 'colour'), undefined, p), now = pics(main)[1]; expect(now.kind === 'video' && now.effects.map((e) => e.id)).toEqual(['mine']); expect(s.skipped[0].text).toMatch(/graded yourself/); });
   it('looks at the person a shot shows, not at the larger face next to them', () => {

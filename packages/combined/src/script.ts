@@ -11,7 +11,7 @@ export type Role = 'problem' | 'count' | 'told' | 'turn' | 'proof' | 'after' | '
 export interface Item { speech: Speech; role: Role; /** 1 the story fails without it, 2 better with it, 3 only if there is room. */ need: 1 | 2 | 3; say: SayOptions; /** Extra seconds on the page after this sentence, when the recording does not wait long enough. */ wait?: number }
 export type Length = 'loop' | 'normal' | 'long';
 /** When the page comes up for a sentence, and how it shares the frame. */
-export interface Cover { run: Kind; last: Kind; answer: Kind; /** The page waits for the exact word instead of the start of the sentence. */ late: boolean; /** Back to the face as soon as the result has been named. */ split: boolean; /** One camera move through everything instead of cuts. */ joined: boolean }
+export interface Cover { run: Kind; last: Kind; answer: Kind; /** The page waits for the exact word instead of the start of the sentence. */ late: boolean; /** Back to the face as soon as the result has been named. */ split: boolean; /** One camera move through everything instead of cuts. */ joined: boolean; /** The page is up from the first word. */ leads?: boolean }
 
 export const BEAT: Record<Role, string> = { problem: 'The problem', count: 'What is there', told: 'Said and shown', turn: 'The deciding step', proof: 'The result', after: 'What came of it', punch: 'Last line' };
 
@@ -32,7 +32,7 @@ export function bodyOf(b: Bond, shape: Shape, recipe: Recipe, length: Length): I
     case 'punch': turn(); if (r.proof !== r.turn) add(r.proof, 'proof', 1); after(2); add(r.punch, 'punch', 1); break;
     case 'react': turn(true); add(r.proof, 'proof', 1); add(r.after[0], r.after[0] === r.punch ? 'punch' : 'after', 2); break;
     case 'product': told(1); add(r.punch, 'punch', 2); break;
-    default: add(r.problem[1], 'problem', 1); told(recipe.destination === 'tiktok' && shape === 'answer' ? 2 : 1); after(3); add(r.punch, 'punch', 1);
+    default: if (shape === 'person' || recipe.destination !== 'tiktok') add(r.problem[1], 'problem', 1); told(recipe.destination === 'tiktok' && shape === 'answer' ? 2 : 1); after(3); add(r.punch, 'punch', 1);
   }
   if (length === 'long') { if (r.count && !out.some((x) => x.speech === r.count)) out.unshift({ speech: r.count, role: 'count', need: 2, say: { tail: gap } }); after(2); add(r.punch, 'punch', 1); }
   return finish(out, r.punch);
@@ -40,6 +40,7 @@ export function bodyOf(b: Bond, shape: Shape, recipe: Recipe, length: Length): I
 /** The pause before a dry line belongs to it, and the silence after the last word is where it lands. */
 function finish(list: Item[], punch: Speech | null): Item[] {
   list.forEach((x, i) => { const next = list[i + 1]; if (next?.role === 'punch' && punch) x.say.tail = Math.max(x.say.tail ?? 0, Math.min(1.5, punch.line.gap)); });
+  list.forEach((x, i) => { const next = list[i + 1]; if (next && next.speech.line.index !== x.speech.line.index + 1) x.say.clear = 0.42; });
   const last = list.at(-1);
   if (last) last.say.tail = last.role === 'punch' || last.role === 'after' ? 1.2 : 0.6;
   return list;
@@ -47,7 +48,7 @@ function finish(list: Item[], punch: Speech | null): Item[] {
 
 export function coverFor(shape: Shape, recipe: Recipe, wide: boolean): Cover {
   const reels = recipe.destination === 'reels', shorts = recipe.destination === 'shorts';
-  if (shape === 'product') return { run: 'page', last: 'page', answer: 'page', late: false, split: false, joined: reels };
+  if (shape === 'product') return { run: 'page', last: 'page', answer: 'page', late: false, split: false, joined: reels, leads: true };
   if (shape === 'person') return { run: 'both', last: 'both', answer: 'both', late: true, split: true, joined: reels };
   if (shape === 'react') return { run: 'both', last: 'both', answer: 'both', late: false, split: false, joined: true };
   return { run: 'both', last: 'both', answer: reels || wide || shape === 'show' ? 'both' : 'page', late: false, split: !reels && !shorts && shape !== 'show', joined: reels };
@@ -62,14 +63,14 @@ export function switchesOf(b: Bond, items: Item[], heard: Heard[], cover: Cover,
   const out: Switch[] = [], up = () => out.at(-1)?.kind ?? 'face', put = (at: number, kind: Kind, scene: Scene | null, item: number) => out.push({ at: Math.max(from, at), kind, scene, item });
   heard.forEach((h, i) => {
     const { speech: s, role } = items[i], ms = matchesOf(b, s), time = (k: number) => h.at(k) ?? { t0: h.first, t1: h.said };
-    if (role === 'problem' || role === 'after' || role === 'punch') { put(i ? h.from - 0.2 : h.from, 'face', null, i); return; }
+    if (role === 'problem' || role === 'after' || role === 'punch') { put(i ? h.from - h.lead : h.from, 'face', null, i); return; }
     if (role === 'count') { put(i ? h.from - 0.1 : h.from, cover.run, 'start', i); return; }
     const run = ms.filter((m) => m.moment.kind === 'run' || m.moment.kind === 'drop'), step = ms.find((m) => m.moment.kind === 'last' || m.moment.kind === 'act'), end = ms.find((m) => m.moment.kind === 'answer'), on = up() !== 'face';
     if (run.length) {
       const cue = Math.min(...run.map((m) => m.cue)), late = run.find((m) => m.moment.kind === 'drop');
       // Told by the person, shown only for the part that has to be seen: from the start of the clause that says it.
       const clause = cover.late && late ? s.tokens.findLastIndex((w, k) => k < late.cue && /[,;:]$/.test(w)) + 1 : -1;
-      put(on ? h.from - 0.08 : clause > 0 ? time(clause).t0 - 0.1 : time(cue).t0 - 0.14, cover.run, 'follow', i);
+      put(on || cover.leads ? h.from - 0.08 : clause > 0 ? time(clause).t0 - 0.1 : time(cue).t0 - 0.14, cover.run, 'follow', i);
     }
     if (step) { const t = time(step.cue).t0; put(on ? h.from - 0.08 : cover.late ? Math.min(t - 0.5, t) : h.from - 0.12, cover.last, 'last', i); }
     if (end) {

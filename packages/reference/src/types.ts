@@ -106,7 +106,7 @@ export type Measurement = z.infer<typeof Measurement>;
 export const Targets = z.object({
   rhythm: z.object({ /** Seconds of a normal shot. */ shot: num.min(0.4).max(15), /** Shortest and longest normal shot, relative to it. */ quick: num.min(0.3).max(1), slow: num.min(1).max(3), /** Part of the cuts to put on a beat. */ onBeat: num.min(0).max(1) }).nullable(),
   captions: z.object({ size: num.min(28).max(220), weight: num.min(100).max(900), caps: z.boolean(), backing: z.enum(['box', 'outline', 'bare']), words: num.min(1).max(20), y: num.min(0.05).max(0.95), color: Hex, boxColor: Hex }).nullable(),
-  colour: z.object({ brightness: num.min(0).max(1), contrast: num.min(0).max(1), saturation: num.min(0).max(1), warmth: num.min(-1).max(1) }).nullable(),
+  colour: z.object({ brightness: num.min(0).max(1), contrast: num.min(0).max(1), saturation: num.min(0).max(1), warmth: num.min(-1).max(1), /** Behind website shots and beside pictures that do not fill the frame. Null keeps the look's own. */ ground: Hex.nullable().default(null) }).nullable(),
   camera: z.object({ /** Percent per second. */ push: num.min(-12).max(12), /** Part of the time spent pushing. */ share: num.min(0).max(1), /** Thousandths of the width. */ shake: num.min(0).max(20), /** Part of the time that is handheld. */ held: num.min(0).max(1) }).nullable(),
   transitions: z.object({ kind: z.enum(['cut', 'dissolve', 'dip', 'whip', 'slide']), share: num.min(0).max(1), seconds: num.min(0.05).max(2) }).nullable(),
   framing: z.object({ /** Height of a face as a part of the picture. */ size: num.min(0.04).max(0.9), headroom: num.min(0).max(0.6) }).nullable(),

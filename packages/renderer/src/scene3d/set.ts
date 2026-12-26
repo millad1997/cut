@@ -1,6 +1,6 @@
 /**
  * The room: a backdrop that curves into the floor, lit by the same lamps as the objects. Everything here is soft, so it is
- * worked out on every fourth pixel and enlarged with a trace of noise that hides colour steps.
+ * worked out on every fourth pixel and enlarged with a trace of texture that hides colour steps, also from video encoders.
  */
 import type { Vec3 } from '@cut/core';
 import { parseColour } from '../colour.ts';
@@ -28,7 +28,7 @@ export function drawRoom(T: Target, cam: Camera, room: Room, lights: Lights, sha
   ];
   k.doubles.set(p, k.params / 8);
   k.room(k.params);
-  k.enlarge(cells, nx, T.at, T.w, T.h);
+  k.enlarge(cells, nx, T.at, T.w, T.h, bg ? 1 : 0);
   release(cells);
 }
 /** The part of the floor that shadows of these objects can reach. */

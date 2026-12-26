@@ -5,7 +5,7 @@
  */
 import { gradePixels } from '@cut/renderer/grade.ts';
 import { rng } from '@cut/core';
-import { clamp, hex, lumaOf, quantile, round } from './stats.ts';
+import { clamp, hex, lumaOf, quantile, rgbOf, round } from './stats.ts';
 
 export interface Tone { brightness: number; contrast: number; saturation: number; warmth: number }
 export type ColourParams = { exposure: number; contrast: number; saturation: number; temperature: number };
@@ -93,6 +93,15 @@ export function paletteOf(rgb: number[][], k = 5): { hex: string; share: number 
   for (let i = 0; i < out.length; i++) for (let j = out.length - 1; j > i; j--) if (d2(out[i].c, out[j].c) < 0.0032) { out[i].n += out[j].n; out.splice(j, 1); }
   out = out.sort((a, b) => b.n - a.n).slice(0, k);
   return out.map((x) => ({ hex: hex(...fromLab(x.c)), share: round(x.n / rgb.length, 3) }));
+}
+/**
+ * A colour to stand behind a picture, made from the colour a reference shows most: its hue, dark or light like the reference, and
+ * calm enough for words. A reference with colour gives its main colour, one without gives a neutral.
+ */
+export function groundFrom(palette: { hex: string; share: number }[], bright: boolean): string | null {
+  if (!palette.length) return null;
+  const all = palette.map((c) => { const [, a, b] = toLab(rgbOf(c.hex)); return { a, b, share: c.share, c: Math.hypot(a, b) }; }).sort((x, y) => y.share - x.share), main = all.find((x) => x.c >= 0.035 && x.share >= all[0].share * 0.6) ?? all[0], k = Math.min(1, (bright ? 0.04 : 0.07) / Math.max(1e-6, main.c));
+  return hex(...fromLab([bright ? 0.93 : 0.28, main.a * k, main.b * k]));
 }
 const lin = (v: number) => { const s = v / 255; return s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4; };
 const gam = (v: number) => 255 * (v <= 0.0031308 ? 12.92 * v : 1.055 * v ** (1 / 2.4) - 0.055);

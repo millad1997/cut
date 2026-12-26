@@ -7,7 +7,7 @@
  * written in ../fill.ts.
  */
 #include <wasm_simd128.h>
-typedef unsigned char u8; typedef unsigned short u16; typedef unsigned int u32; typedef int i32; typedef unsigned long long u64;
+typedef unsigned char u8; typedef unsigned short u16; typedef short i16; typedef unsigned int u32; typedef int i32; typedef unsigned long long u64;
 #define API(name) __attribute__((export_name(#name)))
 #define RUN 16
 static inline double fmin2(double a, double b) { return a < b ? a : b; }
@@ -103,7 +103,7 @@ static Shade shadeAt(const Fill *f, double x, double y) {
 }
 
 /* Evenly spread points in a disc of radius 1. */
-static double disc[17][16][2]; static v128_t weight[257]; static u8 dither[4096];
+static double disc[17][16][2]; static v128_t weight[257]; static u8 dither[4096]; static i16 grain[1024][4];
 API(setup) u8 *setup(void) {
   for (i32 n = 4; n <= 16; n *= 2) {
     double c = 1, s = 0;
@@ -114,6 +114,9 @@ API(setup) u8 *setup(void) {
   }
   for (i32 i = 0; i <= 256; i++) weight[i] = wasm_i16x8_make(256 - i, 256 - i, 256 - i, 256 - i, i, i, i, i);
   for (i32 y = 0; y < 64; y++) for (i32 x = 0; x < 64; x++) { double a = 0.06711056 * x + 0.00583715 * y, b = 52.9829189 * (a - __builtin_floor(a)); dither[y * 64 + x] = (u8)((b - __builtin_floor(b)) * 256); }
+  /* A fine texture for walls and floors, two levels either way and slightly different in each colour: a video encoder smooths anything fainter into visible steps. */
+  u32 seed = 20261;
+  for (i32 i = 0; i < 1024; i++) for (i32 c = 0; c < 4; c++) { i32 sum = -255; for (i32 k = 0; k < 2; k++) { seed = seed * 1664525u + 1013904223u; sum += seed >> 24; } grain[i][c] = c < 3 ? 128 + sum * 2 : 128; }
   return dither;
 }
 
@@ -491,16 +494,16 @@ API(room) void room(const double *p) {
 /* ───────────── whole-picture steps ───────────── */
 
 /* Enlarges a grid of colours (0-255, one every four pixels, nx per row) over the picture, with noise that hides colour steps. */
-API(enlarge) void enlarge(const float *c, i32 nx, u32 *out, i32 W, i32 H) {
+API(enlarge) void enlarge(const float *c, i32 nx, u32 *out, i32 W, i32 H, i32 solid) {
   for (i32 y = 0; y < H; y++) {
     const float v = (y + 0.5f) / 4; const i32 j = (i32)v; const v128_t t = wasm_f32x4_splat((v - j) * 256), s = wasm_f32x4_splat((1 - (v - j)) * 256);
-    const float *a = c + j * nx * 4, *b = a + nx * 4; const u8 *noise = dither + ((y & 63) << 6); u32 *o = out + y * W;
+    const float *a = c + j * nx * 4, *b = a + nx * 4; const u8 *noise = dither + ((y & 63) << 6); const u32 shift = (u32)y * 2654435761u >> 22; /* another part of the texture in every row */ u32 *o = out + y * W;
     v128_t left = wasm_f32x4_add(wasm_f32x4_mul(wasm_v128_load(a), s), wasm_f32x4_mul(wasm_v128_load(b), t));
     for (i32 x = 0; x < W; x += 4) {
       a += 4; b += 4;
       const v128_t right = wasm_f32x4_add(wasm_f32x4_mul(wasm_v128_load(a), s), wasm_f32x4_mul(wasm_v128_load(b), t)), step = wasm_f32x4_mul(wasm_f32x4_sub(right, left), wasm_f32x4_splat(0.25f));
       v128_t at = wasm_f32x4_add(left, wasm_f32x4_mul(step, wasm_f32x4_splat(0.5f)));
-      for (i32 i = 0; i < 4 && x + i < W; i++, at = wasm_f32x4_add(at, step)) { v128_t q = wasm_i32x4_shr(wasm_i32x4_add(wasm_i32x4_trunc_sat_f32x4(at), wasm_i32x4_splat(noise[(x + i) & 63])), 8); q = wasm_i16x8_narrow_i32x4(q, q); o[x + i] = wasm_i32x4_extract_lane(wasm_u8x16_narrow_i16x8(q, q), 0); }
+      for (i32 i = 0; i < 4 && x + i < W; i++, at = wasm_f32x4_add(at, step)) { v128_t q = wasm_i32x4_shr(wasm_i32x4_add(wasm_i32x4_trunc_sat_f32x4(at), solid ? wasm_i32x4_load16x4(grain[(x + i + shift) & 1023]) : wasm_i32x4_splat(noise[(x + i) & 63])), 8); q = wasm_i16x8_narrow_i32x4(q, q); o[x + i] = wasm_i32x4_extract_lane(wasm_u8x16_narrow_i16x8(q, q), 0); }
       left = right;
     }
   }

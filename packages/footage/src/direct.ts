@@ -408,7 +408,10 @@ if (lesson) {
     const corner = { x: Math.max(px, l.safe[0]) + 24 * l.k, y: Math.round(Math.min(py + ph, l.safe[1] + l.safe[3]) - 40 * l.k), anchor: [0, 1] as [number, number], align: 'left' as const, maxWidth: 900 * l.k, maxHeight: 130 * l.k, maxLines: 1 };
     // With two people in the picture the label belongs under the face it describes.
     const seen = c.faceOf(main, r.asset.id, whoAt + 0.6), under = seen && !seen.alone && bleed ? { x: Math.round(Math.min(l.safe[0] + l.safe[2] - 330 * l.k, Math.max(l.safe[0] + 330 * l.k, seen.face[0] + seen.face[2] / 2))), y: Math.round(seen.face[1] + seen.face[3] + 70 * l.k), anchor: [0.5, 0] as [number, number], align: 'center' as const, maxWidth: 660 * l.k, maxHeight: 130 * l.k, maxLines: 2 } : {};
-    if (ok) b.label(who, { at: whoAt + 0.2, to: whoAt + 3.4, style: bleed && seen && !seen.alone ? { ...style, align: 'center' as const, size: 34 } : style, spot: bleed ? under : corner });
+    // It leaves with the person: over somebody else's face it would name the wrong one.
+    let until = whoAt + 0.6;
+    while (until < whoAt + 3.4 && c.faceOf(main, r.asset.id, until + 0.1)) until += 0.1;
+    if (ok && seen && until - whoAt > 1.6) b.label(who, { at: whoAt + 0.2, to: until, style: bleed && seen && !seen.alone ? { ...style, align: 'center' as const, size: 34 } : style, spot: bleed ? under : corner });
   }
   c.subtitles();
   finishSound(d, r.asset.id);

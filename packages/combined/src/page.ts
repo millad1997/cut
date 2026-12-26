@@ -57,6 +57,8 @@ export class Film {
   private around(place: Place, control: Rect): Rect {
     const { x, w, h } = this.room(place), pad = 7, below = this.answer[1] >= control[1], end = this.answer[1] + this.answer[3] + pad;
     if (!below) return [x, Math.max(0, Math.min(this.answer[1] - pad, control[1] + control[3] + pad - h)), w, h];
+    // Where the frame has no words above it, the answer sits on the lower edge and what is under it stays out.
+    if (place.clear[1] && control[1] - pad >= end - h && end > h) return [x, end - h, w, h];
     const least = Math.min(this.board[1], this.answer[1]) - pad, wanted = Math.max(least, Math.min(control[1] - pad, end - h)), rows = [this.board[1], ...this.taps.map((t) => t.rect[1])].map((y) => y - pad + 1).filter((y) => y >= wanted - 2 && y <= control[1] - pad + 1), top = Math.max(0, rows.length ? Math.min(...rows) : wanted);
     return [x, top, w, Math.min(h, end - top)];
   }

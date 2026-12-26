@@ -5,6 +5,7 @@
 .looks-page { display: grid; grid-template-columns: 208px minmax(0, 1fr); height: 100%; border-top: 1px solid var(--line); }
 .looks-rail { padding: 16px 12px; display: grid; gap: 6px; align-content: start; overflow-y: auto; border-right: 1px solid var(--line); }
 .looks-rail > .btn { justify-content: flex-start; margin-bottom: 8px; }
+.looks-rail > .btn[aria-pressed='true'] { background: var(--surface-3); color: var(--text-1); }
 .looks-rail h3 { margin: 10px 8px 2px; color: var(--text-3); font-size: var(--text-sm); }
 .looks-rail li { display: flex; align-items: center; border-radius: var(--radius); } .looks-rail li:hover { background: var(--surface-2); }
 .looks-rail li > button:first-child { flex: 1; min-width: 0; display: grid; text-align: left; padding: 7px 8px; border-radius: var(--radius); }
@@ -66,7 +67,7 @@
 .look-strip-dots { position: relative; display: block; height: 10px; } .look-strip-dots::before { content: ''; position: absolute; inset: 4.5px 0 auto; height: 1px; background: var(--line-strong); } .look-strip-dots i { position: absolute; top: 1px; width: 8px; height: 8px; margin-left: -4px; border-radius: 50%; background: var(--text-3); box-shadow: 0 0 0 1.5px var(--surface-1); } .look-strip-dots i:hover { background: var(--text-1); z-index: 1; }
 .look-strip-ends { grid-column: 2; display: flex; justify-content: space-between; color: var(--text-3); font-size: 10px; line-height: 12px; } .look-strip-ends em { font-style: normal; }
 .with-place { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 18px; align-items: start; } .with-place > div:first-child:not(.place) { display: grid; gap: 10px; min-width: 0; } .with-place > .place:first-child { order: 2; }
-.place { position: relative; height: 128px; max-width: 160px; background: var(--well); border-radius: 6px; box-shadow: 0 0 0 1px var(--line-strong); overflow: hidden; }
+.place { position: relative; background: var(--well); border-radius: 6px; box-shadow: 0 0 0 1px var(--line-strong); overflow: hidden; }
 .place > i { position: absolute; left: 18%; right: 18%; height: 3px; margin-top: -1.5px; border-radius: 1px; background: var(--text-3); opacity: 0.35; } .place > b { position: absolute; left: 6%; right: 6%; border-top: 1.5px dashed var(--text-1); }
 .place.faces > i, .place.faces > b { right: auto; transform: translate(-50%, -50%); margin: 0; border-radius: 50%; background: none; border: 1px solid var(--text-3); opacity: 0.7; } .place.faces > i.usual { border-width: 2px; border-color: var(--text-2); opacity: 1; } .place.faces > b { border: 1.5px dashed var(--text-1); }
 

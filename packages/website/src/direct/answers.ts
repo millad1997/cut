@@ -10,7 +10,7 @@ import { answerLine, askLine, askParts, boxOf, type Asked, type Shape } from '..
 import { Many, sentence } from '../story/say.ts';
 import type { Framing } from './frame.ts';
 import { closingSec, counted, evidenceOf, flourish, headline, leading, line, nextBeat, numbered, readable, signOff, type Job, type Laid } from './job.ts';
-import { captionAbove, headlineOf, typeIn } from './look.ts';
+import { captionAbove, headlineOf, typeIn, wholeRowAbove } from './look.ts';
 import { held, playPins, rewind, type Pin } from './time.ts';
 import type { Said } from './voice.ts';
 
@@ -161,7 +161,7 @@ export async function directAnswers(j: Job): Promise<Laid> {
   if (j.length === 'loop') back();
   else {
     // The whole outcome once more, with what was asked, and one last line.
-    const area = unionRect([lastR.asks.at(-1)!.area, lastR.answer]), fin = take ? turn.framing : f.shared(area[3] < f.roomFor(area) ? area : lastR.answer, { pad: 16 }), need = closingSec(j);
+    const area = unionRect([lastR.asks.at(-1)!.area, lastR.answer]), shown = area[3] < f.roomFor(area) ? area : lastR.answer, top = await wholeRowAbove(j.ctx.projectDir, film, lastR.rest, shown, 34), fin = take ? turn.framing : f.shared([shown[0], top, shown[2], shown[1] + shown[3] - top], { pad: 6 }), need = closingSec(j);
     b.captureClip(film.id, { ...look, at: bodyEnd, spans: held(lastR.rest, bodyEnd, bodyEnd + need), box: take ? first.box : fin.box, view: fin.view, sounds: false, pointer: { style: 'none' }, transition: null, beat: 'Last line', evidenceId: evidenceOf(j.idea, 'payoff') });
     b.beat('Last line', bodyEnd);
     voice.say(b, 'button', bodyEnd + 0.12);

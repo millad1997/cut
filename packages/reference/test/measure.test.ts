@@ -2,7 +2,8 @@ import { createCanvas } from '@napi-rs/canvas';
 import { registerFonts } from '@cut/renderer/node.ts';
 import { describe as group, expect, it } from 'vitest';
 import { classify, stepsIn } from '../src/camera.ts';
-import { gradeTowards, paletteOf, toneOf, typicalPixels } from '../src/colour.ts';
+import { contrast } from '@cut/director';
+import { gradeTowards, groundFrom, paletteOf, toneOf, typicalPixels } from '../src/colour.ts';
 import { framingFromFaces } from '../src/framing.ts';
 import { emOf, lookOf, weightNumber, weightOf } from '../src/glyphs.ts';
 import { rhythmOf, shotsOf, transitionsOf } from '../src/measure.ts';
@@ -82,6 +83,10 @@ group('colour', () => {
       const p = gradeTowards(typicalPixels(), want);
       for (const skin of [[232, 190, 160], [122, 78, 54]]) { const c = Uint8ClampedArray.from([...skin, 255]); gradePixels(c, p); expect(c[0], `${skin} became ${[...c]}`).toBeGreaterThan(c[2]); expect((c[0] - c[2]) / c[0]).toBeLessThan((skin[0] - skin[2]) / skin[0] + 0.2); }
     }
+  });
+  it('makes a ground words can stand on from any main colour', () => {
+    for (const main of ['#ff2200', '#ffee00', '#808080', '#102040', '#f0f0f0']) { expect(contrast(groundFrom([{ hex: main, share: 0.6 }], false)!, '#ffffff'), main).toBeGreaterThan(9); expect(contrast(groundFrom([{ hex: main, share: 0.6 }], true)!, '#111214'), main).toBeGreaterThan(9); }
+    expect(groundFrom([], true)).toBeNull(); expect(groundFrom([{ hex: '#777777', share: 0.5 }, { hex: '#2266aa', share: 0.4 }], false)).toBe(groundFrom([{ hex: '#2266aa', share: 0.4 }], false));
   });
   it('lists the main colours by how much they cover', () => { const p = paletteOf([...Array(6).fill([200, 30, 30]), ...Array(3).fill([20, 20, 200]), [240, 240, 240]]); expect(p[0]).toMatchObject({ share: 0.6 }); expect(p).toHaveLength(3); });
 });

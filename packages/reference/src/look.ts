@@ -6,11 +6,11 @@
 import { BED_STYLES } from '@cut/audio';
 import type { TextStyle, Transition } from '@cut/core';
 import { contrast, readableOn } from '@cut/director/color.ts';
-import { LOOKS, type Look, type Pace } from '@cut/director/looks.ts';
+import { LOOKS, type Look, type Pace, type Palette } from '@cut/director/looks.ts';
 import { FONTS } from '@cut/renderer/fonts.ts';
-import { gradeTowards, isNeutral, typicalPixels, type ColourParams, type Tone } from './colour.ts';
+import { gradeTowards, groundFrom, isNeutral, typicalPixels, type ColourParams, type Tone } from './colour.ts';
 import { weightNumber } from './glyphs.ts';
-import { clamp, least, median, mix, pool, rgbOf, round } from './stats.ts';
+import { clamp, hex, least, median, mix, pool, rgbOf, round } from './stats.ts';
 import { GROUPS, Learned, type Certainty, type GroupId, type Join, type Measurement, type Mix, type Spread, type Targets } from './types.ts';
 
 export type LearnedLook = Look & { learned: Learned };
@@ -41,7 +41,7 @@ export function targetsFrom(refs: Refs): Targets {
       size: round(clamp(size.median, 28, 220), 0), weight: stem ? weightNumber(stem.median) : 700, caps: avg(text.map((t) => t.caps.value)) >= 0.5, backing, words: round(clamp(words.median, 1, 20), 1), y: round(clamp(y.median, 0.05, 0.95), 3),
       color: (text.find((t) => t.color)?.color ?? '#ffffff').toLowerCase(), boxColor: (text.find((t) => t.boxColor)?.boxColor ?? '#111111').toLowerCase(),
     },
-    colour: bright && { brightness: bright.median, contrast: tone('contrast')!.median, saturation: tone('saturation')!.median, warmth: tone('warmth')!.median },
+    colour: bright && { brightness: bright.median, contrast: tone('contrast')!.median, saturation: tone('saturation')!.median, warmth: tone('warmth')!.median, ground: groundFrom(some(refs, (r) => r.colour.data?.palette).flat(), bright.median > 0.5) },
     camera: cam.length ? { push: pushes.length ? round(clamp(median(pushes), -12, 12), 2) : 0, share: round(avg(cam.map((c) => c.push)), 2), shake: handheld >= 0.1 && held.length ? round(clamp(median(held), 0, 20), 2) : 0, held: round(handheld, 2) } : null,
     transitions: tr.length ? { kind: total >= 0.06 ? MIMIC[named[0][0]] : 'cut', share: total >= 0.06 ? round(total, 2) : 0, seconds: secs ? round(clamp(secs.median, 0.05, 2), 2) : 0.4 } : null,
     framing: fr.length ? { size: round(clamp(median(fr.map((f) => f.size.median)), 0.04, 0.9), 3), headroom: round(clamp(median(fr.map((f) => f.headroom?.median ?? 0.1)), 0, 0.6), 3) } : null,
@@ -103,6 +103,29 @@ function dress(s: TextStyle, backing: NonNullable<Targets['captions']>['backing'
   return { ...rest, color, shadow: { color: `${outline}B3`, blur: round(s.size * 0.35, 1), x: 0, y: round(s.size * 0.04, 1) } };
 }
 
+const mixHex = (a: string, b: string, t: number): string => { const p = rgbOf(a), q = rgbOf(b); return hex(mix(p[0], q[0], t), mix(p[1], q[1], t), mix(p[2], q[2], t)); };
+/** What a colour becomes when the ground behind it changes: the ground itself, its shades, and whatever has to stay readable on it. */
+export function regrounded(own: Palette, ground: string): { shade(c: string): string; ink(c: string, least?: number): string } {
+  const was = rgbOf(own.ground), now = rgbOf(ground), ink = contrast(own.ink, ground) >= 7 ? own.ink : readableOn(ground, '#F6F5F2', '#111214');
+  return {
+    shade: (c) => { const v = rgbOf(c); return hex(...([0, 1, 2].map((i) => now[i] + (v[i] - was[i]) * 0.6) as [number, number, number])); },
+    ink: (c, least = 4.5) => (contrast(c, ground) >= least ? c : ink),
+  };
+}
+function onGround(out: Look, ground: string): void {
+  const own = structuredClone(out.palette), { shade, ink } = regrounded(own, ground), p = out.palette, soft = mixHex(ink(own.ink, 7), ground, 0.32);
+  Object.assign(p, { ground, ink: ink(own.ink, 7), muted: contrast(own.muted, ground) >= 4.5 ? own.muted : contrast(soft, ground) >= 4.5 ? soft : ink(own.ink, 7), accent: ink(own.accent, 3) });
+  if (p.accent !== own.accent) p.accentInk = ground;
+  if (out.framing.texture) out.framing.texture.colors = out.framing.texture.colors.map((c) => (/^#[0-9a-f]{6}$/i.test(c) ? shade(c) : c));
+  for (const t of Object.values(out.type)) if (!t.box && !t.stroke) t.color = ink(t.color);
+  if (out.emphasis.color) out.emphasis.color = ink(out.emphasis.color, 3);
+}
+/** Letters as heavy as the reference's. When a typeface has no such weight, the one from the nearest of CUT's looks steps in. */
+function heavier(own: TextStyle, want: number, stand: TextStyle): TextStyle {
+  const has = weightIn(own.family, want), other = weightIn(stand.family, want);
+  return Math.abs(has - want) > 180 && Math.abs(other - want) < Math.abs(has - want) - 100 ? { ...own, family: stand.family, weight: other, italic: false, lineHeight: stand.lineHeight, tracking: stand.tracking } : { ...own, weight: has };
+}
+
 export interface Parts { learned: Learned; id: string; label: string }
 export function resolveLook({ learned: l, id, label }: Parts): LearnedLook {
   const base = LOOKS[l.base] ?? LOOKS['premium-minimal'], out = structuredClone(base) as LearnedLook, t = l.targets, amount = (g: GroupId): number => (l.mix[g].on && t[g] ? l.mix[g].amount / 100 : 0), bleed = base.framing.layout === 'bleed';
@@ -114,13 +137,13 @@ export function resolveLook({ learned: l, id, label }: Parts): LearnedLook {
 
   const c = amount('captions'), w = t.captions;
   if (c && w) {
-    const swap = c >= 0.5, grow = clamp(mix(1, w.size / base.type.caption.size, c), 0.5, 2), heavy = (s: TextStyle): number => weightIn(s.family, mix(s.weight, w.weight, c));
-    let cap: TextStyle = { ...out.type.caption, size: round(clamp(base.type.caption.size * grow, 34, 170), 0), weight: heavy(base.type.caption), uppercase: swap ? w.caps : base.type.caption.uppercase };
+    const swap = c >= 0.5, grow = clamp(mix(1, w.size / base.type.caption.size, c), 0.5, 2), aim = (s: TextStyle): number => mix(s.weight, w.weight, c), stand = swap ? LOOKS[nearestLook(t).id] : base, solid = (k: 'hook' | 'label' | 'callout' | 'caption'): TextStyle => heavier(out.type[k], aim(base.type[k]), stand.type[k]);
+    let cap: TextStyle = { ...solid('caption'), size: round(clamp(base.type.caption.size * grow, 34, 170), 0), uppercase: swap ? w.caps : base.type.caption.uppercase };
     // Words that stand on the look's own ground keep its ink: a colour that worked on somebody's picture need not work there.
     if (swap) cap = bleed || base.captions.spot !== 'headline' || w.backing !== 'bare' ? dress(cap, w.backing, w.color, w.boxColor) : cap;
     out.type.caption = cap;
     const head = clamp(mix(1, w.size / base.type.caption.size, c * 0.5), 0.8, 1.25);
-    for (const k of ['hook', 'label', 'callout'] as const) out.type[k] = { ...out.type[k], weight: weightIn(out.type[k].family, mix(out.type[k].weight, w.weight, c)), uppercase: swap ? w.caps : out.type[k].uppercase, ...(k === 'hook' && { size: round(out.type.hook.size * head, 0) }) };
+    for (const k of ['hook', 'label', 'callout'] as const) out.type[k] = { ...solid(k), uppercase: swap ? w.caps : out.type[k].uppercase, ...(k === 'hook' && { size: round(out.type.hook.size * head, 0) }) };
     if (swap) { out.captions = { ...out.captions, preset: w.words <= 3.4 ? 'punchy' : w.words <= 9 ? 'standard' : 'subtitle' }; out.prefers = { ...out.prefers, captionPreset: true }; }
     if (bleed) { const from = { edge: 0.63, low: 0.72, mid: 0.665, headline: 0.665 }[base.captions.spot]; out.captions = { ...out.captions, y: round(mix(from, w.y, c), 3) }; }
   }
@@ -130,6 +153,7 @@ export function resolveLook({ learned: l, id, label }: Parts): LearnedLook {
     const own = { exposure: 0, contrast: 0, saturation: 1, temperature: 0, ...(base.framing.grade.find((g) => g.type === 'color')?.params as Partial<ColourParams> | undefined) }, want = gradeFor(t.colour);
     const g = Object.fromEntries((Object.keys(want) as (keyof ColourParams)[]).map((k) => [k, round(mix(own[k], want[k], col), 3)])) as ColourParams;
     out.framing.grade = [...(isNeutral(g) ? [] : [{ type: 'color' as const, params: { ...g } }]), ...base.framing.grade.filter((x) => x.type !== 'color')];
+    if (t.colour.ground && !bleed) onGround(out, mixHex(base.palette.ground, t.colour.ground, col));
   }
 
   const m = amount('camera');

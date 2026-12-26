@@ -124,7 +124,7 @@ export async function directNarrow(j: Job): Promise<Laid> {
   const loop = j.length === 'loop', long = j.length === 'long', take = loop || (j.recipe.destination === 'reels' && !long && shape !== 'sides' && shape !== 'howto'), late = loop || shape === 'lastone' || shape === 'sides';
   const ids = openingsFor(shape, loop), needs = ids.map((id, i) => Math.max(voice.spoken ? voice.sec(lineId(id, i)) + 0.07 : 0, readable(j, voice.text(lineId(id, i)), true)));
   const handoff = nextBeat(j, Math.max(loop ? 1.2 : 1.7, ...needs), loop || j.beat > 0.8 ? 0.5 : 1);
-    const start: Start = shape === 'sides' && !loop ? sidesStart(j, s, handoff) : { framing: take ? nearRows(s, late ? s.taps.slice(-1) : s.taps.slice(0, 2), wide) : wide, at: late ? s.ready : s.start };
+  const start: Start = shape === 'sides' && !loop ? sidesStart(j, s, handoff) : { framing: take ? nearRows(s, late ? s.taps.slice(-1) : s.taps.slice(0, 2), wide) : wide, at: late ? s.ready : s.start };
   b.openingUntil(handoff);
   if (take) oneTake(j, s, start.framing, wide, handoff, late);
   else {

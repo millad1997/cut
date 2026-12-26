@@ -23,6 +23,7 @@ export interface ServiceModules {
     analyzeFootage(o: Job & { assets: Asset[]; project: Project; projectDir: string; onProgress: Progress }): Promise<{ transcripts: Transcript[]; evidence: Evidence[]; analyses: Record<string, unknown> }>;
   };
   combined: { studio: Studio };
+  film: Pick<typeof import('@cut/film'), 'plan' | 'thumbnails'>;
   research: {
     runResearch(o: Job & { project: Project; projectDir: string; onProgress: Progress }): Promise<ResearchSnapshot>;
     importResearch(o: Job & { project: Project; projectDir: string; previous: ResearchSnapshot | null; urls: string[]; notes: string; csv: string; screenshots: string[]; platform?: string; onProgress: Progress }): Promise<ResearchSnapshot>;
@@ -49,6 +50,7 @@ export interface ServiceModules {
     modelStatus(id: string): { state: 'ready' | 'missing' | 'partial' | 'broken'; path: string; downloadedBytes: number; totalBytes: number };
     ensureModel(id: string, o: Job & { onProgress?(p: { stage: string; bytes: number; total: number | null }): void }): Promise<string>;
     importTranscript(src: string, format: 'srt' | 'vtt' | 'txt' | 'json', assetId: string, durationSec: number): { transcript: Transcript; problems: string[] };
+    transcribe(wav: string, o: Job & { assetId: string; lang?: string; diarize?: boolean; onProgress?: Progress }): Promise<Transcript>;
     createNarrator(): Promise<Narrator | null>;
     createWriter(): Promise<Writer | null>;
   };
@@ -67,6 +69,7 @@ const PACKAGES: Record<ServiceName, { spec: string; does: string }> = {
   website: { spec: '@cut/website', does: 'The website studio' },
   footage: { spec: '@cut/footage', does: 'The footage studio' },
   combined: { spec: '@cut/combined', does: 'The studio that combines a website with footage' },
+  film: { spec: '@cut/film', does: 'Making films' },
   research: { spec: '@cut/research', does: 'Research' },
   exporter: { spec: '@cut/export', does: 'Rendering' },
   media: { spec: '@cut/media', does: 'Reading media files' },

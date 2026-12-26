@@ -163,8 +163,15 @@ function ToastRow({ t }: { t: Toast }) {
 }
 export function Toasts() {
   const toasts = useUi((s) => s.toasts);
-  const ref = useRef<HTMLDivElement>(null);
+  const ref = useRef<HTMLDivElement>(null), [host, setHost] = useState<HTMLElement>(document.body);
+  // While a dialog is open the browser lets nothing outside it be clicked, so notices move into it. Otherwise “Undo” would be dead.
+  useLayoutEffect(() => {
+    const pick = () => setHost([...document.querySelectorAll<HTMLElement>('body > dialog[open]')].at(-1) ?? document.body), watch = new MutationObserver(pick);
+    const opened = new MutationObserver(pick);
+    pick(); watch.observe(document.body, { childList: true }); opened.observe(document.body, { subtree: true, attributeFilter: ['open'] });
+    return () => { watch.disconnect(); opened.disconnect(); };
+  }, []);
   // Re-entering the top layer keeps notices above a dialog that opened after them.
-  useLayoutEffect(() => { const el = ref.current!; if (el.matches(':popover-open')) el.hidePopover(); if (toasts.length) el.showPopover(); }, [toasts]);
-  return <div ref={ref} popover="manual" className="toasts" aria-live="polite">{toasts.map((t) => <ToastRow key={t.id} t={t} />)}</div>;
+  useLayoutEffect(() => { const el = ref.current!; if (el.matches(':popover-open')) el.hidePopover(); if (toasts.length && el.isConnected) el.showPopover(); }, [toasts, host]);
+  return createPortal(<div ref={ref} popover="manual" className="toasts" aria-live="polite">{toasts.map((t) => <ToastRow key={t.id} t={t} />)}</div>, host);
 }
