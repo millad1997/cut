@@ -43,11 +43,10 @@ export function faceTimes(scan: VisionScan, scenes: { t: number }[], turns: Span
   return sorted(out).filter((t, i, all) => !i || t - all[i - 1] >= step * 0.4 || shots.some((c) => c > all[i - 1] && c <= t));
 }
 
-const moved = (a: Face[], b: Face[]): boolean => {
-  const sure = (f: Face[]) => f.filter((x) => x.score > 0.6), x = sure(a), y = sure(b);
-  // Everybody who was there is still there, in the same place and as large as before.
-  return x.length !== y.length || x.some((p) => !y.some((q) => Math.hypot(p.box[0] + p.box[2] / 2 - q.box[0] - q.box[2] / 2, p.box[1] + p.box[3] / 2 - q.box[1] - q.box[3] / 2) < 0.025 && Math.abs(Math.log(p.box[3] / q.box[3])) < 0.25));
-};
+const middle = ([x, y, w, h]: Face['box']) => [x + w / 2, y + h / 2];
+/** Whether everybody who was clearly seen in one look is in the other one as well, in the same place and as large. How sure the finder was there does not matter: it changes with every blink. */
+const still = (a: Face[], b: Face[]): boolean => a.every((p) => p.score <= 0.6 || b.some((q) => { const [x, y] = middle(p.box), [u, v] = middle(q.box); return Math.hypot(x - u, y - v) < 0.03 && Math.abs(Math.log(p.box[3] / q.box[3])) < 0.3; }));
+const moved = (a: Face[], b: Face[]): boolean => !still(a, b) || !still(b, a);
 /** Moments between two looks that do not agree, at the usual rate. */
 export function between(track: FaceTrack, durationSec: number, cuts: { t: number }[]): number[] {
   const step = 1 / usualRate(durationSec), out: number[] = [];

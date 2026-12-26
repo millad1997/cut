@@ -4,7 +4,7 @@
  *
  * What the film gives CUT credit for is what CUT did. The person in the recording repaired her speaker; CUT found the moments.
  */
-import { Cut, keys, type Anim, type Sequence, type TextAnim, type TextClip, type TextStyle, type Vec2, type VisualClip } from '@cut/core';
+import { Cut, keys, type Anim, type Sequence, type TextAnim, type TextClip, type TextStyle, type Vec2, type VideoClip, type VisualClip } from '@cut/core';
 import { COLOR, display, f, FPS, GLIDE, LAND, LEAVE, plain, seam, span, Table, type Look, type Seam } from './cutting.ts';
 import { about, NOTE, pauseIn, under, type Film, type Stuff } from './material.ts';
 
@@ -36,8 +36,8 @@ export function vertical(s: Stuff): { cut: Cut; sequences: Sequence[] } {
   /** What a finished file shows as subtitles goes into the subtitle files, and is not drawn twice. */
   const heard = (film: Film, from: number, start: number, duration: number): void => { for (const c of film.cues) if (c.t1 > from + 0.12 && c.t0 < from + duration / FPS - 0.12) { const a = Math.max(0, f(c.t0 - from)), z = Math.min(duration, f(c.t1 - from)); if (z - a > 3) t.cue('Subtitle file only', c.text.replace(/\s+/g, ' '), start + a, z - a); } };
   /** A stretch of a finished file, picture and sound, on the card or filling the picture. */
-  const play = (film: Film, from: number, start: number, duration: number, o: { name: string; beat: string; evidenceId: string; card?: boolean; bus?: string; gain?: number; silent?: boolean; scale?: Anim<number>; fadeOut?: number }): VisualClip => {
-    if (!o.silent) { t.sound(o.bus ? 'Voice' : 'Original sound', film.asset.id, { start, duration, name: o.name, from, bus: o.bus ?? 'source', gain: o.gain ?? 0, fadeIn: 1, fadeOut: o.fadeOut ?? 1, evidenceId: o.evidenceId }); heard(film, from, start, duration); }
+  const play = (film: Film, from: number, start: number, duration: number, o: { name: string; beat: string; evidenceId: string; card?: boolean; bus?: string; gain?: number; silent?: boolean; /** Its subtitles are written by hand, because it is cut off in the middle of one. */ quiet?: boolean; scale?: Anim<number>; fadeOut?: number }): VisualClip => {
+    if (!o.silent) { t.sound(o.bus ? 'Voice' : 'Original sound', film.asset.id, { start, duration, name: o.name, from, bus: o.bus ?? 'source', gain: o.gain ?? 0, fadeIn: 1, fadeOut: o.fadeOut ?? 1, evidenceId: o.evidenceId }); if (!o.quiet) heard(film, from, start, duration); }
     return t.video('Finished', film.asset.id, { start, duration, name: o.name, from, box: o.card ? SMALL : full, at: { x: CARD.x, y: o.card ? CARD.y : H / 2, scale: o.scale }, evidenceId: o.evidenceId, beat: o.beat, ...(o.card && { effects: [rounded] }) });
   };
   /**
@@ -70,12 +70,14 @@ export function vertical(s: Stuff): { cut: Cut; sequences: Sequence[] } {
 
   // ── 2. and this one from a minute of this ──────────────────────────────────────────────────────────────────
   const glad = reel.source.sequences[reel.made.cut.sequenceId].tracks.flatMap((x) => x.clips).find((c) => c.name === 'Reaction')!, two = { at: one.end, sweep: one.end + 26 };
-  play(reel, (glad.start + 2) / FPS, two.at, two.sweep - two.at + SWEEP, { name: 'The finished Reel', beat: 'A video and the recording it came from', evidenceId: 'ev_compare', card: true, bus: 'voice', fadeOut: 8 });
+  play(reel, (glad.start + 2) / FPS, two.at, two.sweep - two.at + SWEEP, { name: 'The finished Reel', beat: 'A video and the recording it came from', evidenceId: 'ev_compare', card: true, bus: 'voice', fadeOut: 8, quiet: true });
   // The recording from its first try on. Her head stands where it stood in the finished video; then the whole picture comes into view.
+  const joy = (glad as VideoClip).sourceIn + 2 / FPS;
+  t.captions('Subtitle file only', s.words.words.filter((x) => x.t0 >= joy - 0.05 && x.t1 <= joy + (two.sweep + 6 - two.at) / FPS).map((x) => ({ text: x.text, t0: Math.max(0, x.t0 - joy) + two.at / FPS, t1: x.t1 - joy + two.at / FPS })));
   const words = s.words.words, um = words.find((x) => /^um/i.test(x.text))!, sorry = words.find((x) => /^sorry/i.test(x.text))!, again = words.find((x) => x.t0 > sorry.t0 && /^again/i.test(x.text))!;
   const rawFrom = um.t0 - 0.24, rawAt = two.sweep + 4, rawSec = (frame: number) => rawFrom + (frame - rawAt) / FPS;
   const raw = s.raw.video!, u2 = under(reel, glad.start + 20, [raw.width, raw.height]), big: Vec2 = [raw.width * u2.scale * CARD.k, raw.height * u2.scale * CARD.k], headNow = 1420, headThen = 526;
-  const [rx, ry] = onCard(u2.x + (headNow - headThen + raw.width / 2) * u2.scale, u2.y + (raw.height / 2) * u2.scale), wide = W / big[0], hand = 430 / big[0];
+  const [rx0, ry] = onCard(u2.x + (headNow - headThen + raw.width / 2) * u2.scale, u2.y + (raw.height / 2) * u2.scale), rx = Math.min(rx0, big[0] / 2), wide = W / big[0], hand = 430 / big[0];
   const lift = rawAt + f(again.t0 - rawFrom) - 5, shown = two.sweep + SWEEP;
   // Both files in the folder are in that video, so both count.
   const files = [s.raw, s.close], total = files.reduce((n, x) => n + x.video!.durationSec, 0), long = Math.abs(total - 60) < 4 ? 'a minute' : `${Math.round(total)} seconds`;
@@ -119,7 +121,7 @@ export function vertical(s: Stuff): { cut: Cut; sequences: Sequence[] } {
   // “Six friends, eight weekends.” Then straight to how many are left.
   const askedEnd = Math.round(pauseIn(s.dir, web.asset, 1.2, 2.1) * FPS), start6 = press5 + askedEnd + f(lag);
   t.sound('Original sound', web.asset.id, { start: press5 + f(Math.max(0, lag)), duration: start6 - press5 - f(Math.max(0, lag)), name: 'The finished TikTok: its question', from: 0, bus: 'source', fadeIn: 1, fadeOut: 2, evidenceId: 'ev_web' });
-  heard(web, 0, press5, start6 - press5);
+  t.cue('Subtitle file only', web.cues[0].text.replace(/\s*Does one work\?/, ''), press5, start6 - press5);
   play(web, inFile(whole), whole, start6 - whole, { name: 'The finished TikTok: its question', beat: 'The page as a video', evidenceId: 'ev_web', silent: true });
   const clips = web.source.sequences[web.made.cut.sequenceId].tracks.flatMap((x) => x.clips), change = clips.find((c) => c.name === 'What changes')!, booking = clips.find((c) => c.name === 'Last line')!, left = start6 + change.duration, open = left + 45;
   play(web, change.start / FPS, start6, change.duration, { name: 'The finished TikTok: one weekend left', beat: 'The page as a video', evidenceId: 'ev_web' });
