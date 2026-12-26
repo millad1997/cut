@@ -1,41 +1,37 @@
 import type { Brief, Job, MakeRequest, Platform, Project, Quality } from '@cut/core';
-import { buildQuery } from '@cut/research/query.ts';
 import { ChevronDown } from 'lucide-react';
 import { useRef, useState } from 'react';
 import { api } from '../api.ts';
 import { plural } from '../lib/format.ts';
+import { FilmStarter } from '../films/FilmStarter.tsx';
+import { LongformStarter } from '../films/LongformStarter.tsx';
+import { isFilm } from '../films/model.ts';
 import { LooksHost } from '../looks/index.tsx';
 import { useJobs } from '../state/jobs.ts';
+import { useLongform } from '../state/longform.ts';
 import { useProject } from '../state/project.ts';
 import { toastError } from '../state/ui.ts';
 import { Button, Checkbox, cx, Field, Popover, Segmented } from '../ui/index.tsx';
 import { Audience, Cleanup, Goal, Language, Length, Look, lookLabel, Market, setBrief, TextField, Topic, Voice } from './BriefFields.tsx';
 import { countPicks, type Picks } from './Ideas.tsx';
+import { QualityPicker, saveQuality, savedQuality } from './quality.tsx';
 import { researchOn, SENDS } from './ResearchPanel.tsx';
+import { WhatIsSent } from './WhatIsSent.tsx';
 import { ALL_PLATFORMS, chipValue, isIdeasJob, isUsable, PLATFORM_NAME, studios, type ChipField } from './model.ts';
 
-const QUALITY: { value: Quality; label: string; title: string }[] = [
-  { value: 'draft', label: 'Draft', title: 'Half size and quick to make. For choosing, not for posting.' },
-  { value: 'standard', label: 'Standard', title: 'Full size, ready to post.' },
-  { value: 'high', label: 'High', title: 'Full size with less compression. Larger files.' },
-  { value: 'max', label: 'Max', title: 'As little compression as possible. Slowest, largest.' },
-];
-const QUALITY_KEY = 'cut.quality';
-export const savedQuality = (): Quality => { const q = localStorage.getItem(QUALITY_KEY) as Quality | null; return QUALITY.some((x) => x.value === q) ? q! : 'standard'; };
-export function QualityPicker({ value, onChange }: { value: Quality; onChange(q: Quality): void }) {
-  return <Segmented label="Quality" value={value} options={QUALITY} onChange={onChange} />;
-}
+export { QualityPicker, savedQuality };
 const listOf = (items: string[]) => (items.length < 2 ? items.join('') : `${items.slice(0, -1).join(', ')} and ${items.at(-1)}`);
 
 export function MakeBar({ project, jobs, picks, onClear }: { project: Project; jobs: Job[]; picks: Picks; onClear(): void }) {
   const [quality, setQuality] = useState<Quality>(savedQuality);
   const [busy, setBusy] = useState(false);
-  const [refining, setRefining] = useState(false);
+  const [refining, setRefining] = useState(false), [longer, setLonger] = useState<'film' | 'piece' | null>(null);
+  const longform = useLongform((s) => s.ready);
   const { brief } = project, kinds = studios(project);
   const usable = isUsable(project), picked = countPicks(picks);
   const reading = jobs.some((j) => (j.kind === 'site' || j.kind === 'media') && !isIdeasJob(j));
   const making = jobs.some((j) => j.kind === 'make');
-  const platforms = brief.platforms;
+  const platforms = brief.platforms, hasCuts = project.cuts.some((cut) => { const sequence = project.sequences[cut.sequenceId]; return sequence && !isFilm({ cut, sequence }); });
 
   const send = async (requests: MakeRequest[]) => {
     setBusy(true);
@@ -59,16 +55,22 @@ export function MakeBar({ project, jobs, picks, onClear }: { project: Project; j
     <section className={cx('make', kinds.web && 'has-web', kinds.film && 'has-film')} aria-label="Make cuts">
       <div className="make-row">
         <button type="button" className="make-button" disabled={!usable || busy || !platforms.length} onClick={() => void make()} aria-describedby="make-what">
-          {picked ? `Make ${plural(picked, 'cut')}` : project.cuts.length ? 'Make more cuts' : 'Make my cuts'}
+          {picked ? `Make ${plural(picked, 'cut')}` : hasCuts ? 'Make more cuts' : 'Make my cuts'}
         </button>
         <div className="make-what">
           <p id="make-what">{what}{making && usable && ' These join the queue.'}</p>
           <div className="make-options">
             {picked > 0 ? <Button onClick={onClear}>Clear the ticks</Button> : <div className="platforms" role="group" aria-label="Platforms">{ALL_PLATFORMS.map((p) => <button key={p} type="button" aria-pressed={platforms.includes(p)} disabled={platforms.length === 1 && platforms[0] === p} onClick={() => togglePlatform(p)}>{PLATFORM_NAME[p]}</button>)}</div>}
-            <QualityPicker value={quality} onChange={(q) => { localStorage.setItem(QUALITY_KEY, q); setQuality(q); }} />
+            <QualityPicker value={quality} onChange={(q) => { saveQuality(q); setQuality(q); }} />
           </div>
         </div>
+        {(kinds.web || (kinds.film && longform)) && <div className="longer">
+          {kinds.web && <button type="button" className="film-button" aria-expanded={longer === 'film'} onClick={() => setLonger((l) => (l === 'film' ? null : 'film'))}><strong>Make a film</strong><span>Launch film, teaser, loop or stills</span></button>}
+          {kinds.film && longform && <button type="button" className="film-button" aria-expanded={longer === 'piece'} onClick={() => setLonger((l) => (l === 'piece' ? null : 'piece'))}><strong>Make a longer piece</strong><span>One story from your recordings</span></button>}
+        </div>}
       </div>
+      {longer === 'film' && kinds.web && <FilmStarter project={project} onStarted={() => setLonger(null)} />}
+      {longer === 'piece' && <LongformStarter project={project} onStarted={() => setLonger(null)} />}
       <Chips project={project} open={refining} onOpen={() => setRefining((o) => !o)} />
       {refining && <Refinements project={project} />}
       <LooksHost project={project} />
@@ -118,13 +120,6 @@ function Chip({ field, label, brief }: { field: ChipField; label: string; brief:
       {open && <Popover anchor={ref} label={TITLE[field]} onClose={() => setOpen(false)}><form className="chip-editor" onSubmit={(e) => { e.preventDefault(); (document.activeElement as HTMLElement)?.blur(); setOpen(false); }}><label htmlFor={`chip-${field}`}>{TITLE[field]}</label>{editorFor(field, brief, `chip-${field}`, true)}</form></Popover>}
     </>
   );
-}
-
-/** Uses the same function as the research itself, so this is exactly what would leave the computer. */
-function WhatIsSent({ project }: { project: Project }) {
-  const q = buildQuery({ ...project, settings: { ...project.settings, research: 'on' } });
-  if (!q.allowed) return <p><b>{project.brief.topic ? 'CUT cannot put this topic into everyday words without risking a private name, so nothing can be looked up yet. Try a plainer one under About, such as “group travel”.' : 'There is no topic yet, so there is nothing to look up. Add one under About.'}</b></p>;
-  return <div className="sent"><p>For this project that is</p><p className="why-sent">{[...q.terms, ...(q.region ? [q.market] : [])].map((t) => <code key={t}>{t}</code>)}</p></div>;
 }
 
 /** Looking things up sends words off this computer, so it says which ones and waits for a yes. */

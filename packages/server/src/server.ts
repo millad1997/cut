@@ -21,6 +21,7 @@ import { liveRoutes } from './routes/live.ts';
 import { projectRoutes } from './routes/projects.ts';
 import { referenceRoutes } from './routes/reference.ts';
 import { chatRoutes } from './routes/chat.ts';
+import { researchRoutes } from './routes/research.ts';
 import { systemRoutes } from './routes/system.ts';
 import { voiceRoutes } from './routes/voice.ts';
 import { workRoutes } from './routes/work.ts';
@@ -92,6 +93,7 @@ export async function createServer(o: ServerOptions = {}): Promise<CutServer> {
   insightsRoutes(app);
   filmRoutes(app);
   voiceRoutes(app);
+  researchRoutes(app);
   liveRoutes(app, o.liveDir ?? join(REPO, 'apps/live/dist'));
   pageRoutes(http, { studio: o.studioDir ?? join(REPO, 'apps/studio/dist'), live: o.liveDir ?? join(REPO, 'apps/live/dist') });
   jobs.start();

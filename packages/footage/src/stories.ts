@@ -63,8 +63,7 @@ export function findStories(m: Material): Found {
       if (off.length) aside.push({ assetId: r.asset.id, t0: off[0].t0, t1: off[off.length - 1].t1, quote: off.map((l) => l.text).join(' '), why: off[0].off!.why });
       const lines = u.lines.filter((l) => !l.off);
       if (!lines.length) continue;
-      const one = u.speakers.length > 1 ? exchange(r, u, lines, keep) : arc(r, lines, keep, all);
-      if (one) stories.push(one); else if (u.speakers.length < 2) stories.push(...monologues(r, lines, keep));
+      if (u.speakers.length > 1) { const x = exchange(r, u, lines, keep); if (x) stories.push(x); } else stories.push(...alone(r, lines, keep, all));
     }
   }
   stories.push(...silentStories(all.filter((r) => !r.lines.some((l) => !l.off)), keep, stories.length > 0));
@@ -91,6 +90,14 @@ function say(r: Reel, role: BeatRole, lines: Line[], need: Beat['need'], keep: K
   return { role, kind: 'say', assetId: r.asset.id, t0: lines[0].t0, t1: lines[lines.length - 1].t1, lines, evidenceId: id, need, ...rest };
 }
 
+/** One person: tries that lead somewhere, and what is said before and after them. */
+function alone(r: Reel, lines: Line[], keep: Keep, all: Reel[]): Story[] {
+  const one = arc(r, lines, keep, all);
+  if (!one) return monologues(r, lines, keep);
+  const from = one.beats[0].t0, to = one.beats[one.beats.length - 1].t1, rest = [lines.filter((l) => l.t1 <= from), lines.filter((l) => l.t0 >= to)];
+  return [one, ...rest.flatMap((l) => (l.length > 1 && l[l.length - 1].t1 - l[0].t0 >= 20 ? alone(r, l, keep, all) : []))];
+}
+
 // ───────────────────────────── something is tried until it works ─────────────────────────────
 
 const passageClaim = (p: Passage) => (p.hum > 12 ? `A steady electrical hum, on ${p.humHz} Hz and its multiples, is heard under the sound.` : 'A passage of sound without speech is heard.');
@@ -101,12 +108,13 @@ function arc(r: Reel, lines: Line[], keep: Keep, all: Reel[]): Story | null {
   if (failed < 0 && corrected < 0) return null;
   const s = r.analysis.sound, passages = s?.passages ?? [], actions = r.analysis.actions;
   /** The measured difference: the same passage heard again, with its steady noise gone. */
-  const better = (s?.pairs ?? []).filter((p) => (p.steady <= -5 || p.hum <= -12) && Math.abs(p.level) <= 6).sort((a, b) => b.b - a.b || a.a - b.a)[0];
+  const inside = (k: number) => passages[k].t0 > lines[0].t0 - 5 && passages[k].t1 < lines[lines.length - 1].t1 + 20;
+  const better = (s?.pairs ?? []).filter((p) => inside(p.a) && inside(p.b) && (p.steady <= -5 || p.hum <= -12) && Math.abs(p.level) <= 6).sort((a, b) => b.b - a.b || a.a - b.a)[0];
   const pivot = Math.max(failed, corrected), after = better ? passages[better.b] : null;
   // In a long recording an early complaint and a late "finally" are usually not about the same thing.
-  const first = lines.findIndex((l) => lines[pivot].t0 - l.t0 < 120 && has(l, 'problem', 'hypothesis', 'attempt', 'failure'));
+  const first = lines.findIndex((l) => lines[pivot].t0 - l.t0 < (after ? 120 : 45) && has(l, 'problem', 'hypothesis', 'attempt', 'failure'));
   const winAt = lines.findIndex((l, i) => i > pivot && has(l, 'success', 'reaction') && (!after || l.t0 >= after.t0 - 0.2));
-  if (first < 0 || (winAt < 0 && !after) || (after ? after.t1 : lines[winAt].t1) - lines[pivot].t0 > (after ? 300 : 90)) return null;
+  if (first < 0 || (winAt < 0 && !after) || (after ? after.t1 : lines[winAt].t1) - lines[pivot].t0 > (after ? 300 : 60)) return null;
 
   const beats: Beat[] = [], suspects: Story['suspects'] = [];
   let attempt = 0, turned = false, i = first;

@@ -123,12 +123,16 @@ export class Talk {
       const own = this.words.filter((w) => !w.shown && (w.t0 + w.t1) / 2 >= s.from && (w.t0 + w.t1) / 2 < s.to), onPicture = s === under && !stage.bleed ? new Cutter(b, recipe, new Map(), 'light').pictureCaption(look) : null;
       const place: Words = onPicture ? { y: onPicture.y, lines: 2, style: onPicture.style, wrap: 2 * Math.min(rightLimit(b.destination, b.width, b.height, onPicture.y - 90, onPicture.y + 90, 60) - b.width / 2, b.width / 2 - 60) } : s === under ? { lines: 2 } : stage.words[s.kind];
       if (!own.length) continue;
-      const max = capacity(b, recipe, place);
+      const max = capacity(b, recipe, place), before = out.at(-1), start = b.frame(own[0].t0);
+      if (before && before.start + before.duration > start) before.duration = Math.max(1, start - before.start);
       const clips = b.captionsFromWords(own.map(({ text, t0, t1, speaker }) => ({ text, t0, t1, speaker })), { y: place.y, style: place.style, evidenceId: own[0].evidenceId, cuts: this.heard.map((h) => h.from), cues: punchy ? { maxChars: Math.min(24, max), maxWords: 5, maxSec: 1.8 } : { maxChars: Math.min(max, recipe.captionPreset === 'subtitle' ? 62 : 44), maxWords: 11, maxSec: 3.4 } });
       for (const c of clips) {
         // A subtitle lingers after its last word, but not into the next picture.
         const stop = b.frame(s.to), over = c.start + c.duration - stop;
         if (over > 0 && s !== shots[shots.length - 1] && c.duration - over >= 8) c.duration -= over;
+        // Quick words come up a moment early, in the silence before them, so there is time to read them.
+        const last = out.at(-1), short = Math.ceil((c.text.length / 19.5) * 30) - c.duration, free = c.start - Math.max(b.frame(s.from), last ? last.start + last.duration : 0), early = Math.max(0, Math.min(short, free, 7));
+        if (early) { c.start -= early; c.duration += early; for (const w of c.words) { w.f0 += early; w.f1 += early; } }
         // Set a little smaller before it takes a line more than there is room for.
         const style = { ...base, ...place.style }, across = (place.wrap ?? b.layout.caption.wrap) - 2 * (style.box?.padX ?? 0), plain = c.text.replace(/\s+/g, ' ');
         let size = style.size;

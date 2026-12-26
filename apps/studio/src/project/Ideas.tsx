@@ -7,7 +7,7 @@ import { useJobs } from '../state/jobs.ts';
 import { toastError } from '../state/ui.ts';
 import { Button, cx } from '../ui/index.tsx';
 import { Picture } from '../ui/Picture.tsx';
-import { savedQuality } from './MakeBar.tsx';
+import { savedQuality } from './quality.tsx';
 import { ALL_PLATFORMS, bestIdeas, ideaPicture, ideaSource, isIdeasJob, isUsable, PLATFORM_NAME } from './model.ts';
 import { SourceViewer } from './SourceViewer.tsx';
 

@@ -9,7 +9,7 @@ import { usePlayback } from '../state/playback.ts';
 import { toastError } from '../state/ui.ts';
 import { Button, cx, Dialog, IconButton, ProgressBar } from '../ui/index.tsx';
 import { Picture } from '../ui/Picture.tsx';
-import { savedQuality } from './MakeBar.tsx';
+import { savedQuality } from './quality.tsx';
 import type { Result } from './model.ts';
 import { useOpening } from './Openings.tsx';
 import { Guides } from './Guides.tsx';

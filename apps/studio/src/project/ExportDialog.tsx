@@ -5,7 +5,7 @@ import { clock } from '../lib/format.ts';
 import { useJobs } from '../state/jobs.ts';
 import { toastError } from '../state/ui.ts';
 import { Button, Checkbox, Dialog, Field, Segmented } from '../ui/index.tsx';
-import { QualityPicker, savedQuality } from './MakeBar.tsx';
+import { QualityPicker, savedQuality } from './quality.tsx';
 import { cutSeconds, type Result } from './model.ts';
 
 export const defaultSettings = (): RenderSettings => ({ ...DEFAULT_RENDER, quality: savedQuality() });

@@ -84,6 +84,16 @@ export function corrected(s: Speech): Speech | null {
   return { ...s, words: kept, tokens, text: text.charAt(0).toUpperCase() + text.slice(1), correction: null, counts: s.counts.map((x) => ({ ...x, at: kept.indexOf(words[x.at]) })).filter((x) => x.at >= 0) };
 }
 
+/** "One. One weekend left for all six of us." is one thought: a number on its own goes with the sentence that repeats it. */
+export function joinEchoes(lines: Line[], words: Word[]): Line[] {
+  const out: Line[] = [];
+  lines.forEach((l) => {
+    const p = out.at(-1), alone = p && !p.off && p.w1 - p.w0 <= 2 && p.speaker === l.speaker ? numberOf(words[p.w1 - 1].text) : null;
+    if (p && alone !== null && l.gap < 1.2 && numberOf(words[l.w0].text) === alone) out[out.length - 1] = { ...l, w0: p.w0, t0: p.t0, gap: p.gap, text: `${p.text} ${l.text}`, stems: new Set([...p.stems, ...l.stems]) }; else out.push({ ...l });
+  });
+  return out.map((l, index) => ({ ...l, index }));
+}
+
 function distance(a: string, b: string): number {
   const d = Array.from({ length: b.length + 1 }, (_, i) => i);
   for (let i = 1; i <= a.length; i++) { let diag = d[0]; d[0] = i; for (let j = 1; j <= b.length; j++) { const up = d[j]; d[j] = Math.min(d[j] + 1, d[j - 1] + 1, diag + (a[i - 1] === b[j - 1] ? 0 : 1)); diag = up; } }

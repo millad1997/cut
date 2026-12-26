@@ -4,7 +4,7 @@
  */
 import type { CutPlan, DirectOptions, StoryIdea, StudioContext } from '@cut/core';
 import { CutBuilder, cutScope, finishCut, fitText, guardLine, factsFrom, readingSec, recipeFor, rightLimit, scaleStyle, type OpeningSpec, type Recipe, type TextSpot } from '@cut/director';
-import { Cutter, type Framing, type Placed } from './cutter.ts';
+import { Cutter, STILL, type Framing, type Placed } from './cutter.ts';
 import type { Line } from './lines.ts';
 import { clock, materialOf, plain, reels, upper, type Reel } from './material.ts';
 import { faceAt } from './people.ts';
@@ -114,7 +114,7 @@ const HOLD = 0.49;
 /** The length that the most openings can fill exactly, near three seconds. */
 export function commonLength(openers: Opener[], aim = 3): number {
   let best = aim, score = -Infinity;
-  for (let s = 1.8; s <= 4.6; s += 1 / 30) { const v = openers.reduce((n, o) => n + (s >= o.min - 0.01 && s <= o.max + HOLD ? 1 : 0) - (s > o.max ? 0.05 : 0), 0) - Math.abs(s - aim) * (s < aim ? 0.3 : 0.12); if (v > score) { score = v; best = s; } }
+  for (let s = 1.8; s <= 4.6; s += 1 / 30) { const v = openers.reduce((n, o) => n + (s >= o.min - 0.01 && s <= o.max + HOLD ? 1 : 0) - (s > o.max ? 0.05 + (s - o.max) * 0.5 : 0), 0) - Math.abs(s - aim) * (s < aim ? 0.3 : 0.12); if (v > score) { score = v; best = s; } }
   return Math.round(best * 30) / 30;
 }
 export const asSpecs = (c: Cutter, openers: Opener[]): OpeningSpec[] => openers.map((o) => ({ label: o.label, hypothesis: o.hypothesis, build: (b, s) => { const own = c.on(b); own.lead = c.lead; o.build(own, s); own.subtitles(); } }));
@@ -140,7 +140,8 @@ export function hookOn(c: Cutter, d: Directing, text: string, to: number, o: { e
   // Over two stacked pictures the words sit on the seam, where they cover neither face nor thing.
   const l = c.b.layout, [px, py, pw, ph] = l.picture, seam = o.over?.type === 'stack' && !o.over.beside && l.hook.y >= py && l.hook.x >= px, y = Math.round(py + ph * 0.48), room = 2 * Math.min(rightLimit(c.b.destination, c.b.width, c.b.height, y - 130 * l.k, y + 130 * l.k, 60 * l.k) - c.b.width / 2, pw * 0.42);
   const off = seam ? {} : offFaces(c, text, o.at ?? 0, to);
-  c.b.hook(text, { at: o.at ?? 0, to, ...off, ...(d.recipe.destination === 'shorts' && { animOut: STILL }), ...(seam && { spot: { x: px + pw / 2, y, anchor: [0.5, 0.5], align: 'center', maxWidth: Math.round(room), maxHeight: Math.round(ph * 0.15), maxLines: 3 }, style: { align: 'center' as const, size: 84 }, minSize: 60 }), ...(o.emphasis && text.includes(o.emphasis) && { emphasis: o.emphasis }) });
+  // It leaves with the cut: fading it out first would only take reading time away.
+  c.b.hook(text, { at: o.at ?? 0, to, ...off, animOut: STILL, ...(seam && { spot: { x: px + pw / 2, y, anchor: [0.5, 0.5], align: 'center', maxWidth: Math.round(room), maxHeight: Math.round(ph * 0.15), maxLines: 3 }, style: { align: 'center' as const, size: 84 }, minSize: 60 }), ...(o.emphasis && text.includes(o.emphasis) && { emphasis: o.emphasis }) });
 }
 /** Moves a headline off the faces under it: a little smaller where it is, or else below the chin and above the subtitles. */
 function offFaces(c: Cutter, text: string, from: number, to: number): { spot?: Partial<TextSpot>; minSize?: number } {
@@ -307,7 +308,6 @@ function directArc(d: Directing): OpeningSpec[] {
   return asSpecs(c, openers);
 }
 const LAST_WORD = 'Ends on the last line as it was said, with the silence after it.';
-const STILL = { type: 'none' as const, frames: 0, stagger: 0, by: 'block' as const };
 const BEAT: Record<Beat['role'], string> = { problem: 'The problem', attempt: 'A try', failure: 'Still there', correction: 'Changed mind', turn: 'The cause', setup: 'The test', payoff: 'The result', reaction: 'Reaction', button: 'Last line', context: 'Context' };
 const sameThing = (a: string, b: string) => a.split(' ').at(-1) === b.split(' ').at(-1);
 const faceBox = (r: Reel, t: number) => { const p = personFor(r.analysis, { type: 'person' }, t); return p ? [faceAt(p, t)] : []; };
@@ -407,11 +407,12 @@ if (lesson) {
     const style = { family: look.type.caption.family, weight: 600, size: 40, tracking: 0, color: panelInk, align: 'left' as const, box: { color: panel, padX: 20, padY: 12, radius: look.framing.radius ? 14 : 0, mode: 'line' as const } };
     const corner = { x: Math.max(px, l.safe[0]) + 24 * l.k, y: Math.round(Math.min(py + ph, l.safe[1] + l.safe[3]) - 40 * l.k), anchor: [0, 1] as [number, number], align: 'left' as const, maxWidth: 900 * l.k, maxHeight: 130 * l.k, maxLines: 1 };
     // With two people in the picture the label belongs under the face it describes.
-    const seen = c.faceOf(main, r.asset.id, whoAt + 0.6), under = seen && !seen.alone && bleed ? { x: Math.round(Math.min(l.safe[0] + l.safe[2] - 330 * l.k, Math.max(l.safe[0] + 330 * l.k, seen.face[0] + seen.face[2] / 2))), y: Math.round(seen.face[1] + seen.face[3] + 70 * l.k), anchor: [0.5, 0] as [number, number], align: 'center' as const, maxWidth: 660 * l.k, maxHeight: 130 * l.k, maxLines: 2 } : {};
-    // It leaves with the person: over somebody else's face it would name the wrong one.
-    let until = whoAt + 0.6;
-    while (until < whoAt + 3.4 && c.faceOf(main, r.asset.id, until + 0.1)) until += 0.1;
-    if (ok && seen && until - whoAt > 1.6) b.label(who, { at: whoAt + 0.2, to: until, style: bleed && seen && !seen.alone ? { ...style, align: 'center' as const, size: 34 } : style, spot: bleed ? under : corner });
+    // It needs a shot of theirs that lasts long enough to read it, and leaves with them: over another face it would name the wrong person.
+    const shots: [number, number][] = [], enough = readingSec(who) + 0.7;
+    for (let t = whoAt; t < Math.min(c.now, whoAt + 14); t += 0.1) if (c.faceOf(main, r.asset.id, t + 0.05)) { const x = shots.at(-1); if (x && t - x[1] < 0.15) x[1] = t; else shots.push([t, t]); }
+    const [from, until] = shots.find(([p, q]) => q - p >= enough) ?? shots.sort((x, y) => y[1] - y[0] - x[1] + x[0])[0] ?? [0, 0];
+    const seen = c.faceOf(main, r.asset.id, from + 0.1), under = seen && !seen.alone && bleed ? { x: Math.round(Math.min(l.safe[0] + l.safe[2] - 330 * l.k, Math.max(l.safe[0] + 330 * l.k, seen.face[0] + seen.face[2] / 2))), y: Math.round(seen.face[1] + seen.face[3] + 70 * l.k), anchor: [0.5, 0] as [number, number], align: 'center' as const, maxWidth: 660 * l.k, maxHeight: 130 * l.k, maxLines: 2 } : {};
+    if (ok && seen && until - from >= 1.6) b.label(who, { at: from + 0.15, to: Math.min(until, from + 3.6), style: bleed && seen && !seen.alone ? { ...style, align: 'center' as const, size: 34 } : style, spot: bleed ? under : corner });
   }
   c.subtitles();
   finishSound(d, r.asset.id);

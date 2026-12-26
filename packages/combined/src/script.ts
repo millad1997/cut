@@ -34,7 +34,13 @@ export function bodyOf(b: Bond, shape: Shape, recipe: Recipe, length: Length): I
     case 'product': told(1); add(r.punch, 'punch', 2); break;
     default: if (shape === 'person' || recipe.destination !== 'tiktok') add(r.problem[1], 'problem', 1); told(recipe.destination === 'tiktok' && shape === 'answer' ? 2 : 1); after(3); add(r.punch, 'punch', 1);
   }
-  if (length === 'long') { if (r.count && !out.some((x) => x.speech === r.count)) out.unshift({ speech: r.count, role: 'count', need: 2, say: { tail: gap } }); after(2); add(r.punch, 'punch', 1); }
+  if (length !== 'long') return finish(out, r.punch);
+  // With time to spare the whole account is told in the order it was given. A greeting would only come between two sentences
+  // that belong together, and what can be counted on the page is said while it is still all there.
+  const role = (s: Speech): Role => (s === r.count ? 'count' : s === r.proof ? 'proof' : s === r.turn ? 'turn' : r.told.includes(s) ? 'told' : s === r.punch ? 'punch' : r.after.includes(s) ? 'after' : 'problem');
+  for (const s of b.speech) if (s !== r.problem[0] && !s.line.tags.has('greeting') && !s.line.tags.has('farewell') && !out.some((x) => x.speech === s)) out.push({ speech: s, role: role(s), need: 2, say: { tail: 0.5 } });
+  const place = (x: Item) => (x.role === 'count' && r.told[0] ? Math.min(x.speech.line.index, r.told[0].line.index - 0.5) : x.speech.line.index);
+  out.sort((x, y) => place(x) - place(y));
   return finish(out, r.punch);
 }
 /** The pause before a dry line belongs to it, and the silence after the last word is where it lands. */

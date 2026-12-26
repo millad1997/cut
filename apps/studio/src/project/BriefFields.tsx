@@ -6,15 +6,11 @@ import { languageName } from '../lib/format.ts';
 import { LooksEntry, savedLooks } from '../looks/index.tsx';
 import { useProject } from '../state/project.ts';
 import { Segmented } from '../ui/index.tsx';
-import { CLEANUPS, GOALS, LENGTHS, VOICES } from './model.ts';
+import { VoicePicker } from '../voice/VoicePicker.tsx';
+import { setBrief } from './brief.ts';
+import { CLEANUPS, GOALS, LENGTHS } from './model.ts';
 
-/** Changing a field makes it the user's own, so it stops being shown as an assumption. */
-export function setBrief(label: string, change: Partial<Brief>): void {
-  useProject.getState().edit(label, (d) => {
-    Object.assign(d.brief, change);
-    d.brief.assumed = d.brief.assumed.filter((k) => !(k in change));
-  });
-}
+export { setBrief };
 export const lookLabel = (id: string): string => LOOKS[id]?.label ?? savedLooks(useProject.getState().payload?.project).find((l) => l.id === id)?.label ?? id;
 
 /** Saves on Enter or when the field is left, not on every key, so undo steps stay meaningful. */
@@ -39,7 +35,7 @@ export const Topic = (p: Props<'topic'>) => <TextField {...p} label="Topic" plac
 export const Market = (p: Props<'market'>) => <TextField {...p} value={p.value === 'broad' ? '' : p.value} label="Country or market" placeholder="Broad, or a country" onSave={(v) => setBrief('Change market', { market: v || 'broad' })} />;
 export const Language = ({ id, value }: Props<'language'>) => <Select id={id} value={value} options={[...new Set([value, ...LANGUAGES])].map((l) => [l, languageName(l)])} onChange={(v) => setBrief('Change language', { language: v })} />;
 export const Goal = ({ id, value }: Props<'goal'>) => <Select id={id} value={value} options={Object.entries(GOALS) as [Brief['goal'], string][]} onChange={(v) => setBrief('Change goal', { goal: v })} />;
-export const Voice = ({ id, value }: Props<'voice'>) => <Select id={id} value={value} options={Object.entries(VOICES) as [Brief['voice'], string][]} onChange={(v) => setBrief('Change voice', { voice: v })} />;
+export const Voice = ({ id, value }: Props<'voice'>) => <VoicePicker id={id} value={value} narrator={useProject((s) => s.payload?.project.brief.narrator)} />;
 export const Cleanup = ({ id, value }: Props<'cleanup'>) => <Select id={id} value={value} options={Object.entries(CLEANUPS) as [Brief['cleanup'], string][]} onChange={(v) => setBrief('Change clean-up', { cleanup: v })} />;
 
 export function Length({ value }: Pick<Props<'targetSec'>, 'value'>) {

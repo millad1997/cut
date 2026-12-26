@@ -260,12 +260,11 @@ class Styler {
     if (c.kind === 'capture') {
       const cap = this.p.captures[c.captureId], fps = s.fps.num / s.fps.den, w = Math.min(...views(c.view).map((v) => v[2]));
       if (!cap || w * z < 150) return false;
-      // What is pointed at or pressed in these seconds must be in the closer view. What the shot proves must stay mostly visible,
-      // and completely when this is where the promise is kept.
-      const t0 = mapTime(c.timeMap, from - c.start) - 0.3, t1 = mapTime(c.timeMap, to - c.start), pressed = cap.events.filter((e) => e.rect && e.type !== 'settle' && e.t >= t0 && e.t <= t1).map((e) => ({ rect: e.rect })), shown = c.highlights.map((h) => ({ rect: h.rect, anchorId: h.anchorId })), proof = this.proof(c), paid = this.cut.promise?.paidAtFrame, pays = paid !== undefined && paid >= c.start && paid < clipEnd(c);
+      // What is pointed at, pressed or proven in these seconds may not be cut off by the closer view: half a date is worse than no step.
+      const t0 = mapTime(c.timeMap, from - c.start) - 0.3, t1 = mapTime(c.timeMap, to - c.start), pressed = cap.events.filter((e) => e.rect && e.type !== 'settle' && e.t >= t0 && e.t <= t1).map((e) => ({ rect: e.rect })), shown = c.highlights.map((h) => ({ rect: h.rect, anchorId: h.anchorId })), proof = this.proof(c);
       if (!pressed.length && !shown.length && !proof) return false;
       const at = this.focus(c, from, to), seen = (m: { rect?: Rect; anchorId?: string }, f: number) => { const was = this.visible(c, c.view, m, f - c.start, fps); return was < 0.05 ? 1 : this.visible(c, zoomView(c.view, z, at), m, f - c.start, fps) / was; };
-      return [from, Math.round((from + to) / 2), to - 1].every((f) => [...pressed, ...shown].every((m) => seen(m, f) > 0.98) && (!proof || seen({ rect: proof }, f) > (pays ? 0.98 : 0.68)));
+      return [from, Math.round((from + to) / 2), to - 1].every((f) => [...pressed, ...shown].every((m) => seen(m, f) > 0.98) && (!proof || seen({ rect: proof }, f) > 0.98));
     }
     const src = this.size(c), crop = src && this.cropOf(c, src), narrow = crop ? Math.min(...crops(crop).map((q) => q[2])) : 0;
     return !!src && narrow * z * src.width >= c.box[0] * 0.42;
@@ -434,7 +433,9 @@ class Styler {
     const role = c.role === 'hook' || c.role === 'title' ? 'hook' : c.role === 'callout' ? 'callout' : 'label', t = this.to.type[role], had = this.own.type[role], count = /^\d{1,2}$/.test(c.text.trim()), swap = t.family !== had.family && (c.style.family === had.family || c.style.family === this.own.type.number.family);
     if ((!swap && (count || (c.style.weight === t.weight && c.style.uppercase === t.uppercase))) || names.has(flat(c.text).toLowerCase())) return;
     const was = measureText(c.text, c.style, c.maxWidth, c.maxLines), next = { ...c.style, weight: swap || c.style.family === t.family ? t.weight : c.style.weight, uppercase: t.uppercase, ...(swap && { family: t.family, italic: false, lineHeight: count ? c.style.lineHeight : t.lineHeight, tracking: t.tracking }) };
-    for (let i = 0; i < 40; i++) { const m = measureText(c.text, next, c.maxWidth, c.maxLines); if (m.lines <= was.lines && m.height <= was.height * 1.04 && m.size >= next.size * 0.995 && (!count || m.width <= was.width * 1.02)) break; next.size = round(next.size * 0.97, 1); if (next.size < 30 * k) break; }
+    // Where the words have a page of their own below the picture, a headline may take one line more instead of shrinking.
+    const more = role === 'hook' && this.own.framing.layout === 'page' && c.transform.anchor[1] === 0 && !c.maxLines ? 1 : 0;
+    for (let i = 0; i < 40; i++) { const m = measureText(c.text, next, c.maxWidth, c.maxLines); if (m.lines <= was.lines + more && m.height <= was.height * (more ? 1 + 0.9 / was.lines : 1.04) && m.size >= next.size * 0.995 && (!count || m.width <= was.width * 1.02)) break; next.size = round(next.size * 0.97, 1); if (next.size < 30 * k) break; }
     // A numeral stands in line with the words beside it, whatever its size.
     if (count && typeof c.transform.y === 'number') c.transform.y = round(c.transform.y + (0.5 - c.transform.anchor[1]) * (was.height - measureText(c.text, next, c.maxWidth, c.maxLines).height), 1);
     c.style = next;
@@ -463,7 +464,7 @@ class Styler {
     const sfx = s.buses.find((b) => b.id === 'sfx'), by = want.effects < 4 ? -5 * a : want.effects > 14 ? 2 * a : 0;
     if (sfx && by && s.tracks.some((t) => t.clips.some((c) => 'bus' in c && c.bus === 'sfx'))) { sfx.gain = round(sfx.gain + by, 1); this.say('sound', by < 0 ? 'Effects are quieter, since the reference hardly uses any.' : 'Effects are a little louder, since the reference uses many.'); }
     // Even loudness is a compressor's doing. The master level stays at what the apps expect.
-    if (want.range < 5 && a >= 0.5) for (const b of s.buses) if ((b.id === 'voice' || b.id === 'source') && !b.fx.some((f) => f.type === 'compressor') && s.tracks.some((t) => t.clips.some((c) => 'bus' in c && c.bus === b.id))) { b.fx = [...b.fx, { type: 'compressor', params: { threshold: -24, ratio: round(1 + 2 * a, 1), attackMs: 10, releaseMs: 160, knee: 8, makeup: round(2 * a, 1) } }]; this.say('sound', 'Speech is held at a more even level, as in the reference.'); }
+    if (want.range < 5 && a >= 0.5) for (const b of s.buses) if ((b.id === 'voice' || b.id === 'source') && !b.fx.some((f) => f.type === 'compressor') && s.tracks.some((t) => t.clips.some((c) => c.kind === 'audio' && c.enabled && c.bus === b.id))) { b.fx = [...b.fx, { type: 'compressor', params: { threshold: -24, ratio: round(1 + 2 * a, 1), attackMs: 10, releaseMs: 160, knee: 8, makeup: round(2 * a, 1) } }]; this.say('sound', 'Speech is held at a more even level, as in the reference.'); }
   }
   /** One of CUT's own effects, on the first effects track with room for it. */
   private effect(s: Sequence, generator: 'whoosh', at: number, gain: number): void {

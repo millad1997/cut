@@ -68,6 +68,9 @@ export const LENGTHS: { label: string; value: [number, number] }[] = [
 ];
 const lengthLabel = ([a, b]: [number, number]): string => LENGTHS.find((l) => l.value[0] === a && l.value[1] === b)?.label ?? (a === b ? `${a} s` : `${a}–${b} s`);
 
+/** “emma” and “say:Samantha” are what the project stores. */
+export const narratorName = (id: string): string => { const n = id.replace(/^say:/, ''); return n.charAt(0).toUpperCase() + n.slice(1); };
+
 export type ChipField = 'audience' | 'topic' | 'language' | 'market' | 'goal' | 'targetSec' | 'voice' | 'look';
 export function chipValue(b: Brief, f: ChipField, lookLabel: (id: string) => string): string {
   switch (f) {
@@ -77,7 +80,7 @@ export function chipValue(b: Brief, f: ChipField, lookLabel: (id: string) => str
     case 'market': return !b.market || b.market === 'broad' ? 'Broad' : b.market;
     case 'goal': return GOALS[b.goal];
     case 'targetSec': return lengthLabel(b.targetSec);
-    case 'voice': return VOICES[b.voice];
+    case 'voice': return b.narrator && (b.voice === 'auto' || b.voice === 'narration') ? `${VOICES[b.voice]}, ${narratorName(b.narrator)}` : VOICES[b.voice];
     case 'look': return b.look === 'auto' ? 'CUT decides per cut' : lookLabel(b.look);
   }
 }
@@ -118,10 +121,10 @@ export function results(p: Project, exports: ExportRecord[]): Result[] {
 export function progressOf(cut: Cut, jobs: Job[]): { label: string; value: number | null } | null {
   for (const j of jobs) {
     if (j.kind === 'render' && (j.input.cutId === cut.id || j.input.sequenceId === cut.sequenceId)) return { label: j.state === 'queued' ? 'Waiting its turn' : j.state === 'paused' ? 'Paused' : 'Making the video', value: j.progress };
-    const ids = j.kind === 'make' && Array.isArray(j.result?.cutIds) ? (j.result.cutIds as string[]) : [];
+    const ids = (j.kind === 'make' || j.kind === 'film') && Array.isArray(j.result?.cutIds) ? (j.result.cutIds as string[]) : [];
     const at = ids.indexOf(cut.id);
     if (at < 0) continue;
-    const s = makeStage(j.stages, cut.id, at);
+    const s = j.kind === 'film' ? j.stages.find((x) => x.id === 'render') : makeStage(j.stages, cut.id, at);
     if (!s || s.state === 'done' || s.state === 'failed' || s.state === 'skipped') continue;
     return { label: j.state === 'paused' ? 'Paused' : s.state === 'running' ? 'Making the video' : 'Next in line', value: s.state === 'running' ? (s.progress ?? null) : 0 };
   }

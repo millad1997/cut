@@ -27,6 +27,7 @@ export interface ServiceModules {
   research: {
     runResearch(o: Job & { project: Project; projectDir: string; onProgress: Progress }): Promise<ResearchSnapshot>;
     importResearch(o: Job & { project: Project; projectDir: string; previous: ResearchSnapshot | null; urls: string[]; notes: string; csv: string; screenshots: string[]; platform?: string; onProgress: Progress }): Promise<ResearchSnapshot>;
+    confirmScreenshot(snapshot: ResearchSnapshot, observationId: string, text: string, o?: { project?: Project }): ResearchSnapshot;
     applyToIdeas(snapshot: ResearchSnapshot, ideas: StoryIdea[]): { fits: { ideaId: string; trendId: string | null }[]; comparison: { ideaId: string } | null; snapshot: ResearchSnapshot };
   };
   exporter: {

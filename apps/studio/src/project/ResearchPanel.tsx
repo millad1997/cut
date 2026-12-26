@@ -5,8 +5,10 @@ import { api, ApiFailure, type ResearchAction } from '../api.ts';
 import { day, dayTime, plural } from '../lib/format.ts';
 import { useJobs, waitForJob } from '../state/jobs.ts';
 import { toast, toastError } from '../state/ui.ts';
-import { Button, cx, Dialog, Field, Note } from '../ui/index.tsx';
-import { setBrief } from './BriefFields.tsx';
+import { Button, cx, Note } from '../ui/index.tsx';
+import { setBrief } from './brief.ts';
+import { addScreenshots, ConfirmScreenshots, ImportDialog, unconfirmed } from './ResearchImport.tsx';
+import { WhatIsSent } from './WhatIsSent.tsx';
 
 /** Cached, manual and evergreen material must never read as current, so each mode says what it is. */
 const MODE: Record<ResearchSnapshot['mode'], { label: string; note: string; tone: 'ok' | 'warn' | '' }> = {
@@ -42,18 +44,21 @@ export function ResearchPanel({ project, jobs }: { project: Project; jobs: Job[]
   };
   const secret = project.brief.confidential, on = researchOn(project);
   const mode = snap ? MODE[snap.mode] : null;
+  const waiting = snap && !secret ? unconfirmed(snap).length : 0;
+  const pictures = async (list: string[], platform?: string) => { setOpen(true); try { await addScreenshots(project.id, list, platform); } catch (e) { toastError(e, 'Your screenshots were not added.'); } await load(); };
   const toggle = () => { localStorage.setItem('cut.why', open ? '0' : '1'); setOpen(!open); };
 
   return (
     <section className="why" aria-labelledby="why-title">
       <header className="section-head">
         <h2 id="why-title"><button type="button" aria-expanded={open} onClick={toggle}><ChevronDown size={16} style={{ transform: open ? undefined : 'rotate(-90deg)' }} />Why this cut?</button></h2>
-        {secret || (!on && !snap) ? <span className="tag">Off</span> : snap && mode && <><span className={cx('tag', mode.tone)}>{mode.label}</span><span className="quiet">{dayTime(snap.retrievedAt)}{snap.frozen && ', frozen'}</span></>}
+        <Mode secret={secret} on={on} snap={snap} />
+        {waiting > 0 && !open && <button type="button" className="link" onClick={toggle}>{plural(waiting, 'screenshot')} to check</button>}
         <span className="spacer" />
         {!secret && open && (
           <>
             {snap && <Button size="sm" tone="plain" title={snap.frozen ? 'Allow new research to replace this' : 'Keep exactly this research, so the same edit can be made again'} onClick={() => void act({ action: snap.frozen ? 'unfreeze' : 'freeze' }, 'That did not work.')}>{snap.frozen ? <LockOpen size={13} /> : <Lock size={13} />}{snap.frozen ? 'Unfreeze' : 'Freeze'}</Button>}
-            <Button size="sm" tone="plain" onClick={() => setImporting(true)}>Add your own</Button>
+            <Button size="sm" tone="plain" disabled={snap?.frozen} title={snap?.frozen ? 'Unfreeze first' : undefined} onClick={() => setImporting(true)}>Add your own</Button>
           </>
         )}
         {!secret && <Button size="sm" busy={!!running} disabled={snap?.frozen} title={snap?.frozen ? 'Unfreeze first' : 'Sends only everyday words from the topic to public sources'} onClick={() => void act({ action: 'now' }, 'Research could not start.')}>{!running && <RefreshCw size={13} />}Research now</Button>}
@@ -63,13 +68,24 @@ export function ResearchPanel({ project, jobs }: { project: Project; jobs: Job[]
           {error && <Note tone="warn" action={<Button size="sm" onClick={() => void load()}>Try again</Button>}>{error}</Note>}
           {secret && <div className="empty"><p>This project is confidential, so CUT looks nothing up. Cuts follow lasting storytelling principles.</p><Button size="sm" onClick={() => setBrief('Allow research', { confidential: false })}>Allow research</Button></div>}
           {!secret && snap === null && <div className="empty"><p>{on ? 'No research yet.' : 'Research is off until you turn it on. Cuts then follow lasting storytelling principles.'} <b>Research now</b> looks up what is moving in this topic and keeps it fresh for this project and new ones. {SENDS}</p></div>}
+          {!secret && snap && <ConfirmScreenshots project={project} snapshot={snap} onChanged={setSnap} />}
+          {!secret && !snap?.frozen && <WhatIsSent project={project} />}
           {!secret && snap && <Snapshot s={snap} note={mode!.note} />}
           {!secret && <p className="why-foot">{on && <button type="button" className="link" onClick={() => void act({ action: 'off' }, 'Research was not turned off.')}>Stop researching for this project</button>}<button type="button" className="link" onClick={() => setBrief('Mark as confidential', { confidential: true })}>Mark this project as confidential</button></p>}
         </div>
       )}
-      {importing && <ImportDialog onClose={() => setImporting(false)} onImport={(r) => { setImporting(false); void act(r, 'Your notes were not added.'); }} />}
+      {importing && <ImportDialog project={project} onClose={() => setImporting(false)} onImport={(r) => { setOpen(true); void act(r, 'Your notes were not added.'); }} onPictures={(l, p) => void pictures(l, p)} />}
     </section>
   );
+}
+
+/** Always there, so nobody has to guess whether an edit rests on something current. */
+function Mode({ secret, on, snap }: { secret: boolean; on: boolean; snap: ResearchSnapshot | null | undefined }) {
+  if (snap === undefined && !secret) return null;
+  if (secret) return <><span className="tag">Off</span><span className="quiet">Confidential project, nothing is looked up</span></>;
+  if (!snap) return <><span className="tag">{on ? 'Nothing yet' : 'Off'}</span><span className="quiet">Cuts follow lasting principles</span></>;
+  const mode = MODE[snap.mode];
+  return <><span className={cx('tag', mode.tone)}>{mode.label}</span><span className="quiet">{dayTime(snap.retrievedAt)}{snap.frozen ? ', frozen' : on ? '' : ', no longer refreshed'}</span></>;
 }
 
 function Snapshot({ s, note }: { s: ResearchSnapshot; note: string }) {
@@ -95,7 +111,7 @@ function Snapshot({ s, note }: { s: ResearchSnapshot; note: string }) {
           <h3>Sources</h3>
           <ul className="sources">{read.map((x) => <SourceRow key={x.id} x={x} />)}</ul>
           {byHand.length > 0 && <details className="weak"><summary>{plural(byHand.length, 'source')} you can add yourself</summary><ul className="sources">{byHand.map((x) => <SourceRow key={x.id} x={x} />)}</ul></details>}
-          <h3>What was sent</h3>
+          <h3>What was sent for this</h3>
           <p className="why-sent">{s.query.terms.length ? s.query.terms.map((t) => <code key={t}>{t}</code>) : 'Nothing left this computer.'}</p>
         </div>
       </div>
@@ -119,22 +135,5 @@ function TrendRow({ t, s }: { t: Trend; s: ResearchSnapshot }) {
       <p>{t.idea}</p><p className="quiet">{facts}</p>
       <ul>{seen.map((o) => <li key={o.id}>{web(o.url) ? <Out href={o.url}>{o.title}</Out> : o.title}<small>{[o.creator, o.publishedAt ? `published ${day(o.publishedAt)}` : 'publication date unknown', o.basis === 'inspected' ? 'looked at directly' : 'described by someone else', o.sponsorship === 'paid' && 'paid'].filter(Boolean).join(', ')}</small></li>)}</ul>
     </details>
-  );
-}
-
-function ImportDialog({ onClose, onImport }: { onClose(): void; onImport(r: ResearchAction): void }) {
-  const [urls, setUrls] = useState(''), [notes, setNotes] = useState(''), [csv, setCsv] = useState(''), [screenshots, setScreenshots] = useState<string[]>([]), [platform, setPlatform] = useState('');
-  const links = urls.split(/\s+/).filter((u) => /^https?:\/\//.test(u));
-  const readPictures = (files: FileList | null) => void Promise.all([...(files ?? [])].slice(0, 12).map((f) => new Promise<string>((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result as string); r.onerror = () => no(r.error); r.readAsDataURL(f); }))).then(setScreenshots).catch((e) => toastError(e, 'Those pictures could not be read.'));
-  return (
-    <Dialog title="Add your own research" onClose={onClose} foot={<><Button onClick={onClose}>Cancel</Button><Button tone="light" disabled={!links.length && !notes.trim() && !csv && !screenshots.length} onClick={() => onImport({ action: 'import', urls: links.length ? links : undefined, notes: notes.trim() || undefined, csv: csv || undefined, screenshots: screenshots.length ? screenshots : undefined, platform: platform || undefined })}>Add</Button></>}>
-      <div className="export">
-        <Field label="Links to posts or reports" hint="One per line. CUT opens these pages, treats them as reading material only, and records the dates.">{(id) => <textarea id={id} className="textarea" rows={3} value={urls} placeholder="https://" onChange={(e) => setUrls(e.target.value)} />}</Field>
-        <Field label="What you have noticed">{(id) => <textarea id={id} className="textarea" rows={3} value={notes} placeholder="Three creators in my niche opened on the finished result this week." onChange={(e) => setNotes(e.target.value)} />}</Field>
-        <Field label="A CSV from a creator tool">{(id) => <input id={id} type="file" accept=".csv,text/csv" className="file-input" onChange={(e) => void e.target.files?.[0]?.text().then(setCsv)} />}</Field>
-        <Field label="Screenshots of insights" hint="CUT reads the text on this computer and asks you to check it.">{(id) => <input id={id} type="file" multiple accept="image/png,image/jpeg,image/webp" className="file-input" onChange={(e) => readPictures(e.target.files)} />}</Field>
-        <Field label="Which app is this about?">{(id) => <select id={id} className="select" value={platform} onChange={(e) => setPlatform(e.target.value)}><option value="">Not one in particular</option><option value="tiktok">TikTok</option><option value="reels">Instagram Reels</option><option value="shorts">YouTube Shorts</option></select>}</Field>
-      </div>
-    </Dialog>
   );
 }

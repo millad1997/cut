@@ -1,9 +1,13 @@
 import { useEffect, useMemo, useState } from 'react';
+import { Films } from '../films/Films.tsx';
+import { isFilm } from '../films/model.ts';
 import { useDropTarget } from '../home/useDropTarget.ts';
 import { to } from '../router.ts';
 import { useExports } from '../state/exports.ts';
 import { addMaterial } from '../state/intake.ts';
 import { isActive, useJobs, useProjectJobs } from '../state/jobs.ts';
+import { useLives } from '../state/lives.ts';
+import { askForLongform } from '../state/longform.ts';
 import { useProject } from '../state/project.ts';
 import { toastError } from '../state/ui.ts';
 import { Button, cx, Note } from '../ui/index.tsx';
@@ -26,10 +30,13 @@ export function ProjectPage({ id }: { id: string }) {
   useEffect(() => {
     useExports.getState().load(id).catch((e) => toastError(e, 'The finished files could not be listed.'));
     void useJobs.getState().load(id).catch(() => {});
+    void useLives.getState().load(id).catch(() => {}); // none are listed until the server answers
+    void askForLongform();
   }, [id]);
 
   const project = payload?.project.id === id ? payload.project : null;
-  const batches = useMemo(() => (project ? batchResults(results(project, exports ?? []), jobs) : []), [project, exports, jobs]);
+  const all = useMemo(() => (project ? results(project, exports ?? []) : []), [project, exports]);
+  const batches = useMemo(() => batchResults(all.filter((r) => !isFilm(r)), jobs), [all, jobs]), films = useMemo(() => all.filter(isFilm), [all]);
 
   if (status === 'error' && !project) {
     return <div className="page-message"><h1>This project did not open.</h1><p>{error}</p><p><Button onClick={() => void load(id)}>Try again</Button> <a className="link" href={to.home()}>All projects</a></p></div>;
@@ -46,6 +53,7 @@ export function ProjectPage({ id }: { id: string }) {
         <MakeBar project={project} jobs={active} picks={picks} onClear={() => setPicks({})} />
         <JobList jobs={jobs} />
         <Results project={project} batches={batches} jobs={active} />
+        <Films project={project} films={films} jobs={active} />
       </div><div className="work-side">
         <Ideas project={project} jobs={active} picks={picks} onPicks={setPicks} />
         <ResearchPanel project={project} jobs={active} />

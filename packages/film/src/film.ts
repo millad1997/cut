@@ -76,7 +76,7 @@ function launch(p: Prepared, score: Score, teaser: boolean, said: Spoken | null)
   // With a single action there is nothing to work through: the page is passed slowly, as it is before anything happens.
   if (!early.length && !teaser && leanFrom > premise) shots.push(glide(st, { start: F(premise), length: F(leanFrom) - F(premise) }, { area: m.panel, side: 1, close: false }));
   if (early.length && leanFrom > premise) {
-    const at = rhythm(leanFrom - premise, least).map((b) => premise + b), near = early.length > 2 ? early.length >> 1 : 0, cut = near ? at[near] - 1 : premise, close = near > 0 && (cut - premise) * beat > 1.7;
+    const at = rhythm(leanFrom - premise, least).map((b) => premise + b), near = early.length > 2 ? early.length >> 1 : 0, gap = near ? at[near] - at[near - 1] : 0, cut = near ? at[near] - (gap - least[near - 1] >= 2 ? 2 : 1) : premise, close = near > 0 && (cut - premise) * beat > 1.7;
     // The first actions from close by, following the hand; then back, to see what they add up to.
     if (close) shots.push(skim(st, { start: F(premise), length: F(cut) - F(premise) }, { steps: early.slice(0, near), at: at.slice(0, near).map(F) }));
     const from = close ? near : 0;

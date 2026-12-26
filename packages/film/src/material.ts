@@ -142,7 +142,9 @@ function sectionsOf(c: Capture, wide: boolean): Rect[] {
 const grow = (r: Rect, m: number): Rect => [r[0] - m, r[1] - m, r[2] + m * 2, r[3] + m * 2];
 function clampTo(c: Capture, r: Rect, maxH = Infinity): Rect {
   const x = Math.max(0, r[0]), y = Math.max(0, r[1]), w = Math.min(c.viewport.width, r[0] + r[2]) - x, h = Math.min(c.viewport.height, r[1] + r[3], y + maxH) - y;
-  return [Math.round(x), Math.round(y), Math.round(w), Math.round(h)];
+  // An even number of filmed pixels, so that the middle of the panel can lie on the middle of a frame.
+  const even = (v: number) => Math.round(v) - ((Math.round(v) * c.viewport.dpr) % 2 ? 1 : 0);
+  return [Math.round(x), Math.round(y), even(w), even(h)];
 }
 /** Wider than this many times its height, an area is a strip. */
 const STRIP = 2.5;

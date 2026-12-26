@@ -2,6 +2,7 @@
  * Typed client for the local server. Every route in docs/ARCHITECTURE.md has one function here, and nothing else in
  * the studio builds an /api URL by hand.
  */
+import type { CheckpointChoices, LiveRecord, Suggestion } from '@cut/livekit';
 import type {
   Asset, Brief, BrandKit, ChatProposal, ExportRecord, Health, Job, MakeRequest, PatchRequest, Project,
   ProjectPayload, ProjectSummary, Quality, RenderSettings, ResearchSnapshot, Transcript, VersionInfo, Word,
@@ -59,6 +60,17 @@ export type ResearchAction =
   /** `screenshots` are full paths or data: addresses. */
   | { action: 'import'; urls?: string[]; notes?: string; csv?: string; screenshots?: string[]; platform?: string };
 
+/** What CUT can direct from a website besides short cuts. Stills are pictures only. */
+export type FilmKind = 'launch' | 'hero-loop' | 'teaser' | 'stills';
+export interface FilmRequest { kind: FilmKind; size: { width: number; height: number }; targetSec?: [number, number]; look?: string; quality: Quality }
+export interface VoiceInfo { id: string; label: string; lang: string; style?: string }
+export interface VoiceList { /** Null when no narrator is installed. */ engine: string | null; local: boolean; voices: VoiceInfo[]; sample: string }
+/** What a cut says, with the seconds at which it says it. `spoken` is false for words that are only on screen. */
+export interface Script { lines: { id: string; text: string; spoken: boolean; from: number; to: number }[]; seconds: number }
+export interface VoiceoverRequest { place: 'lines' | 'whole'; /** Second of the recording at which the film began to play. */ startsAt: number; original: 'keep' | 'lower' | 'off'; recorded: boolean }
+export type Live = LiveRecord & { /** Address of the player. */ path: string };
+export type LiveRequest = { sequenceId: string; publicDemo?: string; checkpoints?: (CheckpointChoices & { id?: string; frame?: number; label?: string; clipId?: string })[] };
+
 export const api = {
   health: (signal?: AbortSignal) => get<Health>('/api/health', signal),
   events: () => new EventSource('/api/events'),
@@ -100,6 +112,27 @@ export const api = {
   exports: (id: string) => get<ExportRecord[]>(at(id, '/exports')),
   reveal: (id: string, exportId: string) => post<unknown>(at(id, `/exports/${enc(exportId)}/reveal`)),
 
+  makeFilm: (id: string, request: FilmRequest) => post<Job>(at(id, '/films'), request),
+  makeLongform: (id: string, request: object) => post<Job>(at(id, '/longform'), request),
+
+  liveSuggestions: (id: string, sequenceId: string) => get<Suggestion[]>(at(id, `/live/suggestions${query({ sequenceId })}`)),
+  makeLive: (id: string, request: LiveRequest) => post<Job>(at(id, '/live'), request),
+  lives: (id: string) => get<Live[]>(at(id, '/live')),
+  revealLive: (id: string, liveId: string) => post<unknown>(at(id, `/live/${enc(liveId)}/reveal`)),
+  removeLive: (id: string, liveId: string) => call<unknown>('DELETE', at(id, `/live/${enc(liveId)}`)),
+
+  voices: () => get<VoiceList>('/api/voices'),
+  script: (id: string, cutId: string) => get<Script>(at(id, `/cuts/${enc(cutId)}/script`)),
+  voiceover: (id: string, cutId: string, file: Blob, name: string, o: VoiceoverRequest) => {
+    const form = new FormData();
+    for (const [k, v] of Object.entries({ place: o.place, startsAt: String(o.startsAt), original: o.original, recorded: o.recorded ? 'yes' : 'no' })) form.append(k, v);
+    form.append('file', file, name);
+    return call<Job>('POST', at(id, `/cuts/${enc(cutId)}/voiceover`), form);
+  },
+  /** Text read from a screenshot counts only after a person has checked it. */
+  confirmScreenshot: (id: string, observationId: string, text: string) => post<ResearchSnapshot>(at(id, '/research/confirm'), { observationId, text }),
+  discardScreenshot: (id: string, observationId: string) => post<ResearchSnapshot>(at(id, '/research/confirm'), { observationId, discard: true }),
+
   /** `only` proposes the same request again with some of its changes. Nothing is applied by either. */
   chat: (id: string, text: string, sequenceId: string, only?: number[]) => post<ChatProposal>(at(id, '/chat'), { text, sequenceId, only }),
   startResearch: (id: string, request: ResearchAction) => post<Job>(at(id, '/research'), request),
@@ -123,6 +156,9 @@ export const url = {
   original: (id: string, assetId: string) => at(id, `/assets/${enc(assetId)}/original`),
   /** `path` is project-relative, exactly as stored in the project. */
   file: (id: string, path: string) => at(id, `/files/${path.split('/').map(enc).join('/')}`),
+  /** A campaign still at full size, drawn from the project as it is now. */
+  campaignStill: (id: string, sequenceId: string, scale = 1) => at(id, `/films/stills/${enc(sequenceId)}${query({ scale: scale === 1 ? undefined : scale })}`),
+  voiceSample: (voiceId: string) => `/api/voices/${enc(voiceId)}/sample`,
   font: (family: string, weight: number, italic = false) => `/fonts/${enc(family)}/${weight}/${italic ? 'italic' : 'normal'}`,
 };
 

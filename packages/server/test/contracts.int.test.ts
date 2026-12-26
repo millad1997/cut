@@ -7,7 +7,7 @@ const NEEDED: Record<ServiceName, string[]> = {
   footage: ['studio', 'analyzeFootage'],
   combined: ['studio'],
   film: ['plan', 'thumbnails'],
-  research: ['runResearch', 'importResearch', 'applyToIdeas'],
+  research: ['runResearch', 'importResearch', 'confirmScreenshot', 'applyToIdeas'],
   exporter: ['exportKit', 'renderStill', 'mixHash', 'cachedMix', 'encoderInfo'],
   media: ['tools', 'ffmpeg', 'importAsset', 'buildDerived', 'fingerprintFile', 'frameAt'],
   speech: ['MODELS', 'modelStatus', 'ensureModel', 'importTranscript', 'transcribe', 'createNarrator', 'createWriter'],

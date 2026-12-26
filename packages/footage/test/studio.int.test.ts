@@ -67,10 +67,13 @@ describe('a conversation', () => {
     const t = Object.values(ctx.project.transcripts)[0], private_ = t.sentences.filter((x) => /business partner|owes me/.test(x.text)), from = private_[0].t0, to = private_.at(-1)!.t1;
     for (const i of good) for (const destination of ['tiktok', 'reels', 'shorts'] as const) {
       const p = await studio.direct(ctx, i, { destination });
-      for (const c of p.sequences.flatMap((q) => q.tracks.flatMap((x) => x.clips))) if (c.kind === 'audio' || c.kind === 'video') expect(c.sourceIn + c.duration / 30 <= from + 0.05 || c.sourceIn >= to - 0.05).toBe(true);
+      for (const c of p.sequences.flatMap((q) => q.tracks.flatMap((x) => x.clips))) if (c.kind === 'audio' || c.kind === 'video') { const last = c.kind === 'video' && c.timeMap ? Math.max(...c.timeMap.map((k) => k.s)) : c.sourceIn + (c.duration / 30) * c.speed; expect(last <= from + 0.05 || c.sourceIn >= to - 0.05).toBe(true); }
       // Two pictures that share the frame arrive and leave together, held frames included.
       for (const q of p.sequences) { const v = q.tracks.flatMap((x) => x.clips).filter((c) => c.kind === 'video'); for (const x of v) for (const y of v) if (x.start === y.start) expect(clipEnd(x)).toBe(clipEnd(y)); }
       // Listeners are shown at the very moment they listened: every picture keeps the time of the sound under it.
+      // What a saved project keeps is what gets drawn: the second voice has its own colour, spelled out in full.
+      const voices = p.sequences.flatMap((q) => q.tracks.filter((x) => x.kind === 'caption').flatMap((x) => x.clips)).filter((c) => c.kind === 'caption' && c.style?.color).map((c) => (c.kind === 'caption' ? c.style! : null)!);
+      for (const v of voices) expect(Object.values(v).includes(undefined as never)).toBe(false);
       const main = p.sequences[0], sounds = main.tracks.flatMap((x) => x.clips).filter((c) => c.kind === 'audio');
       for (const v of main.tracks.flatMap((x) => x.clips)) if (v.kind === 'video') expect(sounds.some((a) => a.kind === 'audio' && a.start < clipEnd(v) && clipEnd(a) > v.start && Math.abs((v.sourceIn - v.start / 30) - (a.sourceIn - a.start / 30)) < 0.05)).toBe(true);
     }

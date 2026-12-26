@@ -35,6 +35,7 @@ export interface TalkOptions {
 }
 
 const FADE = 0.034;
+export const STILL = { type: 'none' as const, frames: 0, stagger: 0, by: 'block' as const };
 
 export class Cutter {
   readonly b: CutBuilder; readonly recipe: Recipe; readonly removed: Removed[];
@@ -167,7 +168,7 @@ export class Cutter {
       const src = this.src(s.assetId), aspect = Math.min(src.width / src.height, Math.max(w / H, 1.1)), hh = Math.min(H, Math.round(w / aspect)), len = this.reel(s.assetId).asset.video!.durationSec, to = Math.min(len, s.from + dur), box: Rect = [x, room[1] + i * (hh + gap), w, hh];
       b.videoClip(s.assetId, { at, from: s.from, to, hold: Math.max(0, dur - (to - s.from)), box, role: i ? 'detail' : 'picture', transition: null, sound: 'none', crop: cropAt([area[0] + area[2] / 2, area[1] + area[3] / 2], cropSize(src, w / hh)), beat: o.beat, evidenceId: o.evidenceId, name: i ? 'Second try' : 'First try', radius: this.recipe.look.framing.radius ? 18 : 0 });
       const { panel, panelInk } = this.recipe.look.palette;
-      b.label(i ? 'Second' : 'First', { at, to: at + dur, animIn: undefined, animOut: undefined, style: { size: 38, color: panelInk, align: 'left', box: { color: panel, padX: 16, padY: 8, radius: 10, mode: 'line' } }, spot: { x: Math.max(box[0], b.layout.safe[0]) + 24, y: box[1] + 22, anchor: [0, 0], align: 'left', maxWidth: 400, maxHeight: 90, maxLines: 1 } });
+      b.label(i ? 'Second' : 'First', { at, to: at + dur, animIn: STILL, animOut: STILL, style: { size: 38, color: panelInk, align: 'left', box: { color: panel, padX: 16, padY: 8, radius: 10, mode: 'line' } }, spot: { x: Math.max(box[0], b.layout.safe[0]) + 24, y: box[1] + 22, anchor: [0, 0], align: 'left', maxWidth: 400, maxHeight: 90, maxLines: 1 } });
     });
     this.lastTake = null;
   }

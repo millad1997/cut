@@ -57,14 +57,18 @@ export class Film {
   private around(place: Place, control: Rect): Rect {
     const { x, w, h } = this.room(place), pad = 7, below = this.answer[1] >= control[1], end = this.answer[1] + this.answer[3] + pad;
     if (!below) return [x, Math.max(0, Math.min(this.answer[1] - pad, control[1] + control[3] + pad - h)), w, h];
+    // Everything fits: the board hangs from the top of the clear part, and only the blank end of the page is left over.
+    if (end - Math.min(this.board[1] - pad, this.answer[1] - pad) <= h) return [x, Math.max(0, Math.min(this.board[1], this.answer[1]) - pad), w, h];
     // Where the frame has no words above it, the answer sits on the lower edge and what is under it stays out.
     if (place.clear[1] && control[1] - pad >= end - h && end > h) return [x, end - h, w, h];
     const least = Math.min(this.board[1], this.answer[1]) - pad, wanted = Math.max(least, Math.min(control[1] - pad, end - h)), rows = [this.board[1], ...this.taps.map((t) => t.rect[1])].map((y) => y - pad + 1).filter((y) => y >= wanted - 2 && y <= control[1] - pad + 1), top = Math.max(0, rows.length ? Math.min(...rows) : wanted);
+    // Half an answer is worse than none: until it fits, the picture ends just above it.
+    if (top + h > this.answer[1] + 4 && top + h < this.headline[1] + this.headline[3] + 4 && this.answer[1] - 5 - h >= 0) return [x, this.answer[1] - 5 - h, w, h];
     return [x, top, w, Math.min(h, end - top)];
   }
   view(scene: Scene, place: Place, tap = this.last): Vec3 {
     const { x, w, h } = this.room(place), { box } = place;
-    if (scene === 'start') return this.look(place, [x, Math.max(0, this.board[1] - 9), w, place.own ? Math.min(h, this.board[3] + 16) : h], 0);
+    if (scene === 'start') return this.look(place, [x, Math.max(0, this.board[1] - 9), w, h], 0);
     if (scene === 'answer') {
       const v = this.look(place, this.headline, 24), high = (v[2] * box[3]) / box[2], top = this.answer[1] - 16;
       // An answer in its own panel: the picture begins just above it instead of slicing whatever stands there.

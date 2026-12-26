@@ -7,7 +7,7 @@ import { punch as punchOf } from '@cut/footage/stories.ts';
 import { shownIn, type Shown } from '@cut/website/story/demo.ts';
 import { shortName } from '@cut/website/story/say.ts';
 import { align, type Alignment, type Match, type Trouble } from './match.ts';
-import { mend, type Speech, type Spelling } from './speech.ts';
+import { joinEchoes, mend, type Speech, type Spelling } from './speech.ts';
 
 export interface Roles {
   /** Who is talking, from what they say about themselves: "Noah, who made Commonday". */
@@ -31,7 +31,7 @@ export const siteOf = (p: Project): string => shortName(p.sites[0]?.productName 
 /** The strongest pair of recording and demonstration. `bonds` is sorted, best first; pairs with nothing in common have strength 0. */
 export async function bondsOf(ctx: Pick<StudioContext, 'project' | 'projectDir'>): Promise<{ bonds: Bond[]; reels: Reel[]; shown: Shown[] }> {
   const { project: p } = ctx, all = reels(await materialOf(ctx)), shown = shownIn(p), site = siteOf(p), names = [site, ...shown.flatMap((s) => s.facts.inputs?.names ?? [])];
-  const bonds = all.filter((r) => r.transcript && r.lines.length).flatMap((reel) => { const { transcript, spellings } = mend(reel.transcript!, names); return shown.map((s): Bond => { const a = align(reel.lines, transcript.words, s); return { ...a, reel, transcript, spellings, site, roles: rolesIn(a, reel, site) }; }); });
+  const bonds = all.filter((r) => r.transcript && r.lines.length).flatMap((reel) => { const { transcript, spellings } = mend(reel.transcript!, names); return shown.map((s): Bond => { const a = align(joinEchoes(reel.lines, transcript.words), transcript.words, s); return { ...a, reel, transcript, spellings, site, roles: rolesIn(a, reel, site) }; }); });
   return { bonds: bonds.sort((a, b) => b.strength - a.strength), reels: all, shown };
 }
 

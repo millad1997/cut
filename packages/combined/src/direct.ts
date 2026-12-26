@@ -3,7 +3,7 @@
  * goes on top; the person runs underneath from the first word to the last.
  */
 import type { CaptureClip, CutPlan, DirectOptions, Evidence, Rect, Sequence, StoryIdea, StudioContext, TextAnim, TextStyle } from '@cut/core';
-import { CutBuilder, cutScope, finishCut, guardLine, factsFrom, measureText, moveSize, readingSec, recipeFor, rightLimit, scaleStyle, type CameraStop, type OpeningSpec, type Recipe, type SourceSpan, type TextSpot } from '@cut/director';
+import { coveredBy, CutBuilder, cutScope, finishCut, guardLine, factsFrom, measureText, moveSize, readingSec, recipeFor, rightLimit, scaleStyle, type CameraStop, type OpeningSpec, type Recipe, type SourceSpan, type TextSpot } from '@cut/director';
 import { plain } from '@cut/footage/material.ts';
 import { bondsOf, evidenceOfSpeech, matchesOf, type Bond } from './bond.ts';
 import { evenly, Film, onWords, slice, tapSounds, type Act, type Scene, type Tap } from './page.ts';
@@ -33,9 +33,9 @@ export async function direct(ctx: StudioContext, idea: StoryIdea, o: DirectOptio
   const openings = openingsFor(j), limit = most ?? Math.max(recipe.targetSec[1], range[1] === 30 ? 0 : range[1]);
   const items = fit(j, bodyOf(bond, shape, recipe, j.length), limit - openings.handoff);
   b.openingUntil(openings.handoff);
-  const { ending, promise } = lay(j, b, items, openings.handoff);
+  const { until: total, ending, promise } = lay(j, b, items, openings.handoff);
   b.payoff(promise);
-  const total = b.now, evidence = [...extra.values()].filter((e) => idea.evidence.includes(e.id) || items.some((x) => ev(x.speech).id === e.id) || openings.used.some((s) => ev(s).id === e.id));
+  const evidence = [...extra.values()].filter((e) => idea.evidence.includes(e.id) || items.some((x) => ev(x.speech).id === e.id) || openings.used.some((s) => ev(s).id === e.id));
   if (special && total > special[1] + 1.5) j.warnings.push(`You asked for ${Math.round(special[1])} seconds. This story needs about ${Math.round(total)} to keep its setup and its result.`);
   if (special && total < special[0] - 1.5) j.warnings.push(`The recording and the film carry about ${Math.round(total)} seconds together. CUT did not stretch them to ${Math.round(special[0])}.`);
   if (!bond.reel.asset.video) j.warnings.push('This recording has no picture, so the page stays on screen the whole time.');
@@ -73,7 +73,7 @@ function fit(j: Job, items: Item[], budget: number): Item[] {
 
 // ───────────────────────────── the body ─────────────────────────────
 
-function lay(j: Job, b: CutBuilder, items: Item[], from: number): { ending: string; promise: { at: number; text: string; evidenceId: string } } {
+function lay(j: Job, b: CutBuilder, items: Item[], from: number): { until: number; ending: string; promise: { at: number; text: string; evidenceId: string } } {
   const { bond, recipe, stage, film, ctx } = j, cover = coverFor(j.shape, recipe, stage.wide), talk = new Talk(b, bond, recipe, stage, ctx.project.brief.cleanup, from, j.removed), noTile = !stage.tile || !bond.reel.asset.video;
   j.unseen.set(b, talk);
   const heard: Heard[] = [];
@@ -99,8 +99,9 @@ function lay(j: Job, b: CutBuilder, items: Item[], from: number): { ending: stri
   byline(j, b, where && punch && where.to > punch.from - 0.3 ? { ...where, to: punch.from - 0.3 } : where);
   if (onPage) credit(j, b, Math.max(heard.at(-1)!.said + 0.15, until - 1.6), until);
   music(j, b, from, until, punch);
+  b.endAt(until);
   const named = sw.find((x) => x.scene === 'answer'), paid = named ? named.at + 0.1 : landed ? landed.at + film.last.shown - film.last.t0 + 0.1 : heard.find((h, i) => items[i].role === 'proof')?.first ?? from;
-  return { ending: punch ? `Ends on “${punch.speech.text}” to camera, with the pause before it and the silence after it.` : onPage ? 'Holds the result on the page, with the name under it.' : 'Ends on the person, with the silence after the last word.', promise: { at: Math.min(paid, until - 0.7), text: j.idea.payoff, evidenceId: bond.shown.main.id } };
+  return { until, ending: punch ? `Ends on “${punch.speech.text}” to camera, with the pause before it and the silence after it.` : onPage ? 'Holds the result on the page, with the name under it.' : 'Ends on the person, with the silence after the last word.', promise: { at: Math.min(paid, until - 0.7), text: j.idea.payoff, evidenceId: bond.shown.main.id } };
 }
 /** Two shots of the same face in a row need a clear change of size, and the line that matters is seen from nearer. */
 function closeUps(items: Item[], heard: Heard[], shots: Shot[]): (t: number) => number {
@@ -175,8 +176,8 @@ function mount(j: Job, b: CutBuilder, at: number, to: number): void {
 function byline(j: Job, b: CutBuilder, s: Shot | undefined): void {
   const who = j.bond.roles.who, at = j.stage.byline, look = j.recipe.look, k = b.layout.k;
   if (!who || !at || !s || !guardLine(who, [...j.facts, ...j.bond.speech.slice(0, 6).map((x) => x.text), who.split(',')[0]]).ok) return;
-  const from = s.from + 0.25, to = Math.min(s.to, s.from + (j.stage.bleed ? 3 : 60)), lines = !j.stage.bleed && who.includes(', ') ? who.replace(', ', '\n') : who;
-  if (to - from < 1) return;
+  const from = s.from + 0.25, to = Math.min(s.to, s.from + (j.stage.bleed ? 3 : 60)), lines = j.stage.bleed ? who : who.replace(', who ', ' ');
+  if (to - from < readingSec(who) * 0.86 + 0.35) return;
   b.text(lines, { at: from, to, role: 'label', style: { ...look.type.label, size: Math.max(38, look.type.label.size * 0.9), align: 'left' }, spot: { x: Math.round(at.x), y: Math.round(at.y), anchor: [0, 1], align: 'left', maxWidth: Math.round(at.maxWidth), maxHeight: Math.round(150 * k), maxLines: 2 }, animIn: look.motion.labelIn, animOut: look.motion.labelOut });
 }
 /** The product's name while its answer is held. */
@@ -210,7 +211,7 @@ function stamp(j: Job, b: CutBuilder, clips: CaptureClip[], at: number, until: n
   const panel = b.locate(clip, film.answer, to - 0.05), type = b.locate(clip, film.headline, to - 0.05), style = recipe.look.type.callout, m = measureText(text, scaleStyle(style, k), 1e6), w = m.width + 2 * (style.box?.padX ?? 0) * k, h = m.height + 2 * (style.box?.padY ?? 0) * k;
   const foot = Math.min(panel[1] + panel[3], top + clip.box[1]), right = Math.min(panel[0] + panel[2], left + clip.box[0], rightLimit(b.destination, b.width, b.height, panel[1], foot, 40 * k)) - 26 * k, clear = (x: number, y: number) => x > type[0] + type[2] + 14 * k || y > type[1] + type[3] + 6 * k;
   if (to - at < 0.7) return;
-  const spot = [type[1] + type[3] / 2 - h / 2, foot - 22 * k - h].map((y) => ({ x: right - w, y })).find((s) => clear(s.x, s.y) && s.y > panel[1] && s.y + h < foot);
+  const spot = [type[1] + type[3] / 2 - h / 2, foot - 22 * k - h].map((y) => ({ x: right - w, y })).find((s) => clear(s.x, s.y) && s.y > panel[1] && s.y + h < foot && !coveredBy([s.x, s.y, w, h], b.destination, b.width, b.height));
   if (spot) b.text(text, { at, to, role: 'callout', style, spot: { x: Math.round(spot.x), y: Math.round(spot.y), anchor: [0, 0], align: 'left', maxWidth: Math.ceil(w) + 8, maxHeight: 200 * k, maxLines: 1 }, animIn: recipe.look.motion.labelIn, animOut: STILL });
 }
 /** Tracks are called what they hold. */
@@ -232,7 +233,7 @@ function openingsFor(j: Job): { handoff: number; specs: Way[]; used: Speech[] } 
   // The second sentence about the problem opens the body of a story told in order. In the others it is free to lead.
   const lead = loop ? [loop] : whole ? [whole] : P.length ? P.slice(0, 1) : spare ? [spare] : [], line = own ? own : !loop && !told && P.length === 2 ? P[1] : lead[0] ?? null;
   const say = (t: Talk, s: Speech, more: { tail?: number; shown?: boolean; whole?: boolean } = {}) => t.say(s, { tail: gap, fresh: true, whole: s === whole, beat: BEAT.problem, evidenceId: j.ev(s).id, ...more });
-  const sec = lead.length ? lead.reduce((n, s) => n + measure.measure(s, { tail: gap, fresh: true, whole: s === whole }), 0) : 2.4, text = loop ? '' : [P.length ? quote(P[0].text) : o.short, j.idea.hook].sort((x, y) => y.length - x.length)[0], handoff = b.sec(b.frame(Math.min(5.6, Math.max(loop ? 1.6 : 2.2, sec, Math.min(sec + 0.45, readingSec(text) * 0.86 + 0.08)))));
+  const sec = lead.length ? lead.reduce((n, s) => n + measure.measure(s, { tail: gap, fresh: true, whole: s === whole }), 0) : 2.4, text = loop ? quote(loop.text) : [P.length ? quote(P[0].text) : o.short, j.idea.hook].sort((x, y) => y.length - x.length)[0], handoff = b.sec(b.frame(Math.min(5.6, Math.max(loop ? 1.6 : 2.2, sec, Math.min(sec + 0.45, readingSec(text) * 0.86 + 0.08)))));
   const talkOn = (q: CutBuilder, from = 0) => { const t = new Talk(q, bond, recipe, stage, j.ctx.project.brief.cleanup, from, j.removed); j.unseen.set(q, t); return t; };
   const page = (q: CutBuilder, sw: Switch[], acts: Act[], until: number, role: 'picture' | 'detail', titled = false) => {
     // Under a headline the page is laid lower, and its own colour carries on above it.
@@ -263,11 +264,11 @@ function openingsFor(j: Job): { handoff: number; specs: Way[]; used: Speech[] } 
     headline(j, q, o.dare, 0, until);
     if (!recipe.bed) new Talk(q, bond, recipe, stage, 'light').room(0, until);
   } });
-  else if (line && hasFace) { used.push(line); specs.push({ kind: 'line', label: 'The line first', hypothesis: 'The strongest sentence, large enough to read without sound, should earn more sends than a face does.', build: (q, until) => {
+  else if (line) { used.push(line); specs.push({ kind: 'line', label: 'The line first', hypothesis: 'The strongest sentence, large enough to read without sound, should earn more sends than a face does.', build: (q, until) => {
     const t = talkOn(q);
     say(t, line, { shown: true });
     t.person([{ from: 0, to: until, kind: 'page' }], until);
-    const clips = page(q, [{ at: 0, kind: 'page', scene: 'start', item: 0 }], [], until, 'detail', true);
+    const clips = page(q, [{ at: 0, kind: 'page', scene: 'start', item: 0 }], [], until, hasFace ? 'detail' : 'picture', true);
     if (own) stamp(j, q, clips, 0.9, until);
     headline(j, q, own ? line.text : quote(line.text), 0, until);
   } }); }
