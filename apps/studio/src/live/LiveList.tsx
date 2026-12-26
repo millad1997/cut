@@ -16,7 +16,7 @@ export function LiveList({ project, lives }: { project: Project; lives: Live[] }
 
 function LiveRow({ project, live }: { project: Project; live: Live }) {
   const [removing, setRemoving] = useState(false), [busy, setBusy] = useState(false), fps = project.sequences[live.sequenceId]?.fps ?? { num: 30, den: 1 };
-  const reveal = async () => { try { await api.revealLive(project.id, live.id); } catch (e) { toastError(e, 'The folder did not open.'); } };
+  const reveal = async () => { try { const { path } = await api.revealLive(project.id, live.id); toast(`Asked ${fileManager} to show it.`, 'info', { detail: `If nothing opened, it is at ${path}` }); } catch (e) { toastError(e, 'The folder did not open.'); } };
   const remove = async () => {
     setBusy(true);
     try { await api.removeLive(project.id, live.id); useLives.getState().drop(project.id, live.id); toast('Removed the interactive version. The film is untouched.'); } catch (e) { toastError(e, 'It was not removed.'); setBusy(false); setRemoving(false); }

@@ -5,6 +5,7 @@
 .caps > li > svg { margin-top: 2px; color: var(--text-3); }
 .caps > li.ready > svg { color: var(--ok); } .caps > li.missing > svg { color: var(--bad); } .caps > li.blocked > svg { color: var(--warn); }
 .caps p { color: var(--text-2); font-size: var(--text-sm); }
+.caps .quiet { color: var(--text-3); } .caps .setup-failed { margin-top: 4px; color: var(--bad); }
 .caps .bar { margin-top: 8px; }
 .caps .tag { margin-left: 8px; }
 .command { display: flex; align-items: center; gap: 8px; margin-top: 6px; }

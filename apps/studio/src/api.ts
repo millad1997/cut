@@ -118,7 +118,7 @@ export const api = {
   liveSuggestions: (id: string, sequenceId: string) => get<Suggestion[]>(at(id, `/live/suggestions${query({ sequenceId })}`)),
   makeLive: (id: string, request: LiveRequest) => post<Job>(at(id, '/live'), request),
   lives: (id: string) => get<Live[]>(at(id, '/live')),
-  revealLive: (id: string, liveId: string) => post<unknown>(at(id, `/live/${enc(liveId)}/reveal`)),
+  revealLive: (id: string, liveId: string) => post<{ path: string }>(at(id, `/live/${enc(liveId)}/reveal`)),
   removeLive: (id: string, liveId: string) => call<unknown>('DELETE', at(id, `/live/${enc(liveId)}`)),
 
   voices: () => get<VoiceList>('/api/voices'),

@@ -22,7 +22,7 @@ export async function gatherFacts(p: Project, projectDir: string, cut: Cut | und
     try {
       if (o.colour) { const px: Uint8ClampedArray[] = []; for (const sp of spread(spans, 5)) px.push(await tonePixels(file, sp, { w: a.video.width, h: a.video.height, signal: o.signal })); out.pixels![id] = thinned(px, 900); }
       if (o.faces) {
-        const known = (await savedFaces(a, projectDir)) ?? (await facesIn(file, a.video.durationSec, o.signal).catch((e) => { if (o.signal?.aborted) throw e; out.problems.push(`CUT could not look for faces in “${a.name}” this time, so its shots keep their framing. Style the copy again to retry.`); return [] as Seen; }));
+        const known = (await savedFaces(a, projectDir)) ?? (await facesIn(file, a.video.durationSec, o.signal).catch((e) => { if (o.signal?.aborted) throw e; out.blind = true; out.problems.push(`CUT could not look for faces in “${a.name}” this time, so its shots keep their framing. Style the copy again to retry.`); return [] as Seen; }));
         uses.forEach(({ c, s }) => { const f = faceShown(known, c, a.video!, s.fps); if (f) out.faces![c.id] = f; });
       }
     } catch (e) { if (o.signal?.aborted) throw e; out.problems.push(`“${a.name}” could not be looked at, so its shots keep the general settings.`); }

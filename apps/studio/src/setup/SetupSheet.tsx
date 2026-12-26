@@ -28,7 +28,9 @@ export function SetupSheet({ onClose }: { onClose(): void }) {
   }, []);
   useEffect(() => { void load(); }, [load, connection, downloads.length]);
   const get = async (id: string) => { try { useJobs.getState().put(await api.downloadModel(id)); } catch (e) { toastError(e, 'The download did not start.'); } };
-  const jobFor = (id: string) => downloads.find((j) => j.input.id === id || j.input.model === id || j.input.modelId === id);
+  const jobFor = (id: string) => downloads.find((j) => j.input.modelId === id);
+  // These jobs belong to no project, so nowhere else would say that one failed.
+  const failedFor = (id: string) => { const last = Object.values(jobs).filter((j) => j.kind === 'model' && j.input.modelId === id).sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0]; return last?.state === 'failed' ? last.error : undefined; };
 
   // Health repeats each model as a capability; the list below has more detail and the download buttons.
   const caps = [...(health?.capabilities ?? [])].filter((c) => !models || !c.id.startsWith('model:')).sort((a, b) => ORDER[a.status] - ORDER[b.status]);
@@ -46,11 +48,11 @@ export function SetupSheet({ onClose }: { onClose(): void }) {
             <>
               <h3>Models</h3>
               <ul className="caps">
-                {models.map((m) => { const j = jobFor(m.id); return (
-                  <li key={m.id} className={m.state === 'ready' ? 'ready' : m.optional ? 'optional' : 'missing'}>
-                    {m.state === 'ready' ? <Check size={15} aria-label="Installed" /> : m.optional ? <CircleDashed size={15} aria-label="Optional, not installed" /> : <CircleAlert size={15} aria-label="Needed, not installed" />}
-                    <div><b>{m.label}</b><p>{[m.purpose, m.detail].filter(Boolean).join(' ')}</p>{j && <ProgressBar value={j.progress} label={`Downloading ${m.label}`} />}</div>
-                    {m.state === 'ready' ? <span className="mono quiet">{m.bytes ? bytes(m.bytes) : ''}</span> : <Button size="sm" busy={!!j} onClick={() => void get(m.id)}>{!j && <Download size={13} />}{m.bytes ? bytes(m.bytes) : 'Download'}</Button>}
+                {models.map((m) => { const j = jobFor(m.id), failed = m.state === 'ready' ? undefined : failedFor(m.id), doing = j?.stages.findLast((s) => s.state === 'running'); return (
+                  <li key={m.id} className={m.state === 'ready' ? 'ready' : j ? 'getting' : m.optional ? 'optional' : 'missing'}>
+                    {m.state === 'ready' ? <Check size={15} aria-label="Installed" /> : j ? <Download size={15} aria-label="Downloading" /> : m.optional ? <CircleDashed size={15} aria-label="Optional, not installed" /> : <CircleAlert size={15} aria-label="Needed, not installed" />}
+                    <div><b>{m.label}</b><p>{[m.purpose, !j && m.detail].filter(Boolean).join(' ')}</p>{j && <><p className="quiet">{doing?.detail ?? doing?.label ?? 'Waiting its turn'}</p><ProgressBar value={j.progress} label={`Downloading ${m.label}`} /></>}{failed && !j && <p className="setup-failed" role="alert">{failed.message}{failed.hint && ` ${failed.hint}`}</p>}</div>
+                    {m.state === 'ready' ? <span className="mono quiet">{m.bytes ? bytes(m.bytes) : ''}</span> : j ? <Button size="sm" tone="plain" aria-label={`Stop downloading ${m.label}`} onClick={() => void useJobs.getState().cancel(j.id)}>Stop</Button> : <Button size="sm" aria-label={`Download ${m.label}${m.bytes ? `, ${bytes(m.bytes)}` : ''}`} onClick={() => void get(m.id)}><Download size={13} />{m.bytes ? bytes(m.bytes) : 'Download'}</Button>}
                   </li>
                 ); })}
               </ul>

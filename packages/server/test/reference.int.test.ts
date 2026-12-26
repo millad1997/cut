@@ -64,7 +64,7 @@ describe('learning from an uploaded reference', () => {
     // And nothing in any file that comes from the reference: not its name, its logo, its words, or pixels in disguise.
     for (const f of await filesIn(h.home)) if ((await stat(join(h.home, f))).size < 3e7 && !/^projects\/[^/]+\/derived\//.test(f)) { const raw = (await readFile(join(h.home, f))).toString('latin1'); for (const secret of [LOGO, 'zorblax', 'secret-campaign', 'BUY MORE', 'buy more']) expect(raw.includes(secret), `${secret} in ${f}`).toBe(false); }
     expect(JSON.stringify(look)).not.toMatch(/data:|base64|[A-Za-z0-9+/]{60,}/);
-    expect(Object.values((await project()).assets).map((a) => a.name)).toEqual(['mine.mp4']);
+    expect(Object.values((await project()).assets).map((a) => a.name)).toEqual(['mine']);
     expect(await readFile(reference)).toEqual(film);
   }, 200_000);
 });
