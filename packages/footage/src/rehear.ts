@@ -20,7 +20,7 @@ const ENDS = /[.!?…]["”’)]*$/, STOPS = /[,;:.!?…]["”’)]*$/, SHORT_AN
 const CLAUSE = /^(?:i|i'm|you|he|she|it|it's|we|they|that|that's|this|there|there's|nobody|somebody|everybody|everyone|people|what|who|why|how|when|then|and|but|so|because|no|yes|not)$/;
 const LEANS = /^(?:so|and|but|then|now|well|because|if|when|while|after|before|until|as|since|for|in|on|at|by|with|from|to)$/;
 /** Part of the recording's length a second listen may take, and the least and most seconds for it. */
-const SHARE = 0.08, LEAST = 90, LONGEST = 420;
+const SHARE = 0.08, LEAST = 90, LONGEST = 420, ROUND = 24;
 export const hearingBudget = (seconds: number): number => Math.min(LONGEST, Math.max(LEAST, seconds * SHARE));
 
 /** Words between `a` and `b` that one person says without a long break: enough to hear again on its own. */
@@ -89,21 +89,23 @@ export async function hearAgain(t: Transcript, wav: string, o: HearOptions = {})
     return [{ p, words, from, to, wide: before && from - w[before.a].t0 < 12 ? Math.max(0, w[before.a].t0 - 0.14) : null, worth: odds * (1 + 2 * (o.matters?.(first.t0, last.t1) ?? 0)), heard: [] as Word[][], context: [] as Word[] }];
   }).sort((x, y) => y.worth - x.worth || x.from - y.from);
 
-  // One recogniser after the other goes through all passages, because loading one takes as long as several passages. Each gets
-  // its part of the time, so that the passages at the top of the list are heard by all of them.
-  const budget = o.budgetSec ?? hearingBudget(w[w.length - 1].t1), began = clock();
-  let reach = todo.length;
-  for (const [k, m] of others.entries()) {
-    const until = began + (budget * (k + 1.5)) / (others.length + 0.5);
-    for (let i = 0; i < reach; i++) {
+  // A round of passages goes through one recogniser after the other. Loading one takes as long as a passage or two, so it is not
+  // done for every passage; and with rounds, the passages at the top of the list have been heard by all when time is up.
+  const budget = o.budgetSec ?? hearingBudget(w[w.length - 1].t1), began = clock(), spent = () => clock() - began;
+  let reach = 0;
+  for (let from = 0; from < todo.length && (!from || spent() < budget * 0.85); from += ROUND) {
+    const round = todo.slice(from, from + ROUND);
+    for (const [k, m] of others.entries()) for (const [i, x] of round.entries()) {
       o.signal?.throwIfAborted();
-      const x = todo[i], hear = (a: number, b: number) => piece(o.pieces, `again:${m}:${a.toFixed(3)}:${b.toFixed(3)}`, () => listen(a, b, m).catch((e) => { if (o.signal?.aborted) throw e; return []; }));
-      if (i && clock() > until) { if (!k) reach = i; break; }
+      const hear = (a: number, b: number) => piece(o.pieces, `again:${m}:${a.toFixed(3)}:${b.toFixed(3)}`, () => listen(a, b, m).catch((e) => { if (o.signal?.aborted) throw e; return []; }));
+      if (i && spent() > budget * (k ? 1 : 0.85)) { if (!k) round.splice(i); break; }
       x.heard.push(await hear(x.from, x.to));
       // The first one also hears it once more together with what was said before.
       if (!k && x.wide !== null) x.context = (await hear(x.wide, x.to)).filter((y) => y.t1 > x.from);
-      o.onProgress?.((k + (i + 1) / reach) / others.length);
+      o.onProgress?.(Math.min(1, Math.max(spent() / budget, (from + (round.length * (k + (i + 1) / round.length)) / others.length) / todo.length)));
     }
+    reach = from + round.length;
+    if (round.length < Math.min(ROUND, todo.length - from)) break;
   }
   const left = todo.splice(reach);
   // Nobody will look at these again, so words that do not exist are at least marked.

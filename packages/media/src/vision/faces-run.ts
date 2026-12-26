@@ -111,8 +111,9 @@ export async function runFaces(file: string, durationSec: number, o: RunOptions 
     else out.push(...await look(evenTimes(0, durationSec, rate), rate, durationSec, (d) => o.onProgress?.(d * 0.85)));
     out.sort((p, q) => p.t - q.t);
     // Where a face travels between two pictures, the way there is looked at closely, so a camera can walk along with it.
-    const walks: [number, number][] = [], best = (f: Face[]) => f.find((x) => x.score > 0.6)?.box;
-    for (let i = 1; i < out.length; i++) { const p = best(out[i - 1].faces), n = best(out[i].faces); if (p && n && out[i].t - out[i - 1].t < 1.6 / rate && Math.hypot(n[0] - p[0], n[1] - p[1]) > 0.025) { const last = walks.at(-1); if (last && out[i - 1].t - last[1] < 0.6) last[1] = out[i].t; else walks.push([out[i - 1].t, out[i].t]); } }
+    // Every face is compared with the nearest one in the next picture: which of two people scores higher changes all the time and means nothing.
+    const walks: [number, number][] = [], went = (a: Face[], b: Face[]) => a.filter((x) => x.score > 0.6).some((x) => { const d = Math.min(...b.filter((y) => y.score > 0.6).map((y) => Math.hypot(y.box[0] - x.box[0], y.box[1] - x.box[1]))); return d > 0.025 && d < 1; });
+    for (let i = 1; i < out.length; i++) if (out[i].t - out[i - 1].t < 1.6 / rate && went(out[i - 1].faces, out[i].faces)) { const last = walks.at(-1); if (last && out[i - 1].t - last[1] < 0.6) last[1] = out[i].t; else walks.push([out[i - 1].t, out[i].t]); }
     for (const [p, q] of walks.slice(0, 40)) { const near = await look(evenTimes(p, q, 8), 8, q); out.push(...near.filter((x) => !out.some((y) => Math.abs(y.t - x.t) < 0.02))); }
     out.sort((p, q) => p.t - q.t);
     o.onProgress?.(1);

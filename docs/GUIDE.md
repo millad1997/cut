@@ -38,18 +38,42 @@ Your originals are never changed.
 
 ## Both in one project
 
-Add footage to a website project, or a website to a footage project, from the panel on the left. CUT then also suggests cuts that show the product while a person explains it.
+Add footage to a website project, or a website to a footage project, from the panel on the left. CUT then also suggests cuts that show the product while a person explains it. When the two have nothing to do with each other, they take turns: neither is left out of the three cuts.
 
 ## The result
 
 You get a TikTok, a Reel and a Short, each from a different story. Each appears as soon as it is ready.
 
 - **Openings.** Every cut has alternative openings that end on the same frame, so you can swap them without touching the rest. Compare them side by side, with the sound off if you like.
-- **Direction** says what was done differently and why. **Post** holds the text to copy. **Checks** lists what is worth a look in the edit as it is now, and what CUT verified in the finished file. **Files** has the MP4, a version without music for in-app audio, subtitles, covers, the source log, a test plan and the editable `.cut` file. The `.cut` file can be passed on: it names your recordings without their folders, and leaves out your notes and what you asked to leave out.
+- **Direction** says what was done differently and why. **Post** holds the text to copy. **Checks** lists what is worth a look in the edit as it is now, and what CUT verified in the finished file. **Files** has the MP4, a version without music for in-app audio, subtitles, covers, the source log, a test plan and the editable `.cut` file. The `.cut` file can be passed on: it names your recordings without their folders and does not contain them, and it leaves out your notes and what you asked to leave out. Open one with **Open a .cut file** on the home screen, or drop it there. CUT finds recordings that another project on this computer uses; any other you link once, and CUT recognises it by its contents.
 - **Ideas.** Choose any idea for any platform, or make all nine.
 - The chips under the button are CUT's guesses about topic, audience and so on. Change any of them, or ignore them.
 
 CUT never posts for you.
+
+## Longer pieces
+
+- **Make a film** makes a launch film, a teaser, a loop for the top of a page, or still pictures from a website. It takes the page apart into its real pieces and moves them in space.
+- **Make a longer piece** tells one story in order from all recordings of a project, in 3, 8 or 15 minutes or as long as it needs.
+- **Long recordings** is for episodes and events. **Selects** finds passages that stand alone and makes shorts from those you approve. **Full version** cleans up the whole recording, with chapters, and every removal can be put back. **Angles** lines up several cameras by what they heard and cuts to whoever talks.
+
+## A film people can take over
+
+**Make it interactive** on a cut or film that shows your page makes a version for the web, called CUT Live. At a moment you choose, the film stops, the real page takes its place, and the viewer tries it. Then the film goes on. CUT compares the page with the filmed picture first. If they differ, or the page cannot be reached, viewers get a guided recording that is labelled as one. The MP4 stays an ordinary video.
+
+The page has to be reachable for your viewers and has to allow being shown inside another page. For a page on your own computer, the live version works only there.
+
+## Looks from videos you like
+
+Under **Look**, drop one to three videos. CUT measures how they are cut, lettered, coloured, filmed and mixed, and turns that into a look with sliders. It keeps numbers only: no pictures, words, logos or sound. It says which values it measured well and which are only a hint. Compare a cut in the new look with the original before you use it.
+
+## Your own voice
+
+A cut with a computer voice can use yours. Press **Use your voice** on the cut, read the script into the microphone or add a file, and CUT fits the pictures to how you said it. The computer voices run on your computer and are marked as such in the post text.
+
+## Background noise
+
+When people talk over a fan or a street, CUT lowers the noise in a copy, by 12 dB at most, and only where that helps more than it harms. It leaves recordings alone whose sound is the story. Under **All settings**, set **Clean up speech** to keep everything as recorded.
 
 ## Editing
 
