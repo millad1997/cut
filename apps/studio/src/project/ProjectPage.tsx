@@ -18,6 +18,7 @@ import { batchResults, results, studios } from './model.ts';
 import { ResearchPanel } from './ResearchPanel.tsx';
 import { Results } from './Results.tsx';
 import { SourcePanel } from './SourcePanel.tsx';
+import { WhatIsShown } from './WhatIsShown.tsx';
 import './project.css';
 
 export function ProjectPage({ id }: { id: string }) {
@@ -51,6 +52,7 @@ export function ProjectPage({ id }: { id: string }) {
       <div className="work"><div className="work-main">
         {payload!.recovered && <Note>CUT closed unexpectedly last time. Everything up to your last change was recovered.</Note>}
         <MakeBar project={project} jobs={active} picks={picks} onClear={() => setPicks({})} />
+        <WhatIsShown project={project} />
         <JobList jobs={jobs} />
         <Results project={project} batches={batches} jobs={active} />
         <Films project={project} films={films} jobs={active} />

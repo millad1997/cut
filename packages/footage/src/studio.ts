@@ -7,6 +7,7 @@ import { named, whyQuestion } from './direct-arc.ts';
 import { imperative } from './direct-talk.ts';
 import { clock, materialOf, plain, upper } from './material.ts';
 import { findStories, punch, raises, type Found, type Story } from './stories.ts';
+import { shortest } from './yours.ts';
 
 const WANTED = 6;
 
@@ -100,12 +101,14 @@ export function ideasFrom(s: Story, evidence: Record<string, Evidence>): StoryId
     return out;
   }
   if (s.shape === 'tries') {
-    const still = evidence[s.payoffId]?.data.stillBefore === true, payoff = still ? 'A part that stayed still the first time moves in the last try' : evidence[s.payoffId]?.claim ?? '';
-    const main = base('tries', { hook: s.premise, firstFrame: 'The first try begins', viewer: 'People who like watching something get worked out', payoff, shareLine: 'Watch what one small change does.', whyWatch: 'You see both tries and the one change between them' });
-    if (!s.beats.some((b) => b.attempt)) return [{ ...main, viewer: 'People who like to watch it happen', firstFrame: 'The liveliest moment', shareLine: 'All of it, in order.', whyWatch: 'It shows the order things happened in' }];
+    const still = evidence[s.payoffId]?.data.stillBefore === true, payoff = still ? 'A part that stayed still the first time moves in the last try' : evidence[s.payoffId]?.claim ?? '', facts = factsFrom(ids.map((id) => evidence[id]).filter((e) => !!e));
+    // The owner's sentence goes in front of what CUT can say by itself, as long as it is one people read in a breath.
+    const own = s.yours && shortest(100, s.yours.what, s.yours.goal), sent = (line: string) => (own && guardLine(own, facts).ok ? `${own} ${line}` : line), hook = guardLine(s.premise, facts).ok ? s.premise : s.measured ?? s.premise;
+    const main = base('tries', { hook, firstFrame: 'The first try begins', viewer: 'People who like watching something get worked out', payoff, shareLine: sent('Watch what one small change does.'), whyWatch: 'You see both tries and the one change between them' });
+    if (!s.beats.some((b) => b.attempt)) return [{ ...main, viewer: 'People who like to watch it happen', firstFrame: 'The liveliest moment', shareLine: sent('All of it, in order.'), whyWatch: 'It shows the order things happened in' }];
     return [main, base('side', {
       archetype: 'comparison', title: 'Both tries at once', hook: 'They start the same way.', firstFrame: 'The last moment of the last try', viewer: 'People who look for the difference', payoff,
-      shareLine: 'Spot what changed.', whyWatch: 'Two tries run side by side from the same start', beats: s.beats.filter((b) => b.role !== 'setup').map(beat), variationOf: main.id,
+      shareLine: sent('Spot what changed.'), whyWatch: 'Two tries run side by side from the same start', beats: s.beats.filter((b) => b.role !== 'setup').map(beat), variationOf: main.id,
     })];
   }
   const asked = s.beats.find((b) => b.role === 'setup'), paid = s.beats.find((b) => b.evidenceId === s.payoffId)!, told = s.beats.filter((b) => b.role !== 'setup'), step = told.flatMap((b) => b.lines).find((l) => l.tags.has('instruction'));

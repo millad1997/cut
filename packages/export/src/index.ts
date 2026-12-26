@@ -4,7 +4,7 @@ export { mixToFile, cachedMix, mixHash, ProjectSound, type MixInfo, type MixRequ
 export { exportKit, slug, type ExportKitOptions } from './kit.ts';
 export { inspectExport, type Expected } from './inspect.ts';
 export { contentHash, outputFps } from './plan.ts';
-export { projectForCut, writeCutPackage } from './package.ts';
+export { projectForCut, readCutPackage, writeCutPackage } from './package.ts';
 export { cueSheet, postCopyText, sourceLog, testPlanText } from './papers.ts';
 export { writeZip } from './zip.ts';
 export { workerCount } from './formats.ts';

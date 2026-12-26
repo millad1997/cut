@@ -37,7 +37,9 @@ export function directTries(d: Directing): OpeningSpec[] {
   // ── the run of one try, cut in two on a beat: along with what moves, then wide enough to see where it gets ──
   const start = motionOf(prev).from + 0.1, stop = Math.min(motionOf(prev).to, length(prev)), side = d.idea.archetype === 'comparison' && attempts.length >= 2 && !!change;
   const openers: Opener[] = [], scenes: Scene[] = [], add = (x: Scene) => scenes.push(x);
-  const stays = paid.need === 1 && s.strength >= 0.75, title = s.premise;
+  const stays = paid.need === 1 && s.strength >= 0.75, title = wordsFor(d);
+  // What it is, in the owner's words, stands once in the body, because the other openings do not say it.
+  const what = s.yours?.what && s.yours.what !== title && s.yours.what.length <= 48 && guardLine(s.yours.what, d.facts).ok ? ` ${s.yours.what}` : '';
   /** Only the story knows whether a single thing was moved between the tries. The film says no more than that. */
   const single = s.premise.includes('One thing changed.');
   /** Both tries from the same start. `from` is how far into the run this part begins. */
@@ -105,7 +107,7 @@ export function directTries(d: Directing): OpeningSpec[] {
       // Where the clip runs out first, the last beat it reaches is used; a few frames of its last picture do no harm, nobody is in it.
       const end = fall <= out + 0.2 ? fall : Math.max(t0 + 0.6, b.snap(out - 0.2) <= out + 0.2 ? b.snap(out - 0.2) : out);
       c.shoot(first.assetId, at0 + t0, end - t0, whole(first, at0 + t0, m.to), { beat: name(first), evidenceId: first.evidenceId });
-      line(`${name(first)}.`, t0 + 0.08, Math.max(t0 + 0.7, halt - 0.1), first.evidenceId);
+      line(`${name(first)}.${halt - t0 > 1.9 ? what : ''}`, t0 + 0.08, Math.max(t0 + 0.7, halt - 0.1), first.evidenceId);
       line('It stops here.', halt, end, first.evidenceId);
     } });
     for (const x of attempts.slice(1, -1)) add({ name: 'try', need: 2, sec: 3, least: 2, lay: (n) => { const q = motionOf(x), t0 = b.now, end = beat(t0 + n); c.shoot(x.assetId, Math.max(q.from, q.to + 0.4 - (end - t0)), end - t0, whole(x, q.to - n, q.to), { beat: name(x), evidenceId: x.evidenceId }); line(`${name(x)}.`, t0 + 0.08, end - 0.05, x.evidenceId); } });
@@ -119,10 +121,13 @@ export function directTries(d: Directing): OpeningSpec[] {
   c.placeLines();
   d.ending += rhythm(d);
   d.warnings.push('These clips have no sound of their own. The music is made by CUT and nothing you hear was recorded.');
-  d.warnings.push('CUT can see what moves, not what it is for. Say in the brief what this shows and what should happen, then change the words on screen to match.');
+  d.warnings.push(s.yours ? whoseWords(s.yours.all) : 'CUT can see what moves, not what it is for. Say in the brief what this shows and what should happen, then change the words on screen to match.');
   finishSound(d, null);
   return asSpecs(c, openers);
 }
+/** The first words on screen: the owner's, when there are any and they hold up, or else what was measured. */
+const wordsFor = ({ story: s, facts }: Directing): string => (guardLine(s.premise, facts).ok ? s.premise : s.measured ?? s.premise);
+const whoseWords = (all: string): string => `What this shows is told in your words: “${all}” CUT can see what moves, but not whether that is what happened, so watch the ending once.`;
 const near = (box?: Box): Framing => (box ? { type: 'one', subject: { type: 'boxes', boxes: [box] } } : { type: 'one', subject: { type: 'action' } });
 /** The bar line to put a hit on, or a beat when no bar line is close enough. */
 function strong(b: Directing['b'], want: number, most: number, least: number): number {
@@ -151,13 +156,14 @@ function cropFor(d: Directing, x: Beat) {
 /** Clips in the order they were filmed, cut on the beat. */
 function montage(d: Directing): OpeningSpec[] {
   const { story: s, b, c } = d, paid = s.beats.find((x) => x.role === 'payoff')!, rest = s.beats, framing = (x: Beat): Framing => ({ type: 'one', subject: { type: 'action', box: x.box } });
-  const opener = (kind: Opener['kind'], x: Beat, label: string, hypothesis: string): Opener => ({ kind, label, hypothesis, min: 1.2, max: x.t1 - x.t0, build: (o, sec) => { o.shoot(x.assetId, x.t0, sec, framing(x), { at: 0, evidenceId: x.evidenceId }); hookOn(o, d, d.idea.title, sec); } });
-  const openers = [opener('result', paid, 'The liveliest moment first', 'The strongest movement should stop more people than the first clip does.'), opener('problem', rest[0], 'The first clip first', 'Starting where it started should help people follow the order.')].filter((o, i, all) => !i || rest[0] !== paid || all.length < 2), handoff = b.snap(commonLength(openers, 2.2));
+  const opener = (kind: Opener['kind'], x: Beat, label: string, hypothesis: string, says = d.idea.title): Opener => ({ kind, label, hypothesis, min: 1.2, max: x.t1 - x.t0, build: (o, sec) => { o.shoot(x.assetId, x.t0, sec, framing(x), { at: 0, evidenceId: x.evidenceId }); hookOn(o, d, says, sec); } });
+  const openers = [opener('result', paid, 'The liveliest moment first', 'The strongest movement should stop more people than the first clip does.'), opener('problem', rest[0], 'The first clip first', 'Starting where it started should help people follow the order.', s.yours ? wordsFor(d) : undefined)].filter((o, i, all) => !i || rest[0] !== paid || all.length < 2), handoff = b.snap(commonLength(openers, 2.2));
   b.openingUntil(handoff);
   const single = s.assetIds.length === 1, each = Math.max(1.1, Math.min(single ? 6 : 2.6, (d.recipe.targetSec[1] - handoff) / rest.length));
   for (const x of rest) { const from = b.now, n = Math.min(x.t1 - x.t0, Math.max(0.8, b.snap(from + each) - from)); c.shoot(x.assetId, x.t0, n, framing(x), { beat: x === paid ? 'The liveliest moment' : 'Clip', evidenceId: x.evidenceId }); if (x === paid) b.payoff({ at: from + 0.2, text: 'The liveliest moment', evidenceId: paid.evidenceId }); }
   d.ending += rhythm(d);
   d.warnings.push('These clips have no sound of their own. The music is made by CUT and nothing you hear was recorded.');
+  if (s.yours) d.warnings.push(whoseWords(s.yours.all));
   finishSound(d, null);
   return asSpecs(c, openers);
 }

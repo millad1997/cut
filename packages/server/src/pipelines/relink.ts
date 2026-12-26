@@ -30,7 +30,7 @@ export async function checkFiles(kit: Pick<Kit, 'store' | 'services'>, projectId
  * Points an asset at its file in a new place. The contents must match, because transcripts and edits refer to exact
  * moments in it; `accept` allows a different file of the same kind (a re-export, for instance) and rebuilds what CUT made from it.
  */
-export async function relink(kit: Kit, projectId: string, assetId: string, path: string, accept: boolean): Promise<{ asset: Asset; alsoFound: string[]; rebuild: boolean }> {
+export async function relink(kit: Kit, projectId: string, assetId: string, path: string, accept: boolean): Promise<{ asset: Asset; alsoFound: string[]; /** Assets whose working copies have to be made, or made again. */ rebuild: string[] }> {
   const { project } = await kit.store.read(projectId);
   const asset = project.assets[assetId];
   if (!asset) throw notFound('That file');
@@ -63,7 +63,27 @@ export async function relink(kit: Kit, projectId: string, assetId: string, path:
     if (!same) { a.video = fresh.video; a.audio = fresh.audio; a.image = fresh.image; a.derived = {}; }
     for (const [id, f] of others) { d.assets[id].file = f; d.assets[id].offline = false; }
   }, { origin: 'user' });
-  return { asset: next.assets[assetId], alsoFound: [...others.keys()], rebuild: !same };
+  // A project that was opened from a file comes without working copies.
+  const linked = [assetId, ...others.keys()];
+  return { asset: next.assets[assetId], alsoFound: [...others.keys()], rebuild: linked.filter((id) => unprepared(next.assets[id])) };
+}
+export const unprepared = (a: Asset): boolean => !a.offline && a.kind !== 'image' && !a.derived.proxy && !a.derived.audio;
+
+/** Finds recordings of a project that was just opened from a file, where other projects on this computer already use the same ones. */
+export async function linkKnown(kit: Pick<Kit, 'store' | 'services'>, projectId: string): Promise<{ found: string[]; missing: string[] }> {
+  const { project } = await kit.store.read(projectId), wanted = Object.values(project.assets).filter((a) => a.file.scope === 'original'), found = new Map<string, Asset['file']>();
+  const open = () => wanted.filter((a) => a.file.hash && !found.has(a.id));
+  for (const id of open().length ? await kit.store.ids() : []) {
+    if (id === projectId || !open().length) continue;
+    const other = await kit.store.peek(id);
+    for (const b of Object.values(other?.assets ?? {})) for (const a of open()) {
+      if (b.file.scope !== 'original' || b.file.hash !== a.file.hash || !isAbsolute(b.file.path)) continue;
+      const s = await stat(b.file.path).catch(() => null);
+      if (s?.isFile() && (await (await kit.services.use('media', 'fingerprintFile')).fingerprintFile(b.file.path)) === a.file.hash) found.set(a.id, { ...b.file, size: s.size, mtimeMs: s.mtimeMs });
+    }
+  }
+  if (found.size) await kit.store.change(projectId, 'Link recordings', (d) => { for (const [id, file] of found) { d.assets[id].file = file; d.assets[id].offline = false; } }, { origin: 'system', undoable: false });
+  return { found: [...found.keys()], missing: wanted.filter((a) => !found.has(a.id)).map((a) => a.id) };
 }
 async function findIn(folder: string, asset: Asset): Promise<string> {
   const name = basename(asset.file.path);

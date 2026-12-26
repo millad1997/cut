@@ -1,9 +1,10 @@
 import type { ProjectSummary } from '@cut/core';
 import { Copy, Ellipsis, FolderOpen, Pencil, Search, Trash2 } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api, ApiFailure, url } from '../api.ts';
 import { ago, baseName, clock, plural } from '../lib/format.ts';
 import { navigate, to } from '../router.ts';
+import { openCuts, useUploads } from '../state/intake.ts';
 import { onReconnect, onServerEvent } from '../state/events.ts';
 import { toast, toastError } from '../state/ui.ts';
 import { Button, Menu, Note, Segmented } from '../ui/index.tsx';
@@ -54,6 +55,8 @@ export function ProjectBrowser() {
     catch (e) { toastError(e, 'The copy was not made.'); }
   };
 
+  const opening = useUploads((s) => s.uploads).filter((u) => !u.projectId);
+  const picker = useRef<HTMLInputElement>(null);
   const total = list?.length ?? 0;
   return (
     <section className="projects" aria-labelledby="projects-title">
@@ -65,7 +68,10 @@ export function ProjectBrowser() {
             <label className="search"><Search size={14} aria-hidden /><span className="sr-only">Search projects</span><input type="search" placeholder="Search" value={search} onChange={(e) => setSearch(e.target.value)} /></label>
           </>
         )}
+        <Button size="sm" className="projects-open" onClick={() => picker.current?.click()}>Open a .cut file</Button>
+        <input ref={picker} type="file" hidden multiple accept=".cut" aria-label="Choose .cut files" onChange={(e) => { const files = [...(e.currentTarget.files ?? [])]; e.currentTarget.value = ''; if (files.length) void openCuts(files); }} />
       </div>
+      {opening.map((u) => <p key={u.id} className="projects-opening" role="status">Opening {u.label}{u.total > 0 && u.sent < u.total ? `, ${Math.round((u.sent / u.total) * 100)}%` : ''}<button type="button" className="link" onClick={u.cancel}>Cancel</button></p>)}
       {error && !list && <Note tone={error.offline ? 'warn' : 'error'} action={<Button size="sm" onClick={() => void load()}>Try again</Button>}>{error.offline ? 'Your projects will appear here once CUT’s local server answers.' : error.message}</Note>}
       {!list && !error && <ul className="tiles" aria-busy>{[0, 1, 2, 3].map((i) => <li key={i} className="tile-skeleton"><i className="skeleton" /><span><i className="skeleton" /><i className="skeleton" /></span></li>)}</ul>}
       {list && total === 0 && <p className="projects-empty">Nothing here yet. Paste an address or drop in footage above, and the project appears here.</p>}

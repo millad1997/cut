@@ -9,6 +9,7 @@ import { norm, overlap, type Line, type Unit } from './lines.ts';
 import { evidence, plain, reels, type Material, type Reel } from './material.ts';
 import type { Passage } from './listen.ts';
 import { silentStories } from './silent.ts';
+import { readYours, type Yours } from './yours.ts';
 import type { Action } from './types.ts';
 
 export type BeatRole = 'problem' | 'attempt' | 'failure' | 'correction' | 'turn' | 'setup' | 'payoff' | 'reaction' | 'button' | 'context';
@@ -33,6 +34,8 @@ export interface Beat {
 }
 export interface Insert { assetId: string; /** Before anything moves in it, while it moves, and after. */ still: [number, number] | null; change: [number, number]; after: [number, number] | null; evidenceId: string; /** Where in this clip it happens. */ box?: [number, number, number, number]; of: { assetId: string; t0: number; t1: number } }
 export interface Story {
+  /** What the owner said these silent clips show. */
+  yours?: Yours; /** The premise in CUT's own measured words, for when the owner's cannot be used. */ measured?: string;
   /** Stable for the same file and place. */
   key: string;
   shape: 'arc' | 'exchange' | 'tries';
@@ -68,7 +71,7 @@ export function findStories(m: Material): Found {
       if (u.speakers.length > 1) { const x = exchange(r, u, lines, keep); if (x) stories.push(x); } else stories.push(...alone(r, lines, keep, all));
     }
   }
-  stories.push(...silentStories(all.filter((r) => !r.lines.some((l) => !l.off)), keep, stories.length > 0));
+  stories.push(...silentStories(all.filter((r) => !r.lines.some((l) => !l.off)), keep, stories.length > 0, readYours(m.brief.shows)));
   // Not part of a story yet, but worth finding again: text in the picture, sudden changes in the background, reactions.
   for (const r of all) {
     for (const [i, x] of r.analysis.text.entries()) if (x.confidence >= 0.8 && r.analysis.text.findIndex((y) => y.text === x.text) === i) keep(evidence(r.asset, { kind: 'visual', claim: `Text in the picture reads “${x.text}”.`, basis: 'observed', roles: ['context'], t0: x.t, t1: x.t + 0.5, strength: x.confidence * 0.6, data: { text: x.text, box: x.box } }));

@@ -104,6 +104,7 @@ export async function createServer(o: ServerOptions = {}): Promise<CutServer> {
   liveRoutes(app, o.liveDir ?? join(REPO, 'apps/live/dist'));
   pageRoutes(http, { studio: o.studioDir ?? join(REPO, 'apps/studio/dist'), live: o.liveDir ?? join(REPO, 'apps/live/dist') });
   jobs.start();
+  void store.tidy().catch((e) => log('Tidying up after an interrupted opening failed.', e));
 
   let closing: Promise<void> | undefined;
   return {

@@ -1,10 +1,15 @@
+import { randomUUID } from 'node:crypto';
+import { createWriteStream } from 'node:fs';
+import { rm, statfs } from 'node:fs/promises';
+import { join } from 'node:path';
+import { pipeline } from 'node:stream/promises';
 import { activateOpening, Brief, BrandKit, Word, type PatchRequest, type Project, type ProjectPayload, type Sentence, type Transcript } from '@cut/core';
 import { z } from 'zod';
 import { read, type App, type Params } from '../app.ts';
 import { chosenFields } from '../brief.ts';
 import { notFound, UserError } from '../errors.ts';
-import { exists } from '../files.ts';
-import { checkFiles } from '../pipelines/relink.ts';
+import { exists, safeName } from '../files.ts';
+import { checkFiles, linkKnown, unprepared } from '../pipelines/relink.ts';
 import type { Summaries } from '../summaries.ts';
 
 const Name = z.string().trim().min(1, 'A name is needed.').max(200);
@@ -20,6 +25,29 @@ export function projectRoutes(app: App, summaries: Summaries): void {
   http.post('/api/projects', async (req) => {
     const { name } = read(z.object({ name: Name.optional() }), req.body);
     return store.create(name ?? 'Untitled', {}, (p) => { p.settings.research = app.prefs.get('research', 'off'); });
+  });
+  /** Opens an exported `.cut` file as a project of its own. */
+  http.post('/api/projects/open', async (req) => {
+    if (!req.isMultipart()) throw new UserError('Choose a .cut file to open.');
+    const { readCutPackage } = await app.services.use('exporter', 'readCutPackage');
+    const part = await req.file();
+    if (!part) throw new UserError('Choose a .cut file to open.');
+    const { bavail, bsize } = await statfs(app.home), room = bavail * bsize - 1024 ** 3, name = safeName(part.filename, 'project.cut').replace(/\.cut$/i, '');
+    if (Number(req.headers['content-length'] ?? 0) * 2 > room) { part.file.resume(); throw new UserError('There is not enough free disk space to open this project.', { status: 507, hint: 'Free some space, then try again.' }); }
+    const file = join(app.home, `.received-${randomUUID()}.cut`);
+    try {
+      await pipeline(part.file, createWriteStream(file));
+      const payload = await store.adopt(async (dir) => {
+        const { project } = await readCutPackage({ file, outDir: dir, room });
+        project.name ||= name;
+        project.settings.research = app.prefs.get('research', 'off');
+        return project;
+      });
+      const { id } = payload.project, { missing } = await linkKnown(app, id), { project } = await store.read(id);
+      const make = Object.values(project.assets).filter(unprepared).map((a) => a.id);
+      if (make.length) app.jobs.add({ task: 'proxy', kind: 'proxy', projectId: id, title: `Preparing ${make.length === 1 ? project.assets[make[0]].name : `${make.length} files`}`, input: { assetIds: make } });
+      return { ...await store.payload(id), missing };
+    } finally { await rm(file, { force: true }); }
   });
   http.get<Params<'id'>>('/api/projects/:id', async (req) => {
     const { id } = req.params, opening = !store.isOpen(id);

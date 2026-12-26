@@ -59,7 +59,7 @@ export function workRoutes(app: App): void {
   http.post<Params<'id' | 'a'>>('/api/projects/:id/assets/:a/relink', async (req) => {
     const { path, accept } = read(z.object({ path: z.string().min(1), accept: z.boolean().default(false) }), req.body);
     const r = await relink(app, req.params.id, req.params.a, path, accept);
-    if (r.rebuild) jobs.add({ task: 'proxy', kind: 'proxy', projectId: req.params.id, title: `Preparing ${r.asset.name}`, input: { assetIds: [r.asset.id] } });
+    if (r.rebuild.length) jobs.add({ task: 'proxy', kind: 'proxy', projectId: req.params.id, title: r.rebuild.length === 1 ? `Preparing ${r.asset.name}` : `Preparing ${plural(r.rebuild.length, 'file')}`, input: { assetIds: r.rebuild } });
     if (r.alsoFound.length) app.events.emit({ type: 'notice', level: 'info', projectId: req.params.id, message: `${plural(r.alsoFound.length, 'other missing file')} ${r.alsoFound.length === 1 ? 'was' : 'were'} in the same folder and ${r.alsoFound.length === 1 ? 'is' : 'are'} linked again too.` });
     return r.asset;
   });

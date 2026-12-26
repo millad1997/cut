@@ -80,6 +80,8 @@ export class ProjectStore {
     const found = await Promise.all(list.filter((d) => d.isDirectory() && isId(d.name)).map(async (d) => ((await exists(join(this.root, d.name, 'project.cut'))) ? d.name : null)));
     return found.filter((x): x is string => x !== null);
   }
+  /** What was last saved, without opening the project. Enough to look something up in many of them. */
+  peek(id: string): Promise<Project | null> { return readJson<Project>(join(this.dir(id), 'project.cut')).catch(() => null); }
   isOpen(id: string): boolean { return this.#open.has(id); }
 
   // ── opening ──
@@ -89,6 +91,21 @@ export class ProjectStore {
     setup?.(project);
     await this.#writeNew(project);
     return this.payload(project.id);
+  }
+  /** Takes in a project that comes from a file. `fill` puts its media in a folder of its own first, so a file that turns out to be damaged leaves nothing behind. */
+  async adopt(fill: (dir: string) => Promise<Project>): Promise<ProjectPayload> {
+    const id = newId('prj'), at = new Date().toISOString(), waiting = join(this.root, `.opening-${id}`);
+    await mkdir(waiting, { recursive: true });
+    try {
+      const project = withoutMarks({ ...await fill(waiting), id, updatedAt: at });
+      await writeAtomic(join(waiting, 'project.cut'), JSON.stringify({ ...project, saved: { rev: 0 } }));
+      await rename(waiting, this.dir(id));
+    } catch (e) { await rm(waiting, { recursive: true, force: true }); throw e; }
+    return this.payload(id);
+  }
+  /** Removes what a crash left behind while a file was being opened. */
+  async tidy(): Promise<void> {
+    for (const [dir, mark] of [[this.root, /^\.opening-/], [this.#o.home, /^\.received-.*\.cut$/]] as const) for (const n of await readdir(dir).catch(() => [] as string[])) if (mark.test(n)) await rm(join(dir, n), { recursive: true, force: true });
   }
   async #writeNew(project: Project): Promise<string> {
     const dir = this.dir(project.id);

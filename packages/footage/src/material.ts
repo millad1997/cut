@@ -4,7 +4,7 @@ import { hostOf, mendTurns, readLines, readUnits, type Line, type Unit } from '.
 import { loadAnalyses } from './shelf.ts';
 import type { FootageAnalysis } from './types.ts';
 
-export interface Material { assets: Record<string, Asset>; transcripts: Record<string, Transcript>; analyses: Record<string, FootageAnalysis>; brief: Pick<Brief, 'exclude' | 'topic' | 'cleanup'> }
+export interface Material { assets: Record<string, Asset>; transcripts: Record<string, Transcript>; analyses: Record<string, FootageAnalysis>; brief: Pick<Brief, 'exclude' | 'topic' | 'cleanup' | 'shows'> }
 export interface Reel { asset: Asset; analysis: FootageAnalysis; transcript: Transcript | null; lines: Line[]; units: Unit[]; host?: string }
 
 const number = (s: string): [string, number] | null => { const m = /^(.*?)(\d+)\D*$/.exec(s); return m ? [m[1], Number(m[2])] : null; };

@@ -1,8 +1,9 @@
-import { stat } from 'node:fs/promises';
-
-import { collectDeps, FORMAT, sourceTimeAt, type Asset, type Project, type Transcript } from '@cut/core';
+import { mkdir, stat } from 'node:fs/promises';
+import { dirname } from 'node:path';
+import { collectDeps, FORMAT, openProject, sourceTimeAt, type Asset, type Project, type Transcript } from '@cut/core';
 import { inProject, MediaError } from '@cut/media';
 import { withoutKeys } from './addresses.ts';
+import { openZip } from './unzip.ts';
 import { writeZip, type ZipEntry } from './zip.ts';
 
 /**
@@ -75,12 +76,18 @@ function onlySpoken(t: Transcript, ranges: [number, number][]): Transcript {
   return { ...t, words, sentences };
 }
 
-/** Writes an editable `.cut` package: the project, the media CUT made for it, and the research it used. Originals are referenced, not included. */
-export async function writeCutPackage(o: { project: Project; projectDir: string; sequenceId: string; outFile: string; signal?: AbortSignal }): Promise<{ files: number; originals: string[] }> {
-  const p = withoutKeys(projectForCut(o.project, o.sequenceId)), names = new Set<string>();
-  for (const [id, c] of Object.entries(p.captures)) if (c.url !== o.project.captures[id].url) c.issues.push('The rest of this page’s address was left out of this copy, because it can be a private key. Filming the page again may need it.');
+/** Every file in the project folder that its media needs. Working copies are not among them: they can be made again. */
+function filesOf(p: Project): Set<string> {
+  const names = new Set<string>();
   for (const a of Object.values(p.assets)) { if (a.file.scope === 'project') names.add(a.file.path); if (a.derived.audioClean) names.add(a.derived.audioClean); }
   for (const c of Object.values(p.captures)) { c.frames.forEach((f) => names.add(f.file)); c.layers.forEach((l) => names.add(l.file)); }
+  return names;
+}
+
+/** Writes an editable `.cut` package: the project, the media CUT made for it, and the research it used. Originals are referenced, not included. */
+export async function writeCutPackage(o: { project: Project; projectDir: string; sequenceId: string; outFile: string; signal?: AbortSignal }): Promise<{ files: number; originals: string[] }> {
+  const p = withoutKeys(projectForCut(o.project, o.sequenceId)), names = filesOf(p);
+  for (const [id, c] of Object.entries(p.captures)) if (c.url !== o.project.captures[id].url) c.issues.push('The rest of this page’s address was left out of this copy, because it can be a private key. Filming the page again may need it.');
   if (p.research && await stat(inProject(o.projectDir, p.research.file)).catch(() => null)) names.add(p.research.file);
   else delete (p as { research?: unknown }).research;
   const entries: ZipEntry[] = [{ name: 'project.cut', data: JSON.stringify(p) }];
@@ -91,4 +98,54 @@ export async function writeCutPackage(o: { project: Project; projectDir: string;
   }
   await writeZip(o.outFile, entries, o.signal);
   return { files: entries.length, originals: Object.values(p.assets).filter((a) => a.file.scope === 'original').map((a) => a.file.path) };
+}
+
+const PLAIN_ID = /^[\w-]{1,80}$/;
+/** Where a package may put its files. CUT keeps its own books beside these folders, and nobody else's package may write in them. */
+const MEDIA_PLACE = /^(?:research\.json|(?:media|captures|derived|research)\/(?:[^/\\\0]+\/)*[^/\\\0]+)$/;
+
+/**
+ * Reads a `.cut` package into an empty folder. It can come from anybody: only files its own project names are taken out, only
+ * into folders for media, and recordings it refers to count as missing until they are linked on this computer.
+ */
+export async function readCutPackage(o: { file: string; outDir: string; room?: number; signal?: AbortSignal }): Promise<{ project: Project; originals: string[] }> {
+  const refuse = (why: string) => new MediaError(`This project file cannot be opened: ${why}`);
+  const zip = await openZip(o.file);
+  try {
+    if (!zip.items.has('project.cut')) throw new MediaError('This is not a CUT project file.');
+    let raw: unknown;
+    try { raw = JSON.parse(await zip.text('project.cut', 400_000_000)); } catch (e) { if (e instanceof SyntaxError) throw refuse('its project data is damaged.'); throw e; }
+    let project: Project;
+    try { project = openProject(raw); } catch (e) { throw new MediaError((e as Error).message); }
+    // Ids become names of files and folders later on.
+    for (const group of [project.assets, project.captures, project.transcripts, project.sequences, project.evidence, project.looks] as Record<string, { id?: string }>[])
+      for (const [key, x] of Object.entries(group)) if (!PLAIN_ID.test(key) || (x.id !== undefined && x.id !== key)) throw refuse('a name inside it is not allowed.');
+    for (const x of [...project.cuts, ...project.ideas]) if (!PLAIN_ID.test(x.id)) throw refuse('a name inside it is not allowed.');
+
+    const names = filesOf(project);
+    if (project.research) { if (zip.items.has(project.research.file)) names.add(project.research.file); else delete (project as { research?: unknown }).research; }
+    let total = 0;
+    for (const name of names) {
+      if (name.split('/').some((x) => x === '..' || x === '.') || !MEDIA_PLACE.test(name)) throw refuse('it wants to put a file where none belongs.');
+      const item = zip.items.get(name);
+      if (!item) throw refuse(`${name.split('/').pop()} is missing from it.`);
+      total += item.size;
+    }
+    if (o.room !== undefined && total > o.room) throw new MediaError('There is not enough free disk space to open this project.', { hint: 'Free some space, then try again.' });
+    for (const name of names) {
+      o.signal?.throwIfAborted();
+      const to = inProject(o.outDir, name);
+      await mkdir(dirname(to), { recursive: true });
+      await zip.extract(name, to, o.signal);
+    }
+
+    for (const a of Object.values(project.assets)) {
+      a.derived = a.derived.audioClean ? { audioClean: a.derived.audioClean } : {};
+      if (a.file.scope === 'original') { a.file = { ...a.file, path: a.file.path.split(/[\\/]/).pop() || a.name }; a.offline = true; delete a.changed; }
+    }
+    for (const x of project.sites) delete x.modelFile;
+    // Choices such as looking things up online belong to the person at this computer, not to the file.
+    project.settings = {};
+    return { project, originals: Object.values(project.assets).filter((a) => a.file.scope === 'original').map((a) => a.id) };
+  } finally { await zip.close(); }
 }

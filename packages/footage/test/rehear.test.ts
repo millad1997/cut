@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Transcript, Word } from '@cut/core';
-import { hearAgain, keepBeats, lineUp } from '../src/rehear.ts';
+import { hearAgain, hearingBudget, keepBeats, lineUp } from '../src/rehear.ts';
 import { isWord, likeliest } from '../src/words.ts';
 
 /** Words from a line of text. A number in brackets is the silence before the next word, `~` marks a word that was hard to hear. */
@@ -65,4 +65,34 @@ describe('pauses that were written without punctuation', () => {
     expect(keepBeats(beat)[1].flags).toBeUndefined(); expect(keepBeats(slip)[1].flags).toEqual(['repeat']);
   });
   it('lines two hearings up word by word', () => { expect(lineUp(['a', 'b', 'c', 'd'], ['a', 'x', 'c', 'd'])).toEqual([0, 1, 2, 3]); expect(lineUp(['a', 'b', 'c'], ['a', 'c'])).toEqual([0, -1, 1]); });
+});
+
+describe('a second listen that has to stay short', () => {
+  const lines = ['We sold forty quasas.', 'The brobbing was loose.', 'It stood there (0.3) nobody moved.', 'The gleeb fell off.'], words = () => { let t = 0; return lines.flatMap((l) => { const w = said(l, 's1', t); t = w.at(-1)!.t1 + 1; return w; }); };
+  /** Hears everything as it was, writes down what it was asked, and takes `sec` for each. */
+  const slow = (sec: number) => { let clock = 0; const asked: string[] = []; return { asked, o: { now: () => clock, listen: async (from: number, to: number, model: string) => { clock += sec; asked.push(model); return words().filter((w) => w.t0 >= from && w.t1 <= to); } } }; };
+  it('hears all passages with one recogniser before it loads the next', async () => {
+    const s = slow(1), r = await hearAgain(transcript(words()), '', { ...s.o, budgetSec: 999 });
+    expect(r.left).toBe(0); expect(r.heard).toHaveLength(4);
+    expect(s.asked.filter((m, i) => m !== s.asked[i - 1])).toHaveLength(new Set(s.asked).size);
+  });
+  it('stops when its time is over, says how many are left, and has done the most useful ones', async () => {
+    const s = slow(10), r = await hearAgain(transcript(words()), '', { ...s.o, budgetSec: 30 });
+    expect(r.left).toBeGreaterThan(0); expect(r.heard.length + r.left).toBe(4);
+    // The pause without an invented word matters least. Words nobody will hear again are marked.
+    expect(r.heard.some(([a, z]) => words().some((w) => w.text === 'nobody' && w.t0 > a && w.t1 < z))).toBe(false);
+    const open = r.transcript.words.filter((w) => /quasas|brobbing|gleeb/.test(w.text) && !r.heard.some(([a, z]) => w.t0 > a && w.t1 < z)); expect(open.length).toBeGreaterThan(0); expect(open.every((w) => w.flags?.includes('uncertain'))).toBe(true);
+  });
+  it('starts with what a story uses', async () => {
+    const last = words().find((w) => w.text === 'gleeb')!, s = slow(10), r = await hearAgain(transcript(words()), '', { ...s.o, budgetSec: 15, matters: (a, z) => (last.t0 >= a && last.t1 <= z ? 1 : 0) });
+    expect(r.heard.some(([a, z]) => last.t0 > a && last.t1 < z)).toBe(true);
+  });
+  it('goes on with the rest when somebody asks again, and never repeats a piece it has', async () => {
+    const first = await hearAgain(transcript(words()), '', { ...slow(10).o, budgetSec: 30 }), s = slow(1), rest = await hearAgain(first.transcript, '', { ...s.o, budgetSec: 999, heard: first.heard });
+    expect(rest.left).toBe(0); expect(rest.heard).toHaveLength(4);
+    const store = new Map<string, unknown>(), pieces = { get: <T,>(k: string) => store.get(k) as T | undefined, put: (k: string, v: unknown) => void store.set(k, v) }, a = slow(1), b = slow(1);
+    const x = await hearAgain(transcript(words()), '', { ...a.o, pieces }), y = await hearAgain(transcript(words()), '', { ...b.o, pieces });
+    expect(b.asked).toEqual([]); expect(y).toEqual(x);
+  });
+  it('may take a small part of the recording, never less than a minute and a half', () => { expect(hearingBudget(130)).toBe(90); expect(hearingBudget(2748)).toBeCloseTo(220, 0); expect(hearingBudget(20000)).toBe(420); });
 });

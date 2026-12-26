@@ -653,6 +653,8 @@ export const Brief = z.object({
   exclude: z.array(z.string()).default([]),
   confidential: z.boolean().default(false),
   notes: z.string().default(''),
+  /** What silent recordings show and what should happen in them, in the owner's own words. CUT can see that something moves, not what it is for. */
+  shows: z.string().max(600).optional(),
   assumed: z.array(z.string()).default([]),
 });
 export type Brief = z.infer<typeof Brief>;

@@ -33,6 +33,7 @@ export interface ServiceModules {
   exporter: {
     exportKit(o: Job & { project: Project; projectDir: string; sequenceId: string; cutId?: string; settings: RenderSettings; onProgress(p: RenderProgress): void }): Promise<ExportRecord>;
     renderStill(o: { project: Project; projectDir: string; sequenceId: string; frame: number; width?: number; format: 'png' | 'jpeg'; fast?: boolean }): Promise<Uint8Array>;
+    readCutPackage(o: { file: string; outDir: string; room?: number; signal?: AbortSignal }): Promise<{ project: Project; originals: string[] }>;
     mixHash(o: MixRequest): string;
     cachedMix(o: MixRequest): Promise<{ file: string; lufs: number; truePeak: number }>;
     encoderInfo(): Promise<{ hardware: string | null; reason: string }>;

@@ -452,7 +452,8 @@ function open(seq: Sequence, m: MasterInfo, r: Removal): void {
     for (const c of t.clips) if (c.start >= at) c.start += n; else if (clipEnd(c) > at) { c.duration += n; if (c.kind === 'caption') for (const w of c.words) if (c.start + w.f0 >= at) { w.f0 += n; w.f1 += n; } }
     if (t.id !== m.soundTrack && t.id !== m.pictureTrack) continue;
     const a = t.clips.find((c) => clipEnd(c) === at && (c.kind === 'video' || c.kind === 'audio')) as VideoClip | AudioClip | undefined, z = t.clips.find((c) => c.start === at + n && (c.kind === 'video' || c.kind === 'audio')) as VideoClip | AudioClip | undefined;
-    const runs = a && z && a.assetId === z.assetId && !a.timeMap && !z.timeMap && Math.abs(a.sourceIn + framesToSec(a.duration + n, fps) * a.speed - z.sourceIn) < near * 2;
+    // A framing somebody gave to one side stays on that side.
+    const runs = a && z && a.assetId === z.assetId && !a.timeMap && !z.timeMap && JSON.stringify('crop' in a ? a.crop : null) === JSON.stringify('crop' in z ? z.crop : null) && Math.abs(a.sourceIn + framesToSec(a.duration + n, fps) * a.speed - z.sourceIn) < near * 2;
     if (a) { a.duration += n; if (a.kind === 'audio') a.fadeOut = 0; } else if (z) { z.start -= n; z.duration += n; if (!z.timeMap) z.sourceIn -= framesToSec(n, fps) * z.speed; if (z.kind === 'audio') z.fadeIn = 0; }
     if (runs) { a.duration += z.duration; if (a.kind === 'audio' && z.kind === 'audio') a.fadeOut = z.fadeOut; t.clips = t.clips.filter((c) => c !== z); if (z.linkId) for (const o of seq.tracks) for (const c of o.clips) if (c.linkId === z.linkId) c.linkId = a.linkId; }
   }

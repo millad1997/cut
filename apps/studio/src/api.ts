@@ -106,7 +106,9 @@ export const api = {
   /** Uses files where they are. */
   addPaths: (id: string, paths: string[]) => post<Job>(at(id, '/media'), { paths }),
   /** Copies files into the project. Browsers do not reveal where a dropped file lives, so this is the only way to accept a drop. */
-  upload: uploadMedia,
+  upload: (id: string, files: File[], o: UploadOptions = {}) => send<Job>(at(id, '/media'), files, o),
+  /** Opens an exported `.cut` file as a new project. `missing` names the assets whose recordings are not on this computer. */
+  openCut: (file: File, o: UploadOptions = {}) => send<ProjectPayload & { missing: string[] }>('/api/projects/open', [file], o),
   /** `accept` allows a different recording of the same kind; CUT refuses one otherwise. */
   relink: (id: string, assetId: string, path: string, accept = false) => post<Asset>(at(id, `/assets/${enc(assetId)}/relink`), { path, accept }),
   /** Studies a recording again where parts were left out before. */
@@ -175,12 +177,13 @@ export const url = {
   font: (family: string, weight: number, italic = false) => `/fonts/${enc(family)}/${weight}/${italic ? 'italic' : 'normal'}`,
 };
 
-function uploadMedia(id: string, files: File[], o: { onProgress?(sent: number, total: number): void; signal?: AbortSignal } = {}): Promise<Job> {
+interface UploadOptions { onProgress?(sent: number, total: number): void; signal?: AbortSignal }
+function send<T>(address: string, files: File[], o: UploadOptions): Promise<T> {
   return new Promise((resolve, reject) => {
     const form = new FormData();
     for (const f of files) form.append('files', f, f.name);
     const x = new XMLHttpRequest(); // fetch cannot report upload progress
-    x.open('POST', at(id, '/media'));
+    x.open('POST', address);
     x.responseType = 'text';
     x.upload.onprogress = (e) => { if (e.lengthComputable) o.onProgress?.(e.loaded, e.total); };
     x.onerror = () => reject(new ApiFailure(0, 'The copy stopped because CUT’s local server is not answering.'));
@@ -188,7 +191,7 @@ function uploadMedia(id: string, files: File[], o: { onProgress?(sent: number, t
     x.onload = () => {
       let data: any;
       try { data = JSON.parse(x.responseText); } catch { data = undefined; }
-      if (x.status >= 200 && x.status < 300) resolve(data as Job);
+      if (x.status >= 200 && x.status < 300) resolve(data as T);
       else reject(new ApiFailure(x.status, data?.error ?? `The files could not be added (${x.status}).`, data?.hint));
     };
     o.signal?.addEventListener('abort', () => x.abort());

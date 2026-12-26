@@ -34,7 +34,8 @@ export async function addMaterial(projectId: string, m: Material): Promise<void>
   if (m.url) work.push(job(api.addSite(projectId, m.url), 'The website was not added.'));
   if (m.paths?.length) work.push(job(api.addPaths(projectId, m.paths), 'The footage was not added.'));
   if (m.picked) {
-    const { media, skipped } = m.picked;
+    const { media, skipped, cuts } = m.picked;
+    if (cuts) void openCuts(cuts, false);
     if (skipped.length) toast(`Left out ${skipped.length === 1 ? skipped[0] : plural(skipped.length, 'file')}: not video, sound or pictures.`, 'warn');
     if (media.length) work.push(uploadTo(projectId, media));
   }
@@ -47,8 +48,28 @@ const nameFor = (m: Material): string => {
   return first.replace(/\.[a-z0-9]{2,4}$/i, '') || 'Untitled';
 };
 
+/** Opens exported `.cut` files, each as a project of its own. */
+export async function openCuts(files: File[], go = true): Promise<boolean> {
+  let last: string | null = null;
+  for (const f of files) {
+    const id = nextUpload++, stop = new AbortController();
+    useUploads.setState((s) => ({ uploads: [...s.uploads, { id, projectId: '', label: f.name, sent: 0, total: f.size, cancel: () => stop.abort() }] }));
+    try {
+      const { project, missing } = await api.openCut(f, { signal: stop.signal, onProgress: (sent, total) => useUploads.setState((s) => ({ uploads: s.uploads.map((u) => (u.id === id ? { ...u, sent, total } : u)) })) });
+      last = project.id;
+      const lost = missing.map((a) => project.assets[a]?.name).filter(Boolean);
+      const detail = lost.length ? `${lost.length === 1 ? `The recording “${lost[0]}” is` : `${lost.length} recordings are`} not in the file. Link ${lost.length === 1 ? 'it' : 'them'} in the project to see and export those shots.` : undefined;
+      toast(`Opened ${project.name}.`, lost.length ? 'warn' : 'ok', { ...(detail && { detail, ms: 10_000 }), ...(!(go && files.length === 1) && { action: { label: 'Show', run: () => navigate(to.project(project.id)) } }) });
+    } catch (e) { if (!stop.signal.aborted) toastError(e, `${f.name} was not opened.`); }
+    finally { useUploads.setState((s) => ({ uploads: s.uploads.filter((u) => u.id !== id) })); }
+  }
+  if (last && go && files.length === 1) navigate(to.project(last));
+  return last !== null;
+}
+
 /** One action from the home screen: makes the project, opens it, and starts on the material. */
 export async function startProject(m: Material): Promise<boolean> {
+  if (m.picked?.cuts && !m.picked.media.length && !m.url) return openCuts(m.picked.cuts);
   if (m.picked && !m.picked.media.length && !m.url) {
     toast('There is no video, sound or picture in that.', 'warn', { detail: 'CUT reads MP4, MOV, MKV, WebM, WAV, MP3, M4A, PNG, JPEG and most other common formats.' });
     return false;

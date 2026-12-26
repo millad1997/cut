@@ -8,6 +8,7 @@ import type { Evidence } from '@cut/core';
 import { activity, background, changes, energyIn, movers, pathOf, sameSetup, union, type Box, type VisionScan } from '@cut/media';
 import { evidence, upper, type Reel } from './material.ts';
 import type { Beat, Insert, Story } from './stories.ts';
+import { shortest, yoursAsEvidence, type Yours } from './yours.ts';
 
 type Keep = (e: Evidence) => string;
 const side = ([x, y, w, h]: Box): string => { const cx = x + w / 2, cy = y + h / 2, a = cy < 0.36 ? 'top' : cy > 0.64 ? 'lower' : '', b = cx < 0.36 ? 'left' : cx > 0.64 ? 'right' : ''; return a && b ? `the ${a} ${b}` : a ? `the ${a === 'lower' ? 'lower part' : 'top'}` : b ? `the ${b} side` : 'the middle'; };
@@ -39,7 +40,16 @@ export function climax(r: Reel, after: number): { t: number; from: number; to: n
   return { t, from: from / k, to: (to + 1) / k, box };
 }
 
-export function silentStories(list: Reel[], keep: Keep, spoken: boolean): Story[] {
+export function silentStories(list: Reel[], keep: Keep, spoken: boolean, yours: Yours | null = null): Story[] {
+  const found = silent(list, keep, spoken);
+  return yours ? found.map((s) => named(s, yours, list, keep)) : found;
+}
+/** The same story with the owner's words for it: their question or sentence opens it, their name for it is its title. What was measured stays as it was. */
+function named(s: Story, y: Yours, list: Reel[], keep: Keep): Story {
+  const id = keep(yoursAsEvidence(list.find((r) => r.asset.id === s.assetIds[0])!.asset, y)), title = shortest(60, y.what, y.goal), premise = shortest(64, y.asks, y.goal, y.what);
+  return { ...s, yours: y, measured: s.premise, extra: [...(s.extra ?? []), id], ...(title && { title: title.replace(/\.$/, '') }), ...(premise && { premise }) };
+}
+function silent(list: Reel[], keep: Keep, spoken: boolean): Story[] {
   const usable = list.filter((r) => r.analysis.vision && r.analysis.motion.length && !(spoken && r.analysis.closeup));
   if (!usable.length || (spoken && usable.length < 2)) return [];
   const out: Story[] = [], groups: Reel[][] = [];

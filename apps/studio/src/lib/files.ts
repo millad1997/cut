@@ -17,10 +17,13 @@ async function walk(entry: FileSystemEntry): Promise<File[]> {
   return inside;
 }
 
-export interface Picked { media: File[]; skipped: string[]; folder?: string }
+/** An exported cut: a whole project in one file. */
+export const isCutFile = (f: { name: string }): boolean => /^[^.].*\.cut$/i.test(f.name);
+export interface Picked { media: File[]; skipped: string[]; folder?: string; /** Exported projects, which open on their own instead of going into another one. */ cuts?: File[] }
 export function sortPicked(files: File[], folder?: string): Picked {
   const visible = files.filter((f) => !f.name.startsWith('.'));
-  return { media: visible.filter(isMediaFile), skipped: visible.filter((f) => !isMediaFile(f)).map((f) => f.name), folder };
+  const cuts = visible.filter(isCutFile);
+  return { media: visible.filter(isMediaFile), skipped: visible.filter((f) => !isMediaFile(f) && !isCutFile(f)).map((f) => f.name), folder, ...(cuts.length && { cuts }) };
 }
 export async function filesFromDrop(data: DataTransfer): Promise<Picked> {
   // Entries must be collected before the first await: the browser empties the DataTransfer after the event.

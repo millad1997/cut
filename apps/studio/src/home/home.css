@@ -42,6 +42,9 @@
 .search:focus-within { outline: 2px solid var(--focus); }
 .search input { flex: 1; min-width: 0; background: none; border: 0; outline: none; color: var(--text-1); }
 .search input::placeholder { color: var(--text-3); opacity: 1; }
+.projects-open { margin-left: auto; }
+.search ~ .projects-open { margin-left: 0; }
+.projects-opening { display: flex; gap: 12px; padding: 0 0 12px; color: var(--text-2); }
 .projects-empty { color: var(--text-2); padding: 8px 0 24px; }
 
 .tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 12px; }
