@@ -7,7 +7,7 @@
  */
 import type { LiveCheckpoint, LiveManifest, LiveSession } from '@cut/livekit/manifest.ts';
 import { Demo } from './demo.ts';
-import { alignedPose, contain, largePose, openPose, poseClip, poseTransform, shifted, type Box, type Pose } from './geometry.ts';
+import { alignedPose, contain, largePose, openPose, poseClip, poseTransform, shifted, wayBetween, type Box, type Pose } from './geometry.ts';
 import { Replay } from './replay.ts';
 
 export type Phase = 'start' | 'playing' | 'paused' | 'matching' | 'aligned' | 'opening' | 'live' | 'returning' | 'ended';
@@ -140,8 +140,9 @@ export class Player {
   }
   async #move(from: Pose, to: Pose, ms: number): Promise<void> {
     if (!calm.matches) {
-      const how = { duration: ms, easing: EASE };
-      await Promise.all([this.#window.animate([{ transform: poseTransform(from) }, { transform: poseTransform(to) }], how), this.#content?.animate([{ clipPath: poseClip(from) }, { clipPath: poseClip(to) }], how)].map((a) => a?.finished)).catch(() => {});
+      // Out of a camera's view, the browser would find its own way between two matrices, through shapes no page can have.
+      const how = { duration: ms, easing: EASE }, size = { width: this.#window.offsetWidth, height: this.#window.offsetHeight }, way = from.matrix || to.matrix ? wayBetween(from, to, size, 24) : [from, to];
+      await Promise.all([this.#window.animate(way.map((p) => ({ transform: poseTransform(p) })), how), this.#content?.animate(way.map((p) => ({ clipPath: poseClip(p) })), how)].map((a) => a?.finished)).catch(() => {});
     }
     this.#place(to);
   }

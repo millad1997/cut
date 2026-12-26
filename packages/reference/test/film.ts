@@ -11,8 +11,10 @@ import { rng } from '@cut/core';
 import { tools } from '@cut/media';
 import { gradePixels } from '@cut/renderer/grade.ts';
 import { registerFonts } from '@cut/renderer/node.ts';
+// A drawn person from the test footage. Production code never touches fixtures.
+import { person } from '../../../fixtures/footage/lib.mjs';
 
-export interface FilmShot { sec: number; /** Widths per second. */ pan?: number; /** Percent per second. */ push?: number; /** Thousandths of the width. */ shake?: number }
+export interface FilmShot { sec: number; /** Widths per second. */ pan?: number; /** Percent per second. */ push?: number; /** Thousandths of the width. */ shake?: number; /** Somebody in the shot. `h` is the head from hairline to chin, as a part of the picture's height; x and y are its middle. */ face?: { h: number; x: number; y: number } }
 export interface Film {
   file: string; w: number; h: number; fps?: number; seed?: number;
   shots: FilmShot[];
@@ -55,6 +57,9 @@ export async function makeFilm(f: Film): Promise<string> {
     const s = f.shots[i], q = t - starts[i], mid = q - s.sec / 2, noise = (k: number) => Math.sin(q * 11.3 + k * 2.1 + i) * 0.6 + Math.sin(q * 17.9 + k * 5.7) * 0.5 + Math.sin(q * 6.1 + k) * 0.4;
     const z = Math.exp(((s.push ?? 0) / 100) * mid), cw = w / z, ch = h / z, cx = W / 2 + (s.pan ?? 0) * w * mid + ((s.shake ?? 0) / 1000) * w * noise(1), cy = H / 2 + ((s.shake ?? 0) / 1000) * w * noise(2);
     x.drawImage(place(i), cx - cw / 2, cy - ch / 2, cw, ch, dx, dy, w, h);
+    // The person stands in the place, so they move with it when the camera does.
+    const who = s.face, k = who ? ((who.h * h) / 260) * z : 0, on = (v: number, mid: number, c: number) => (v - mid - (c - mid * over)) * z + mid;
+    if (who) person(x, { at: [dx + on(who.x * w, w / 2, cx) + Math.sin(q * 1.7) * 2, dy + on(who.y * h, h / 2, cy) + 140 * k], s: k, skin: { base: '#d9a27c', dark: '#b57f5b' }, hair: '#3a2a20', top: '#56616b', left: [-150, 380], right: [170, 360], mouth: Math.abs(Math.sin(q * 9)) * 0.8, look: [Math.sin(q) * 5, 0], bun: i % 2 === 0 });
   };
   const canvas = createCanvas(w, h), x = canvas.getContext('2d');
   const wav = `${f.file}.wav`;

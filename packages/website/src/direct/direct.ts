@@ -22,7 +22,7 @@ export async function direct(ctx: StudioContext, idea: StoryIdea, o: DirectOptio
   const capture: Capture = landscape && shown.second && !shown.second.viewport.mobile ? shown.second : shown.film;
   const shape: Shape = shapeOf(idea) ?? 'predicament';
   const b = new CutBuilder({ project: p, recipe, name: `${idea.title}`, scope: cutScope(ctx, idea, o.destination, o.variation), size: o.size });
-  const camera = async (c: Capture) => ({ capture: c, ground: await pageColour(ctx.projectDir, c, 0, Math.max(2, topOf(shown, c) - (shown.narrows ? 12 : 34))) });
+  const camera = async (c: Capture) => ({ capture: c, ground: await pageColour(ctx.projectDir, c, 0, Math.max(2, topOf(shown, c) - (shown.narrows ? 12 : 34))), foot: await pageColour(ctx.projectDir, c, 0, c.viewport.height - 6) });
   const cam = await camera(capture), second = !landscape && shown.second ? await camera(shown.second) : null;
   const narrow = shown.narrows, length = lengthOf(o.targetSec);
   const more = length === 'long' && !narrow ? shownIn(p).filter((x) => x.facts.demoId !== shown.facts.demoId && !x.narrows && x.main.strength >= 0.6 && x.film.viewport.mobile === capture.viewport.mobile && trialsOf(x.facts).length > 0).slice(0, 2) : [];

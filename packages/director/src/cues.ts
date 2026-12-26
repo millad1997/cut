@@ -30,6 +30,8 @@ function split(run: TimedWord[], o: CueOptions): TimedWord[][] {
     if (!last && /[,;:]["”’)]?$/.test(run[b - 1].text)) c -= 0.35;
     if (!last && run[b].t0 - run[b - 1].t1 > 0.18) c -= 0.2;
     if (sec < o.minSec) c += 0.3;
+    // One word on its own splits a phrase, unless a pause or a comma already did.
+    if (b - a === 1 && n > 1 && !(last && a > 0 && /[,;:]$/.test(run[a - 1].text))) c += 0.6;
     return c;
   };
   const best = Array.from({ length: n + 1 }, () => ({ c: Infinity, from: 0 }));

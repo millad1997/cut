@@ -4,7 +4,7 @@ import { hashString } from '@cut/core';
 import { dedupeIdeas, factsFrom, guardLine, writeLines } from '@cut/director';
 import { direct, imperative, quote, whyQuestion } from './direct.ts';
 import { clock, materialOf, plain, upper } from './material.ts';
-import { findStories, type Found, type Story } from './stories.ts';
+import { findStories, punch, type Found, type Story } from './stories.ts';
 
 const WANTED = 6;
 
@@ -106,9 +106,11 @@ function ideasFrom(s: Story, evidence: Record<string, Evidence>): StoryIdea[] {
     })];
   }
   const asked = s.beats.find((b) => b.role === 'setup'), paid = s.beats.find((b) => b.evidenceId === s.payoffId)!, told = s.beats.filter((b) => b.role !== 'setup'), step = told.flatMap((b) => b.lines).find((l) => l.tags.has('instruction'));
+  // What people send is the line itself; who it is for is whoever has asked the same question.
+  const strongest = told.flatMap((b) => b.lines).filter((l) => l.w1 - l.w0 >= 4 && l.t1 - l.t0 < 6).sort((a, b) => punch(b) - punch(a))[0], sent = strongest ? quote(strongest.text) : '', asker = asked && /\?$/.test(s.premise) ? `Anyone who would ask ${quote(s.premise)}` : 'People who know this situation';
   const words: Partial<Record<Archetype, [viewer: string, share: string, why: string]>> = {
-    disagreement: ['People who have heard this repeated and never checked', 'Tell me if you still believe the other version.', 'Two people disagree and one gives a reason'], tutorial: ['Anyone who does this at home', step ? `${imperative(step.text) ?? plain(step.text)}.` : 'You can try this at home.', 'You can use it the same day'],
-    anecdote: ['People who have made a mistake at work and still remember it', 'I would have left town.', 'It gets worse before it gets better'], 'question-answer': ['People who like to know why someone works the way they do', 'I never thought about why.', 'One question gets a real answer'], moment: ['People who know this situation', 'This one is for you.', 'It is a complete thought in under a minute'],
+    disagreement: ['People who have heard this repeated and never checked', 'Tell me if you still believe the other version.', 'Two people disagree and one gives a reason'], tutorial: ['Someone who is about to do this themselves', step ? `${imperative(step.text) ?? plain(step.text)}.` : sent, 'You can try it straight away'],
+    anecdote: [asker, sent, 'You want to know what happened next, and so does the person asking'], 'question-answer': [asker, sent, 'One question gets a real answer'], moment: [asker, sent, 'It is a complete thought in under a minute'],
   };
   const [viewer, shareLine, whyWatch] = words[s.archetype] ?? words.moment!;
   return [base('talk', { hook: s.premise.endsWith('?') ? s.premise : quote(s.premise), firstFrame: 'The person who tells it, mid-sentence', viewer, payoff: plain(quoteOf(paid.evidenceId) ?? paid.lines.map((l) => l.text).join(' ')), shareLine, whyWatch, sourceNote: `${asked ? 'Question and answer' : 'One speaker'}, ${clock(first.t0)} to ${clock(last.t1)}` })];

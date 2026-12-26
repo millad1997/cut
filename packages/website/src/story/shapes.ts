@@ -98,6 +98,8 @@ function field(st: FactStep, all: FactStep[]): { label: string; box: string; uni
   const same = all.filter((x) => x.id !== st.id && (x.name.endsWith(`(${m[2]})`) || x.name.startsWith(`${m[1]} (`)));
   return same.length ? { label: m[1], box: m[2], unit: '' } : { label: m[1], box: '', unit: m[2].length <= 6 ? m[2] : '' };
 }
+/** The box a field stands in: its heading belongs to the picture, or two fields with the same caption look alike. */
+export const boxOf = (st: FactStep, all: FactStep[]): string => field(st, all).box;
 const lower = (s: string) => (/^\p{Lu}[\p{Ll}]/u.test(s) ? s[0].toLowerCase() + s.slice(1) : s);
 /** The words of the option that was chosen; the stored value is often an internal code. */
 const choice = (st: FactStep): string => /^Choos(?:e|ing) (.+) in .+$/.exec(st.label)?.[1] ?? st.value ?? st.name;

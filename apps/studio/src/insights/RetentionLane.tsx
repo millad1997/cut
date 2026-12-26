@@ -21,8 +21,9 @@ import { hashOf, useEdit, useIssues, useReport } from './useEdit.ts';
 import { curveName, platformName } from './words.ts';
 
 export interface RetentionLaneProps { sequenceId: string; pxPerFrame: number; scrollLeft: number; width: number; onSeek(frame: number): void; onReplay(from: number, to: number): void }
-const PLOT = 78, KEEP = 'cut.retention';
-const kept = (): { open: boolean; guesses: boolean } => { try { return { open: true, guesses: true, ...JSON.parse(localStorage.getItem(KEEP) ?? '{}') }; } catch { return { open: true, guesses: true }; } };
+const PLOT = 78, TOP = 4, LINE = PLOT - TOP, KEEP = 'cut.retention-lane';
+/** `open` is only set once somebody folds or opens the lane. Until then it is open exactly when there is a measured graph: guesses alone are not worth a quarter of the timeline. */
+const kept = (): { open?: boolean; guesses: boolean } => { try { return { guesses: true, ...JSON.parse(localStorage.getItem(KEEP) ?? '{}') }; } catch { return { guesses: true }; } };
 
 export function RetentionLane({ sequenceId, pxPerFrame, scrollLeft, width, onSeek, onReplay }: RetentionLaneProps) {
   const project = useProject((s) => s.payload?.project ?? null), seq = project?.sequences[sequenceId], cut = project?.cuts.find((c) => c.sequenceId === sequenceId);
@@ -34,6 +35,7 @@ export function RetentionLane({ sequenceId, pxPerFrame, scrollLeft, width, onSee
   const mine = useMemo(() => recordsOfCut(data, cut?.id, project?.id), [data, cut?.id, project?.id]);
   const graphs = useMemo(() => mine.flatMap((record) => record.curves.map((curve) => ({ record, curve }))).sort((a, b) => (b.curve.takenAt ?? '').localeCompare(a.curve.takenAt ?? '')), [mine]);
   const shown = graphs.find((g) => g.curve.id === picked) ?? graphs[0] ?? null;
+  const unfolded = view.open ?? !!shown;
   const edit = useEdit(shown?.record), watched = edit && 'edit' in edit ? edit.edit : null;
   // Without a copy of what was posted, the graph is laid over the cut as it is now, and the lane says so.
   const live = useMemo(() => (project && cut ? { project, cut, current: false, postId: null, hash: hashOf(project, cut.sequenceId) } : null), [project, cut]);
@@ -50,23 +52,23 @@ export function RetentionLane({ sequenceId, pxPerFrame, scrollLeft, width, onSee
   const problem: [string, string] | null = changed ? ['Edited since it was posted', 'The cut has been edited since it was posted, so what is under the graph may have moved. Open a drop to see the edit people watched.'] : edit && 'why' in edit ? ['Posted edit not found', edit.why] : report && !report.aligned ? ['Different lengths', report.warnings[0]] : null;
 
   return (
-    <section className={cx('ap-lane', !view.open && 'folded')} ref={lane} aria-label="Audience retention" style={{ width }}>
+    <section className={cx('ap-lane', !unfolded && 'folded')} ref={lane} aria-label="Audience retention" style={{ width }}>
       <header className="ap-lane-head">
-        <button type="button" className="ap-lane-title" aria-expanded={view.open} onClick={() => change({ open: !view.open })}><ChevronDown size={13} aria-hidden />Retention</button>
+        <button type="button" className="ap-lane-title" aria-expanded={unfolded} onClick={() => change({ open: !unfolded })}><ChevronDown size={13} aria-hidden />Retention</button>
         {graphs.length > 1 && <select className="select sm" aria-label="Which graph" value={shown!.curve.id} onChange={(e) => setPicked(e.target.value)}>{graphs.map((g) => <option key={g.curve.id} value={g.curve.id}>{platformName(g.record.post.platform)}, {curveName(g.curve)}</option>)}</select>}
         {graphs.length === 1 && <span className="ap-lane-source clamp-1">{platformName(shown!.record.post.platform)}, {curveName(shown!.curve)}</span>}
         {problem && <span className="ap-lane-warn" title={problem[1]}><AlertTriangle size={12} aria-hidden />{problem[0]}</span>}
         <span className="spacer" />
-        {view.open && <Legend measured={!!shown} guesses={view.guesses} onGuesses={issues.length ? (guesses) => change({ guesses }) : undefined} />}
+        {unfolded && <Legend measured={!!shown} guesses={view.guesses} onGuesses={issues.length ? (guesses) => change({ guesses }) : undefined} />}
         <Button size="sm" tone="plain" onClick={() => open({ kind: 'curve', projectId: project!.id, cutId: cut.id, ...(mine.length === 1 && { postId: mine[0].post.id }) })}><Plus size={12} />Graph</Button>
       </header>
-      {view.open && (
+      {unfolded && (
         <div className="ap-lane-plot" style={{ height: (shown ? PLOT : 34) + (guessH ? guessH + 6 : 0) }} onPointerMove={(e) => setHover(frameAt(e.clientX))} onPointerLeave={() => setHover(null)} onClick={(e) => onSeek(Math.max(0, Math.min(seq.duration - 1, Math.floor(frameAt(e.clientX)))))}>
           {shown ? (
             <>
-              <svg width={width} height={PLOT} style={{ top: 0 }} aria-hidden>
-                <line x1={0} x2={width} y1={PLOT / 2} y2={PLOT / 2} className="ap-chart-grid" />
-                <CurveLine curve={shown.curve} drops={drops} selected={item} x={x} height={PLOT} dots={(shown.curve.spacingSec * fps.num * pxPerFrame) / fps.den > 12} />
+              <svg width={width} height={LINE} style={{ top: TOP, overflow: 'visible' }} aria-hidden>
+                <line x1={0} x2={width} y1={LINE / 2} y2={LINE / 2} className="ap-chart-grid" />
+                <CurveLine curve={shown.curve} drops={drops} selected={item} x={x} height={LINE} dots={(shown.curve.spacingSec * fps.num * pxPerFrame) / fps.den > 12} />
               </svg>
               <DropMarks drops={drops} selected={item} x={x} onPick={pick} />
             </>

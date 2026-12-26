@@ -1,7 +1,7 @@
 /** Everything one cut is made with, and the small moves every kind of cut shares: headlines, a running count, the sign-off, time in beats. */
 import type { DirectOptions, Evidence, StoryIdea, StudioContext, TextAnim, TextStyle } from '@cut/core';
 import { hashJson } from '@cut/core';
-import { measureText, readingSec, scaleStyle, type CutBuilder, type OpeningSpec, type Recipe } from '@cut/director';
+import { breakText, measureText, readingSec, scaleStyle, type CutBuilder, type OpeningSpec, type Recipe } from '@cut/director';
 import type { Shown } from '../story/demo.ts';
 import type { Shape } from '../story/shapes.ts';
 import type { Cam, Framer, Framing } from './frame.ts';
@@ -52,13 +52,16 @@ const arrival = (j: Job): TextAnim => { const a = j.recipe.look.motion.hookIn; r
 export function readable(j: Job, text: string, /** The first line of a cut is there from the first frame. */ first = false): number {
   return text.trim() ? readingSec(text) * 0.86 + 0.05 + (first ? 0 : Math.max(arrival(j).frames, j.recipe.look.motion.labelIn.frames) / 60) : 0;
 }
+/** "10" at the end of a line and "pm" at the start of the next: slightly smaller type keeps the two together. */
+const TORN = /\d\n(?:[ap]m|°|%|\p{L}{1,2})(?![\p{L}])/iu;
 const NONE: TextAnim = { type: 'none', frames: 0, stagger: 0, by: 'block' };
 /** The headline of a moment, set in the look's own type and filling the words area. */
-export function headline(j: Job, b: CutBuilder, text: string, fr: Framing, o: { at: number; to: number; emphasis?: string; lines?: number; /** Was up already in the shot before, so it does not arrive again. */ on?: boolean; style?: Partial<TextStyle>; v?: 0 | 0.5 | 1 }): void {
+export function headline(j: Job, b: CutBuilder, text: string, fr: Framing, o: { at: number; to: number; emphasis?: string; lines?: number; /** Was up already in the shot before, so it does not arrive again. */ on?: boolean; style?: Partial<TextStyle>; v?: 0 | 0.5 | 1; /** Larger or smaller than the look would set it. */ size?: number }): void {
   if (!text.trim()) return;
   // A word or two can be much larger than a sentence, and should be.
   const { look } = j.recipe, grow = (look.framing.layout === 'page' || look.type.hook.size < 100 ? 1.2 : 1) * (text.length <= 13 ? 1.4 : text.length <= 22 ? 1.15 : 1);
-  b.hook(text, { at: o.at, to: o.to, emphasis: o.emphasis, spot: j.f.spot(fr.words, { lines: o.lines, v: j.f.wide ? 0.5 : o.v }), style: { size: Math.round(look.type.hook.size * grow), ...o.style }, minSize: 60, animIn: o.on ? NONE : o.at > 0 ? arrival(j) : undefined, animOut: NONE });
+  const size = [1, 0.92, 0.85, 0.78].map((q) => Math.round(look.type.hook.size * grow * (o.size ?? 1) * q)), whole = size.find((n) => !TORN.test(breakText(text, scaleStyle({ ...look.type.hook, size: n }, b.layout.k), fr.words[2]))) ?? size[0];
+  b.hook(text, { at: o.at, to: o.to, emphasis: o.emphasis, spot: j.f.spot(fr.words, { lines: o.lines, v: j.f.wide ? 0.5 : o.v }), style: { size: whole, ...o.style }, minSize: 60, animIn: o.on ? NONE : o.at > 0 ? arrival(j) : undefined, animOut: NONE });
 }
 
 /** "6 weekends left", with only the number changing. Each value stays until the next one lands. */

@@ -114,7 +114,7 @@ export function insightsRoutes(app: App): void {
     const body = read(z.object({ cutIds: z.array(z.string()).min(1).max(4), quality: z.enum(['draft', 'standard', 'high', 'max']).default('draft') }), req.body), { project } = await store.read(req.params.id);
     if (body.cutIds.some((c) => !project.cuts.some((x) => x.id === c))) throw notFound('One of those cuts');
     const running = jobs.list(project.id).find((j) => j.kind === 'insight' && (j.state === 'queued' || j.state === 'running') && JSON.stringify(j.input) === JSON.stringify(body));
-    return running ?? jobs.add({ task: 'versions', kind: 'insight', projectId: project.id, title: body.cutIds.length === 1 ? 'Making one version to compare' : `Making ${plural(body.cutIds.length, 'version')} to compare`, input: body });
+    return running ?? jobs.add({ task: 'versions', kind: 'insight', projectId: project.id, title: body.cutIds.length === 1 ? `Making “${project.cuts.find((c) => c.id === body.cutIds[0])!.name}”` : `Making ${plural(body.cutIds.length, 'version')} to compare`, input: body });
   });
 
   // ── playbook ──

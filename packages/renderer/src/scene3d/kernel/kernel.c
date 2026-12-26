@@ -368,6 +368,11 @@ static void wash(double ambient, const double *lamp, i32 n, const double *nrm, d
   out[0] = out[1] = out[2] = ambient * (0.7 + 0.3 * nrm[1]);
   for (i32 i = 0; i < n; i++, lamp += 8) { const double g = lamp[3] * fmax2(0, (nrm[0] * lamp[0] + nrm[1] * lamp[1] + nrm[2] * lamp[2]) / root(lamp[4])); for (i32 k = 0; k < 3; k++) out[k] += g * lamp[5 + k]; }
 }
+/* Mean of (1 - t / rim)^2, zero beyond the rim, for depths t from a to b. */
+static double rimShare(double a, double b, double rim) {
+  const double p = fmax2(0, 1 - a / rim), q = fmax2(0, 1 - b / rim);
+  return b - a < rim * 1e-3 ? p * p : rim / 3 * (p * p * p - q * q * q) / (b - a);
+}
 /*
  * The visible edge of a rounded slab (and its back, seen from behind). Each line of sight is cut off by the slab's front and
  * back planes; between the two it is a straight line over the outline, which it either misses or enters somewhere.
@@ -417,7 +422,9 @@ API(sides) void sides(const double *p) {
       if (qx > 0 && qy > 0) { const double l = fmax2(1e-9, hyp(qx, qy)); nx = qx / l; ny = qy / l; } else if (qx > qy) nx = 1; else ny = 1;
       if (px < w / 2) nx = -nx;
       if (py < h / 2) ny = -ny;
-      const double rim = fmin2(thick * 0.32, 7), e0 = fmax2(0, 1 - deep / rim), e1 = fmax2(0, 1 - (thick - deep) / rim), z = da <= 0 ? 1 : (e0 * e0 - e1 * e1) * 0.85, flat = root(fmax2(0, 1 - z * z));
+      /* Averaged over the depth this pixel covers: the rim is often thinner than a pixel and would sparkle. */
+      const double rim = fmin2(thick * 0.32, 7), span = fmin2(thick, thick * per / fmax2(1e-6, absd((bx - ax) * nx + (by - ay) * ny))), z0 = fmax2(0, deep - span / 2), z1 = fmin2(thick, deep + span / 2);
+      const double z = da < -per ? 1 : (rimShare(z0, z1, rim) - rimShare(thick - z1, thick - z0, rim)) * 0.85, flat = root(fmax2(0, 1 - z * z));
       double n[3], d[3], ref[3], la[3], lb[3], dn = 0;
       for (i32 i = 0; i < 3; i++) { n[i] = (u[i] * nx + v[i] * ny) * flat + nz3[i] * z * sign; d[i] = d0[i] + dx3[i] * X + dy3[i] * Y; }
       const double dl = 1 / root(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
@@ -496,6 +503,18 @@ API(enlarge) void enlarge(const float *c, i32 nx, u32 *out, i32 W, i32 H) {
       for (i32 i = 0; i < 4 && x + i < W; i++, at = wasm_f32x4_add(at, step)) { v128_t q = wasm_i32x4_shr(wasm_i32x4_add(wasm_i32x4_trunc_sat_f32x4(at), wasm_i32x4_splat(noise[(x + i) & 63])), 8); q = wasm_i16x8_narrow_i32x4(q, q); o[x + i] = wasm_i32x4_extract_lane(wasm_u8x16_narrow_i16x8(q, q), 0); }
       left = right;
     }
+  }
+}
+/* Softens a picture a little, 1-2-1 in both directions, so that thin bright lines do not break into steps. `spare` holds two rows with room at the ends. */
+API(soften) void soften(u32 *s, i32 w, i32 h, u32 *spare) {
+  u32 *up = spare + 4, *now = spare + w + 12;
+  for (i32 x = -4; x < w + 4; x++) up[x] = 0;
+  for (i32 y = 0; y < h; y++) {
+    u32 *o = s + y * w; const u32 *down = y + 1 < h ? o + w : o;
+    for (i32 x = 0; x + 4 <= w; x += 4) { const v128_t c = wasm_v128_load(o + x), a = wasm_v128_load(up + x); wasm_v128_store(up + x, c); wasm_v128_store(now + x, wasm_u8x16_avgr(wasm_u8x16_avgr(a, wasm_v128_load(down + x)), c)); }
+    for (i32 x = w & ~3; x < w; x++) { up[x] = o[x]; now[x] = o[x]; }
+    for (i32 i = 1; i <= 4; i++) { now[-i] = now[0]; now[w - 1 + i] = now[w - 1]; }
+    for (i32 x = 0; x + 4 <= w; x += 4) wasm_v128_store(o + x, wasm_u8x16_avgr(wasm_u8x16_avgr(wasm_v128_load(now + x - 1), wasm_v128_load(now + x + 1)), wasm_v128_load(now + x)));
   }
 }
 /* Lays a half-size picture over the full one at strength k/256. */

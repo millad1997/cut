@@ -193,6 +193,7 @@ describe('CUT Live from beginning to end', () => {
 
   it('shows a labelled recording when the demo is not running, and goes back to live when it is', async () => {
     await demo.close();
+    try {
     const w = await watch(base + live, { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
     await w.page.tap('.begin'); await at(w.page, 'live');
     expect(await w.page.locator('.chip').innerText()).toContain(GUIDED_LABEL);
@@ -207,7 +208,7 @@ describe('CUT Live from beginning to end', () => {
     await w.page.getByRole('button', { name: /Continue/ }).tap(); await at(w.page, 'ended');
     expect(w.errors).toEqual([]);
     await w.close();
-    await startDemo(demoPort);
+    } finally { await startDemo(demoPort); } // the tests below need it, whatever happened here
     const again = await watch(base + live);
     await again.page.click('.begin'); await at(again.page, 'live');
     expect(await again.page.locator('.room').getAttribute('data-mode')).toBe('live');

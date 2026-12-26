@@ -14,8 +14,8 @@ Target machine: Apple Silicon Mac, 48 GB. Build machine: Linux container, 4 CPU 
 | Media, chunked resumable export, export kit (`media`, `export`) | working | 58 integration tests; numbered-frame and flash/beep checks |
 | Transcription, speakers, narration, denoise, local writer (`speech`) | working | 107 unit, 8 integration tests |
 | Website understanding, exploring, filming (`website`) | working | 118 unit, 27 integration tests |
-| Website studio: stories and directing | **in progress** | |
-| Footage studio: analysis, stories, directing (`footage`) | **in progress** | |
+| Website studio: stories and directing | working from the UI: pasted URL → TikTok, Reel, Short, all checks pass; critique and polish running | 26 Dec, `localhost:4811` fixture |
+| Footage studio: analysis, stories, directing (`footage`) | working from the UI: dropped files → TikTok, Reel, Short, all checks pass; critique and polish running | 26 Dec, first video 3 min after the drop, all three in 6 min on 4 busy cores |
 | Directing kit: looks, recipes, builder, fact guard (`director`) | working | 67 unit tests, real MP4 |
 | Research (`research`) | working, GDELT proven live | `packages/research/NOTES.md` |
 | Insights: imports, retention, one-change alternates (`insights`) | package works; no routes or UI yet | 75 unit, 5 integration tests |
@@ -28,7 +28,7 @@ Target machine: Apple Silicon Mac, 48 GB. Build machine: Linux container, 4 CPU 
 
 ## Next steps, in order
 
-1. Both studios make real exports from the UI (`./cut`, paste a fixture URL; drop `.cut-test/footage/repair`). Critique and fix.
+1. DONE: both studios make real exports from the UI. Repeat with `./cut start --port 4790`, `node fixtures/serve.mjs`, `node fixtures/footage/make.mjs all`.
 2. `combined` studio, insights routes and UI (retention overlay in the editor), chat panel in the editor.
 3. Long-form: batch selects, excerpts linked to a master, multicam, looks learned from references, translations.
 4. Graph editor, node editor, colour scopes, version comparison with pictures.

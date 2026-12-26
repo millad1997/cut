@@ -64,12 +64,14 @@ if (import.meta.env.DEV) void import('./dev/hook.ts').then(({ hook }) => { (wind
 export default Editor;
 
 function Layout() {
-  const { leftPanel, rightPanel, timelineHeight, view, set, help, dock } = useEd('leftPanel', 'rightPanel', 'timelineHeight', 'view', 'set', 'help', 'dock'), ref = useRef<HTMLDivElement>(null), size = useSize(ref), last = useRef<'left' | 'right'>('right');
+  const { leftPanel, rightPanel, timelineHeight, view, set, help, dock, lane } = useEd('leftPanel', 'rightPanel', 'timelineHeight', 'view', 'set', 'help', 'dock', 'lane'), ref = useRef<HTMLDivElement>(null), size = useSize(ref), last = useRef<'left' | 'right'>('right');
   const togglePanel = (side: 'left' | 'right', panel: LeftPanel | RightPanel) => { last.current = side; set(side === 'left' ? { leftPanel: leftPanel === panel ? null : (panel as LeftPanel) } : { rightPanel: rightPanel === panel ? null : (panel as RightPanel) }); };
   const both = size.w - RAIL * 2 - LEFT - RIGHT >= MIN_W, tight = size.w - RAIL * 2 - RIGHT < MIN_W;
   const left = leftPanel && (both || !rightPanel || last.current === 'left') ? leftPanel : null, right = rightPanel && (both || !left) ? rightPanel : null, side = LEFT_PANELS.find((x) => x.id === left);
   // At phone size the timeline makes room, because judging a cut at its real size is the point.
-  const wanted = view === 'phone' ? Math.min(timelineHeight, size.h - BAR - (PHONE_WIDTH * 16) / 9 - 24) : timelineHeight, tl = size.h ? Math.max(150, Math.min(wanted, size.h - BAR - MIN_H)) : timelineHeight;
+  const wanted = view === 'phone' ? Math.min(timelineHeight, size.h - BAR - (PHONE_WIDTH * 16) / 9 - 24) : timelineHeight, base = size.h ? Math.max(150, Math.min(wanted, size.h - BAR - MIN_H)) : timelineHeight;
+  // The audience graph takes its room from the picture, down to a little more than half of the window, so the tracks stay where they were.
+  const tl = base + Math.max(0, Math.min(lane, size.h * 0.44 - base));
   // Notices sit beside the picture while editing; at the bottom of the window they would cover the timeline.
   useEffect(() => {
     const s = document.documentElement.style;
@@ -79,7 +81,7 @@ function Layout() {
     e.preventDefault();
     const el = e.currentTarget, y = e.clientY;
     el.setPointerCapture(e.pointerId);
-    el.onpointermove = (m) => set({ timelineHeight: Math.round(Math.max(150, Math.min(size.h - BAR - MIN_H, tl + y - m.clientY))) });
+    el.onpointermove = (m) => set({ timelineHeight: Math.round(Math.max(150, Math.min(size.h - BAR - MIN_H, base + y - m.clientY))) });
     el.onpointerup = () => { el.onpointermove = el.onpointerup = null; };
   };
   return (

@@ -2,7 +2,7 @@
  * What changed between two states of the same timeline, as short sentences tied to a place. Used next to the two pictures
  * when versions are compared, and to mark what a suggestion would do.
  */
-import { clipEnd, fpsNumber, framesToSec, hashJson, sourceTimeAt, type Clip, type Project, type Sequence, type Track } from '@cut/core';
+import { clipEnd, fpsNumber, framesToSec, hashJson, shiftLocalTimes, sourceTimeAt, type Clip, type Project, type Sequence, type Track } from '@cut/core';
 
 export interface Difference {
   id: string; text: string;
@@ -53,9 +53,23 @@ const decibels = (v: unknown): string | null => (typeof v === 'number' ? `${v > 
 const look = (c: Clip): unknown => { const x = c as Record<string, unknown>; return [x.style, x.spans, x.effects, x.graph, x.mask, x.blend, x.animIn, x.animOut, x.in, x.out, x.fill, x.stroke, x.colors, x.texture, x.device, x.radius, x.pointer, x.highlights, x.shape]; };
 const framing = (c: Clip): unknown => { const x = c as Record<string, unknown>; return [x.transform, x.crop, x.view, x.fit, x.box, x.maxWidth, c.kind === 'caption' ? c.y : null]; };
 
+/** The clip with its keyframes counted from where it used to begin: trimming the start renumbers them all without changing what is seen. */
+function recount(a: Clip, b: Clip): Clip {
+  const parts = [framing, look, level], odd = parts.filter((of) => !same(of(a), of(b)));
+  // Ripple moves a clip as well as trimming it, so its length says what its place alone cannot.
+  if (odd.length && a.duration !== b.duration) for (const by of new Set([b.start - a.start, a.duration - b.duration])) {
+    if (!by) continue;
+    const c = JSON.parse(JSON.stringify(b)) as Clip;
+    shiftLocalTimes(c, by);
+    if (odd.some((of) => same(of(a), of(c)))) return c;
+  }
+  return b;
+}
+const level = (c: Clip): unknown => ('gain' in c ? c.gain : null);
+
 /** Changes inside one clip that is in both states. */
-function inside(a: Clip, b: Clip, p: Project): { text: string; kind: Difference['kind'] }[] {
-  const out: { text: string; kind: Difference['kind'] }[] = [], name = nameOf(b, p), x = a as Record<string, unknown>, y = b as Record<string, unknown>;
+function inside(a: Clip, now: Clip, p: Project): { text: string; kind: Difference['kind'] }[] {
+  const b = recount(a, now), out: { text: string; kind: Difference['kind'] }[] = [], name = nameOf(b, p), x = a as Record<string, unknown>, y = b as Record<string, unknown>;
   if (a.enabled !== b.enabled) out.push({ text: `${name} switched ${b.enabled ? 'on' : 'off'}`, kind: 'picture' });
   if ((a.kind === 'text' || a.kind === 'caption') && 'text' in b && a.text !== b.text) out.push({ text: `“${short(a.text)}” is now “${short(b.text)}”`, kind: 'words' });
   if (a.kind === 'sequence' && b.kind === 'sequence' && a.sequenceId !== b.sequenceId) out.push({ text: `${name} plays another timeline`, kind: 'picture' });

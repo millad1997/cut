@@ -287,7 +287,7 @@ export class CutBuilder {
   /** A numbered step: the numeral carries the count, the words say what to do. */
   step(n: number, text: string, o: TextOptions = {}): { number: TextClip; text: TextClip } {
     const spot = this.layout.hook, k = this.layout.k, bleed = this.look.framing.layout === 'bleed';
-    const left = Math.round(spot.align === 'center' ? spot.x - spot.maxWidth / 2 : spot.x), y = bleed && spot.anchor[1] !== 0 ? this.layout.safe[1] + 44 * k : spot.y;
+    const left = Math.round(spot.align === 'center' ? spot.x - spot.maxWidth / 2 : spot.x), y = o.spot?.y ?? (bleed && spot.anchor[1] !== 0 ? this.layout.safe[1] + 44 * k : spot.y);
     const head = this.look.type.hook, numStyle = { ...this.look.type.number, size: Math.min(this.look.type.number.size, 230), align: 'left' as const };
     const pad = numStyle.box, numW = measureText(String(n), scaleStyle(numStyle, k), 1e6).width + (2 * (pad?.padX ?? 0) + (pad || head.box ? 18 : 40)) * k;
     const number = this.text(String(n), { ...o, role: 'label', emphasis: undefined, style: numStyle, spot: { x: left, y, anchor: [0, 0], align: 'left', maxWidth: Math.ceil(numW), maxHeight: 400 * k, maxLines: 1 }, animIn: this.look.motion.labelIn, animOut: this.look.motion.labelOut }, 'graphics');

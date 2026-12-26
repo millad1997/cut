@@ -1,8 +1,9 @@
 import type { SequenceClip } from '@cut/core';
 import { describe, expect, it } from 'vitest';
-import { choicesOf, describeCheckpoint, pagesAt, stepsUntil, suggestCheckpoints } from '../src/checkpoint.ts';
+import { choicesOf, describeCheckpoint, stepsUntil, suggestCheckpoints } from '../src/checkpoint.ts';
 import { planGuided } from '../src/guided.ts';
 import { CheckpointData } from '../src/manifest.ts';
+import { pagesAt } from '../src/pages.ts';
 import { capture, clip, film, project } from './helpers.ts';
 
 const nest = (extra: Partial<SequenceClip> = {}): SequenceClip => ({ id: 'clip_n', kind: 'sequence', name: '', start: 30, duration: 60, locked: false, enabled: true, blend: 'normal', effects: [], sequenceId: 'seq_in', sourceIn: 10, box: [540, 960], transform: { x: 540, y: 960, scale: 1, rotation: 0, anchor: [0.5, 0.5], opacity: 1 }, ...extra });

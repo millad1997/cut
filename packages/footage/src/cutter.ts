@@ -102,7 +102,7 @@ export class Cutter {
     if (f.type === 'stack') {
       const [x, y, w, h] = this.box, gap = 6, h1 = Math.round((h - gap) * 0.48), w1 = Math.round((w - gap) / 2);
       const [p, q]: Rect[] = f.beside ? [[x, y, w1, h], [x + w1 + gap, y, w - gap - w1, h]] : [[x, y, w, h1], [x, y + h1 + gap, w, h - gap - h1]];
-      const one = (s: Subject, r: Rect, zoom?: number) => frame(a, src, s, from, to, { aspect: r[2] / r[3], zoom: zoom ?? this.closeUp(a, s, from, r[2] / r[3], src), dead: 0.1, at: s.type === 'person' ? [0.5, f.beside ? 0.42 : 0.52] : undefined }).crop;
+      const one = (s: Subject, r: Rect, zoom?: number) => frame(a, src, s, from, to, { aspect: r[2] / r[3], zoom: zoom ?? this.closeUp(a, s, from, r[2] / r[3], src), dead: 0.1, at: s.type === 'person' ? [0.5, f.beside ? 0.42 : 0.57] : undefined }).crop;
       put(assetId, from, dur, p, one(f.top, p, f.topZoom), 'picture');
       put(assetId, from, dur, q, one(f.bottom, q, f.bottomZoom), 'detail');
       if (!f.beside) this.seams.push({ from: at, to: at + dur });
@@ -280,7 +280,7 @@ export class Cutter {
     const voices = [...new Set(said.flatMap((w) => (w.speaker ? [w.speaker] : [])))], main = [...voices].sort((a, z) => said.filter((w) => w.speaker === z).length - said.filter((w) => w.speaker === a).length)[0];
     // Quick talkers get a word more per subtitle, so that each one stays up long enough to be read.
     const rate = said.reduce((n, w) => n + w.text.length + 1, 0) / Math.max(0.5, said.reduce((n, w) => n + w.t1 - w.t0, 0)), punchy = this.recipe.captionPreset === 'punchy' && rate > 15, picture = this.onPicture ? this.pictureCaption(look) : null, page = this.bare ? { y: Math.round(b.layout.stage[1] + b.layout.stage[3] / 2), cues: { maxChars: 40, maxWords: 9 }, style: { size: Math.round(look.type.caption.size * 1.3 * b.layout.k) } } : !picture && this.large ? this.pageCaption(look) : null;
-    const clips = said.length ? b.captionsFromWords(said.map(({ t0, t1, text, speaker }) => ({ t0, t1, text, speaker })), { ...(punchy && { cues: { maxWords: 5, maxChars: 21, maxSec: 1.8 } }), ...(picture ?? page ?? {}) }) : [];
+    const clips = said.length ? b.captionsFromWords(said.map(({ t0, t1, text, speaker }) => ({ t0, t1, text, speaker })), { ...(punchy && { cues: { maxWords: 6, maxChars: 26, maxSec: 2 } }), ...(picture ?? page ?? {}) }) : [];
     for (const n of this.described) {
       // A subtitle that lingers after its last word makes room for the sound that follows it.
       for (const c of clips) if (c.start < b.frame(n.at) && c.start + c.duration > b.frame(n.at)) c.duration = Math.max(1, b.frame(n.at) - c.start);
@@ -289,7 +289,7 @@ export class Cutter {
     }
     if (this.onPicture) for (const c of clips) c.text = this.wrapped(c.text, look);
     for (const c of clips) { const mid = b.sec(c.start + c.duration / 2); if (this.seams.some((s) => mid > s.from && mid < s.to)) { c.y = this.seam; c.text = this.fitted(c.text, { ...scaleStyle(look.type.caption, b.layout.k), ...c.style }, this.seam); } }
-    if (voices.length > 1 || this.lead !== undefined) { const other = otherVoice(look, this.onPicture ? look.palette.panel : undefined), full = scaleStyle(look.type.caption, b.layout.k); for (const c of clips) if (c.speaker && c.speaker !== (this.lead ?? main)) c.style = { ...full, ...c.style, ...other }; }
+    if (voices.length > 1 || this.lead !== undefined) { const other = otherVoice(look, this.onPicture ? look.palette.panel : undefined), full = scaleStyle(look.type.caption, b.layout.k); for (const c of clips) if (c.speaker && c.speaker !== (this.lead ?? main)) c.style = { ...full, ...c.style, ...other, ...(c.words.length < 2 && { highlight: undefined }) }; }
   }
   /** Two centred lines on a panel, low in the picture and clear of the app's interface. */
   pictureCaption(look: Look): { y: number; cues: { maxChars: number }; style: Partial<TextStyle> } {

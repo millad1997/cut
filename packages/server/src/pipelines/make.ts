@@ -1,6 +1,7 @@
 import { DEFAULT_RENDER, openProject, type CutPlan, type Destination, type MakeRequest, type Platform, type Project, type StoryIdea } from '@cut/core';
 import { UserError } from '../errors.ts';
 import type { StageSpec, TaskContext, TaskSpec } from '../jobs.ts';
+import { finishInLook } from './reference.ts';
 import { errorText, plural, proposeIdeas, publishExport, refreshResearch, renderProgress, studioContext, studioFor, type Kit, type StudioId } from './shared.ts';
 
 export interface Pick { ideaId: string; destination: Platform; why: string }
@@ -143,7 +144,7 @@ async function produce(kit: Kit, t: TaskContext, request: MakeRequest, work: Wor
     const ctx = await studioContext(kit, t, onProgress), idea = ctx.project.ideas.find((i) => i.id === w.pick.ideaId);
     if (!idea) throw new UserError('The idea was removed in the meantime.', { retryable: false });
     const variation = ctx.project.cuts.filter((c) => c.ideaId === idea.id && c.destination === w.pick.destination).length;
-    const plan = await (await studioFor(kit, idea.studio)).direct(ctx, idea, { destination: w.pick.destination, variation, targetSec: ctx.project.brief.targetSec, ...(ctx.project.brief.look !== 'auto' && { look: ctx.project.brief.look }) });
+    const plan = await finishInLook(kit, t, ctx.project, ctx.projectDir, await (await studioFor(kit, idea.studio)).direct(ctx, idea, { destination: w.pick.destination, variation, targetSec: ctx.project.brief.targetSec, ...(ctx.project.brief.look !== 'auto' && { look: ctx.project.brief.look }) }));
     // Tried on a copy first, so a faulty direction is refused before it reaches the project.
     const trial = structuredClone(ctx.project);
     insertPlans(trial, [plan]);

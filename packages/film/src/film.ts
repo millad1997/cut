@@ -12,17 +12,17 @@ import { bedGrid } from '@cut/audio';
 import { checkCut, LOOKS, type Hit } from '@cut/director';
 import { captureFrameAt } from '@cut/renderer';
 import { filmLook, type FilmLook } from './looks.ts';
-import { isBlank, linesFor, readMaterial, spokenOf, unionOf, withRoom, type Lines, type Material, type Spoken, type Step } from './material.ts';
+import { isBlank, liftOf, linesFor, readMaterial, spokenOf, unionOf, withRoom, type Lines, type Material, type Pixels, type Spoken, type Step } from './material.ts';
 import { takeApart } from './parts.ts';
 import { compose, pickBed, type Score } from './score.ts';
-import { aside, glide, lean, reveal, separate, signpost, sway, work, type Cue, type Shot } from './shots.ts';
+import { aside, glide, lean, reveal, separate, signpost, skim, sway, work, type Cue, type Shot } from './shots.ts';
 import { Stage } from './stage.ts';
 
 export type FilmKind = 'launch' | 'hero-loop' | 'teaser';
 export interface FilmOptions { kind: FilmKind; size?: { width: number; height: number }; targetSec?: [number, number]; /** A look id; otherwise the page decides. */ look?: string; variation?: number }
 export const DEFAULT_SEC: Record<FilmKind, [number, number]> = { launch: [26, 34], 'hero-loop': [7, 9], teaser: [12, 17] };
 
-async function readPicture(dir: string, file: string): Promise<{ data: Uint8ClampedArray; width: number; height: number }> {
+async function readPicture(dir: string, file: string): Promise<Pixels> {
   const i = await loadImage(await readFile(join(dir, file))), c = createCanvas(i.width, i.height).getContext('2d');
   c.drawImage(i, 0, 0);
   return { data: c.getImageData(0, 0, i.width, i.height).data, width: i.width, height: i.height };
@@ -36,6 +36,7 @@ export async function prepare(ctx: StudioContext, o: { size: { width: number; he
   const f = m.capture.frames, pictures = await Promise.all([...new Set([f[0], f[captureFrameAt(m.capture, m.steps.at(-1)?.settled ?? 0)]])].map((x) => readPicture(ctx.projectDir, x.file)));
   m.panel = withRoom(m.capture, m.panel, pictures);
   m.spots = m.spots.filter((r) => !isBlank(m.capture, r, pictures[0])).map((r) => withRoom(m.capture, r, pictures));
+  if (m.result) m.lift = liftOf(m.capture, m.result, pictures);
   const parts = await takeApart(ctx, m);
   if (!parts) warnings.push('The page could not be taken apart exactly, so nothing separates in this film. Film the site again to add that.');
   return { m, look, lines, stage: new Stage({ material: m, look, parts, width: o.size.width, height: o.size.height, scope: o.scope }), warnings };
@@ -67,12 +68,18 @@ function launch(p: Prepared, score: Score, teaser: boolean, said: Spoken | null)
   const least = early.map((s, i) => Math.max(1, Math.ceil((s.settled - s.t) / beat - 0.35)) + (i === early.length - 1 ? 1 : 0)), busy = least.reduce((a, b) => a + b, 0) + 1;
   const spoken = said && !teaser && Math.ceil((said.t1 - said.t0 + 0.2) / beat) <= leanFrom - busy ? said : null;
   const premise = spoken ? Math.ceil((spoken.t1 - spoken.t0 + 0.2) / beat) : early.length ? Math.max(Math.ceil(2.4 / beat), Math.min(Math.round(5.6 / beat / 2) * 2, leanFrom - busy)) : Math.min(leanFrom, Math.round(5.6 / beat / 2) * 2);
-  const first = m.steps.length > 1 ? unionOf(m.steps.map((s) => s.rect)) : last.rect, controls = m.facts?.kind === 'input' ? early.slice(0, 2).map((s) => s.rect) : [first], later = m.facts?.kind === 'input' && early.length > 2 ? unionOf(early.slice(2).map((s) => s.rect)) : (m.options ?? m.result ?? last.rect);
+  const first = m.steps.length > 1 ? unionOf(m.steps.map((s) => s.rect)) : last.rect, controls = m.facts?.kind === 'input' && early.length ? early.slice(0, 2).map((s) => s.rect) : [first], later = m.facts?.kind === 'input' && early.length > 2 ? unionOf(early.slice(2).map((s) => s.rect)) : (m.options ?? m.result ?? last.rect);
   if (spoken) shots.push(aside(st, { start: 0, length: F(premise) }, { said: spoken }));
   else if (premise > 0) shots.push(signpost(st, { start: 0, length: F(premise) }, { lines: lines.premise, first: unionOf(controls), second: later }));
   // With a single action there is nothing to work through; the whole panel is seen once before the camera leans in.
   if (!early.length && !teaser && leanFrom > premise) shots.push(work(st, { start: F(premise), length: F(leanFrom) - F(premise) }, { steps: [], at: [], readout: [], start: null }));
-  if (early.length && leanFrom > premise) shots.push(work(st, { start: F(premise), length: F(leanFrom) - F(premise) }, { steps: early, at: rhythm(leanFrom - premise, least).map((b) => F(premise + b)), readout: lines.readout, start: lines.start }));
+  if (early.length && leanFrom > premise) {
+    const at = rhythm(leanFrom - premise, least).map((b) => premise + b), near = early.length > 2 ? early.length >> 1 : 0, cut = near ? at[near] - 1 : premise, close = near > 0 && (cut - premise) * beat > 1.7;
+    // The first actions from close by, following the hand; then back, to see what they add up to.
+    if (close) shots.push(skim(st, { start: F(premise), length: F(cut) - F(premise) }, { steps: early.slice(0, near), at: at.slice(0, near).map(F) }));
+    const from = close ? near : 0;
+    shots.push(work(st, { start: F(close ? cut : premise), length: F(leanFrom) - F(close ? cut : premise) }, { steps: early.slice(from), at: at.slice(from).map(F), readout: lines.readout.slice(from), start: from ? lines.readout[from - 1] : lines.start, before: early[from - 1]?.settled }));
+  }
   const typed = last.strokes.length ? Math.round(last.strokes.at(-1)! * 30) : 0, strike = F(turn) - Math.min(typed, F(turn) - F(leanFrom) - 8);
   let after = turn + hold;
   const revealFrom = end - out;

@@ -14,6 +14,11 @@ export function directTries(d: Directing): OpeningSpec[] {
   const line = (text: string, at: number, to: number, evidenceId?: string) => { if (guardLine(text, d.facts).ok && to - at > 0.5) lines.push({ text, at, to, evidenceId }); };
   const motionOf = (x: Beat) => { const a = reel.get(x.assetId)!.analysis; return a.motion.length ? { from: a.motion[0].from, to: a.motion.at(-1)!.to, box: union(a.motion.map((m) => m.box)) } : { from: 0, to: a.durationSec, box: [0, 0, 1, 1] as Box }; };
   const follow: Framing = { type: 'one', subject: { type: 'action' } }, whole = (x: Beat): Framing => ({ type: 'wide', box: motionOf(x).box }), at = (box?: Box): Framing => (box ? { type: 'one', subject: { type: 'boxes', boxes: [box] } } : follow);
+  /** Where a try stops, together with the part that only moves in the last one: its stillness has to be seen to mean something later. */
+  const stop = (x: Beat, t0: number, t1: number): Framing => {
+    const v = reel.get(x.assetId)!.analysis.vision, spots = v ? pathOf(v, Math.floor(t0 * v.perSecond), Math.max(1, Math.ceil(t1 * v.perSecond))).map(([px, py]): Box => [px - 0.05, py - 0.05, 0.1, 0.1]) : [];
+    return spots.length && paid.box ? { type: 'wide', box: union([...spots, paid.box]) } : whole(x);
+  };
   const first = attempts[0], last = attempts[attempts.length - 1], nearer = s.inserts[0];
   b.useBeat();
 
@@ -32,7 +37,8 @@ export function directTries(d: Directing): OpeningSpec[] {
   const run = (x: Beat, sec: number, need: Scene['need']) => add({ name: 'try', need, sec, least: 2.2, lay: (n) => {
     const m = motionOf(x), from = Math.max(x.t0, m.from + 0.15), t0 = b.now, close = Math.max(1, n - 1.6), end = Math.min(m.to + 0.3, x.t1);
     c.shoot(x.assetId, from, close, follow, { beat: `${ORDINAL[x.attempt! - 1]} try`, evidenceId: x.evidenceId });
-    c.shoot(x.assetId, Math.max(from + close, end - 1.6), n - close, whole(x), { beat: 'Where it ends', evidenceId: x.evidenceId });
+    const t1 = Math.max(from + close, end - 1.6);
+    c.shoot(x.assetId, t1, n - close, stop(x, t1, t1 + n - close), { beat: 'Where it ends', evidenceId: x.evidenceId });
     line(`${ORDINAL[x.attempt! - 1]} try.`, t0 + 0.1, t0 + 1.6, x.evidenceId);
     line('It ends here.', b.now - Math.min(1.1, n - close), b.now - 0.05, x.evidenceId);
   } });

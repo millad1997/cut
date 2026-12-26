@@ -16,12 +16,15 @@ function busy(c: Float32Array): number {
   return quantile(Float32Array.from(d).sort(), 0.72) / 3;
 }
 
-/** Sharpness across and down: a sideways smear removes the first and leaves the second. */
+/**
+ * Sharpness across and down: a sideways smear removes the first and leaves the second. The sharpest fifth of the picture does not
+ * count, because that is where words lie on top, and those stay sharp while the picture behind them rushes by.
+ */
 function edges(g: Uint8Array, w: number, h: number): [number, number] {
-  let gx = 0, gy = 0;
-  for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) { const i = y * w + x; gx += Math.abs(g[i + 1] - g[i - 1]); gy += Math.abs(g[i + w] - g[i - w]); }
-  const n = (w - 2) * (h - 2);
-  return [gx / n, gy / n];
+  const cw = w >> 3, ch = h >> 3, gx = new Float32Array(cw * ch), gy = new Float32Array(cw * ch);
+  for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) { const i = y * w + x, c = (y >> 3) * cw + (x >> 3); gx[c] += Math.abs(g[i + 1] - g[i - 1]); gy[c] += Math.abs(g[i + w] - g[i - w]); }
+  const kept = Array.from(gx, (v, i) => i).sort((a, b) => gx[a] + gy[a] - gx[b] - gy[b]).slice(0, Math.ceil(cw * ch * 0.8)), sum = (v: Float32Array) => kept.reduce((n, i) => n + v[i], 0) / (kept.length * 64);
+  return [sum(gx), sum(gy)];
 }
 
 /** How far each frame between `a` and `b` is along a straight mixture of the two, and how badly a mixture explains it. */

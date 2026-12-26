@@ -47,6 +47,8 @@ export interface EditorState {
   scale: number; left: number;
   leftPanel: LeftPanel | null; rightPanel: RightPanel | null; timelineHeight: number;
   view: ViewSize; overlay: Overlay; scopes: boolean;
+  /** Height of the audience graph above the tracks, which the window makes room for. */
+  lane: number;
   crop: boolean;
   /** Waiting for a click on something in the picture that should be neutral. */
   pipette: ((r: number, g: number, b: number) => void) | null;
@@ -60,7 +62,7 @@ const FRESH: Kept = { loop: false, snapping: true, ripple: false, scrubAudio: tr
 const kept = (): Partial<Kept> => { try { return JSON.parse(localStorage.getItem(KEEP) ?? '{}') as Partial<Kept>; } catch { return {}; } };
 
 export const useEditor = create<EditorState>((set, get) => ({
-  seqId: '', trail: [], enterAt: 0, selection: [], key: null, draft: null, shown: null, compare: null, comment: null, node: null, dock: 'cut', refused: null, onTimeline: false, range: { in: null, out: null }, tool: 'select', scale: 3, left: 0, crop: false, pipette: null, help: false,
+  seqId: '', trail: [], enterAt: 0, selection: [], key: null, draft: null, shown: null, compare: null, comment: null, node: null, dock: 'cut', refused: null, onTimeline: false, range: { in: null, out: null }, tool: 'select', scale: 3, left: 0, lane: 0, crop: false, pipette: null, help: false,
   ...FRESH, ...kept(),
   set(change) {
     set(change);

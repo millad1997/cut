@@ -15,7 +15,7 @@ export interface Framing {
   /** The subject is centred, not hung from the top edge of the picture. */
   close?: boolean;
 }
-export interface Cam { capture: Capture; ground: string | null }
+export interface Cam { capture: Capture; ground: string | null; /** The page's colour at its lower edge, for pictures that reach past it. */ foot: string | null }
 
 /** More enlargement than this turns the page's type soft. */
 const SHARP = 1.7;
@@ -28,6 +28,8 @@ export class Framer {
   get bleed(): boolean { return this.kind === 'bleed'; }
   /** Canvas colour behind the words on full-bleed looks. */
   get ground(): string { return this.cam.ground ?? this.recipe.look.palette.ground; }
+  /** What carries on below the end of the page. */
+  get foot(): string { return this.cam.foot ?? this.ground; }
   private get k(): number { return this.b.layout.k; }
   private get bottom(): number { const s = this.b.layout.safe; return s[1] + s[3] - 14 * this.k; }
   /** Page looks run to the top of the frame, but the app writes its own name there. The page starts just under it. */
@@ -45,7 +47,7 @@ export class Framer {
   private get column(): Rect { const h = this.b.height; return [96 * this.k, h * 0.16, this.beside[0] - 150 * this.k, h * 0.68]; }
 
   /** The subject under (or beside) a clear area for words. The subject's top edge sits right at the edge of the picture. */
-  shared(target: Rect | Rect[], o: { pad?: number; /** Keeps the box of another shot, so the camera can travel between the two. */ like?: Framing } = {}): Framing {
+  shared(target: Rect | Rect[], o: { pad?: number; /** Keeps the box of another shot, so the camera can travel between the two. */ like?: Framing; /** A line or two of the page with our words as the main thing: the two meet in the middle of the frame instead of leaving its lower half empty. */ low?: boolean } = {}): Framing {
     const { b, k } = this, r = unionRect(Array.isArray(target[0]) ? (target as Rect[]) : [target as Rect]), page = this.cam.capture.viewport, pad = o.pad ?? 7;
     const across = Math.min(page.width, Math.max(r[2] + pad * 2, (b.layout.picture[2] / page.dpr) / SHARP));
     if (this.wide) {
@@ -54,13 +56,13 @@ export class Framer {
     }
     if (o.like?.box) { return { ...o.like, view: this.lockTop(r, o.like.box, across, pad) }; }
     if (this.bleed) {
-      const top = b.layout.safe[1], height = (r[3] * b.width) / across, least = top + 370 * k, most = top + 500 * k;
+      const top = b.layout.safe[1], height = (r[3] * b.width) / across, least = top + 370 * k, most = top + (o.low ? 640 : 500) * k;
       const split = Math.round(Math.min(most, Math.max(least, this.bottom - height - 24 * k))), box: Rect = [0, split, b.width, b.height - split];
       return { box, view: this.lockTop(r, box, across, pad), words: [this.margin, top + 40 * k, b.width - 2 * this.margin, split - top - 64 * k] };
     }
     if (this.kind === 'page') {
-      // The page takes as much height as its subject needs; the words below keep room for two large lines.
-      const split = Math.round(Math.min(this.bottom - 330 * k, Math.max(b.height * 0.46, this.head + ((r[3] + pad * 2) * b.width) / across))), box: Rect = [0, this.head, b.width, split - this.head], y = split + 46 * k;
+      // The page takes as much height as its subject needs; the words below keep room for two large lines and a name.
+      const split = Math.round(Math.min(this.bottom - 290 * k, Math.max(b.height * 0.46, this.head + ((r[3] + pad * 2) * b.width) / across))), box: Rect = [0, this.head, b.width, split - this.head], y = split + 46 * k;
       return { box, view: this.lockTop(r, box, across, pad), words: [this.margin, y, rightLimit(b.destination, b.width, b.height, y, this.bottom, this.margin) - this.margin, this.bottom - y] };
     }
     const box = b.layout.picture;

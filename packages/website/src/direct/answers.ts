@@ -6,7 +6,7 @@ import type { Capture, Rect, Vec3 } from '@cut/core';
 import { unionRect, type CutBuilder, type OpeningSpec } from '@cut/director';
 import type { FactStep } from '../evidence.ts';
 import { restUntil, stepTime, trialsOf, type Shown, type Trial } from '../story/demo.ts';
-import { answerLine, askLine, askParts, type Asked, type Shape } from '../story/shapes.ts';
+import { answerLine, askLine, askParts, boxOf, type Asked, type Shape } from '../story/shapes.ts';
 import { Many, sentence } from '../story/say.ts';
 import type { Framing } from './frame.ts';
 import { closingSec, counted, evidenceOf, flourish, headline, leading, line, nextBeat, numbered, readable, signOff, type Job, type Laid } from './job.ts';
@@ -61,8 +61,9 @@ async function readRounds(j: Job): Promise<Round[]> {
     const resultAt = (sec: number): Rect => at('result', sec) ?? at('options', sec) ?? [0, 0, c.viewport.width, c.viewport.height * 0.6];
     /** A field is shown with its caption when it has one. */
     const field = async (st: FactStep): Promise<Rect> => {
-      const r = c.events.find((x) => x.stepId === st.id && x.rect)?.rect ?? c.anchors.find((a) => a.label === st.name)?.track.at(-1)?.rect ?? resultAt(0), above = await captionAbove(dir, c, 0, r);
-      return above ? unionRect([r, above]) : r;
+      const r = c.events.find((x) => x.stepId === st.id && x.rect)?.rect ?? c.anchors.find((a) => a.label === st.name)?.track.at(-1)?.rect ?? resultAt(0), above = await captionAbove(dir, c, 0, r), own = above ? unionRect([r, above]) : r;
+      const heading = above && boxOf(st, s.facts.steps) ? await captionAbove(dir, c, 0, own, 40) : null;
+      return heading ? unionRect([own, heading]) : own;
     };
     let start = Math.max(0, stepTime(c, trials[0].steps[0].id).t0 - 0.06);
     for (const [k, t] of trials.entries()) {
@@ -109,8 +110,15 @@ export async function directAnswers(j: Job): Promise<Laid> {
         pins.push(...a.steps.map((st, n): Pin => ({ src: t0(st), at: from + 0.22 + n * 0.55 })), { src: r.first - 0.04, at: stop }, { src: r.first - 0.04, at: to - 0.08 });
         pause = { from: stop, to };
       } else pins.push(...a.steps.map((st, n): Pin => ({ src: t0(st), at: from + 0.22 + (n * (need - 0.3)) / a.steps.length })));
-      pins.push({ src: lastAsk ? r.lands : t0(r.asks[k + 1].steps[0]) - 0.05, at: to });
       const both = unionRect([a.area, r.result]), framing = i === 0 && r.asks.length === 1 ? first : both[3] < 230 || f.wide ? f.shared(both, { like: first }) : f.shared(a.area, { pad: 16, like: first });
+      if (lastAsk && !pause && r.trial.last.action === 'type' && r.lands - r.first > 0.04) {
+        // A page that answers with every keystroke answers a half-typed number too. Nobody asked that: with the result in the
+        // picture the shot stops before it, and otherwise the typing is seen to its end.
+        const box = framing.box ?? b.layout.picture, seen = r.result[1] < framing.view[1] + (framing.view[2] * box[3]) / box[2] / 2 - 4;
+        pins.push(seen ? { src: Math.max(pins.at(-1)!.src, r.first - 0.04), at: to - 1 / 30 } : { src: r.lands + 0.02, at: to - 0.24 });
+      }
+      const until = lastAsk ? r.lands : t0(r.asks[k + 1].steps[0]) - 0.05;
+      pins.push({ src: Math.max(until, pins.at(-1)!.src), at: to });
       segs.push({ kind: 'ask', round: r, index: i, from, to, pins, framing, text, pause, spoken: said ? a.id : undefined, evidenceId: evidenceOf(j.idea, i ? 'turn' : 'attempt') });
       at = to;
     }
@@ -119,7 +127,7 @@ export async function directAnswers(j: Job): Promise<Laid> {
     at = to;
   }
 
-  const look = { matte: f.ground } as const, bodyEnd = at, film = opener.film, named = (g: Segment) => (g.kind === 'ask' ? (g.index ? 'The change' : 'What goes in') : g.round === lastR ? 'The answer' : 'An answer');
+  const look = { matte: f.foot } as const, bodyEnd = at, film = opener.film, named = (g: Segment) => (g.kind === 'ask' ? (g.index ? 'The change' : 'What goes in') : g.round === lastR ? 'The answer' : 'An answer');
   if (take) {
     const keys: { t: number; view: Vec3 }[] = [{ t: 0, view: first.view }], move = Math.min(0.7, j.recipe.look.motion.camera), pins: Pin[] = [];
     segs.forEach((g, i) => {
@@ -178,7 +186,7 @@ const HYPOTHESIS: Record<OpeningId, [string, string]> = {
   flip: ['Two answers', 'Two different answers side by side should stop more people than one question on its own.'],
 };
 function opening(j: Job, rounds: Round[], first: Framing, start: number, id: OpeningId, said: string): OpeningSpec {
-  const c = rounds[0].film, [label, hypothesis] = HYPOTHESIS[id], { f } = j, last = rounds.at(-1)!, off = { matte: f.ground, sounds: false, transition: null } as const;
+  const c = rounds[0].film, [label, hypothesis] = HYPOTHESIS[id], { f } = j, last = rounds.at(-1)!, off = { matte: f.foot, sounds: false, transition: null } as const;
   return {
     label, hypothesis,
     build: (b: CutBuilder, sec: number) => {

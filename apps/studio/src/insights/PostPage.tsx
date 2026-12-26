@@ -13,6 +13,7 @@ import { toast } from '../state/ui.ts';
 import { Button, Menu, Note } from '../ui/index.tsx';
 import type { InsightsState } from '@cut/insights/wire.ts';
 import { insightsApi } from './api.ts';
+import { MakingCover, useMaking } from './Making.tsx';
 import { RetentionChart } from './Chart.tsx';
 import { Comparison } from './Comparison.tsx';
 import { DropDetail, GuessDetail } from './DropDetail.tsx';
@@ -28,7 +29,7 @@ export function PostPage({ data, postId, projectId }: { data: InsightsState; pos
   const state = useEdit(record), edit = state && 'edit' in state ? state.edit : null, curves = useMemo(() => [...(record?.curves ?? [])].sort((a, b) => (b.takenAt ?? '').localeCompare(a.takenAt ?? '')), [record]);
   const [picked, setPicked] = useState<string | null>(null), curve: RetentionCurve | null = curves.find((c) => c.id === picked) ?? curves[0] ?? null, report = useReport(edit, curve), issues = useIssues(edit?.project ?? null, edit?.cut.sequenceId ?? '', edit?.cut);
   const [item, setItem] = useState<string | null>(null), drop = report?.drops.find((d) => d.id === item), guess = issues.find((i) => i.id === item);
-  const exports = useExports((s) => (link ? s.byProject[link.projectId] : undefined)), phone = useRef<PhoneHandle>(null), stop = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const exports = useExports((s) => (link ? s.byProject[link.projectId] : undefined)), making = useMaking(edit?.project.id, edit?.cut.id), phone = useRef<PhoneHandle>(null), stop = useRef<ReturnType<typeof setTimeout>>(undefined);
   useEffect(() => { if (link && !link.gone) useExports.getState().load(link.projectId).catch(() => {}); }, [link?.projectId, link?.gone]);
   useEffect(() => () => clearTimeout(stop.current), []);
   if (!record) return <div className="empty"><h3>This post is no longer in the playbook.</h3><p><a className="link" href={to.insights(projectId)}>See all posts</a></p></div>;
@@ -76,9 +77,11 @@ export function PostPage({ data, postId, projectId }: { data: InsightsState; pos
           : link.gone || (state && 'why' in state) ? <Note tone="warn" action={<Button size="sm" onClick={() => open({ kind: 'attach', postId: post.id })}>Attach again</Button>}>{link.gone ?? (state as { why: string }).why}</Note>
             : !edit || !seq ? <div className="skeleton" style={{ aspectRatio: '9 / 16' }} /> : (
               <>
-                <Phone ref={phone} id={`post-${post.id}`} label={postTitle(post, link.cutName)} destination={edit.cut.destination} aspect={seq.width / seq.height} seconds={secondsOf(edit)} src={file && url.file(edit.project.id, file.file)} poster={stillOf(edit, drop?.steepestFrame ?? guess?.fromFrame ?? 0, 540)} marks={report?.drops.map((d) => ({ sec: d.fromSec, label: `Drop ${d.rank}` }))}>{!file && <span className="phone-tag">Still frame{drop ? ` at ${at(framesToSec(drop.steepestFrame, seq.fps))}` : ''}</span>}</Phone>
+                <Phone ref={phone} id={`post-${post.id}`} label={postTitle(post, link.cutName)} destination={edit.cut.destination} aspect={seq.width / seq.height} seconds={secondsOf(edit)} src={file && url.file(edit.project.id, file.file)} poster={stillOf(edit, drop?.steepestFrame ?? guess?.fromFrame ?? 0, 540)} marks={report?.drops.map((d) => ({ sec: d.fromSec, label: `Drop ${d.rank}` }))}>{!file && <span className="phone-tag">Still frame{drop ? ` at ${at(framesToSec(drop.steepestFrame, seq.fps))}` : ''}</span>}{!file && <MakingCover stage={making.job?.stages.find((s) => s.id === edit.cut.id)} />}</Phone>
                 <div className="ap-post-cut"><p><b>{edit.cut.name}</b></p>
-                  <p className="quiet">{edit.current ? 'The cut in your project is still exactly what was posted.' : 'The cut has been edited since. CUT kept the posted version, and that is what you see here.'}{post.creative?.openingLabel && ` Opening: “${post.creative.openingLabel}”.`}{!file && ' No finished video of this exact edit is left, so there is nothing to replay.'}</p>
+                  <p className="quiet">{edit.current ? 'The cut in your project is still exactly what was posted.' : 'The cut has been edited since. CUT kept the posted version, and that is what you see here.'}{post.creative?.openingLabel && ` Opening: “${post.creative.openingLabel}”.`}{!file && (edit.current ? ' It has no finished video yet. Make it to replay the moments people left.' : ' No finished video of the posted version is left, so its moments are shown as stills.')}</p>
+                  {making.problem && <Note tone="error">{making.problem.message} {making.problem.hint}</Note>}
+                  {!file && edit.current && !making.job && <Button tone="light" busy={making.busy} onClick={() => void making.make([edit.cut.id])}>Make its video</Button>}
                   <a className="btn" href={to.edit(edit.project.id, edit.cut.sequenceId)}><Scissors size={13} />Open in the editor</a></div>
               </>
             )}

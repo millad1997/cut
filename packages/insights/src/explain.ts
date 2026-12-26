@@ -54,11 +54,13 @@ export function explain(drop: Drop, project: Project, cut: Cut): [Explanation, E
   const t = readTimeline(project, cut.sequenceId, cut), f = drop.steepestFrame, s = (x: number) => secs(framesToSec(x, t.fps)), fps = t.fps.num / t.fps.den;
   const found: Found[] = [];
   const add = (cause: Cause, score: number, text: string, facts: string[], tests: AlternateKind[]) => found.push({ type: 'hypothesis', cause, score, text, facts, tests });
-  const line = drop.moment.line ? `The line there is “${short(drop.moment.line.text)}”.` : 'Nothing is being said there.';
+  // Lines often end in a full stop of their own, which then ends the sentence too.
+  const quote = (text: string) => `“${short(text)}”${/[.!?…]$/.test(short(text)) ? '' : '.'}`;
+  const line = drop.moment.line ? `The line there is ${quote(drop.moment.line.text)}` : 'Nothing is being said there.';
 
   if (drop.zone === 'opening') {
     const text = drop.moment.onScreenText[0]?.text ?? t.texts[0]?.clip.text;
-    add('weak-opening', 0.75, 'The opening may not tell the right viewer quickly enough that this is for them.', [text ? `The first text is “${short(text)}”.` : 'There is no text on screen here.', line], ['swap-opening']);
+    add('weak-opening', 0.75, 'The opening may not tell the right viewer quickly enough that this is for them.', [text ? `The first text is ${quote(text)}` : 'There is no text on screen here.', line], ['swap-opening']);
   }
   const opening = drop.zone === 'opening', still = stillStretch(t, f), stillSec = framesToSec(still.to - still.from, t.fps), only = drop.moment.picture[0]?.kind === 'video';
   if (stillSec >= (only ? RULES.stillVideoSec : RULES.stillSec)) add('nothing-changes', 0.45 + Math.min(0.4, stillSec / 15), 'The picture may have stopped giving people anything new to look at.',

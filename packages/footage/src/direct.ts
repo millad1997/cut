@@ -250,7 +250,8 @@ function directArc(d: Directing): OpeningSpec[] {
 
   // ── the order ── The idea decides what kind of telling this is; the destination decides how it starts, what it leaves out and how it ends.
   const telling = s.suspects.length >= 2 && (d.idea.archetype === 'demonstration' || d.idea.archetype === 'tutorial') ? 'steps' : won.kind === 'hear' && trouble && d.idea.archetype === 'comparison' ? 'sides' : reaction && d.idea.archetype === 'reaction' ? 'face' : 'order';
-  const named = right && roomy ? upper(right.text) : undefined;
+  // The subtitle says what it was; the headline only says where in the comparison we are.
+  const named = right && roomy ? 'The cause' : undefined;
   const finish = () => {
     if (dest === 'reels') { react(0.9); d.ending = 'Holds the reaction after the last words.'; } else if (dest === 'shorts') { react(0.35, 2); answer(); d.ending = 'Ends on the answer in large type, long enough to read it twice.'; } else { react(0.5); lastWord(); d.ending = LAST_WORD; }
   };
@@ -331,7 +332,8 @@ function directExchange(d: Directing): OpeningSpec[] {
   const candidates = quotable.map(lineFrom), together = (x: Opener) => { const all = [...openers, x], n = commonLength(all, aim); return all.every((o) => n >= o.min - 0.02 && n <= o.max + HOLD); };
   if (candidates.length) openers.push(candidates.find(together) ?? candidates[0]);
   if (!openers.length) openers.push(lineOpener(d, [told[0]], { label: 'Straight in', hypothesis: 'Starting without an introduction should keep more people past two seconds.', hook: quote(told[0].text), spoken: true }));
-  const lead: Opener['kind'] = comic ? 'line' : dest === 'reels' ? 'result' : dest === 'shorts' || recipe.opening === 'question' ? 'problem' : 'line';
+  // Hearing the claim is what gives “I disagree with that” its meaning.
+  const lead: Opener['kind'] = comic ? 'line' : objection && dest === 'tiktok' ? 'problem' : dest === 'reels' ? 'result' : dest === 'shorts' || recipe.opening === 'question' ? 'problem' : 'line';
   openers.sort((x, y) => Number(y.kind === lead) - Number(x.kind === lead));
   // An opening that cannot be made the common length is not offered.
   const handoff = commonLength(openers, aim), usable = openers.filter((o) => handoff >= o.min - 0.02 && handoff <= o.max + HOLD);
@@ -367,7 +369,9 @@ if (lesson) {
     // The advice stays up until the next piece of it, so it can be read, tried and photographed.
     const lead = told[0], first = marks[0]?.at ?? c.now;
     if (first - handoff > 1.2) b.hook(lead.text, { at: handoff, to: first, animOut: STILL });
-    marks.forEach((m, i) => b.step(i + 1, m.text, { at: m.at, to: marks[i + 1]?.at ?? c.now }));
+    // Two at a time, one under the other, so nothing that is still on screen has to move.
+    const { hook, safe } = b.layout, room = Math.min(230 * b.layout.k, (safe[1] + safe[3] - hook.y) / 2);
+    marks.forEach((m, i) => { const s = b.step(i + 1, m.text, { at: m.at, to: marks[i - (i % 2) + 2]?.at ?? c.now, spot: { y: Math.round(hook.y + (i % 2) * room) } }); if (i % 2 === 0 && marks[i + 1]) for (const t of [s.number, s.text]) t.transform.opacity = dimAt(b.frame(marks[i + 1].at) - t.start); });
   }
   if (s.who && talkers > 1 && dest !== 'tiktok' && !lesson) {
     const who = plain(s.who), l = b.layout, [px, py, , ph] = l.picture, bleed = recipe.look.framing.layout === 'bleed', { panel, panelInk } = recipe.look.palette;
@@ -380,6 +384,8 @@ if (lesson) {
   finishSound(d, r.asset.id);
   return asSpecs(c, usable);
 }
+/** Steps back when the next piece of advice arrives, without becoming hard to read. */
+const dimAt = (f: number) => ({ keys: [{ f: 0, v: 1, ease: 'hold' as const }, { f, v: 1, ease: 'inOut' as const }, { f: f + 9, v: 0.62, ease: 'hold' as const }] });
 /** The question alone when it stands by itself, otherwise with the sentence before it. */
 function shortest(d: Directing, asked: Line[], premise: Line): Line[] { const sec = d.c.measure([premise]); return sec >= 1.2 ? [premise] : asked.slice(-2); }
 /** "Then wipe it, slowly, before you test the edge" → "Wipe it". */

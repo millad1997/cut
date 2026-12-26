@@ -2,9 +2,10 @@
  * Says how alike two pictures of a page are, and where they are not. Works on small windows that hold some detail, because on a
  * mostly empty page any two texts would otherwise look 97% alike.
  */
-import { createCanvas, loadImage, type Canvas, type Image } from '@napi-rs/canvas';
+import { createCanvas, loadImage, type Canvas, type Image, type SKRSContext2D } from '@napi-rs/canvas';
 import type { Rect } from '@cut/core';
 import type { Match, MatchVerdict, Placement } from './manifest.ts';
+import { fromCorners, invert, project, type Quad } from './perspective.ts';
 
 export interface Grey { width: number; height: number; /** Luma, blue and red difference, 0..255. */ y: Float32Array; cb: Float32Array; cr: Float32Array }
 export interface Likeness { score: number; /** Connected areas that clearly differ, in the picture's own pixels. */ differs: Rect[]; /** Share of the picture inside those areas. */ share: number; /** Neither picture holds any detail. */ blank: boolean }
@@ -127,7 +128,7 @@ async function swapChange(live: Image, frame: Buffer, p: Placement, window: { wi
   const draw = (withLive: boolean) => {
     const c = createCanvas(w, h), g = c.getContext('2d');
     g.imageSmoothingQuality = 'high'; g.drawImage(film, 0, 0, w, h);
-    if (withLive) paintPlaced(g as unknown as CanvasRenderingContext2D, live as unknown as CanvasImageSource, live.width / window.width, p, s);
+    if (withLive) paintPlaced(g, live, live.width / window.width, p, s);
     return planes(g.getImageData(0, 0, w, h).data, w, h);
   };
   const a = draw(false), b = draw(true);
@@ -135,11 +136,28 @@ async function swapChange(live: Image, frame: Buffer, p: Placement, window: { wi
   for (let i = 0; i < a.y.length; i++) if (Math.abs(a.y[i] - b.y[i]) > 28 || Math.hypot(a.cb[i] - b.cb[i], a.cr[i] - b.cr[i]) > 40) changed++;
   return changed / a.y.length;
 }
-function paintPlaced(g: CanvasRenderingContext2D, live: CanvasImageSource, k: number, p: Placement, s: number): void {
+/** `k` is the live picture's pixels per CSS px, `s` the scale of the canvas against the film. */
+function paintPlaced(g: SKRSContext2D, live: Image, k: number, p: Placement, s: number): void {
   const { box: b, view: v } = p;
+  if (p.quad) return paintTurned(g, live, k, p, s);
   g.save(); g.scale(s, s); g.translate(b.cx, b.cy); g.rotate((b.rotation * Math.PI) / 180); g.translate(-b.w / 2, -b.h / 2);
   g.beginPath(); g.roundRect(0, 0, b.w, b.h, b.radius); g.clip();
   const m = b.w / v[2];
   g.scale(m / k, m / k); g.drawImage(live, -v[0] * k, -v[1] * k);
   g.restore();
+}
+/** A page seen at an angle. The view is first drawn about as large as it appears, then looked up for every pixel it covers. */
+function paintTurned(g: SKRSContext2D, live: Image, k: number, p: Placement, s: number): void {
+  const { box: b, view: v } = p, w = Math.max(1, Math.round(b.w * s)), h = Math.max(1, Math.round(b.h * s)), flat = createCanvas(w, h), fg = flat.getContext('2d');
+  fg.imageSmoothingQuality = 'high'; fg.beginPath(); fg.roundRect(0, 0, w, h, b.radius * s); fg.clip();
+  fg.scale(w / v[2] / k, h / v[3] / k); fg.drawImage(live, -v[0] * k, -v[1] * k);
+  const back = invert(fromCorners([0, 0, w, h], p.quad!.map(([x, y]) => [x * s, y * s]) as Quad)), src = fg.getImageData(0, 0, w, h).data, W = g.canvas.width, H = g.canvas.height, out = g.getImageData(0, 0, W, H), d = out.data;
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const [a, c] = project(back, x + 0.5, y + 0.5), i = Math.floor(a - 0.5), j = Math.floor(c - 0.5), tx = a - 0.5 - i, ty = c - 0.5 - j;
+    if (i < 0 || j < 0 || i >= w - 1 || j >= h - 1) continue;
+    const o = (y * W + x) * 4, q = (j * w + i) * 4;
+    if (src[q + 3] < 250 || src[q + w * 4 + 7] < 250) continue;
+    for (let n = 0; n < 3; n++) d[o + n] = (src[q + n] * (1 - tx) + src[q + 4 + n] * tx) * (1 - ty) + (src[q + w * 4 + n] * (1 - tx) + src[q + w * 4 + 4 + n] * tx) * ty;
+  }
+  g.putImageData(out, 0, 0);
 }

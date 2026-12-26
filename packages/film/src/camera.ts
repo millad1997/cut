@@ -21,6 +21,8 @@ export interface Pose {
   focus?: Vec3;
   /** Comes to rest here instead of passing through. */
   stop?: boolean;
+  /** Share of the usual speed with which it passes through, 0–1. */
+  slow?: number;
 }
 type Channel = [x: number, y: number, z: number, see: number, yaw: number, pitch: number, roll: number, fov: number, lens: number, fx: number, fy: number, fz: number];
 const channels = (p: Pose): Channel => { const q = p.focus ?? p.at; return [...p.at, Math.log(p.see), p.yaw ?? 0, p.pitch ?? 0, p.roll ?? 0, p.fov ?? 30, p.lens ?? 0, ...q]; };
@@ -43,7 +45,7 @@ export function poseAt(poses: Pose[], f: number): Channel {
   const slope = (k: number, c: number): number => {
     if (k === 0 || k === n - 1 || poses[k].stop) return 0;
     const v = channels(poses[k])[c], p = (v - channels(poses[k - 1])[c]) / (poses[k].f - poses[k - 1].f), q = (channels(poses[k + 1])[c] - v) / (poses[k + 1].f - poses[k].f);
-    return p * q <= 0 ? 0 : (2 * p * q) / (p + q);
+    return p * q <= 0 ? 0 : ((2 * p * q) / (p + q)) * (poses[k].slow ?? 1);
   };
   const h = (c: number): number => { const t2 = t * t, t3 = t2 * t; return (2 * t3 - 3 * t2 + 1) * a[c] + (t3 - 2 * t2 + t) * span * slope(i, c) + (3 * t2 - 2 * t3) * b[c] + (t3 - t2) * span * slope(i + 1, c); };
   return a.map((_, c) => h(c)) as Channel;

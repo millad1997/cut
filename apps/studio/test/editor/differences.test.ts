@@ -43,6 +43,14 @@ describe('what changed between two versions', () => {
     const q = edit(p, 't', (d) => { const t = d.sequences.s.tracks; (t[4].clips[0] as { gain: number }).gain = -12; (t[2].clips[0] as { text: string }).text = 'one last thing'; t[2].captionY = 7; d.sequences.s.buses[0].gain = 2; }).project;
     expect(told(p, q).map((x) => x[0]).sort()).toEqual(['Subtitle position', 'Voice from 0 dB to +2 dB', '“Bed” from −8 dB to −12 dB', '“one more thing” is now “one last thing”']);
   });
+  it('does not mistake a trimmed start for new movement', () => {
+    const p = edit(project(), 't', (d) => { (d.sequences.s.tracks[1].clips[2] as { transform: { scale: unknown } }).transform.scale = { keys: [{ f: 5, v: 1 }, { f: 25, v: 2 }] }; }).project;
+    expect(told(p, run(p, (s, d) => trim(s, d, 'three', 'in', 4))).filter((x) => /movement/.test(String(x[0])))).toEqual([]);
+    const later = run(p, (s, d) => { trim(s, d, 'one', 'out', -9, { ripple: true }); trim(s, d, 'three', 'in', 4, { ripple: true }); }, true);
+    expect(told(p, later).filter((x) => /movement/.test(String(x[0])))).toEqual([]);
+    const moved = edit(p, 't', (d) => { (d.sequences.s.tracks[1].clips[2] as { transform: { scale: { keys: { f: number }[] } } }).transform.scale.keys[1].f = 20; }).project;
+    expect(told(p, moved).map((x) => x[0])).toEqual(['Framing or movement of “three”']);
+  });
   it('looks inside the opening and notices a different one', () => {
     const p = project(), q = edit(p, 't', (d) => { (d.sequences.o1.tracks[0].clips[0] as { text: string }).text = 'Hello'; }).project;
     expect(told(p, q)).toEqual([['Opening: “First” is now “Hello”', 0, 0]]);

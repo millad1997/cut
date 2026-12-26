@@ -31,7 +31,7 @@ export async function directPage(ctx: StudioContext, idea: StoryIdea, base: Reci
   const recipe = base, first: Rect = opener?.rect ?? unionRect(items!), site = siteName(p);
 
   const b = new CutBuilder({ project: p, recipe, name: idea.title, scope: cutScope(ctx, idea, o.destination, o.variation), size: o.size });
-  const cam = { capture, ground: await pageColour(dir, capture, 0, Math.max(2, first[1] - 6)) }, f = new Framer(b, recipe, cam), button = idea.beats.find((x) => x.role === 'button')?.line || `${site}.`;
+  const cam = { capture, ground: await pageColour(dir, capture, 0, Math.max(2, first[1] - 6)), foot: await pageColour(dir, capture, 0, capture.viewport.height - 6) }, f = new Framer(b, recipe, cam), button = idea.beats.find((x) => x.role === 'button')?.line || `${site}.`;
   // Only our own remarks are spoken. The page is quoted on screen, where people read it for themselves.
   const said: Said[] = [{ id: 'hook', text: idea.hook }, { id: 'button', text: button }], voice = await Voice.record(ctx, said, recipe.voice === 'narration', 1);
   const beat = b.useBeat(), j: Job = { ctx, idea, shape: shapeOf(idea) ?? 'rule', o, recipe, b, cam, second: null, f, voice, shown: null, site, length: lengthOf(o.targetSec), more: [], quiet: [], beat: beat ? 60 / beat.bpm : 0.6, evidence: [], covers: [] };
@@ -39,10 +39,12 @@ export async function directPage(ctx: StudioContext, idea: StoryIdea, base: Reci
 
   // The crop above a line may not cut into the line before it.
   const airAbove = (r: Rect): number => Math.min(14, Math.max(3, r[1] - Math.max(0, ...capture.anchors.flatMap((a) => { const q = a.track[0]?.rect; return q && q[1] + q[3] <= r[1] + 2 ? [q[1] + q[3]] : []; })) - 1));
-  const shared = f.shared(first, { pad: airAbove(first) });
+  const shared = f.shared(first, { pad: airAbove(first) }), take = recipe.destination === 'reels';
   f.settle(shared);
+  /** A line or two under a quote of it. Cuts may move the split for that; one travelling camera keeps the picture where it is. */
+  const short = (rect: Rect): boolean => !take && f.bleed && !f.wide && !items && rect[3] < 70;
   /** With words of ours the two share the frame; without, a full-bleed look gives the line all of it. */
-  const frame = (rect: Rect, words: string): Framing => (words || !f.bleed ? f.shared(rect, { pad: airAbove(rect), like: shared }) : f.close(rect, { pad: 16 }));
+  const frame = (rect: Rect, words: string): Framing => (words || !f.bleed ? f.shared(rect, { pad: airAbove(rect), ...(short(rect) ? { low: true } : { like: shared }) }) : f.close(rect, { pad: 16 }));
   const panel = async (rect: Rect, text: string, own: string, role: string, evidenceId?: string, label = ''): Promise<Panel> => {
     const lines = (await inkLines(dir, capture, 0, [rect[0] - 4, rect[1] - 4, rect[2] + 8, rect[3] + 8])).filter((l) => l.fill > 0.06 && l.fill < 0.62 && l.rect[3] > 5).map((l) => l.rect);
     const near = f.close(rect, { pad: 16 }), size = (Math.max(0, ...lines.map((l) => l[3])) * b.width) / near.view[2], small = size / b.layout.k < LEGIBLE;
@@ -56,11 +58,11 @@ export async function directPage(ctx: StudioContext, idea: StoryIdea, base: Reci
   if (items) for (const [i, r] of items.slice(0, 5).entries()) panels.push(await panel(r, `${names[i]}`, '', i === Math.min(5, items.length) - 1 ? 'payoff' : 'step', list.id));
   else for (const x of used) { const block = find(x.evidenceId); if (block?.capture.id === capture.id) panels.push(await panel(whole(block), block.text, x.role === 'hook' ? idea.hook : x.line, x.role, x.evidenceId, block.label)); }
   if (!panels.length) throw new Error('None of the lines this idea quotes are on the page any more. Read the site again.');
-  const open: Panel = items ? { ...panels[0], rect: first, words: [{ text: idea.hook, sec: 0 }], framing: frame(first, idea.hook) } : panels.shift()!, hookWords = open.words[0]?.text ?? '', asks = /^guess\b|\?$/i.test(idea.hook);
+  const open: Panel = items ? { ...panels[0], rect: first, words: [{ text: idea.hook, sec: 0 }], framing: frame(first, idea.hook) } : panels.shift()!, hookWords = open.words[0]?.text ?? '', asks = /^guess\b/i.test(idea.hook);
 
   const handoff = nextBeat(j, Math.max(2, readable(j, idea.hook, true), voice.spoken ? voice.sec('hook') + 0.1 : 0), j.beat > 0.8 ? 0.5 : 1);
   b.openingUntil(handoff);
-  const take = recipe.destination === 'reels', move = Math.min(0.8, recipe.look.motion.camera), color = recipe.look.palette.accent, shot = { matte: f.ground, sounds: false, pointer: { style: 'none' as const } };
+  const move = Math.min(0.8, recipe.look.motion.camera), color = recipe.look.palette.accent, shot = { matte: f.foot, sounds: false, pointer: { style: 'none' as const } };
   let at = handoff;
   // A question gets a moment to be answered in the head before the page answers it.
   if (asks) { const go = nextBeat(j, at + Math.max(readable(j, idea.hook), j.beat * 2)); b.captureClip(capture.id, { ...shot, at, spans: held(0, at, go), box: open.framing.box, view: open.framing.view, transition: null, beat: 'A guess', evidenceId: open.evidenceId }); if (hookWords) headline(j, b, hookWords, open.framing, { at, to: go, on: true }); for (let t = at; t < go - 0.05; t += j.beat) b.sfx('tick', { at: t, gain: 4 }); at = go; }
@@ -90,7 +92,7 @@ export async function directPage(ctx: StudioContext, idea: StoryIdea, base: Reci
     const { from, to } = times[i], shift = take ? move * 0.5 : 0;
     b.beat(x.role === 'payoff' ? 'The line' : 'Setting it up', from);
     if (items) numbered(j, b, i + 1, bare(x.text), from + shift, Math.min(to + shift, at), shared);
-    else cues(x, from + shift, to).forEach((c, n) => { headline(j, b, c.text, x.framing, { at: c.at, to: c.to }); if (n) b.sfx('tick', { at: c.at, gain: 2 }); });
+    else cues(x, from + shift, to).forEach((c, n) => { headline(j, b, c.text, x.framing, { at: c.at, to: c.to, ...(short(x.rect) && c.text.startsWith('“') ? { v: 1 as const, size: 1.25 } : {}) }); if (n) b.sfx('tick', { at: c.at, gain: 2 }); });
     if (x.role === 'payoff') b.accent('reveal', from + shift); else b.sfx('tick', { at: from + shift, gain: 2 });
   });
   const k = Math.max(0, panels.findIndex((x) => x.role === 'payoff'));
@@ -120,7 +122,7 @@ export async function directPage(ctx: StudioContext, idea: StoryIdea, base: Reci
 
 /** Three ways onto the page, all arriving at the same line. */
 function openingsOf(j: Job, o: { open: Panel; payoff: Panel; home?: Block; shared: Framing; frame(r: Rect, words: string): Framing }): OpeningSpec[] {
-  const { f, cam: { capture } } = j, shot = { matte: f.ground, sounds: false, pointer: { style: 'none' as const }, transition: null }, ease = j.recipe.look.motion.ease, end = o.open.framing;
+  const { f, cam: { capture } } = j, shot = { matte: f.foot, sounds: false, pointer: { style: 'none' as const }, transition: null }, ease = j.recipe.look.motion.ease, end = o.open.framing;
   const from = (rect: Rect, own: string, spoken: boolean) => (b: CutBuilder, sec: number) => {
     const near = o.frame(rect, own), still = near.view.every((v, i) => Math.abs(v - end.view[i]) < 4), apart = JSON.stringify(near.box) !== JSON.stringify(end.box), cut = b.sec(b.frame(sec - 0.55)), [x, y, w] = near.view;
     f.paint(b, sec);

@@ -43,10 +43,13 @@ export type CheckpointChoices = z.infer<typeof CheckpointChoices>;
 export const Mark = z.object({ selector: z.string(), text: z.string(), rect: Rect });
 export type Mark = z.infer<typeof Mark>;
 
+const Point = z.tuple([z.number(), z.number()]);
 /** Where the page sits in the picture: the visible part of the page (CSS px of the demo's window) and the box it fills (video px). */
 export const Placement = z.object({
   view: Rect,
   box: z.object({ cx: z.number(), cy: z.number(), w: z.number().positive(), h: z.number().positive(), rotation: z.number(), radius: z.number() }),
+  /** Corners of the view in the picture, clockwise from the top left, when a camera sees the page at an angle. `box` is then its size on average. */
+  quad: z.tuple([Point, Point, Point, Point]).optional(),
 });
 export type Placement = z.infer<typeof Placement>;
 
@@ -56,7 +59,7 @@ export const CheckpointData = z.object({
   url: z.string(),
   /** The demo's window, in CSS px. */
   window: Size, mobile: z.boolean(),
-  /** Null when the page is tilted, moving in 3D or partly transparent at this frame, so that a flat page cannot cover it. */
+  /** Null when the page is fading or changing at this frame, so that the live page cannot take its exact place. */
   placement: Placement.nullable(),
   /** Steps that bring a freshly opened page to the filmed state. */
   steps: z.array(ActionStep), marks: z.array(Mark),

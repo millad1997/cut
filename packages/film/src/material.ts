@@ -39,7 +39,12 @@ export interface Material {
   copy: string[];
   /** Places on the page worth looking at, top to bottom. */
   spots: Rect[];
+  /** The result as a board of its own that can rise from the page while it is still playing. */
+  lift: Lift | null;
 }
+/** A board on plain ground: where it is, how round its corners are, and the colour of the page beneath it. */
+export interface Lift { rect: Rect; radius: number; under: string }
+export interface Pixels { data: Uint8ClampedArray; width: number; height: number }
 
 /** A short moment from the owner's own footage that can open a film: somebody naming the situation, in full and with its sound. */
 export interface Spoken { asset: Asset; t0: number; t1: number; quote: string; evidence: Evidence }
@@ -66,14 +71,16 @@ const isFacts = (d: unknown): d is DemoFacts => !!d && typeof d === 'object' && 
 const ACTIONS = new Set(['tap', 'type', 'press', 'select', 'slide', 'hover', 'drag']);
 
 function stepsOf(c: Capture, facts: DemoFacts): Step[] {
-  const main = c.script.filter((s) => ACTIONS.has(s.type) && !/-(off|on)$/.test(s.id));
-  return main.flatMap((s) => {
+  const main = c.script.filter((s) => ACTIONS.has(s.type) && !/-(off|on)$/.test(s.id)), steps = main.flatMap((s): Step[] => {
     const mine = c.events.filter((e) => e.stepId === s.id), first = mine.find((e) => e.point || e.rect), f = facts.steps.find((x) => x.id === s.id);
     const rect = mine.find((e) => e.rect && e.type !== 'change')?.rect ?? (s.target ? c.anchors.find((a) => a.target.selector === s.target!.selector)?.track.at(-1)?.rect : null);
     if (!first || !rect) return [];
     const settled = mine.find((e) => e.type === 'settle')?.t ?? first.t + 0.6;
     return [{ id: s.id, t: first.t, settled, rect, name: f?.name || s.target?.text || s.target?.name || '', kind: s.type, ...(f?.value !== undefined ? { value: f.value } : s.value !== undefined && s.type === 'type' ? { value: s.value } : {}), ...(f?.left !== undefined ? { left: f.left } : {}), said: textAt(c, 'result', settled), strokes: mine.filter((e) => e.type === 'type' || e.type === 'key').map((e) => e.t - first.t) }];
   });
+  // A film waits between steps, and it must wait before the next touch, never on it.
+  steps.forEach((s, i) => { const next = steps[i + 1]; if (next) s.settled = Math.max(s.t, Math.min(s.settled, next.t - 0.04)); });
+  return steps;
 }
 
 export class FilmError extends Error { constructor(message: string) { super(message); this.name = 'FilmError'; } }
@@ -96,12 +103,12 @@ export function readMaterial(p: Project, wide: boolean): Material {
     const capture = same.find((c) => c.viewport.mobile !== wide) ?? own, steps = stepsOf(capture, facts);
     if (!steps.length) continue;
     const end = steps.at(-1)!.settled, result = rectAt(capture, 'result', end), options = rectAt(capture, 'options', end), answers = capture.anchors.filter((a) => a.id.startsWith('answer')).flatMap((a) => { const r = rectAt(capture, a.id, end); return r ? [r] : []; });
-    return { site, product: p.brand.name || site.productName, capture, steps, facts, proof, result, answers: facts.outcome.type === 'none' ? [] : answers, options, panel: panelOf(capture, [...steps.map((s) => s.rect), ...(result ? [result] : []), ...(options ? [options] : [])]), known, headline, copy, spots: [] };
+    return { site, product: p.brand.name || site.productName, capture, steps, facts, proof, result, answers: facts.outcome.type === 'none' ? [] : answers, options, panel: panelOf(capture, [...steps.map((s) => s.rect), ...(result ? [result] : []), ...(options ? [options] : [])]), known, headline, copy, spots: [], lift: null };
   }
   // Nothing to operate: the page's own sections are the material. The whole page as one picture beats a film of scrolling.
   const still = [...shots].sort((a, b) => (a.frames.length - b.frames.length) || (Number(b.viewport.mobile !== wide) - Number(a.viewport.mobile !== wide)))[0], spots = sectionsOf(still, wide);
   const top = still.layers.find((l) => l.id.startsWith('page'))?.rect[3] ?? still.viewport.height, first = spots.find((r) => r[1] + r[3] <= top) ?? spots[0] ?? [0, 0, still.viewport.width, Math.min(still.viewport.height, still.viewport.width)];
-  return { site, product: p.brand.name || site.productName, capture: still, steps: [], facts: null, proof: headline, result: null, answers: [], options: null, panel: first, known, headline, copy, spots };
+  return { site, product: p.brand.name || site.productName, capture: still, steps: [], facts: null, proof: headline, result: null, answers: [], options: null, panel: first, known, headline, copy, spots, lift: null };
 }
 /** A heading with what belongs to it, as far as it fits a frame; pictures between two headings count as their own. */
 function sectionsOf(c: Capture, wide: boolean): Rect[] {
@@ -135,18 +142,37 @@ function panelOf(c: Capture, needed: Rect[]): Rect {
 }
 
 /** True when a part of the page shows one colour only. */
-export function isBlank(c: Capture, r: Rect, p: { data: Uint8ClampedArray; width: number; height: number }): boolean {
+export function isBlank(c: Capture, r: Rect, p: Pixels): boolean {
   const k = p.width / c.viewport.width, at = (u: number, v: number) => (Math.min(p.height - 1, Math.round((r[1] + r[3] * v) * k)) * p.width + Math.min(p.width - 1, Math.round((r[0] + r[2] * u) * k))) * 4, first = at(0.5, 0.5);
   let odd = 0;
   for (let i = 0; i < 900; i++) { const o = at(((i % 30) + 0.5) / 30, (Math.floor(i / 30) + 0.5) / 30); if (Math.abs(p.data[o] - p.data[first]) + Math.abs(p.data[o + 1] - p.data[first + 1]) + Math.abs(p.data[o + 2] - p.data[first + 2]) > 24) odd++; }
   return odd < 18;
 }
 
+/** Reads from the pictures whether `r` is a board of its own: one colour all around it, always the same, and another just inside every edge. */
+export function liftOf(c: Capture, r: Rect, pictures: Pixels[]): Lift | null {
+  const k = pictures[0].width / c.viewport.width, x0 = Math.floor(r[0] * k), y0 = Math.floor(r[1] * k), x1 = Math.ceil((r[0] + r[2]) * k) - 1, y1 = Math.ceil((r[1] + r[3]) * k) - 1, gap = Math.round(3 * k), mx = (x0 + x1) >> 1, my = (y0 + y1) >> 1;
+  let under: [number, number, number] | null = null, deep = Infinity;
+  for (const { data, width, height } of pictures) {
+    if (x0 < gap || y0 < gap || x1 >= width - gap || y1 >= height - gap) return null;
+    const at = (x: number, y: number) => (y * width + x) * 4, far = (o: number) => { const u = under!; return Math.abs(data[o] - u[0]) + Math.abs(data[o + 1] - u[1]) + Math.abs(data[o + 2] - u[2]); }, first = at(x0 - gap, y0 - gap);
+    under ??= [data[first], data[first + 1], data[first + 2]];
+    for (let x = x0 - gap; x <= x1 + gap; x += 2) if (far(at(x, y0 - gap)) > 14 || far(at(x, y1 + gap)) > 14) return null;
+    for (let y = y0 - gap; y <= y1 + gap; y += 2) if (far(at(x0 - gap, y)) > 14 || far(at(x1 + gap, y)) > 14) return null;
+    if ([at(mx, y0 + gap), at(mx, y1 - gap), at(x0 + gap, my), at(x1 - gap, my)].some((o) => far(o) < 24)) return null;
+    // How far the page reaches in along the diagonal gives the corner away.
+    let d = 0;
+    while (d < Math.min(x1 - x0, y1 - y0) / 3 && far(at(x0 + d, y0 + d)) < 24) d++;
+    deep = Math.min(deep, d);
+  }
+  return { rect: [x0 / k, y0 / k, (x1 + 1 - x0) / k, (y1 + 1 - y0) / k], radius: deep <= 1 ? 0 : deep / k / (1 - Math.SQRT1_2), under: `rgb(${under!.join(', ')})` };
+}
+
 /**
  * Room around the working area that cuts through nothing. On each side it looks outwards for empty rows (or columns) in the
  * filmed picture; a line of text that sits too close to be left out is taken in whole.
  */
-export function withRoom(c: Capture, r: Rect, pictures: { data: Uint8ClampedArray; width: number; height: number }[]): Rect {
+export function withRoom(c: Capture, r: Rect, pictures: Pixels[]): Rect {
   const k = pictures[0].width / c.viewport.width, [x0, y0, x1, y1] = [r[0], r[1], r[0] + r[2], r[1] + r[3]], REACH = 96;
   const quiet = (side: number, d: number): boolean => pictures.every(({ data, width, height }) => {
     const across = side % 2 === 0, at = Math.round((side === 0 ? x0 - d : side === 2 ? x1 + d - 1 : side === 1 ? y0 - d : y1 + d - 1) * k), from = Math.round((across ? y0 : x0) * k), to = Math.round((across ? y1 : x1) * k);

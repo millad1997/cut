@@ -226,6 +226,7 @@ function paint(clip: Scene3DClip, f: number, env: Env, T: Target, local: Map<str
     const hw = (W + 1) >> 1, hh = (H + 1) >> 1, half: Target = { w: hw, h: hh, at: take(hw * hh * 4) }, x = kernel();
     x.words.fill(0, half.at / 4, half.at / 4 + hw * hh);
     paintThings({ cam: { ...c, f: c.f / 2, cx: c.cx / 2, cy: c.cy / 2, blur: c.blur / 2 }, T: half, probes: 2, floor: { y: room.floor.y, fade: Math.max(1, room.floor.fade), soft: 1.6 * (H / 1080) } }, now, lights, new Map());
+    x.soften(half.at, hw, hh, take(hw * 8 + 96));
     // Polished floors reflect more the lower you look at them.
     x.overlay(half.at, hw, hh, T.at, W, H, Math.round(256 * room.floor.reflect * (0.45 + 0.55 * (1 - Math.abs(c.fwd[1])) ** 2)));
   }

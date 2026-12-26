@@ -5,6 +5,7 @@
  *
  *   signpost   type stands beside the part of the interface it names, and the camera walks from one to the next
  *   aside      a person on film, standing in the same room as the product and seen before it
+ *   skim       low over the controls, following the hand from one to the next
  *   work       the interaction, large and square enough to follow, with what it changes written next to it
  *   glide      a slow pass over one section of a page, close enough to read
  *   lean       close on the deciding control; the answer arrives and the camera goes to it
@@ -41,6 +42,29 @@ export function playSteps(steps: Step[], at: number[], length: number, fps: numb
   const end = map[map.length - 1];
   if (end.f < length) map.push({ f: length, s: steps.length ? end.s : after });
   return map.length > 1 ? map : [{ f: 0, s: before }, { f: length, s: after }];
+}
+
+/** How far the reacting board stands off the page while it is in use, as a share of the panel. */
+const RISE = 0.085;
+/**
+ * The page at work with its result standing off it: a live board above, plain ground where it was, and a small push towards
+ * the viewer every time it changes. Without a board of its own the page stays whole.
+ */
+function playing(st: Stage, n: number, map: TimeMap, o: { from: number; pushes?: number[]; pointer?: boolean }): Plane[] {
+  const page = st.live(n, map, { pointer: o.pointer }), l = st.m.lift;
+  if (!l) return [page];
+  const high = depth(st) * RISE, ks: [number, number, Ease | 'hold'][] = o.from < 0 ? [[0, high, 'linear']] : [[0, 0, 'hold'], [o.from, 0, GLIDE], [o.from + 24, high, 'linear']];
+  for (const f of o.pushes ?? []) {
+    const last = ks[ks.length - 1];
+    if (f <= last[0] || f + 5 >= n) continue;
+    if (last[1] !== high) ks.push([f - 0.5, high, 'linear']);
+    ks.push([f, high, { bezier: [0.2, 0.8, 0.3, 1] }], [f + 5, high * 1.3, { bezier: [0.4, 0, 0.3, 1] }], [f + 22, high, 'linear']);
+  }
+  // A push that starts before the last one has settled takes over from it.
+  const clean = ks.filter((k, i) => !ks.slice(i + 1).some((q) => q[0] <= k[0])), at = st.spot(l.rect), z: Anim<Vec3> = clean.length > 1 ? keys(...clean.map(([f, v, e]) => [f, [at[0], at[1], v], e] as [number, Vec3, Ease])) : [at[0], at[1], high];
+  const gone: Anim<number> = o.from < 0 ? 1 : keys([0, 0, 'hold'], [Math.max(1, o.from), 1, 'hold']);
+  const patch: Plane = { id: 'patch', source: { type: 'solid', color: l.under }, size: [l.rect[2] + 3, l.rect[3] + 3], pos: at, rot: [0, 0, 0], opacity: gone, radius: l.radius, device: 'none', castShadow: false, lit: true };
+  return [page, patch, { ...st.live(n, map, { pointer: false, area: l.rect, pos: z, opacity: gone, id: 'result' }), radius: l.radius }];
 }
 
 // ───────────────────────────── shots ─────────────────────────────
@@ -91,9 +115,21 @@ export function aside(st: Stage, span: Span, o: { said: Spoken }): Shot {
   return { name: 'aside', clip: { ...st.scene(span.start, n, 'Aside', planes, shoot(poses, n, st.aspect)), evidenceId: o.said.evidence.id }, cues: [] };
 }
 
-export function work(st: Stage, span: Span, o: { steps: Step[]; /** Frames of the film. */ at: number[]; readout: Lines['readout']; start: Lines['start'] }): Shot {
-  const n = span.length, { w: pw, h: ph } = st.panel, at = o.at.map((f) => f - span.start), t0 = o.steps[0]?.t ?? 0, map = playSteps(o.steps, at, n, 30, Math.max(0, t0 - 0.02), t0);
-  const planes: Plane[] = [st.live(n, map)], cues: Cue[] = o.steps.map((s, i) => ({ f: o.at[i], what: s.kind === 'type' ? 'key' : 'tap', n: i }));
+export function skim(st: Stage, span: Span, o: { steps: Step[]; /** Frames of the film. */ at: number[] }): Shot {
+  const n = span.length, { w: pw, h: ph } = st.panel, at = o.at.map((f) => f - span.start), t0 = o.steps[0].t, planes = [st.live(n, playSteps(o.steps, at, n, 30, Math.max(0, t0 - 0.02), t0))];
+  /** Where to look for a control: its middle, or its beginning when it runs across the page, where its name is. */
+  const look = (s: Step): Vec3 => { const c = st.spot(s.rect), w = s.rect[2]; return w > pw * 0.55 ? [c[0] - w * (st.tall ? 0.24 : 0.17), c[1], 0] : c; };
+  const wide = Math.min(pw, Math.max(...o.steps.map((s) => Math.min(s.rect[2], pw * 0.55)))), see = st.tall ? Math.max(pw * 0.56, wide * 1.12) : Math.max(pw * 0.6, wide * 1.4), lens = st.look.lens * 0.5;
+  const spots = o.steps.map(look), first = spots[0], last = spots[spots.length - 1], name = (p: Vec3): Vec3 => vec(p, -see * 0.2), turn = (k: number) => ({ yaw: -34 + 16 * k, pitch: 24 - 8 * k });
+  const poses: Pose[] = [{ f: 0, at: vec(first, -pw * 0.03, ph * 0.05), see: see * 1.06, ...turn(0), lens, focus: name(first) }];
+  o.steps.forEach((_, i) => { if (at[i] > poses[poses.length - 1].f + 4) poses.push({ f: at[i], at: spots[i], see: see * (1.02 - 0.04 * ((i + 1) / o.steps.length)), ...turn((i + 1) / (o.steps.length + 1)), lens, focus: name(spots[i]) }); });
+  poses.push({ f: n, at: vec(last, 0, -ph * 0.03), see: see * 0.97, ...turn(1), lens, focus: name(last) });
+  return { name: 'skim', clip: st.scene(span.start, n, 'Close pass', planes, shoot(poses, n, st.aspect)), cues: o.steps.map((s, i) => ({ f: o.at[i], what: s.kind === 'type' ? 'key' : 'tap', n: i })) };
+}
+
+export function work(st: Stage, span: Span, o: { steps: Step[]; /** Frames of the film. */ at: number[]; readout: Lines['readout']; start: Lines['start']; /** Capture second the page is at when the shot begins. */ before?: number }): Shot {
+  const n = span.length, { w: pw, h: ph } = st.panel, at = o.at.map((f) => f - span.start), t0 = o.steps[0]?.t ?? 0, map = playSteps(o.steps, at, n, 30, Math.max(0, o.before ?? t0 - 0.02), t0);
+  const planes: Plane[] = playing(st, n, map, { from: 6, pushes: o.steps.flatMap((s, i) => (i && s.said === o.steps[i - 1].said ? [] : [at[i] + 3 + Math.round((s.strokes.at(-1) ?? 0) * 30)])) }), cues: Cue[] = o.steps.map((s, i) => ({ f: o.at[i], what: s.kind === 'type' ? 'key' : 'tap', n: i }));
   const y = st.tall ? 0 : ph * 0.05, place = beside(st, y, st.tall ? 30 : 46), size = st.tall ? pw * 0.24 : ph * 0.36, small = st.tall ? pw * 0.05 : Math.max(20, ph * 0.045);
   let widest = 0;
   const values = [...(o.start ? [{ ...o.start, f: -30 }] : []), ...o.readout.map((r, i) => ({ ...r, f: at[i] }))];
@@ -101,7 +137,7 @@ export function work(st: Stage, span: Span, o: { steps: Step[]; /** Frames of th
     // A value that stays the same stays standing.
     if (r.value.length > 9 || (i > 0 && values[i - 1].value === r.value && values[i - 1].label === r.label)) return;
     const next = values.find((x, j) => j > i && (x.value !== r.value || x.label !== r.label)), from = Math.max(0, r.f + 4), to = next ? next.f + 3 : n, still = r.f < 0;
-    const s = st.sign(r.value, n, { size, at: place.at, anchor: [place.anchor[0], st.tall ? 1 : 0.62], from, to, style: { align: place.align }, enter: still ? { type: 'none', frames: 0, by: 'block', stagger: 0 } : { type: 'mask', frames: 11, by: 'block', stagger: 0, ease: 'outExpo' }, leave: { type: 'fade', frames: 4, by: 'block', stagger: 0 } });
+    const s = st.sign(r.value, n, { size, at: place.at, anchor: [place.anchor[0], st.tall ? 1 : 0.62], from, to, style: { align: place.align }, enter: still ? { type: 'none', frames: 0, by: 'block', stagger: 0 } : { type: 'mask', frames: 11, by: 'block', stagger: 0, ease: 'outExpo' }, ...(next ? { leave: { type: 'fade', frames: 3, by: 'block', stagger: 0 } } : {}) });
     planes.push(s.plane); widest = Math.max(widest, s.w);
     if (r.label && (i === 0 || values[i - 1].label !== r.label)) {
       const until = values.find((x, j) => j > i && x.label !== r.label), l = st.sign(r.label, n, { size: small, role: 'label', at: st.tall ? [st.panel.w / 2, place.at[1], 0] : vec(place.at, 0, -size * 0.52), anchor: [1, 1], from, to: until ? until.f + 3 : n, style: { align: 'right' }, enter: { type: still ? 'none' : 'fade', frames: still ? 0 : 9, by: 'block', stagger: 0 } });
@@ -127,17 +163,18 @@ export function glide(st: Stage, span: Span, o: { area: Rect; side: -1 | 1; clos
 
 export function lean(st: Stage, span: Span, o: { step: Step; before: number; /** Frames of the film on which it starts and has its effect; typing takes a while. */ at: number; done?: number; line: string }): Shot {
   const n = span.length, touch = o.at - span.start, hit = (o.done ?? o.at) - span.start, { w: pw, h: ph } = st.panel, c = st.spot(o.step.rect), res = st.m.result ? st.spot(st.m.result) : c, rw = st.m.result?.[2] ?? pw;
-  const planes: Plane[] = [st.live(n, playSteps([o.step], [touch], n, 30, o.before, o.step.settled))], cues: Cue[] = [{ f: o.at, what: o.step.kind === 'type' ? 'key' : 'tap', n: 99 }, { f: (o.done ?? o.at) + 5, what: 'answer' }];
+  const planes: Plane[] = playing(st, n, playSteps([o.step], [touch], n, 30, o.before, o.step.settled), { from: -1, pushes: [hit + 4] }), cues: Cue[] = [{ f: o.at, what: o.step.kind === 'type' ? 'key' : 'tap', n: 99 }, { f: (o.done ?? o.at) + 5, what: 'answer' }];
   const size = st.tall ? pw * 0.13 : pw * 0.083, wide = !st.tall, sign = o.line ? st.sign(o.line, n, { size, ...(wide ? { at: [-pw / 2 - 30, c[1], 0], anchor: [1, 0.5], style: { align: 'right' } } : { at: [-pw / 2, ph / 2 + 30, 0], anchor: [0, 1] }), from: 1 }) : null;
   if (sign) { planes.push(sign.plane); cues.push({ f: span.start + 1, what: 'type' }); }
   // Type and the near half of the control's row share the frame.
   const left = -pw / 2, reach = Math.min(pw * 0.62, Math.max(pw * 0.42, c[0] - left)), row = Math.max(o.step.rect[3], ph * 0.16), scene: Vec3[] = [...(sign?.corners ?? []), [wide ? left + reach : pw / 2, c[1] + row, 0], [wide ? left + reach : pw / 2, c[1] - row, 0], [left, c[1] - row, 0]];
-  const after = Math.min(n, hit + Math.round((n - hit) * 0.42)), full = st.see(rw, st.m.result?.[3] ?? ph * 0.3, wide ? 0.06 : 0.02), end: Vec3 = [res[0] - (wide ? rw * 0.03 : 0), res[1] + (wide ? ph * 0.06 : 0), 0];
+  const after = Math.min(n, hit + Math.round((n - hit) * 0.5)), full = st.see(rw, st.m.result?.[3] ?? ph * 0.3, wide ? 0.06 : 0.02), end: Vec3 = [res[0] - (wide ? rw * 0.03 : 0), res[1] + (wide ? ph * 0.06 : 0), 0];
   // The result fills a wide frame edge to edge; a tall one keeps all of it.
   const close = (yaw: number, pitch: number, k: number): Omit<Pose, 'f'> => (wide ? { at: vec(end, k < 1 ? 10 : 0), see: Math.max(full, pw * 0.62) * k, yaw, pitch } : holdAll(st.corners(st.m.result ?? o.step.rect), { yaw, pitch }, st.aspect, 0.035 * k));
   const poses: Pose[] = [
     { f: 0, ...holdAll(scene, { yaw: -26, pitch: 11 }, st.aspect, 0.075), lens: st.look.lens * 0.4, focus: [left - (wide ? (sign?.w ?? 0) * 0.25 : 0), c[1], 0] },
-    { f: hit, ...holdAll(scene, { yaw: -17, pitch: 8 }, st.aspect, 0.045), lens: st.look.lens * 0.55, focus: [left + reach * 0.15, c[1], 0] },
+    // The camera waits for the hand, so that the deciding moment can be read; then it goes to the answer.
+    { f: hit + 3, ...holdAll(scene, { yaw: -17, pitch: 8 }, st.aspect, 0.045), lens: st.look.lens * 0.55, focus: [left + reach * 0.15, c[1], 0], slow: 0.25 },
     { f: after, ...close(-11, 5, 1), lens: st.look.lens * 0.6, focus: res }, { f: n, ...close(-5, 3, 0.95), lens: st.look.lens * 0.5, focus: res },
   ];
   return { name: 'lean', clip: st.scene(span.start, n, 'Lean in', planes, shoot(poses, n, st.aspect)), cues };
@@ -157,17 +194,18 @@ export function separate(st: Stage, span: Span, o: { line: string; /** Capture s
   const boards = list.filter((p) => p.role === 'board');
   const planes: Plane[] = [];
   // While the parts are apart the filmed picture is swapped for them; both lie exactly on each other when that happens.
-  const here: Anim<number> = keys([0, 0, 'hold'], [1, 1, 'hold'], [shut, 0]), away: Anim<number> = keys([0, 1, 'hold'], [1, 0, 'hold'], [shut, 1]);
+  // A board that was already standing off the page in the shots before starts from there.
+  const risen = st.m.lift && list.some((p) => p.role === 'result') ? depth(st) * RISE : 0, here: Anim<number> = keys([0, risen ? 1 : 0, 'hold'], [1, 1, 'hold'], [shut, 0]), away: Anim<number> = keys([0, risen ? 0 : 1, 'hold'], [1, 0, 'hold'], [shut, 1]);
   const live = st.live(n, [{ f: 0, s: o.second }, { f: n, s: o.second + 0.001 }], { pointer: false, ...(whole ? {} : { opacity: away }) });
   planes.push(live);
   if (!whole) planes.push({ ...st.part(parts!.ground, st.m.panel, 0, { opacity: here, radius: st.radius }), id: 'ground' });
   for (const p of list) {
-    const rank = p.role === 'answer' ? ranks.get(p)! : 0, delay = order[p.role] * 3 + rank * 1.5, high = deep * LIFT[p.role] * (p.role === 'board' && boards.length > 1 ? 0.7 + 0.5 * boards.indexOf(p) : 1);
-    planes.push(st.part(p.asset, p.rect, keys([1, 0, 'hold'], [2 + delay, 0, GLIDE], [open + delay, high, { bezier: [0.4, 0, 0.6, 1] }], [close + delay * 0.6, high * 0.94, { bezier: [0.6, 0, 0.12, 1] }], [shut - 1, 0]), { opacity: here, radius: p.radius }));
+    const rank = p.role === 'answer' ? ranks.get(p)! : 0, delay = order[p.role] * 3 + rank * 1.5, low = p.role === 'result' ? risen : 0, high = deep * LIFT[p.role] * (p.role === 'board' && boards.length > 1 ? 0.7 + 0.5 * boards.indexOf(p) : 1);
+    planes.push(st.part(p.asset, p.rect, keys([1, low, 'hold'], [2 + delay, low, GLIDE], [open + delay, high, { bezier: [0.4, 0, 0.6, 1] }], [close + delay * 0.6, high * 0.94, { bezier: [0.6, 0, 0.12, 1] }], [shut - 1, 0]), { opacity: here, radius: p.radius }));
   }
   const spread = list.flatMap((p) => st.corners(clipTo(p.rect, st.m.panel), deep * LIFT[p.role])), apart: Vec3[] = [...st.corners(st.m.panel), ...spread];
   if (o.line) {
-    const size = st.tall ? pw * 0.105 : Math.sqrt(pw * ph) * 0.13, s = st.sign(o.line, n, { size, ...(st.tall ? { at: [-pw / 2, ph / 2 + size * 0.42, 0], anchor: [0, 1], maxWidth: pw } : { at: [-pw / 2 - pw * 0.09, ph * 0.06, 0], anchor: [1, 0.5], maxWidth: size * 5.6 }), from: Math.round(open * 0.5), to: shut - 4, enter: { type: 'mask', frames: 20, by: 'line', stagger: 5, ease: { bezier: [0.16, 0.9, 0.2, 1] } } });
+    const size = st.tall ? pw * 0.105 : Math.sqrt(pw * ph) * 0.118, s = st.sign(o.line, n, { size, ...(st.tall ? { at: [-pw / 2, ph / 2 + size * 0.42, 0], anchor: [0, 1], maxWidth: pw } : { at: [-pw / 2 - pw * 0.065, ph * 0.06, 0], anchor: [1, 0.5], maxWidth: size * 5.6 }), from: Math.round(open * 0.4), to: Math.min(shut - 4, close + 12), enter: { type: 'mask', frames: 20, by: 'line', stagger: 5, ease: { bezier: [0.16, 0.9, 0.2, 1] } } });
     planes.push(s.plane); apart.push(...s.corners); cues.push({ f: span.start + Math.round(open * 0.5), what: 'type' });
   }
   const flat = restSee(st), poses: Pose[] = [

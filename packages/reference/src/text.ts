@@ -110,7 +110,7 @@ export async function measureText(file: string, o: TextOptions): Promise<Group<W
       let lines = s.zone.colors.length ? await own(onlyColors(rgba, W, hh, s.zone.colors)) : [];
       if (!lines.length) lines = await own(grayOf(rgba, W, hh));
       o.onProgress?.(0.55 + (0.45 * (i + 1)) / chosen.length);
-      if (!lines.length) { unread++; if (process.env.CUT_REF_DEBUG) (globalThis as any).refUnread?.(onlyColors(rgba, W, hh, s.zone.colors), W, hh, s); continue; }
+      if (!lines.length) { unread++; continue; }
       const words = lines.flatMap((l) => l.words), big = words.filter((x) => /[\p{L}]{2,}/u.test(x.text)), px = { data: f.data, width: W, height: H }, em = median(lines.map(heightOf));
       const seen = big.sort((a, b) => b.text.length - a.text.length).slice(0, 6).map((x) => lookOf(px, [x.box[0] - 1, x.box[1] + y0 - 1, x.box[2] + 1, x.box[3] + y0 + 1], em)).filter((x): x is WordLook => !!x);
       const letters = words.map((x) => x.text).join('').replace(/[^\p{L}]/gu, ''), top = Math.min(...lines.map((l) => l.box[1])), bottom = Math.max(...lines.map((l) => l.box[3])), left = Math.min(...lines.map((l) => l.box[0])), right = Math.max(...lines.map((l) => l.box[2]));
