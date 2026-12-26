@@ -77,7 +77,8 @@ export function recipeFor(dest: Destination, idea: StoryIdea, ctx: Pick<StudioCo
   if (brand.colors.length || brand.fonts.length) { const b = withBrand(look, brand, FONT_FAMILIES); look = b.look; warnings.push(...b.notes); }
 
   // Voice
-  const spoken = evidence.some((e) => e.kind === 'speech' || e.basis === 'quoted');
+  // A quotation read off a web page is text, not a recording of someone.
+  const spoken = evidence.some((e) => e.kind === 'speech' || (e.studio === 'footage' && e.basis === 'quoted'));
   const heard = evidence.some((e) => e.studio === 'footage' && (e.kind === 'sound' || e.kind === 'reaction'));
   const recorded = Object.values(ctx.project.assets).some((a) => a.origin === 'voiceover');
   let voice: Voice;

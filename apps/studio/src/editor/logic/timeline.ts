@@ -18,8 +18,8 @@ export function openingOf(p: Project, seqId: string): { cut: Sequence; label: st
 
 /** Sounds and backgrounds that CUT draws itself can be any length, so a ripple through them shortens them instead of cutting them. */
 const isElastic = (c: Clip): boolean => c.kind === 'texture' || c.kind === 'adjustment' || c.kind === 'shape' || c.kind === 'image' || c.kind === 'particles' || (c.kind === 'synth' && (c.generator === 'bed' || c.generator === 'room'));
-/** Travels with a clip through splits. `shiftLocalTimes` moves the key, so it always knows how far into the original a piece starts. */
-interface Tag { id: string; seconds: number; keys: { f: number; v: number }[] }
+/** Travels with a clip through splits, so its pieces can be recognised afterwards. */
+interface Tag { id: string; params?: SynthClip['params'] }
 type Tagged = Clip & { __piece?: Tag };
 
 const contentEnd = (s: Sequence): number => Math.max(1, ...s.tracks.map((t) => Math.max(0, ...t.clips.map(clipEnd))));
@@ -31,43 +31,41 @@ export function onTimeline(seqId: string, recipe: (seq: Sequence, p: Project) =>
     if (!seq) throw new Error('This timeline is no longer in the project.');
     const fixed = openingOf(p, seqId)?.handoff, fitted = contentEnd(seq) === seq.duration;
     const opening = seq.openings && findClip(seq, seq.openings.clipId)?.clip, place = opening && [opening.start, opening.duration];
-    for (const t of seq.tracks) for (const c of t.clips) if (c.kind === 'synth' || (o.ripple && isElastic(c))) (c as Tagged).__piece = { id: c.id, seconds: framesToSec(c.duration, seq.fps), keys: [{ f: 0, v: 0 }] };
+    for (const t of seq.tracks) for (const c of t.clips) if (o.ripple && isElastic(c)) (c as Tagged).__piece = { id: c.id, ...(c.kind === 'synth' && { params: { ...c.params } }) };
     recipe(seq, p);
     if (seq.openings && place) {
       const c = findClip(seq, seq.openings.clipId)?.clip;
       if (!c || c.start !== place[0] || c.duration !== place[1]) throw new Error(OPENING_FIXED);
     }
-    settlePieces(seq, o.ripple ?? false);
-    if (o.ripple) dropRemovedWords(seq);
+    if (o.ripple) { joinPieces(seq); dropRemovedWords(seq); }
+    stretchSounds(seq);
     if (fixed !== undefined) seq.duration = fixed; else if (fitted) refreshDuration(seq);
   };
 }
 
-function settlePieces(seq: Sequence, join: boolean): void {
+function joinPieces(seq: Sequence): void {
   for (const track of seq.tracks) {
     const groups = new Map<string, Tagged[]>();
     for (const c of track.clips as Tagged[]) if (c.__piece) groups.set(c.__piece.id, [...(groups.get(c.__piece.id) ?? []), c]);
     for (const pieces of groups.values()) {
-      if (join && pieces.length > 1 && isElastic(pieces[0])) {
-        const first = pieces[0], last = pieces[pieces.length - 1];
-        first.duration = clipEnd(last) - first.start;
-        if ('fadeOut' in first && 'fadeOut' in last) first.fadeOut = last.fadeOut;
-        if ('out' in last && last.out) (first as { out?: unknown }).out = last.out;
-        track.clips = track.clips.filter((c) => !pieces.includes(c as Tagged) || c === first);
-        pieces.length = 1;
-      }
-      for (const c of pieces) if (c.kind === 'synth') keepSound(seq, c as SynthClip & Tagged, pieces.length > 1);
+      if (pieces.length < 2) continue;
+      const first = pieces[0], last = pieces[pieces.length - 1];
+      first.duration = clipEnd(last) - first.start;
+      // Without the marks of a cut a bed arranges itself for its new length, ending included.
+      if (first.kind === 'synth') { first.params = first.__piece!.params!; first.fadeOut = (last as SynthClip).fadeOut; }
+      if ('out' in last && last.out) (first as { out?: unknown }).out = last.out;
+      track.clips = track.clips.filter((c) => !pieces.includes(c as Tagged) || c === first);
     }
     for (const c of track.clips as Tagged[]) delete c.__piece;
   }
 }
-/** A trimmed or split sound goes on playing the same sound, from the right place. */
-function keepSound(seq: Sequence, c: SynthClip & Tagged, split: boolean): void {
-  const tag = c.__piece!, into = framesToSec(-tag.keys[0].f, seq.fps), was = Number(c.params.offset ?? 0), whole = Number(c.params.length ?? was + tag.seconds);
-  if (Math.abs(into) > 1e-6) { c.params.offset = Math.max(0, was + into); c.params.length = whole; }
-  else if (split) c.params.length = whole;
-  const end = Number(c.params.offset ?? 0) + framesToSec(c.duration, seq.fps);
-  if (c.params.length !== undefined && end > Number(c.params.length)) c.params.length = end;
+/** A piece of a generated sound that is made longer than the sound it came from needs more of that sound. */
+function stretchSounds(seq: Sequence): void {
+  for (const t of seq.tracks) for (const c of t.clips) {
+    if (c.kind !== 'synth' || c.params.length === undefined) continue;
+    const end = Number(c.params.offset ?? 0) + framesToSec(c.duration, seq.fps);
+    if (end > Number(c.params.length) + 1e-6) c.params.length = end;
+  }
 }
 /** When time is taken out of the middle of a subtitle, the words spoken in it go too. */
 function dropRemovedWords(seq: Sequence): void {
@@ -187,6 +185,7 @@ export function trim(seq: Sequence, p: Project, id: string, edge: 'in' | 'out', 
     c.duration += edge === 'in' ? -d : d;
     if (edge === 'out') { seq.duration = Math.max(seq.duration, clipEnd(c)); continue; }
     if (c.kind === 'sequence') c.sourceIn += d; else if ((c.kind === 'video' || c.kind === 'audio') && !c.timeMap) c.sourceIn += framesToSec(d, seq.fps) * c.speed;
+    else if (c.kind === 'synth') { const was = Number(c.params.offset) || 0; c.params.length = Number(c.params.length) || was + framesToSec(c.duration + d, seq.fps); c.params.offset = Math.max(0, was + framesToSec(d, seq.fps)); }
     shiftLocalTimes(c, -d);
     c.start += d;
   }

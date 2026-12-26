@@ -13,6 +13,8 @@ export const Many = (n: number, s: CountedSet | null, fallback?: [string, string
 export const oneOf = (s: CountedSet | null, fallback = 'option'): string => (s?.sure ? s.one : fallback);
 export const allOf = (s: CountedSet | null, fallback = 'options'): string => (s?.sure ? s.many : fallback);
 
+/** "an evening", "a weekend", "an Ines". */
+export const aOr = (w: string): string => `${/^(?:[aeio]|u(?!ni|se|sa))/i.test(w) ? 'an' : 'a'} ${w}`;
 /** What kind of thing the options are, for the closing remark only. */
 type Domain = 'time' | 'food' | 'place' | 'watch' | 'other';
 const DOMAIN: [Domain, RegExp][] = [

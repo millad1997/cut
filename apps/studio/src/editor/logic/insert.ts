@@ -29,14 +29,20 @@ export function insertAdjustment(s: Sequence, at: number): string {
   place(s, [{ trackId: freeTrack(s, 'visual', 'Adjustment', at, at + d).id, clip }], 'overwrite');
   return clip.id;
 }
+/** Pushing everything aside means the new clip belongs in line with the main shots, on the track that holds most of them. */
+function trackFor(s: Sequence, kind: 'visual' | 'audio', name: string, from: number, to: number, mode: 'overwrite' | 'ripple'): string {
+  const shots = (t: Sequence['tracks'][number]) => t.clips.filter((c) => c.kind === 'video' || c.kind === 'capture' || c.kind === 'audio').length;
+  const main = mode === 'ripple' && s.tracks.filter((t) => t.kind === kind && !t.locked && shots(t)).sort((a, b) => shots(b) - shots(a))[0];
+  return main ? main.id : freeTrack(s, kind, name, from, to).id;
+}
 export function insertAsset(p: Project, s: Sequence, asset: Asset, at: number, mode: 'overwrite' | 'ripple', sourceIn = 0): string {
   if (asset.kind === 'image') {
     const d = secs(s, 3), clip: ImageClip = { ...visual(s, asset.name, at, d), kind: 'image', assetId: asset.id, box: [s.width, s.height], fit: 'cover' };
-    place(s, [{ trackId: freeTrack(s, 'visual', asset.name, at, at + d).id, clip }], mode);
+    place(s, [{ trackId: trackFor(s, 'visual', asset.name, at, at + d, mode), clip }], mode);
     return clip.id;
   }
   const whole = asset.video?.durationSec ?? asset.audio?.durationSec ?? 0, d = Math.max(1, Math.floor(Math.max(0, whole - sourceIn) * (s.fps.num / s.fps.den) + 1e-6));
-  const items = sourceClips(p, s, asset.id, at, sourceIn, d);
+  const items = sourceClips(p, s, asset.id, at, sourceIn, d, (kind) => trackFor(s, kind, asset.name, at, at + d, mode));
   place(s, items, mode);
   return items[0].clip.id;
 }
@@ -48,7 +54,7 @@ export function insertCapture(s: Sequence, cap: Capture, at: number, mode: 'over
     ...visual(s, cap.name, at, d), kind: 'capture', captureId: cap.id, box, timeMap: [{ f: 0, s: 0 }, { f: d, s: framesToSec(d, s.fps) }],
     view: [cap.viewport.width / 2, cap.viewport.height / 2, cap.viewport.width], pointer: { style: phone ? 'touch' : 'arrow', color: '#ffffff', size: 1, travel: 12 }, device: phone ? 'phone' : 'browser', radius: 0, highlights: [],
   };
-  place(s, [{ trackId: freeTrack(s, 'visual', 'Website', at, at + d).id, clip }], mode);
+  place(s, [{ trackId: trackFor(s, 'visual', 'Website', at, at + d, mode), clip }], mode);
   return clip.id;
 }
 /** Effects land on the playhead; a bed fills the cut. */

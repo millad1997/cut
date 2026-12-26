@@ -20,13 +20,14 @@ import { clamp, currentMatrix, isAxisAligned, matScale, roundRectPath, setMatrix
 import { warn, type Ctx2D, type Env, type RenderHost } from './types.ts';
 import { bodyThickness, DARK, deckPicture, drawSides, METAL, PAPER, type Slab } from './scene3d/body.ts';
 import { fill, type Fill, type Target } from './scene3d/fill.ts';
-import { keyShare, readLights, surfaceShade, type Lights } from './scene3d/light.ts';
+import { keyShare, readLights, surfaceLight, type Lights } from './scene3d/light.ts';
 import { aboveCut, add, at3, clipHalf, depthOf, dot, inset, len, makeCamera, mirror, mulS, nearCut, planeFrame, planeMap, sub, toScreen, unit, type Camera, type Frame, type Pt } from './scene3d/math.ts';
 import { paintOrder } from './scene3d/order.ts';
-import { lightTables, makeTexture, pack, storeFor, type Texture } from './scene3d/pixels.ts';
-import { drawRoom, floorFrame, overlayHalf } from './scene3d/set.ts';
+import { alloc, keep, open as kernel, release, scene } from './scene3d/kernel.ts';
+import { lightTables, makeTexture, pack, type Texture } from './scene3d/pixels.ts';
+import { drawRoom, floorFrame } from './scene3d/set.ts';
 import { makeMask, shadowMap, textureAlpha, type Caster, type ShadowMap } from './scene3d/shadow.ts';
-import { resolve, type Uv } from './scene3d/sources.ts';
+import { hostId, resolve, type Uv } from './scene3d/sources.ts';
 
 // ───────────────────────────── quality ─────────────────────────────
 
@@ -68,7 +69,7 @@ function build(env: Env, pl: Plane, group: number, frame: Frame, opacity: number
   if (d === 'card') return [body(r, PAPER, [screen, ...extra])];
   if (d === 'browser') {
     const R = Math.max(pl.radius, Math.min(w, h) * 0.018), src = pl.source, cap = src.type === 'capture' || src.type === 'layer' ? env.p.captures[src.captureId] : undefined, k = Math.min(3, Math.max(1, got.uv[2])), W = Math.round(w * k), H = Math.round(i.top * k);
-    const bar = storeFor(env.cache).get(`bar|${W}|${H}|${R}|${cap?.finalUrl ?? ''}|${cap?.pageTitle ?? env.p.name}`, () => {
+    const bar = keep(`bar|${W}|${H}|${R}|${cap?.finalUrl ?? ''}|${cap?.pageTitle ?? env.p.name}`, () => {
       const s = env.cache.scratch(W, H), c = context(s);
       c.setTransform(W / w, 0, 0, H / i.top, 0, 0);
       c.beginPath(); roundRectPath(c, 0, 0, w, i.top + R * 2, R); c.clip();
@@ -77,7 +78,7 @@ function build(env: Env, pl: Plane, group: number, frame: Frame, opacity: number
       drawDeviceFront(c, env, 'browser', w, h, 0, cap ?? ({ finalUrl: '', url: '', pageTitle: env.p.name, name: env.p.name } as never));
       const v = makeTexture(c.getImageData(0, 0, W, H).data, W, H, false);
       env.cache.release(s);
-      return { v, bytes: v.bytes };
+      return v;
     });
     // The page is laid over the whole front so that the rounded corners cut it too; the bar covers its top.
     const page: Face = { ...screen, frame: outer, r: R, uv: [got.uv[0], got.uv[1] - i.top * got.uv[3], got.uv[2], got.uv[3]] };
@@ -86,7 +87,7 @@ function build(env: Env, pl: Plane, group: number, frame: Frame, opacity: number
   // Laptop: a lid, and a keyboard half that opens 105° from it. Tilting the plane 15° back lays the keyboard flat.
   const a = (105 * Math.PI) / 180, depth = outer.h * 0.94, out: Vec3 = add(mulS(frame.v, -Math.cos(a)), mulS(frame.n, Math.sin(a))), up: Vec3 = add(mulS(frame.v, -Math.sin(a)), mulS(frame.n, -Math.cos(a)));
   const deck: Frame = { o: add(at3(outer, 0, outer.h + thick * 0.55), mulS(frame.n, -thick * 0.4)), u: frame.u, v: out, n: up, w: outer.w, h: depth }, pic = deckPicture(env.cache, outer.w, depth);
-  const deckTex = storeFor(env.cache).get(`deck|${pic.w}|${pic.h}|${outer.w}`, () => { const s = env.cache.scratch(pic.w, pic.h), c = context(s); c.drawImage(pic.surface, 0, 0); const v = makeTexture(c.getImageData(0, 0, pic.w, pic.h).data, pic.w, pic.h, true); env.cache.release(s); return { v, bytes: v.bytes }; });
+  const deckTex = keep(`deck|${pic.w}|${pic.h}|${outer.w}`, () => { const s = env.cache.scratch(pic.w, pic.h), c = context(s); c.drawImage(pic.surface, 0, 0); const v = makeTexture(c.getImageData(0, 0, pic.w, pic.h).data, pic.w, pic.h, true); env.cache.release(s); return v; });
   const R = outer.w * 0.016;
   return [
     { ...base, faces: [{ frame: deck, r: R, tex: deckTex, color: 0, uv: [0, 0, pic.w / outer.w, pic.h / depth], gloss: 0.35 }], slab: { front: deck, r: R, thick: thick * 1.35, edge: METAL }, frame: deck, r: R, outline: null },
@@ -131,15 +132,15 @@ const round3 = (v: number): number => Math.round(v * 500) / 500;
 const frameKey = (f: Frame): string => [...f.o, ...f.u, ...f.v, f.w, f.h].map(round3).join();
 
 function casterOf(env: Env, t: Thing): Caster {
-  const key = t.outline ? `mask|${t.outline.key}|${t.frame.w.toFixed(1)}|${t.frame.h.toFixed(1)}` : `mask|${t.frame.w.toFixed(1)}|${t.frame.h.toFixed(1)}|${t.r.toFixed(1)}`;
-  const mask = storeFor(env.cache).get(key, () => { const v = makeMask(t.frame.w, t.frame.h, t.r, t.outline ? textureAlpha(t.outline.tex, t.outline.uv) : null); return { v, bytes: v.bytes }; });
+  const key = t.outline ? `mask|${hostId(env)}|${t.outline.key}|${t.frame.w.toFixed(1)}|${t.frame.h.toFixed(1)}` : `mask|${t.frame.w.toFixed(1)}|${t.frame.h.toFixed(1)}|${t.r.toFixed(1)}`;
+  const mask = keep(key, () => makeMask(t.frame.w, t.frame.h, t.r, t.outline ? textureAlpha(t.outline.tex, t.outline.uv) : null));
   return { frame: t.slab ? inset(t.frame, 0, 0, t.frame.w, t.frame.h, -t.slab.thick / 2) : t.frame, mask, opacity: t.opacity, group: t.group };
 }
-function shadeOn(env: Env, on: Frame, casters: { key: string; caster: Caster }[], lights: Lights, cells: number, room: boolean): ShadowMap | null {
+function shadeOn(on: Frame, casters: { key: string; caster: Caster }[], lights: Lights, cells: number, room: boolean): ShadowMap | null {
   if (!casters.length || lights.none && !room) return null;
   const light = lights.key?.pos ?? null, o = { size: 0.13, key: keyShare(lights) * (room ? 0.95 : 0.62), contact: room ? 0.62 : 0.34, cells };
   const key = `shadow|${frameKey(on)}|${light?.map(round3).join()}|${o.key.toFixed(3)}|${o.contact}|${cells}|${casters.map((c) => c.key).join(';')}`;
-  return storeFor(env.cache).get(key, () => { const v = shadowMap(on, casters.map((c) => c.caster), light, o); return { v, bytes: v?.bytes ?? 8 }; });
+  return keep(key, () => { const map = shadowMap(on, casters.map((c) => c.caster), light, o); return { map, blocks: map?.blocks ?? [] }; }).map;
 }
 
 interface Pass { cam: Camera; T: Target; probes: number; /** Set while drawing mirror images. */ floor: { y: number; fade: number; soft: number } | null }
@@ -158,10 +159,10 @@ function paintFace(p: Pass, t: Thing, face: Face, cuts: [number, number, number]
   if (floor) { const c = aboveCut(face.frame, floor.y); own.push(c); }
   for (const c of own) { const g = Math.hypot(c[0], c[1]) * m; poly = clipHalf(poly, c[0], c[1], c[2] + g); }
   if (poly.length < 3) return;
-  const fade = floor ? (x: number, y: number) => { const h = face.frame.o[1] + face.frame.u[1] * x + face.frame.v[1] * y - floor.y, q = Math.max(0, 1 - h / floor.fade); return q * q; } : undefined;
+  const g = face.frame, fade = floor ? { a: g.u[1], b: g.v[1], c: g.o[1] - floor.y, over: floor.fade } : null;
   const spec: Fill = {
-    map, w: f.w, h: f.h, r: face.r, poly, screen: poly.map((q) => { const s = toScreen(cam, at3(f, q[0], q[1])); return [s[0], s[1]] as Pt; }), tex: face.tex, color: face.color, uv: face.uv,
-    opacity: t.opacity, sheen: pack(...lights.tint), shade: surfaceShade(f, cam, lights, shadow, { gloss: floor ? 0 : face.gloss, lit: t.lit, fade, dx, dy }), cuts: own, blur: cam.blur, focus: cam.focus, soft, probes: p.probes,
+    map, w: f.w, h: f.h, r: face.r, screen: poly.map((q) => { const s = toScreen(cam, at3(f, q[0], q[1])); return [s[0], s[1]] as Pt; }), tex: face.tex, color: face.color, uv: face.uv,
+    opacity: t.opacity, tint: pack(...lights.tint), light: surfaceLight(f, cam, lights, { gloss: floor ? 0 : face.gloss, lit: t.lit, shadow, dx, dy, fade }), cuts: own, blur: cam.blur, focus: cam.focus, soft, probes: p.probes,
   };
   fill(T, spec);
 }
@@ -183,40 +184,23 @@ export function drawScene3D(ctx: Ctx2D, clip: Scene3DClip, clipFrame: number, en
   const [bw, bh] = clip.box, base = currentMatrix(ctx), pace = paces.get(env.host), started = pace ? clock() : 0, res = pace ? STEPS[pace.step] : 1;
   const k = matScale(base) * res, W = Math.max(1, Math.round(bw * k)), H = Math.max(1, Math.round(bh * k));
   if (W * H > 40e6) { warn(env, 'The 3D scene is larger than CUT can draw at once. Lower the export size.'); return; }
-  const local = new Map<string, Texture>(), lights = readLights(clip.lights), now = moment(env, clip, clipFrame, W, H, local);
-  const room = { background: clip.background ?? null, floor: clip.floor ? { y: clip.floor.y, reflect: clip.floor.reflect, fade: clip.floor.fade, color: clip.floor.color ?? null } : null };
-
-  const casting = now.things.filter((t) => t.casts && t.opacity > 0.01).map((t) => { const caster = casterOf(env, t); return { caster, key: `${frameKey(caster.frame)},${t.r},${t.opacity.toFixed(2)},${t.outline?.key.length ?? 0}` }; });
-  const shadows = new Map<Thing, ShadowMap | null>();
-  for (const t of now.things) if (t.lit) shadows.set(t, shadeOn(env, t.frame, casting.filter((c) => c.caster.group !== t.group), lights, pace ? 110 : 230, false));
-  const ground = room.floor ? floorFrame(room.floor.y, casting.map((c) => c.caster.frame), lights.key?.pos ?? null) : null;
-  const floorShade = ground ? shadeOn(env, ground, casting, lights, pace ? 120 : 260, true) : null;
-
-  // The room and mirror images are soft; they are drawn once for the middle of the exposure.
-  const img = env.cache.measure().createImageData(W, H), px = new Uint32Array(img.data.buffer, img.data.byteOffset, W * H), T: Target = { w: W, h: H, px };
-  drawRoom(T, now.cam, room, lights, floorShade);
-  if (room.floor && room.floor.reflect > 0 && now.cam.pos[1] > room.floor.y) {
-    const hw = (W + 1) >> 1, hh = (H + 1) >> 1, half: Target = { w: hw, h: hh, px: new Uint32Array(hw * hh) }, c = now.cam, cam: Camera = { ...c, f: c.f / 2, cx: c.cx / 2, cy: c.cy / 2, blur: c.blur / 2 };
-    paintThings({ cam, T: half, probes: 2, floor: { y: room.floor.y, fade: Math.max(1, room.floor.fade), soft: 1.6 * (H / 1080) } }, now, lights, new Map());
-    // Polished floors reflect more the lower you look at them.
-    const pitch = Math.abs(c.fwd[1]), low = 0.45 + 0.55 * (1 - pitch) ** 2;
-    overlayHalf(T, half, [0, H - 1], room.floor.reflect * low);
+  const local = new Map<string, Texture>(), blocks: number[] = [], take = (bytes: number) => { const at = alloc(bytes); blocks.push(at); return at; };
+  try { scene(() => {
+    const x = kernel(), T: Target = { w: W, h: H, at: take(W * H * 4) };
+    paint(clip, clipFrame, env, T, local, take, pace ? res : null);
+    if (!clip.background || parseColour(clip.background)[3] < 1) x.unmultiply(T.at, W * H);
+    const img = env.cache.value(`scene|${W}|${H}`, () => env.cache.measure().createImageData(W, H)), s = env.cache.scratch(W, H);
+    img.data.set(x.bytes.subarray(T.at, T.at + W * H * 4));
+    context(s).putImageData(img, 0, 0);
+    ctx.save();
+    if (res === 1 && isAxisAligned(base) && base[0] > 0 && base[3] > 0 && Math.abs(base[4] - Math.round(base[4])) < 1e-3 && Math.abs(base[5] - Math.round(base[5])) < 1e-3) { ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.drawImage(asImage(s), Math.round(base[4]), Math.round(base[5])); }
+    else { setMatrix(ctx, base); ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'low'; ctx.drawImage(asImage(s), 0, 0, bw, bh); }
+    ctx.restore();
+    env.cache.release(s);
+  }); } finally {
+    blocks.forEach(release);
+    for (const t of local.values()) t.blocks.forEach(release);
   }
-
-  const mb = clip.camera.motionBlur, open = mb && mb.samples > 1 && !pace ? mb.shutter : 0, moved = open > 0 ? travel(env, clip, clipFrame - open / 2, clipFrame + open / 2, W, H) : 0;
-  const n = moved > 1.2 ? clamp(Math.ceil(moved / 2.2), 2, mb!.samples) : 1, probes = pace ? (res < 0.6 ? 1 : 2) : 4;
-  if (n === 1) paintThings({ cam: now.cam, T, probes, floor: null }, now, lights, shadows);
-  else expose(env, clip, clipFrame, open, n, T, lights, shadows, now, local);
-
-  if (!clip.background || parseColour(clip.background)[3] < 1) unmultiply(px);
-  const s = env.cache.scratch(W, H);
-  context(s).putImageData(img, 0, 0);
-  ctx.save();
-  if (res === 1 && isAxisAligned(base) && base[0] > 0 && base[3] > 0 && Math.abs(base[4] - Math.round(base[4])) < 1e-3 && Math.abs(base[5] - Math.round(base[5])) < 1e-3) { ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.drawImage(asImage(s), Math.round(base[4]), Math.round(base[5])); }
-  else { setMatrix(ctx, base); ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'low'; ctx.drawImage(asImage(s), 0, 0, bw, bh); }
-  ctx.restore();
-  env.cache.release(s);
-
   if (pace) {
     const ms = clock() - started;
     if (ms > pace.budget * 1.15 && pace.step < STEPS.length - 1) { pace.step++; pace.spare = 0; }
@@ -224,32 +208,48 @@ export function drawScene3D(ctx: Ctx2D, clip: Scene3DClip, clipFrame: number, en
   }
 }
 
-/** Averages `n` pictures taken while the shutter is open, in linear light, as film does. */
-function expose(env: Env, clip: Scene3DClip, f: number, open: number, n: number, T: Target, lights: Lights, shadows: Map<Thing, ShadowMap | null>, now: Moment, local: Map<string, Texture>): void {
-  const { lin, srgb } = lightTables(), size = T.px.length, room = T.px.slice(), sum = new Uint32Array(size * 3), alpha = clip.background ? null : new Uint32Array(size), shot: Target = { w: T.w, h: T.h, px: new Uint32Array(size) };
-  const inks = [...shadows.values()];
-  for (let i = 0; i < n; i++) {
-    const at0 = f + ((i + 0.5) / n - 0.5) * open, m = moment({ ...env, frame: env.frame - f + at0, sub: env.sub + at0 - f }, clip, at0, T.w, T.h, local);
-    // Small shifts within a pixel turn the separate pictures into edge smoothing as well.
-    m.cam.cx += ((i * 0.618034) % 1) - 0.5; m.cam.cy += ((i * 0.381966 + 0.25) % 1) - 0.5;
-    shot.px.set(room);
-    const own = new Map(m.things.map((t, j) => [t, now.things.length === m.things.length ? inks[now.things.filter((x) => x.lit).indexOf(now.things[j])] ?? null : null]));
-    paintThings({ cam: m.cam, T: shot, probes: n >= 6 ? 1 : 2, floor: null }, m, lights, own);
-    const s = shot.px;
-    if (alpha) for (let o = 0, q = 0; o < size; o++, q += 3) { const c = s[o]; sum[q] += (c & 255) << 8; sum[q + 1] += c & 0xff00; sum[q + 2] += (c >>> 8) & 0xff00; alpha[o] += c >>> 24; }
-    else for (let o = 0, q = 0; o < size; o++, q += 3) { const c = s[o]; sum[q] += lin[c & 255]; sum[q + 1] += lin[(c >>> 8) & 255]; sum[q + 2] += lin[(c >>> 16) & 255]; }
+/** `quick` is the resolution of a preview, or null for full quality. */
+function paint(clip: Scene3DClip, f: number, env: Env, T: Target, local: Map<string, Texture>, take: (bytes: number) => number, quick: number | null): void {
+  const { w: W, h: H } = T, lights = readLights(clip.lights), now = moment(env, clip, f, W, H, local);
+  const room = { background: clip.background ?? null, floor: clip.floor ? { y: clip.floor.y, reflect: clip.floor.reflect, fade: clip.floor.fade, color: clip.floor.color ?? null } : null };
+
+  const casting = now.things.filter((t) => t.casts && t.opacity > 0.01).map((t) => { const caster = casterOf(env, t); return { caster, key: `${frameKey(caster.frame)},${t.r},${t.opacity.toFixed(2)},${t.outline?.key.length ?? 0}` }; });
+  const shadows = new Map<Thing, ShadowMap | null>();
+  for (const t of now.things) if (t.lit) shadows.set(t, shadeOn(t.frame, casting.filter((c) => c.caster.group !== t.group), lights, quick ? 110 : 230, false));
+  const ground = room.floor ? floorFrame(room.floor.y, casting.map((c) => c.caster.frame), lights.key?.pos ?? null) : null;
+  const floorShade = ground ? shadeOn(ground, casting, lights, quick ? 120 : 260, true) : null;
+
+  // The room and mirror images are soft; they are drawn once, for the middle of the exposure.
+  drawRoom(T, now.cam, room, lights, floorShade);
+  const c = now.cam;
+  if (room.floor && room.floor.reflect > 0 && c.pos[1] > room.floor.y) {
+    const hw = (W + 1) >> 1, hh = (H + 1) >> 1, half: Target = { w: hw, h: hh, at: take(hw * hh * 4) }, x = kernel();
+    x.words.fill(0, half.at / 4, half.at / 4 + hw * hh);
+    paintThings({ cam: { ...c, f: c.f / 2, cx: c.cx / 2, cy: c.cy / 2, blur: c.blur / 2 }, T: half, probes: 2, floor: { y: room.floor.y, fade: Math.max(1, room.floor.fade), soft: 1.6 * (H / 1080) } }, now, lights, new Map());
+    // Polished floors reflect more the lower you look at them.
+    x.overlay(half.at, hw, hh, T.at, W, H, Math.round(256 * room.floor.reflect * (0.45 + 0.55 * (1 - Math.abs(c.fwd[1])) ** 2)));
   }
-  const half = n >> 1, px = T.px;
-  if (alpha) for (let o = 0, q = 0; o < size; o++, q += 3) { const r = (v: number) => (((v / n + 128) | 0) >>> 8); px[o] = r(sum[q]) | (r(sum[q + 1]) << 8) | (r(sum[q + 2]) << 16) | ((((alpha[o] + half) / n) | 0) << 24); }
-  else for (let o = 0, q = 0; o < size; o++, q += 3) px[o] = srgb[((sum[q] + half) / n) | 0] | (srgb[((sum[q + 1] + half) / n) | 0] << 8) | (srgb[((sum[q + 2] + half) / n) | 0] << 16) | (255 << 24);
+
+  const mb = clip.camera.motionBlur, open = mb && mb.samples > 1 && !quick ? mb.shutter : 0, moved = open > 0 ? travel(env, clip, f - open / 2, f + open / 2, W, H) : 0;
+  const n = moved > 1.2 ? clamp(Math.ceil(moved / 2.2), 2, mb!.samples) : 1;
+  if (n > 1) expose(env, clip, f, open, n, T, lights, shadows, now, local, take);
+  else paintThings({ cam: c, T, probes: quick ? (quick < 0.6 ? 1 : 2) : 4, floor: null }, now, lights, shadows);
 }
 
-/** Canvas pixels are stored with plain colour. */
-function unmultiply(px: Uint32Array): void {
-  for (let i = 0; i < px.length; i++) {
-    const c = px[i], a = c >>> 24;
-    if (a === 0 || a === 255) continue;
-    const k = 255 / a, r = Math.min(255, Math.round((c & 255) * k)), g = Math.min(255, Math.round(((c >>> 8) & 255) * k)), b = Math.min(255, Math.round(((c >>> 16) & 255) * k));
-    px[i] = r | (g << 8) | (b << 16) | (a << 24);
+/** Averages `n` pictures taken while the shutter is open, in linear light, as film does. */
+function expose(env: Env, clip: Scene3DClip, f: number, open: number, n: number, T: Target, lights: Lights, shadows: Map<Thing, ShadowMap | null>, now: Moment, local: Map<string, Texture>, take: (bytes: number) => number): void {
+  const x = kernel(), size = T.w * T.h, tables = clip.background ? lightTables() : { lin: 0, srgb: 0 }, room = take(size * 4), sum = take(size * (clip.background ? 12 : 16));
+  x.words.copyWithin(room / 4, T.at / 4, T.at / 4 + size);
+  x.words.fill(0, sum / 4, sum / 4 + size * (clip.background ? 3 : 4));
+  // Shadows are worked out once; within one exposure they hardly move.
+  const lit = now.things.map((t) => shadows.get(t) ?? null);
+  for (let i = 0; i < n; i++) {
+    const t0 = f + ((i + 0.5) / n - 0.5) * open, m = moment({ ...env, frame: env.frame - f + t0, sub: env.sub + t0 - f }, clip, t0, T.w, T.h, local);
+    // Small shifts within a pixel turn the separate pictures into edge smoothing as well.
+    m.cam.cx += ((i * 0.618034) % 1) - 0.5; m.cam.cy += ((i * 0.381966 + 0.25) % 1) - 0.5;
+    if (i) x.words.copyWithin(T.at / 4, room / 4, room / 4 + size);
+    paintThings({ cam: m.cam, T, probes: n >= 6 ? 1 : 2, floor: null }, m, lights, new Map(m.things.map((t, j) => [t, m.things.length === lit.length ? lit[j] : null])));
+    x.expose(T.at, size, sum, tables.lin);
   }
+  x.develop(sum, size, n, T.at, tables.srgb);
 }

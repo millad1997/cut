@@ -1,1 +1,14 @@
-{ "name": "@cut/insights", "version": "0.1.0", "private": true, "type": "module", "exports": { ".": "./src/index.ts", "./*": "./src/*" } }
+{
+  "name": "@cut/insights",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./*": "./src/*"
+  },
+  "dependencies": {
+    "@cut/core": "*",
+    "zod": "4.6.7"
+  }
+}

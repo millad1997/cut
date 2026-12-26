@@ -15,7 +15,7 @@ export type Subject =
   /** Several boxes that all have to be visible. */
   | { type: 'boxes'; boxes: Box[] }
   | { type: 'whole' };
-export interface Shot { crop: Vec4 | { t: number; crop: Vec4; ease?: Ease }[]; /** Width of the subject against the crop; above 1 it does not fit. */ fill: number; moves: number }
+export interface Shot { crop: Vec4 | { t: number; crop: Vec4; ease?: Ease }[]; /** Width of the subject against the crop; above 1 it does not fit. */ fill: number; moves: number; /** Where the camera starts. */ first: Vec4 }
 export interface Frame { width: number; height: number }
 
 /** The largest rectangle of this shape inside the source, times `zoom` (1 = as wide as possible, 0.8 = closer). */
@@ -63,27 +63,42 @@ export function frame(a: FootageAnalysis, src: Frame, s: Subject, from: number, 
   const close = () => { if (run.length) holds.push({ t0: run[0].t, t1: run[run.length - 1].t, at: [mean(run, 0), mean(run, 1)] }); run = []; };
   for (const x of g) { if (run.length && (range([...run, x], 0) > dead * 2 || range([...run, x], 1) > deadY * 2)) close(); run.push(x); }
   close();
-  const crops = settle(holds, len).map((h) => ({ ...h, crop: cropAt(h.at, size, at) }));
+  const crops = settle(holds, len, g[0].at).map((h) => ({ ...h, crop: cropAt(h.at, size, at) }));
   const keys: { t: number; crop: Vec4; ease?: Ease }[] = [{ t: 0, crop: crops[0].crop }];
+  let moves = 0;
   for (let i = 1; i < crops.length; i++) {
-    const p = crops[i - 1], n = crops[i], dist = Math.hypot(n.crop[0] - p.crop[0], n.crop[1] - p.crop[1]) / size[0];
+    const p = crops[i - 1], n = crops[i], dist = Math.hypot(n.crop[0] - p.crop[0], n.crop[1] - p.crop[1]) / size[0], last = keys[keys.length - 1];
     if (dist < 0.04) { n.crop = p.crop; continue; }
-    const want = (o.move ?? 0.7) * clamp(0.6 + dist * 0.8, 0.7, 2.2), mid = (p.t1 + n.t0) / 2, prev = keys[keys.length - 1].t;
-    // A long walk is accompanied from start to finish; a short shift gets a normal move around its middle.
-    const t0 = Math.max(prev, Math.min(p.t1 - 0.05, mid - want * 0.5)), t1 = Math.min(len, Math.max(n.t0 + 0.15, mid + want * 0.5, t0 + 0.3));
-    const last = keys[keys.length - 1];
-    if (t0 > last.t + 0.02) { last.ease = 'hold'; keys.push({ t: t0, crop: p.crop, ease: 'inOutCubic' }); } else last.ease = 'inOutCubic';
+    moves++;
+    if (dist > 0.45 && n.t0 - p.t1 > 0.3) {
+      // A walk is accompanied: the camera takes the subject's own path, smoothed so that it starts and stops gently.
+      const path = g.map((x) => (x.t <= p.t1 ? p.at : x.t >= n.t0 ? n.at : x.at)), from = Math.max(last.t, p.t1 - 0.5), to = Math.min(len, n.t0 + 0.5);
+      if (from > last.t + 0.02) { last.ease = 'hold'; keys.push({ t: from, crop: last.crop, ease: 'linear' }); } else last.ease = 'linear';
+      for (let t = from + 0.1; t < to; t += 0.1) keys.push({ t, crop: cropAt(soft(path, t / 0.2), size, at), ease: 'linear' });
+      keys.push({ t: to, crop: to >= len ? cropAt(soft(path, len / 0.2), size, at) : n.crop });
+      continue;
+    }
+    // Leave a little early: a camera that starts late looks surprised.
+    const want = (o.move ?? 0.7) * clamp(0.6 + dist * 0.8, 0.7, 2.2), mid = (p.t1 + n.t0) / 2, t0 = Math.max(last.t, Math.min(p.t1 - 0.05, mid - want * 0.55)), t1 = Math.min(len, Math.max(n.t0 + 0.1, t0 + want));
+    if (t0 > last.t + 0.02) { last.ease = 'hold'; keys.push({ t: t0, crop: last.crop, ease: 'inOutCubic' }); } else last.ease = 'inOutCubic';
     keys.push({ t: t1, crop: n.crop });
   }
-  if (keys.length === 1 && o.push) { const [x, y, w, h] = keys[0].crop, k = o.push; return { crop: [{ t: 0, crop: keys[0].crop, ease: 'inOut' }, { t: len, crop: [r4(x + (w * k) * at[0]), r4(y + (h * k) * at[1]), r4(w * (1 - k)), r4(h * (1 - k))] }], fill, moves: 0 }; }
-  return { crop: keys.length === 1 ? keys[0].crop : keys, fill, moves: keys.length - 1 };
+  if (keys.length === 1 && o.push) { const [x, y, w, h] = keys[0].crop, k = o.push; return { crop: [{ t: 0, crop: keys[0].crop, ease: 'inOut' }, { t: len, crop: [r4(x + (w * k) * at[0]), r4(y + (h * k) * at[1]), r4(w * (1 - k)), r4(h * (1 - k))] }], fill, moves: 0, first: keys[0].crop }; }
+  return { crop: keys.length === 1 ? keys[0].crop : keys, fill, moves, first: keys[0].crop };
+}
+/** A point on the path, averaged over about half a second on both sides. */
+function soft(path: [number, number][], i: number): [number, number] {
+  let x = 0, y = 0, w = 0;
+  for (let k = Math.floor(i) - 3; k <= Math.ceil(i) + 3; k++) { const p = path[Math.min(path.length - 1, Math.max(0, k))], g = Math.exp(-((k - i) ** 2) / 2.6); x += p[0] * g; y += p[1] * g; w += g; }
+  return [x / w, y / w];
 }
 const mean = (r: Goal[], k: 0 | 1) => { const v = r.map((x) => x.at[k]).sort((p, q) => p - q); return (v[Math.floor((v.length - 1) / 2)] + v[Math.ceil((v.length - 1) / 2)]) / 2; };
 /** A subject that keeps moving gives many short holds; they become one move from where it was to where it stops. */
-function settle(h: { t0: number; t1: number; at: [number, number] }[], len: number) {
+function settle(h: { t0: number; t1: number; at: [number, number] }[], len: number, h0: [number, number]) {
   const out: typeof h = [];
   for (const [i, x] of h.entries()) { if (i && i < h.length - 1 && x.t1 - x.t0 < 0.7) continue; out.push({ ...x }); }
-  if (out.length > 1 && out[0].t1 - out[0].t0 < 0.35 && len > 1.5) out[0].t1 = out[0].t0 + 0.2;
+  // A shot that opens in the middle of a move starts where the subject is, not where it will be.
+  if (out.length > 1 && out[0].t1 - out[0].t0 < 0.7 && len > 1.2) out[0] = { ...out[0], t1: out[0].t0, at: h0 };
   return out;
 }
 

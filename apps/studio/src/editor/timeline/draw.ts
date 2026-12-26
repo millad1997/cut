@@ -226,7 +226,7 @@ function wave(ctx: CanvasRenderingContext2D, s: Scene, c: AudioClip | SynthClip,
 function keys(ctx: CanvasRenderingContext2D, s: Scene, c: Clip, x: number, y: number): void {
   const frames = new Set(animatedPaths(c).flatMap((a) => a.frames));
   if (!frames.size) return;
-  ctx.fillStyle = 'rgb(17 17 17 / 0.6)'; ctx.fillRect(x, y - 6, c.duration * s.scale, 12);
+  ctx.fillStyle = 'rgb(17 17 17 / 0.5)'; ctx.fillRect(x, y - 4, c.duration * s.scale, 10);
   ctx.fillStyle = colours()['text-1'];
   for (const f of frames) if (f >= 0 && f <= c.duration) diamond(ctx, x + f * s.scale, y, 3);
 }

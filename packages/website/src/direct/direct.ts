@@ -1,14 +1,18 @@
 /** Turns a story idea into a finished, editable cut for one destination. */
 import type { Capture, CutPlan, DirectOptions, StoryIdea, StudioContext } from '@cut/core';
 import { checkCut, CutBuilder, cutScope, finishCut, recipeFor } from '@cut/director';
-import { shownFor } from '../story/demo.ts';
-import { shapeOf, siteName } from '../story/propose.ts';
+import { shownFor, type Shown } from '../story/demo.ts';
+import { askedOn, shapeOf, siteName } from '../story/propose.ts';
 import type { Shape } from '../story/shapes.ts';
+import { answerLines, directAnswers } from './answers.ts';
 import { Framer } from './frame.ts';
 import type { Job } from './job.ts';
 import { pageColour } from './look.ts';
 import { directNarrow, narrowLines } from './narrow.ts';
 import { Voice } from './voice.ts';
+
+/** Where the picture will be cropped when words sit above it: the ground there continues the page. */
+const topOf = (s: Shown, c: Capture): number => Math.min(...c.events.filter((e) => e.stepId === s.facts.steps[0].id && e.rect).map((e) => e.rect![1]), ...(s.narrows ? c.anchors.filter((a) => a.id === 'options').flatMap((a) => (a.track[0]?.rect ? [a.track[0].rect[1]] : [])) : []), c.viewport.height);
 
 export async function direct(ctx: StudioContext, idea: StoryIdea, o: DirectOptions): Promise<CutPlan> {
   const { project: p } = ctx, shown = shownFor(p, idea), recipe = recipeFor(o.destination, idea, ctx, o);
@@ -17,14 +21,14 @@ export async function direct(ctx: StudioContext, idea: StoryIdea, o: DirectOptio
   const capture: Capture = landscape && shown.second && !shown.second.viewport.mobile ? shown.second : shown.film;
   const shape: Shape = shapeOf(idea) ?? 'predicament';
   const b = new CutBuilder({ project: p, recipe, name: `${idea.title}`, scope: cutScope(ctx, idea, o.destination, o.variation), size: o.size });
-  const camera = async (c: Capture) => ({ capture: c, ground: await pageColour(ctx.projectDir, c, 0, Math.max(2, (b.anchorRect(c.id, 'options', 0)?.[1] ?? 20) - 12)) });
+  const camera = async (c: Capture) => ({ capture: c, ground: await pageColour(ctx.projectDir, c, 0, Math.max(2, topOf(shown, c) - (shown.narrows ? 12 : 34))) });
   const cam = await camera(capture), second = !landscape && shown.second ? await camera(shown.second) : null;
-  const said = narrowLines({ idea, shown, shape });
+  const narrow = shown.narrows, said = narrow ? narrowLines({ idea, shown, shape }) : answerLines({ idea, shown, shape }, askedOn(p));
   const voice = await Voice.record(ctx, said, recipe.voice === 'narration', recipe.pace === 'quick' ? 1.08 : 1);
   const beat = b.useBeat();
   const j: Job = { ctx, idea, shape, o, recipe, b, cam, second, f: new Framer(b, recipe, cam), voice, shown, site: siteName(p), beat: beat ? 60 / beat.bpm : 0.6, evidence: [], covers: [] };
   voice.attach(b);
-  const laid = await directNarrow(j), built: CutBuilder[] = [b];
+  const laid = await (narrow ? directNarrow(j) : directAnswers(j)), built: CutBuilder[] = [b];
   j.f.paint(b, b.now);
   b.room();
   // Openings are laid out by the assembler on timelines of their own; their words belong in the subtitle files too.

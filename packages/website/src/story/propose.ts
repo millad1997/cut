@@ -1,17 +1,21 @@
 /** From evidence to story ideas: every shape is tried on every demonstration, the weak ones come back with the reason. */
 import { hashJson, type Destination, type Evidence, type Project, type StoryIdea, type StudioContext } from '@cut/core';
 import { dedupeIdeas, factsFrom, guardLine, recipeFor, writeLines } from '@cut/director';
-import type { DemoFacts } from '../evidence.ts';
-import { shownIn, type Shown } from './demo.ts';
+import { shownIn } from './demo.ts';
 import { pageStories } from './pages.ts';
 import { answerStories, narrowingStories, type Asked, type Draft, type Shape } from './shapes.ts';
 import { shortName } from './say.ts';
 
 export const siteName = (p: Project): string => shortName(p.sites[0]?.productName || p.brand.name || p.name);
-/** The page's own headline when it asks something. */
+/** The page's own headline when it asks something or names a problem. Site names and slogans do neither. */
 export function askedOn(p: Project): Asked | null {
-  const e = Object.values(p.evidence).find((x) => x.studio === 'website' && x.kind === 'copy' && x.data.role === 'headline' && /\?["”’]?$/.test(x.source.quote?.trim() ?? ''));
-  return e ? { text: e.source.quote!.trim(), evidence: e } : null;
+  for (const e of Object.values(p.evidence)) {
+    const text = e.source.quote?.trim() ?? '';
+    if (e.studio !== 'website' || e.kind !== 'copy' || e.data.role !== 'headline' || text.length > 90) continue;
+    if (/\?["”’]?$/.test(text)) return { text, evidence: e, asks: true };
+    if (e.roles.includes('problem')) return { text, evidence: e, asks: false };
+  }
+  return null;
 }
 
 /** The shape is part of the id, so an idea can be directed again after its words were edited. */
@@ -33,7 +37,7 @@ export async function propose(ctx: StudioContext): Promise<StoryIdea[]> {
   const { project: p } = ctx, name = siteName(p), asked = askedOn(p), shown = shownIn(p);
   ctx.onProgress({ stage: 'ideas', label: 'Finding stories', progress: 0.1, detail: `${shown.length} demonstrations` });
   // Later demonstrations are supporting material: their ideas have to be better to win a place.
-  const drafts: Draft[] = shown.flatMap((s, i) => [...narrowingStories(s), ...answerStories(s, i ? null : asked, name)].map((d) => ({ ...d, bonus: (d.bonus ?? 0) - i * 0.08 })));
+  const drafts: Draft[] = shown.flatMap((s, i) => [...narrowingStories(s), ...answerStories(s, i ? null : asked)].map((d) => ({ ...d, bonus: (d.bonus ?? 0) - i * 0.08 })));
   drafts.push(...pageStories(p, name, shown.length > 0));
   const bonus = new Map(drafts.map((d) => [d, d.bonus ?? 0])), made = drafts.map((d) => ({ d, idea: toIdea(p, d) }));
 
@@ -46,7 +50,7 @@ export async function propose(ctx: StudioContext): Promise<StoryIdea[]> {
 async function finish(ctx: StudioContext, scored: StoryIdea[]): Promise<StoryIdea[]> {
   const usable = scored.filter((i) => i.status !== 'rejected').sort((a, b) => b.score.total - a.score.total), top = usable.slice(0, 6);
   const rest = usable.slice(6).map((i) => ({ ...i, status: 'rejected' as const, rejectedReason: 'Stronger ideas filled the list.' }));
-  const worded = ctx.writer ? await Promise.all([improve(ctx, top)]).then(([x]) => x) : top;
+  const worded = ctx.writer ? await improve(ctx, top) : top;
   return [...worded, ...rest, ...scored.filter((i) => i.status === 'rejected')];
 }
 /** A writer may offer a better hook. The rule-based one stays unless something at least as concrete survives the fact check. */
@@ -97,4 +101,3 @@ const WHY: Record<Shape, string> = {
   guess: 'Viewers commit to a guess, then check it.', flip: 'One change and a different answer: easy to follow without sound.', found: 'A feature that is easy to miss.', rule: 'An odd rule is easier to pass on than a description.',
   callback: 'Two details on the page set each other up.', numbers: 'Concrete numbers, one after another.', whole: 'A detail first, then the page that explains it.', claim: '',
 };
-export type { DemoFacts, Shown };

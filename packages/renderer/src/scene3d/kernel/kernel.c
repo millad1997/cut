@@ -289,6 +289,64 @@ API(fill) void fill(const double *p) {
   }
 }
 
+/* ───────────── the room ───────────── */
+
+/* Linear light 0-1 to sRGB 0-255; the table has 4096 steps along the square root. */
+static double toSrgb(const float *t, double v) { double x = root(clamp01(v)) * 4096; i32 i = (i32)x; return t[i] + (t[i + 1] - t[i]) * (x - i); }
+/* Lamp light arriving at a point of the room: 1 in the middle of the set for a lamp of power 1. Bends over instead of clipping. */
+static void pool(const double *lamp, i32 n, const double *p, const double *nrm, double *out) {
+  out[0] = out[1] = out[2] = 0;
+  for (i32 i = 0; i < n; i++, lamp += 8) {
+    double d[3] = { lamp[0] - p[0], lamp[1] - p[1], lamp[2] - p[2] }, q = fmax2(1, d[0] * d[0] + d[1] * d[1] + d[2] * d[2]), c = d[0] * nrm[0] + d[1] * nrm[1] + d[2] * nrm[2];
+    if (c <= 0) continue;
+    double g = lamp[3] * c / root(q) * lamp[4] / q; g = g / (1 + g * 0.22);
+    out[0] += g * lamp[5]; out[1] += g * lamp[6]; out[2] += g * lamp[7];
+  }
+}
+/* Fills a grid (one cell every four pixels) with the colour of the backdrop and the floor it curves into. */
+API(room) void room(const double *p) {
+  float *cell = (float *)(u32)p[0]; const i32 nx = p[1], ny = p[2], hasBg = p[3], hasGround = p[4], lit = p[5], onF = p[6];
+  const double fy = p[7], reflect = p[8], R = p[9], *bg = p + 10, *ground = p + 13, *eye = p + 16, *d0 = p + 19, *du = p + 22, *dv = p + 25;
+  const float *shadow = (const float *)(u32)p[28], *srgb = (const float *)(u32)p[35]; const i32 snx = p[29], sny = p[30]; const double scell = p[31], sx = p[32], sz = p[33], bounce = p[34];
+  const i32 lamps = p[36]; const double *lamp = p + 37, up[3] = { 0, 1, 0 };
+  for (i32 j = 0; j < ny; j++) for (i32 i = 0; i < nx; i++, cell += 4) {
+    const double d[3] = { d0[0] + du[0] * i + dv[0] * j, d0[1] + du[1] * i + dv[1] * j, d0[2] + du[2] * i + dv[2] * j };
+    double floor = 0, left = 1, flat[3] = { 0, 0, 0 }, wall[3] = { bg[0], bg[1], bg[2] }, E[3];
+    if (onF && d[1] < -1e-5 && eye[1] > fy) {
+      const double t = (fy - eye[1]) / d[1], q[3] = { eye[0] + d[0] * t, fy, eye[2] + d[2] * t }, s = clamp01((1 - hyp(q[0], q[2]) / R) / 0.62);
+      floor = s * s * (3 - 2 * s);
+      if (floor > 0.001) {
+        const double x = q[0] - sx, z = q[2] - sz;
+        if (shadow && x > 0 && z > 0 && x < (snx - 2) * scell && z < (sny - 2) * scell) left = lightLeft(shadow, snx, sny, scell, x, z);
+        if (hasGround) {
+          double gloss = 0;
+          pool(lamp, lamps, q, up, E);
+          if (reflect > 0) {
+            double v[3] = { eye[0] - q[0], eye[1] - q[1], eye[2] - q[2] }, vl = 1 / root(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
+            for (i32 l = 0; l < lamps; l++) {
+              const double *a = lamp + l * 8; double b[3] = { a[0] - q[0], a[1] - q[1], a[2] - q[2] }, bl = 1 / root(b[0] * b[0] + b[1] * b[1] + b[2] * b[2]), h[3] = { v[0] * vl + b[0] * bl, v[1] * vl + b[1] * bl, v[2] * vl + b[2] * bl };
+              if (h[1] <= 0) continue;
+              double c = h[1] * h[1] / (h[0] * h[0] + h[1] * h[1] + h[2] * h[2]), c4 = c * c * c * c;
+              gloss += a[3] * reflect * 0.05 * c4 * c4 * c4;
+            }
+          }
+          for (i32 k = 0; k < 3; k++) flat[k] = lit ? ground[k] * (0.62 + 0.5 * E[k]) * left + gloss * left : ground[k] * left;
+        }
+      }
+    }
+    if (!hasBg) { cell[0] = cell[1] = cell[2] = 0; cell[3] = (1 - left) * floor * 255; continue; }
+    if (lit && floor < 0.999) {
+      /* Far side of a dome around the set. */
+      const double b = eye[0] * d[0] + eye[1] * d[1] + eye[2] * d[2], a = d[0] * d[0] + d[1] * d[1] + d[2] * d[2], c = eye[0] * eye[0] + eye[1] * eye[1] + eye[2] * eye[2] - R * R, q = b * b - a * c, t = q > 0 ? (-b + root(q)) / a : R;
+      const double w[3] = { eye[0] + d[0] * t, eye[1] + d[1] * t, eye[2] + d[2] * t }, l = -1 / fmax2(1, root(w[0] * w[0] + w[1] * w[1] + w[2] * w[2])), in[3] = { w[0] * l, w[1] * l, w[2] * l };
+      pool(lamp, lamps, w, in, E);
+      for (i32 k = 0; k < 3; k++) wall[k] = bg[k] * (0.78 + 0.62 * E[k]) + bounce * E[k];
+    }
+    for (i32 k = 0; k < 3; k++) cell[k] = toSrgb(srgb, wall[k] + (flat[k] - wall[k]) * floor);
+    cell[3] = 255;
+  }
+}
+
 /* ───────────── whole-picture steps ───────────── */
 
 /* Enlarges a grid of colours (0-255, one every four pixels, nx per row) over the picture, with noise that hides colour steps. */
@@ -326,7 +384,7 @@ API(overlay) void overlay(const u32 *s, i32 w, i32 h, u32 *out, i32 W, i32 H, i3
 /* Adds a picture to a sum: solid pictures in linear light (table of 256), others as they are. */
 API(expose) void expose(const u32 *s, i32 n, u32 *sum, const u32 *lin) {
   if (lin) for (i32 i = 0; i < n; i++, sum += 3) { u32 c = s[i]; sum[0] += lin[c & 255]; sum[1] += lin[(c >> 8) & 255]; sum[2] += lin[(c >> 16) & 255]; }
-  else for (i32 i = 0; i < n; i++, sum += 4) wasm_v128_store(sum, wasm_i32x4_add(wasm_v128_load(sum), wasm_u32x4_load16x4(&(u64){ wasm_i64x2_extract_lane(wasm_u16x8_extend_low_u8x16(wasm_i32x4_splat(s[i])), 0) })));
+  else for (i32 i = 0; i < n; i++, sum += 4) wasm_v128_store(sum, wasm_i32x4_add(wasm_v128_load(sum), wasm_u32x4_extend_low_u16x8(wasm_u16x8_extend_low_u8x16(wasm_i32x4_splat(s[i])))));
 }
 API(develop) void develop(const u32 *sum, i32 n, i32 count, u32 *out, const u8 *srgb) {
   const u32 half = count >> 1;

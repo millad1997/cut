@@ -48,14 +48,17 @@ export async function findFaces(file: string, durationSec: number, o: FaceOption
       const vision = await import(`${host}/vision_bundle.mjs`), files = await vision.FilesetResolver.forVisionTasks(`${host}/wasm`);
       (globalThis as any).detector = await vision.FaceDetector.createFromOptions(files, { baseOptions: { modelAssetPath: `${host}/model.tflite`, delegate: 'CPU' }, runningMode: 'IMAGE', minDetectionConfidence: 0.45 });
     }, HOST);
-    const out: FaceTrack['faces'] = [], count = Math.max(1, Math.ceil(durationSec * rate)), BATCH = 12, W = 512;
+    const BATCH = 12, W = 512, r3 = (x: number) => Math.round(x * 1000) / 1000;
+    /** Looks at the pictures from `from` on, `rate` a second. */
+    const look = async (from: number, to: number, rate: number, tell?: (done: number) => void): Promise<FaceTrack['faces']> => {
+    const out: FaceTrack['faces'] = [], count = Math.max(1, Math.ceil((to - from) * rate));
     for (let i = 0; i < count; i += BATCH) {
       signal?.throwIfAborted();
       const n = Math.min(BATCH, count - i);
-      strip = await ffmpeg(['-ss', String(i / rate), '-i', file, '-an', '-vf', `fps=${rate}:round=down:start_time=0,scale=${W}:-2,setparams=range=tv,scale=out_range=pc,tile=1x${n}:nb_frames=${n}`, '-frames:v', '1', '-q:v', '3', '-f', 'image2pipe', '-c:v', 'mjpeg', 'pipe:1'], { signal, capture: 'stdout' });
+      strip = await ffmpeg(['-ss', String(from + i / rate), '-i', file, '-an', '-vf', `fps=${rate}:round=down:start_time=0,scale=${W}:-2,setparams=range=tv,scale=out_range=pc,tile=1x${n}:nb_frames=${n}`, '-frames:v', '1', '-q:v', '3', '-f', 'image2pipe', '-c:v', 'mjpeg', 'pipe:1'], { signal, capture: 'stdout' });
       if (!strip.length) break;
       const found = await page.evaluate(async ({ host, i, n }) => {
-        const img = await createImageBitmap(await (await fetch(`${host}/strip${i}.jpg`)).blob()), h = Math.floor(img.height / n), w = img.width, res: { box: number[]; score: number }[][] = [];
+        const img = await createImageBitmap(await (await fetch(`${host}/strip${i}-${Math.random()}.jpg`)).blob()), h = Math.floor(img.height / n), w = img.width, res: { box: number[]; score: number }[][] = [];
         // The short-range model expects a face that fills a good part of a square, so each picture is also searched in overlapping squares.
         const side = Math.min(w, h), long = Math.max(w, h), steps = Math.max(1, Math.ceil((long - side) / (side * 0.5)) + 1);
         for (let k = 0; k < n; k++) {
@@ -72,10 +75,18 @@ export async function findFaces(file: string, durationSec: number, o: FaceOption
         }
         return res;
       }, { host: HOST, i, n });
-      const r3 = (x: number) => Math.round(x * 1000) / 1000;
-      found.forEach((faces, k) => { if ((i + k) / rate < durationSec) out.push({ t: (i + k) / rate, faces: faces.map((f) => ({ box: f.box.map(r3) as Box, score: r3(f.score) })) }); });
-      o.onProgress?.(Math.min(1, (i + n) / count));
+      found.forEach((faces, k) => { const t = r3(from + (i + k) / rate); if (t < Math.min(to, durationSec)) out.push({ t, faces: faces.map((f) => ({ box: f.box.map(r3) as Box, score: r3(f.score) })) }); });
+      tell?.(Math.min(1, (i + n) / count));
     }
+    return out;
+    };
+    const out = await look(0, durationSec, rate, (d) => o.onProgress?.(d * 0.85));
+    // Where a face travels between two pictures, the way there is looked at closely, so a camera can walk along with it.
+    const walks: [number, number][] = [], best = (f: Face[]) => f.find((x) => x.score > 0.6)?.box;
+    for (let i = 1; i < out.length; i++) { const p = best(out[i - 1].faces), n = best(out[i].faces); if (p && n && Math.hypot(n[0] - p[0], n[1] - p[1]) > 0.025) { const last = walks.at(-1); if (last && out[i - 1].t - last[1] < 0.6) last[1] = out[i].t; else walks.push([out[i - 1].t, out[i].t]); } }
+    for (const [p, q] of walks.slice(0, 40)) { const near = await look(p, q, 8); out.push(...near.filter((x) => !out.some((y) => Math.abs(y.t - x.t) < 0.02))); }
+    out.sort((p, q) => p.t - q.t);
+    o.onProgress?.(1);
     return { faces: out };
   } catch (e) {
     if (signal?.aborted) throw signal.reason ?? e;

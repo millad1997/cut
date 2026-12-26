@@ -1,1 +1,16 @@
-{ "name": "@cut/director", "version": "0.1.0", "private": true, "type": "module", "exports": { ".": "./src/index.ts", "./*": "./src/*" } }
+{
+  "name": "@cut/director",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./*": "./src/*"
+  },
+  "dependencies": {
+    "@cut/audio": "*",
+    "@cut/core": "*",
+    "@cut/renderer": "*",
+    "@napi-rs/canvas": "1.2.1"
+  }
+}

@@ -1,5 +1,5 @@
 import { clipEnd, fpsNumber, framesToSec, makeTrack, type Sequence, type Track } from '@cut/core';
-import { Bookmark, Captions, Eye, EyeOff, FoldHorizontal, Lock, LockOpen, Magnet, MoreHorizontal, MousePointer2, Plus, Scissors, SquareSplitHorizontal, StretchHorizontal, Trash2, Volume2, VolumeX, ZoomIn, ZoomOut } from 'lucide-react';
+import { Bookmark, Captions, Eye, EyeOff, FoldHorizontal, Lock, LockOpen, Magnet, MoreHorizontal, MousePointer2, Plus, Scissors, SquareSplitHorizontal, ArrowLeftRight, Trash2, Volume2, VolumeX, ZoomIn, ZoomOut } from 'lucide-react';
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { mod } from '../../lib/format.ts';
 import { Button, cx, IconButton, Menu, Popover, type MenuItem } from '../../ui/index.tsx';
@@ -274,7 +274,7 @@ function TimelineBar({ seq }: { seq: Sequence }) {
   return (
     <div className="tl-bar" role="toolbar" aria-label="Timeline tools">
       <IconButton size="sm" label="Select and trim (V)" aria-pressed={tool === 'select'} onClick={() => set({ tool: 'select' })}><MousePointer2 size={14} /></IconButton>
-      <IconButton size="sm" label="Slip: change what a clip shows without moving it (Y)" aria-pressed={tool === 'slip'} onClick={() => set({ tool: 'slip' })}><StretchHorizontal size={14} /></IconButton>
+      <IconButton size="sm" label="Slip: change what a clip shows without moving it (Y)" aria-pressed={tool === 'slip'} onClick={() => set({ tool: 'slip' })}><ArrowLeftRight size={14} /></IconButton>
       <i className="rule" />
       <IconButton size="sm" label="Split at playhead (S)" onClick={(e) => cmd.splitAtPlayhead(e.shiftKey)}><Scissors size={14} /></IconButton>
       <IconButton size="sm" label="Delete (Del). With Shift, also closes the gap" disabled={!selection.length} onClick={(e) => cmd.deleteSelection(e.shiftKey || ripple)}><Trash2 size={14} /></IconButton>

@@ -94,6 +94,8 @@ export const Guided = z.object({
   /** Picture i is on screen from t[i] until the next. Paths are relative to the manifest. */
   states: z.array(z.object({ t: z.number(), src: z.string() })).min(1),
   start: z.number(), end: z.number(), steps: z.array(GuidedStep),
+  /** False when no action was filmed after the checkpoint, so the recording begins elsewhere than on the frame it replaces. */
+  exact: z.boolean(),
 });
 export type Guided = z.infer<typeof Guided>;
 export type GuidedStep = z.infer<typeof GuidedStep>;

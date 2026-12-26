@@ -9,7 +9,8 @@ import { roundRectPath } from '../geometry.ts';
 import { clipHalf, dot, inset, nearCut, planeMap, ray, sdRound, sub, toScreen, at3, type Camera, type Frame, type Pt } from './math.ts';
 import type { Target } from './fill.ts';
 import { studio, wash, type Lights } from './light.ts';
-import { DITHER, toLinear, toSrgb } from './pixels.ts';
+import { open } from './kernel.ts';
+import { toLinear, toSrgb } from './pixels.ts';
 
 export interface Material { rgb: Vec3; /** 0 dull, 1 metal. */ metal: number }
 export const METAL: Material = { rgb: [176, 180, 188], metal: 1 };
@@ -29,6 +30,7 @@ export function drawSides(T: Target, cam: Camera, s: Slab, lights: Lights, opaci
   const { front: f, r, thick } = s, back = inset(f, 0, 0, f.w, f.h, -thick), behind = dot(sub(cam.pos, f.o), f.n) < 0;
   const a = planeMap(cam, behind ? back : f), b = planeMap(cam, behind ? f : back);
   if (!a || !b || thick <= 0 || opacity <= 0.002) return;
+  const { dither, words: px32 } = open();
   const pts: Pt[] = [], limits: number[][] = [];
   for (const p of [f, back]) {
     let poly: Pt[] = [[-2, -2], [p.w + 2, -2], [p.w + 2, p.h + 2], [-2, p.h + 2]];
@@ -38,21 +40,20 @@ export function drawSides(T: Target, cam: Camera, s: Slab, lights: Lights, opaci
   }
   if (pts.length < 3) return;
   const y0 = Math.max(0, Math.floor(Math.min(...pts.map((p) => p[1]))) - 1), y1 = Math.min(T.h - 1, Math.ceil(Math.max(...pts.map((p) => p[1]))) + 1), hull = convex(pts);
+  // The middle of the front face covers its own part of the body: no need to look there.
+  const m = r * 0.3 + (3 * Math.max(...limits.map((v) => Math.max(1, v[2])))) / cam.f, inner = behind || limits.some((v) => v[2] < 2) || m * 2 > Math.min(f.w, f.h) ? null : ([[m, m], [f.w - m, m], [f.w - m, f.h - m], [m, f.h - m]] as Pt[]).map((q) => { const v = toScreen(cam, at3(f, q[0], q[1])); return [v[0], v[1]] as Pt; });
   const base: Vec3 = [toLinear(s.edge.rgb[0]), toLinear(s.edge.rgb[1]), toLinear(s.edge.rgb[2])], lightA: Vec3 = [0, 0, 0], lightB: Vec3 = [0, 0, 0], n: Vec3 = [0, 0, 0], sign = behind ? -1 : 1, { w, h } = f;
   for (let y = y0; y <= y1; y++) {
     const span = rowOf(hull, y);
     if (!span) continue;
-    const Y = y + 0.5, x1 = Math.min(T.w - 1, Math.ceil(span[1]) + 1);
+    const Y = y + 0.5, x1 = Math.min(T.w - 1, Math.ceil(span[1]) + 1), skip = inner && across(inner, Y);
     for (let x = Math.max(0, Math.floor(span[0]) - 1); x <= x1; x++) {
+      if (skip && x > skip[0] && x < skip[1]) x = Math.floor(skip[1]) + 1;
       const X = x + 0.5, ia = a.zx * X + a.zy * Y + a.z0, ib = b.zx * X + b.zy * Y + b.z0;
       if (ia <= 0 || ib <= 0) continue;
       const ax = a.au + (a.ux * X + a.uy * Y + a.u0) / ia, ay = a.av + (a.vx * X + a.vy * Y + a.v0) / ia, bx = b.au + (b.ux * X + b.uy * Y + b.u0) / ib, by = b.av + (b.vx * X + b.vy * Y + b.v0) / ib;
       const da = sdRound(ax, ay, w, h, r), per = 1 / (ia * cam.f);
-      if (!behind && da < -per * 2.5) {
-        // Well inside the front face: jump towards the far side in steps no longer than the distance to the edge.
-        x += Math.max(0, Math.floor((-da / per) * 0.45) - 3);
-        continue;
-      }
+      if (!behind && da < -per * 2.5) continue;
       // The line of sight between the two faces, seen from the front: does it cross the outline?
       let lo = 0, hi = 1;
       for (let i = 0; i < 9; i++) { const p = lo + (hi - lo) / 3, q = hi - (hi - lo) / 3; if (sdRound(ax + (bx - ax) * p, ay + (by - ay) * p, w, h, r) < sdRound(ax + (bx - ax) * q, ay + (by - ay) * q, w, h, r)) hi = q; else lo = p; }
@@ -78,14 +79,14 @@ export function drawSides(T: Target, cam: Camera, s: Slab, lights: Lights, opaci
       const d = ray(cam, X, Y), dl = Math.hypot(d[0], d[1], d[2]), dn = (d[0] * n[0] + d[1] * n[1] + d[2] * n[2]) / dl;
       studio(lights, [d[0] / dl - 2 * dn * n[0], d[1] / dl - 2 * dn * n[1], d[2] / dl - 2 * dn * n[2]], lightA);
       wash(lights, n, lightB);
-      const graze = (1 - Math.min(1, Math.abs(dn))) ** 4, al = Math.round(k * 255), noise = DITHER[((y & 63) << 6) | (x & 63)] / 256, o = y * T.w + x, under = T.px[o], ia2 = 1 - k;
+      const graze = (1 - Math.min(1, Math.abs(dn))) ** 4, al = Math.round(k * 255), noise = dither[((y & 63) << 6) | (x & 63)] / 256, o = T.at / 4 + y * T.w + x, under = px32[o], ia2 = 1 - k;
       let v = al << 24;
       for (let q = 0; q < 3; q++) {
         const lin = s.edge.metal * lightA[q] * (base[q] * 1.5 + 0.35 * graze) + (1 - s.edge.metal) * (base[q] * Math.min(1.05, lightB[q]) + 0.03 * lightA[q]);
         v |= Math.min(al, Math.floor(toSrgb(Math.min(1, lin)) * k + noise)) << (q * 8);
       }
       if (al < 255) for (let q = 0; q < 4; q++) { const add = Math.round(((under >>> (q * 8)) & 255) * ia2), cur = (v >>> (q * 8)) & 255; v = (v & ~(255 << (q * 8))) | (Math.min(255, cur + add) << (q * 8)); }
-      T.px[o] = v;
+      px32[o] = v;
     }
   }
 }
@@ -101,6 +102,13 @@ function rowOf(poly: Pt[], y: number): Pt | null {
     for (const Y of [Math.max(lo, y - 1), Math.min(hi, y + 2)]) { const t = hi - lo < 1e-9 ? 0 : (Y - p[1]) / (q[1] - p[1]), x = p[0] + (q[0] - p[0]) * t; a = Math.min(a, x); b = Math.max(b, x); if (hi - lo < 1e-9) { a = Math.min(a, q[0]); b = Math.max(b, q[0]); } }
   }
   return b >= a ? [a, b] : null;
+}
+
+/** Where the line at height Y crosses a convex outline. */
+function across(poly: Pt[], Y: number): Pt | null {
+  let a = Infinity, b = -Infinity;
+  for (let i = 0; i < poly.length; i++) { const p = poly[i], q = poly[(i + 1) % poly.length]; if (p[1] > Y !== q[1] > Y) { const x = p[0] + ((q[0] - p[0]) * (Y - p[1])) / (q[1] - p[1]); a = Math.min(a, x); b = Math.max(b, x); } }
+  return b > a + 4 ? [a + 1, b - 1] : null;
 }
 
 /** Keyboard side of a laptop: blank keys and a touch area, drawn once. */

@@ -1,18 +1,23 @@
 /** Turns whatever a plane shows into prepared pixels. Pictures that stay the same are prepared once and kept. */
 import type { Capture, Project, Rect, Scene3DClip, Sequence } from '@cut/core';
-import { mapTime } from '@cut/core';
 import { asImage, context } from '../cache.ts';
 import { lightness, parseColour } from '../colour.ts';
 import { captureScale, fetchPicture, fitPicture, wholeFrame, type Picture } from '../media.ts';
 import { drawPointer, pointerAt, pointerHits, type Hit } from '../pointer.ts';
-import { captureFrameAt, planeRequest } from '../requests.ts';
+import { planeRequest } from '../requests.ts';
 import type { Env, Surface } from '../types.ts';
 import { warn } from '../types.ts';
-import { makeTexture, pack, storeFor, type Texture } from './pixels.ts';
+import { keep } from './kernel.ts';
+import { makeTexture, pack, type Texture } from './pixels.ts';
 
 type Plane = Scene3DClip['planes'][number];
 export type Uv = [ox: number, oy: number, sx: number, sy: number];
 export interface Content { tex: Texture | null; color: number; uv: Uv; /** Identifies the outline for shadows; null = plain rounded rectangle. */ outline: string | null; /** Drawn on top of the plane, in its units. */ decal?: { tex: Texture; rect: Rect } }
+
+/** Pictures belong to the host that supplied them: two projects may use one name for different things. */
+const hosts = new WeakMap<object, number>();
+let hostCount = 0;
+export const hostId = (env: Env): number => { let n = hosts.get(env.host); if (n === undefined) hosts.set(env.host, (n = ++hostCount)); return n; };
 
 function pixelsOf(env: Env, source: CanvasImageSource, w: number, h: number, opaque: boolean): Texture {
   const own = (source as unknown as Partial<Surface>).getContext;
@@ -25,7 +30,7 @@ function pixelsOf(env: Env, source: CanvasImageSource, w: number, h: number, opa
   return t;
 }
 export function pictureTexture(env: Env, pic: Picture, local: Map<string, Texture>, key: string): Texture {
-  if (pic.stable) return storeFor(env.cache).get(`tex|${pic.stable}`, () => { const v = pixelsOf(env, pic.source, pic.width, pic.height, pic.opaque); return { v, bytes: v.bytes }; });
+  if (pic.stable) return keep(`tex|${hostId(env)}|${pic.stable}`, () => pixelsOf(env, pic.source, pic.width, pic.height, pic.opaque));
   let t = local.get(key);
   if (!t) local.set(key, (t = pixelsOf(env, pic.source, pic.width, pic.height, pic.opaque)));
   return t;
@@ -84,7 +89,7 @@ export function resolve(env: Env, pl: Plane, f: number, perUnit: number, local: 
     };
     const rest = restState(env.p, s.sequenceId, frame), key = rest ? `seq|${W}|${H}|${rest}` : `seq|${s.sequenceId}|${frame}|${W}`;
     let tex: Texture;
-    if (rest) tex = storeFor(env.cache).get(key, () => { const v = make(); return { v, bytes: v.bytes }; });
+    if (rest) tex = keep(`${hostId(env)}|${key}`, make);
     else { tex = local.get(key) ?? make(); local.set(key, tex); }
     return { tex, color: 0, uv: [0, 0, W / w, H / h], outline: tex.opaque ? null : key };
   }
@@ -94,12 +99,12 @@ export function resolve(env: Env, pl: Plane, f: number, perUnit: number, local: 
   if (!pic) return null;
   const key = JSON.stringify(r), tex = pictureTexture(env, pic, local, key), { src } = fitPicture(pic.width, pic.height, w, h, 'cover');
   const uv: Uv = [src[0], src[1], src[2] / w, src[3] / h], out: Content = { tex, color: 0, uv, outline: tex.opaque ? null : `pic|${pic.stable ?? key}` };
-  if (s.type === 'capture' && s.pointer && s.pointer.style !== 'none') out.decal = pointerDecal(env, env.p.captures[s.captureId], pic, s, f, uv, w, h) ?? undefined;
+  if (s.type === 'capture' && s.pointer && s.pointer.style !== 'none') out.decal = pointerDecal(env, env.p.captures[s.captureId], pic, s, f, uv, w, h, local) ?? undefined;
   return out;
 }
 
 /** The finger or cursor as a small see-through picture lying on the page. */
-function pointerDecal(env: Env, cap: Capture, pic: Picture, s: Extract<Plane['source'], { type: 'capture' }>, f: number, uv: Uv, w: number, h: number): { tex: Texture; rect: Rect } | null {
+function pointerDecal(env: Env, cap: Capture, pic: Picture, s: Extract<Plane['source'], { type: 'capture' }>, f: number, uv: Uv, w: number, h: number, local: Map<string, Texture>): { tex: Texture; rect: Rect } | null {
   const o = s.pointer!, dpr = captureScale(cap, pic), hits = env.cache.value<Hit[]>(`hits|${cap.id}|${cap.capturedAt}|${JSON.stringify(s.timeMap)}`, () => pointerHits(cap, s.timeMap));
   const view: [number, number] = [(w * uv[2]) / dpr, (h * uv[3]) / dpr], st = pointerAt(hits, f, { travel: o.travel, style: o.style as 'touch' | 'arrow', seed: env.p.seed + hits.length, view });
   if (!st) return null;
@@ -117,9 +122,7 @@ function pointerDecal(env: Env, cap: Capture, pic: Picture, s: Extract<Plane['so
   });
   drawPointer(c, env, { ...st, x, y, ripples: st.ripples.map((p) => { const [a, b] = at(p.x, p.y); return { x: a, y: b, age: p.age, onLight: light(p.x, p.y) }; }) }, { style: o.style as 'touch' | 'arrow', color: o.color, size: o.size, unit });
   const tex = makeTexture(c.getImageData(0, 0, surface.width, surface.height).data, surface.width, surface.height, false);
+  local.set(`pointer|${local.size}`, tex);
   env.cache.release(surface);
   return { tex, rect: [x0, y0, surface.width / k, surface.height / k] };
 }
-/** Source second a capture plane shows, for callers that line things up with it. */
-export const captureSecond = (s: Extract<Plane['source'], { type: 'capture' }>, f: number): number => mapTime(s.timeMap, f);
-export const captureStateAt = captureFrameAt;

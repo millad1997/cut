@@ -42,7 +42,7 @@ export class Framer {
   shared(target: Rect | Rect[], o: { pad?: number; /** Keeps the box of another shot, so the camera can travel between the two. */ like?: Framing } = {}): Framing {
     const { b, k } = this, r = unionRect(Array.isArray(target[0]) ? (target as Rect[]) : [target as Rect]), page = this.cam.capture.viewport, pad = o.pad ?? 7;
     const across = Math.min(page.width, Math.max(r[2] + pad * 2, (b.layout.picture[2] / page.dpr) / SHARP));
-    if (o.like?.box) { const box = o.like.box, short = r[3] + pad * 2 < (across * box[3]) / box[2]; return { ...o.like, view: this.lockTop(r, box, across, pad, short) }; }
+    if (o.like?.box) { const box = o.like.box, short = r[3] + pad * 2 < (across * box[3]) / box[2]; return { ...o.like, view: this.lockTop(r, box, across, pad, short && !this.bleed) }; }
     if (this.wide) {
       const words: Rect = [96 * k, 0, b.layout.hook.maxWidth, b.height];
       if (!this.bleed) { const box = b.layout.picture; return { box: undefined, view: viewFor(r, [box[2], box[3]], { page, pad }), words, captionY: b.layout.caption.y }; }

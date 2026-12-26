@@ -46,6 +46,8 @@ export class Player {
   #soon: Need[] = [];
   #offs: (() => void)[] = [];
   #mixKey = '';
+  /** Everything audible about the last project looked at, as one hash. */
+  #heardOf: { p: Project; id: string; key: string } | null = null;
   #mixTimer = 0;
   #playing: Need[] = [];
   /** Draw statistics of the current playback, for tests and for the quality label. */
@@ -61,10 +63,10 @@ export class Player {
       if (id !== seq) { this.pause(); this.sound.forget(); this.#mixKey = ''; }
       last = p; seq = id;
       this.invalidate();
-      this.#syncSound();
     };
-    this.#offs.push(useEditor.subscribe(look), useProject.subscribe(look));
-    look();
+    const all = () => { look(); if (!useEditor.getState().draft) this.#syncSound(); };
+    this.#offs.push(useEditor.subscribe(all), useProject.subscribe(all));
+    all();
     this.#raf = requestAnimationFrame(this.#tick);
   }
   close(): void { cancelAnimationFrame(this.#raf); clearTimeout(this.#exactTimer); clearTimeout(this.#mixTimer); for (const f of this.#offs) f(); this.videos.close(); this.pictures.clear(); this.sound.close(); this.rate = 0; useHead.setState({ rate: 0 }); }
@@ -144,7 +146,8 @@ export class Player {
   #syncSound(): void {
     const { payload, saving } = useProject.getState(), id = useEditor.getState().seqId, p = payload?.project, seq = p?.sequences[id];
     if (!p || !seq || saving !== 'saved') return;
-    const key = hashJson([id, seq.duration, seq.fps, seq.buses, seq.master, flattenAudio(p, id).map((a) => [a, 'assetId' in a.clip ? p.assets[a.clip.assetId]?.derived : 0])]);
+    if (this.#heardOf?.p !== p || this.#heardOf.id !== id) this.#heardOf = { p, id, key: hashJson([id, seq.duration, seq.fps, seq.buses, seq.master, flattenAudio(p, id).map((a) => [a, 'assetId' in a.clip ? p.assets[a.clip.assetId]?.derived : 0])]) };
+    const { key } = this.#heardOf;
     if (key === this.#mixKey) return;
     clearTimeout(this.#mixTimer);
     this.#mixTimer = window.setTimeout(() => {

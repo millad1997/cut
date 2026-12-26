@@ -7,9 +7,9 @@ import type { CaptureClip, Rect, Vec3 } from '@cut/core';
 import { readingSec, unionRect, type CutBuilder, type OpeningSpec } from '@cut/director';
 import { restUntil, stepTime } from '../story/demo.ts';
 import { called, narrowingOf, type Narrowing, type Shape } from '../story/shapes.ts';
-import { Many, allOf, many, oneOf, say } from '../story/say.ts';
+import { Many, aOr, allOf, many, oneOf, say } from '../story/say.ts';
 import { Framer, type Cam, type Framing } from './frame.ts';
-import { beats, breath, counted, counter, credit, evidenceOf, headline, line, nextBeat, tapSound, type Job, type Laid } from './job.ts';
+import { beats, breath, counted, counter, credit, evidenceOf, flourish, headline, line, nextBeat, readable, tapSound, type Job, type Laid } from './job.ts';
 import { headlineOf, typeIn } from './look.ts';
 import { held, playPins, rewind, tapBeats, type Pin } from './time.ts';
 import type { Said } from './voice.ts';
@@ -71,7 +71,7 @@ export function narrowLines(j: Pick<Job, 'idea' | 'shown' | 'shape'>): Said[] {
     plan: n.people ? `When you're the one planning for ${who}.` : 'When every choice rules something out.',
     answer: n.left === 0 ? `Not one of ${many(n.of, n.options)} works for ${who}.` : n.left === 1 ? `The only ${one} that works for ${who}.` : `Only ${say(n.left)} of ${many(n.of, n.options)} work for ${who}.`,
     last: `${Many(n.prev, n.options)} left. Then ${last}.`,
-    everyone: n.people ? `Every group has ${/^[aeiou]/i.test(n.last.name) ? 'an' : 'a'} ${n.last.name}.` : 'It is always the last condition.',
+    everyone: n.people ? `Every group has ${aOr(n.last.name)}.` : 'It is always the last condition.',
   };
   const steps = beats(idea, 'step').map((b, i) => ({ id: `step${i + 1}`, text: b.line })), teach = steps.length > 0;
   return [
@@ -94,6 +94,7 @@ export async function directNarrow(j: Job): Promise<Laid> {
   const wide = s.f.shared(s.board);
   s.f.settle(wide); other?.f.settle(wide);
   s.taps.slice(0, -1).forEach((t, i) => counted(j, `After ${s.taps.slice(0, i + 1).map((x) => x.name).join(', ')}, ${t.left} ${t.left === 1 ? `${oneOf(s.options)} is` : `${allOf(s.options)} are`} left.`, s.cam.capture.id, t.t0, t.rest));
+  counted(j, `${s.taps.length - 1} of ${s.taps.length} ${allOf(s.inputs, 'choices')} are in, one to go.`, s.cam.capture.id, s.ready - 0.1, s.taps.at(-1)!.t0);
   const who = `all ${many(s.inputs.used, s.inputs, ['choice', 'choices'])}`;
   counted(j, s.left ? `${Many(s.left, s.options)} ${s.left === 1 ? 'works' : 'work'} for ${who}${s.names ? `: ${s.names}` : ''}.` : `None of ${many(s.of, s.options)} works for ${who}.`, s.cam.capture.id, s.taps.at(-1)!.t0, s.done, true);
 
@@ -109,7 +110,8 @@ export async function directNarrow(j: Job): Promise<Laid> {
   return { handoff, openings: ids.map((id, i) => opening(j, s, wide, start, id, lineId(id, i))) };
 }
 const shotOf = (s: Scene) => ({ matte: s.f.ground, sounds: false, transition: null }) as const;
-const leftLabel = (s: Scene, n: number) => `${n === 1 ? oneOf(s.options) : allOf(s.options)} left`;
+/** What stands next to the running count. Nothing is called left in a film where nothing is. */
+const leftLabel = (s: Scene, n: number) => (s.left === 0 ? `of ${s.of} ${allOf(s.options)}` : `${n === 1 ? oneOf(s.options) : allOf(s.options)} left`);
 
 /** Every choice from the first, then the last one on its own. */
 function cutsRace(j: Job, s: Scene, other: Scene | null, wide: Framing, handoff: number): void {
@@ -121,7 +123,7 @@ function cutsRace(j: Job, s: Scene, other: Scene | null, wide: Framing, handoff:
   const leftEnd = voice.has('left') ? (voice.spoken ? voice.say(b, 'left', leftAt, { silent: true }) : leftAt + 0.8) : leftAt + 0.3, turnFrom = nextBeat(j, leftEnd + 0.12, 0.5);
   const run = b.captureClip(s.cam.capture.id, { ...shotOf(s), at: handoff, box: wide.box, view: wide.view, beat: 'The choices', evidenceId: evidenceOf(j.idea, 'attempt'), spans: playPins(s.cam.capture, [...before.map((t, i): Pin => ({ src: t.t0, at: at[i] })), { src: prev.rest, at: turnFrom }]) });
   before.forEach((t, i) => { tapSound(j, b, at[i], i, { x: across(s, t) }); if (listed) voice.sayWord(b, 'run', i, Math.max(0, at[i] - 0.05)); });
-  counter(j, b, countdown(j, s, run, before, at, handoff), turnFrom, `${allOf(s.options)} left`, wide);
+  counter(j, b, countdown(j, s, run, before, at, handoff), turnFrom, leftLabel(s, 2), wide);
   b.beat('The choices', handoff);
   const paid = turnAndAnswer(j, s, other, wide, turnFrom);
   breath(j, [{ from: leftAt, to: paid.tap }]);
@@ -142,7 +144,7 @@ function cutsTurn(j: Job, s: Scene, other: Scene | null, wide: Framing, handoff:
 /** The deciding tap close up, its consequence across the whole board, then the answer as large as it gets. */
 function turnAndAnswer(j: Job, s: Scene, other: Scene | null, wide: Framing, from: number): { tap: number; next: number } {
   const { b, voice } = j, last = s.taps.at(-1)!, quick = j.recipe.pace === 'quick', saidAt = from + 0.1;
-  const tap = nextBeat(j, Math.max(voice.spoken ? saidAt + voice.sec('turn') + 0.08 : from + 0.9, from + 0.8)), press = tap + 0.13;
+  const tap = nextBeat(j, Math.max(voice.spoken ? saidAt + voice.sec('turn') + 0.08 : from + readable(j, voice.text('turn')) - 0.1, from + 0.8)), press = tap + 0.13;
   // The finger is seen landing, from the second angle when there is one; then the cut goes wide on the change it causes.
   const near = other && j.recipe.destination === 'shorts' ? other : s, tn = near.taps.at(-1)!, close = near.f.close(named(tn), { pad: 34 });
   b.captureClip(near.cam.capture.id, { ...shotOf(near), at: from, box: close.box, view: close.view, drift: 0.05, highlights: [{ rect: tn.rect, style: 'spotlight', from: 0, pad: 5 }], beat: 'The last one', evidenceId: evidenceOf(j.idea, 'turn'), spans: playPins(near.cam.capture, [{ src: tn.t0 - Math.max(0.05, (tn.t0 - near.ready) * 0.5), at: from }, { src: tn.t0, at: tap }, { src: tn.t0 + 0.1, at: press }]) });
@@ -164,7 +166,7 @@ function turnAndAnswer(j: Job, s: Scene, other: Scene | null, wide: Framing, fro
 /** How the result sounds: a small lift when something is left, a flat no when nothing is. */
 const verdict = (j: Job, s: Scene, at: number) => (s.left ? j.b.accent('reveal', at) : j.b.sfx('error', { at, gain: -2 }));
 /** The answer in the page's own type, as large as it stays sharp. The page already shows it, so saying it is enough. */
-function theAnswer(j: Job, s: Scene, at: number, to: number, cut: 'accent' | null = 'accent'): Framing {
+function theAnswer(j: Job, s: Scene, at: number, to: number, cut: 'accent' | null = flourish(j, true)): Framing {
   const { b, voice } = j, target = s.f.close(s.answer, { pad: 22 });
   b.captureClip(s.cam.capture.id, { ...shotOf(s), at, spans: held(s.done, at, to), box: target.box, view: target.view, drift: 0.035, pointer: { style: 'none' }, beat: 'The answer', evidenceId: evidenceOf(j.idea, 'payoff'), transition: cut });
   paidAt(j, at + 0.1);
@@ -182,7 +184,7 @@ function ending(j: Job, s: Scene, wide: Framing, from: number): void {
   const { b, voice } = j, id = s.cam.capture.id;
   let at = from;
   if (voice.has('why') && s.off) {
-    const tap = nextBeat(j, at + 0.3, 0.5), to = nextBeat(j, Math.max(tap + 1.3, at + 0.3 + (voice.spoken ? voice.sec('why') : readingSec(voice.text('why')) * 0.85)));
+    const tap = nextBeat(j, at + 0.3, 0.5), to = nextBeat(j, Math.max(tap + 1.3, at + 0.3 + Math.max(voice.spoken ? voice.sec('why') : 0, readable(j, voice.text('why')))));
     b.captureClip(id, { ...shotOf(s), at, box: wide.box, view: wide.view, beat: 'Without it', evidenceId: evidenceOf(j.idea, 'why'), spans: playPins(s.cam.capture, [{ src: s.off.t0 - 0.2, at }, { src: s.off.t0, at: tap }, { src: s.off.rest, at: to }]) });
     tapSound(j, b, tap, 0, { x: across(s, s.taps.at(-1)!) });
     voice.say(b, 'why', at + 0.12, { silent: true });
@@ -190,7 +192,7 @@ function ending(j: Job, s: Scene, wide: Framing, from: number): void {
     b.beat('Without it', at);
     at = to;
   }
-  const fin = s.f.shared(outcomeArea(s, s.f.roomFor(s.board))), need = Math.max(voice.spoken ? voice.sec('button') : 0, readingSec(voice.text('button')) * 0.85) + 0.7;
+  const fin = s.f.shared(outcomeArea(s, s.f.roomFor(s.board))), need = Math.max(voice.spoken ? voice.sec('button') : 0, readable(j, voice.text('button'))) + 0.6;
   b.captureClip(id, { ...shotOf(s), at, spans: held(s.done, at, at + need), box: fin.box, view: fin.view, pointer: { style: 'none' }, beat: 'Last line', evidenceId: evidenceOf(j.idea, 'payoff') });
   b.beat('Last line', at);
   voice.say(b, 'button', at + 0.12, { silent: true });
@@ -233,7 +235,7 @@ function oneTake(j: Job, s: Scene, first: Framing, wide: Framing, handoff: numbe
   before.forEach((x, i) => tapSound(j, b, at[i], i, { x: across(s, x) }));
   tapSound(j, b, tap, 9, { last: true, x: across(s, last) });
   verdict(j, s, shown);
-  if (before.length) { counter(j, b, countdown(j, s, shot, before, at, handoff), tap - 0.55, `${allOf(s.options)} left`, first); headline(j, b, voice.text('turn'), first, { at: tap - 0.55, to: shown, lines: 2 }); }
+  if (before.length) { counter(j, b, countdown(j, s, shot, before, at, handoff), tap - 0.55, leftLabel(s, 2), first); headline(j, b, voice.text('turn'), first, { at: tap - 0.55, to: shown, lines: 2 }); }
   counter(j, b, [{ at: shown, n: s.left }], inAt + move * 0.6, leftLabel(s, s.left), first);
   paidAt(j, arrive - 0.05);
   headline(j, b, voice.text('button'), first, { at: inAt + move * 0.6, to: offAt === null ? hold + 3 : hold + move * 0.5, lines: 2, stay: offAt === null });
@@ -245,7 +247,7 @@ function oneTake(j: Job, s: Scene, first: Framing, wide: Framing, handoff: numbe
 /** Three numbered steps anyone can repeat, each with its own shot. */
 function stepsBody(j: Job, s: Scene, wide: Framing, handoff: number): void {
   const { b, voice } = j, c = s.cam.capture, before = s.taps.slice(0, -1), split = Math.max(1, Math.ceil(before.length / 3)), g = j.beat * [0.5, 1, 2].reduce((x, y) => (Math.abs(y * j.beat - 0.55) < Math.abs(x * j.beat - 0.55) ? y : x));
-  const need = (id: string, least: number) => Math.max(least, voice.spoken ? voice.sec(id) + 0.45 : readingSec(voice.text(id)) * 0.9);
+  const need = (id: string, least: number) => Math.max(least, voice.spoken ? voice.sec(id) + 0.45 : 0, readable(j, voice.text(id)));
   const step = (n: number, at: number, to: number) => { b.step(n, voice.text(`step${n}`).replace(/\.$/, ''), { at, to, spot: s.f.spot(wide.words) }); voice.say(b, `step${n}`, at + 0.15, { silent: true }); b.beat(`Step ${n}`, at); if (n > 1) b.accent('move', at); };
   // Step one: the first choices, close enough to read the names.
   const one = s.f.shared(unionRect(s.taps.slice(0, Math.min(3, s.taps.length)).map(named)), { pad: 12 }), at1 = Array.from({ length: split }, (_, i) => nextBeat(j, handoff + 0.45) + i * g), end1 = nextBeat(j, Math.max(at1.at(-1)! + 0.75, handoff + need('step1', 1.4)));
@@ -262,7 +264,7 @@ function stepsBody(j: Job, s: Scene, wide: Framing, handoff: number): void {
   const area = s.f.shared(outcomeArea(s, s.f.roomFor(s.board))), end3 = nextBeat(j, end2 + need('step3', 1.3));
   b.captureClip(c.id, { ...shotOf(s), at: end2, spans: held(s.done, end2, end3), box: area.box, view: area.view, pointer: { style: 'none' }, transition: 'cut', beat: 'Step 3', evidenceId: evidenceOf(j.idea, 'payoff') });
   step(3, end2, end3);
-  const next = nextBeat(j, end3 + Math.max(1.7, (voice.spoken ? voice.sec('names') : readingSec(voice.text('names')) * 0.85) + 0.5)), target = theAnswer(j, s, end3, next);
+  const next = nextBeat(j, end3 + Math.max(1.7, Math.max(voice.spoken ? voice.sec('names') + 0.4 : 0, readable(j, voice.text('names')) + 0.2))), target = theAnswer(j, s, end3, next);
   headline(j, b, voice.text('names'), target, { at: end3, to: next });
   breath(j, []);
   ending(j, s, wide, next);
@@ -272,14 +274,14 @@ function stepsBody(j: Job, s: Scene, wide: Framing, handoff: number): void {
 
 interface Halves { boxes: [Rect, Rect]; view: Vec3; words: Framing; label(b: CutBuilder, half: 0 | 1, text: string, at: number, to: number): void }
 function halves(j: Job, s: Scene): Halves {
-  const { b } = j, words = s.f.shared(s.stated ?? s.board), region: Rect = words.box ?? b.layout.picture, k = b.layout.k, gap = Math.round(14 * k), floor = Math.min(region[1] + region[3], s.f.wide ? b.height : b.layout.safe[1] + b.layout.safe[3] + 60 * k);
+  const { b } = j, words = s.f.shared(s.stated ?? s.board), region: Rect = words.box ?? b.layout.picture, k = b.layout.k, gap = Math.round(14 * k), floor = Math.min(region[1] + region[3], s.f.wide ? b.height : b.layout.safe[1] + b.layout.safe[3] + 24 * k);
   const side = b.width > b.height, w = side ? (region[2] - gap) / 2 : region[2], h = side ? region[3] : (floor - region[1] - gap) / 2;
   const boxes: [Rect, Rect] = [[region[0], region[1], w, h], side ? [region[0] + w + gap, region[1], w, h] : [region[0], region[1] + h + gap, w, h]].map((r) => r.map(Math.round)) as [Rect, Rect];
   const last = s.taps.at(-1)!.rect, focus = s.stated ? unionRect([last, s.stated]) : unionRect([last, s.answer]), page = s.cam.capture.viewport, width = Math.min(page.width, Math.max(focus[2] + 14, (focus[3] + 14) * (w / h)));
   const view: Vec3 = [Math.min(page.width - width / 2, Math.max(width / 2, focus[0] + focus[2] / 2)), focus[1] + focus[3] / 2, width];
   return {
     boxes, view, words,
-    label: (q, half, text, at, to) => { const r = boxes[half]; q.text(text, { at, to, role: 'label', style: { ...j.recipe.look.type.callout }, spot: { x: r[0] + r[2] - 28 * k, y: r[1] + r[3] - 28 * k, anchor: [1, 1], align: 'right', maxWidth: r[2] - 56 * k, maxHeight: 130 * k, maxLines: 1 }, animIn: j.recipe.look.motion.labelIn }); },
+    label: (q, half, text, at, to) => { const r = boxes[half]; q.text(text, { at, to, role: 'label', style: { ...j.recipe.look.type.callout }, spot: { x: r[0] + r[2] - 28 * k, y: r[1] + r[3] - 28 * k, anchor: [1, 1], align: 'right', maxWidth: r[2] - 56 * k, maxHeight: 130 * k, maxLines: 1 }, animIn: at > 0 ? j.recipe.look.motion.labelIn : undefined }); },
   };
 }
 const withLabel = (s: Scene, on: boolean) => `${on ? 'With' : 'Without'} ${called(s.last.name, s.people)}`;
@@ -291,7 +293,7 @@ function sidesStart(j: Job, s: Scene): Start {
 }
 function sidesBody(j: Job, s: Scene, handoff: number): void {
   const { b, voice } = j, c = s.cam.capture, h = halves(j, s), last = s.taps.at(-1)!;
-  const saidWithout = handoff + 0.1, tap = nextBeat(j, Math.max(handoff + 1.2, voice.spoken ? saidWithout + voice.sec('without') + 0.25 : handoff + readingSec(voice.text('without')) * 0.85)), closeAt = nextBeat(j, tap + Math.max(2.2, voice.spoken ? voice.sec('count') + 0.7 : 0));
+  const saidWithout = handoff + 0.1, tap = nextBeat(j, Math.max(handoff + 1.2, voice.spoken ? saidWithout + voice.sec('without') + 0.25 : 0, handoff + readable(j, voice.text('without')))), closeAt = nextBeat(j, tap + Math.max(2.2, voice.spoken ? voice.sec('count') + 0.7 : 0));
   b.captureClip(c.id, { ...shotOf(s), at: handoff, spans: held(s.ready, handoff, closeAt), box: h.boxes[0], view: h.view, pointer: { style: 'none' }, beat: 'Without', evidenceId: evidenceOf(j.idea, 'problem') });
   const live = b.captureClip(c.id, { ...shotOf(s), role: 'detail', at: handoff, box: h.boxes[1], view: h.view, beat: 'With', evidenceId: evidenceOf(j.idea, 'payoff'), spans: playPins(c, [{ src: s.ready, at: handoff }, { src: last.t0, at: tap }, { src: s.done, at: closeAt }]) });
   const shown = b.timeOf(live, last.shown) ?? tap + 0.13;

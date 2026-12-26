@@ -5,10 +5,11 @@
  */
 import type { Vec3 } from '@cut/core';
 import { add, at3, dot, len, mulS, sub, sdRound, type Frame } from './math.ts';
+import { alloc, open } from './kernel.ts';
 import type { Texture } from './pixels.ts';
 
 interface Soft { sigma: number; cell: number; pad: number; nx: number; ny: number; a: Float32Array }
-export interface Mask { levels: Soft[]; sigma0: number; bytes: number }
+export interface Mask { levels: Soft[]; sigma0: number; blocks: number[]; bytes: number }
 
 const kernel = (sigma: number, cell: number): Float64Array => { const r = Math.max(1, Math.ceil((sigma * 3) / cell)), k = new Float64Array(r * 2 + 1); let s = 0; for (let i = -r; i <= r; i++) s += k[i + r] = Math.exp(-((i * cell) ** 2) / (2 * sigma * sigma)); return k.map((v) => v / s); };
 /** Blurs `from` and reads it out on a new grid. */
@@ -31,7 +32,7 @@ function soften(from: Soft, sigma: number, cell: number, w: number, h: number): 
 }
 /** `alpha` reads the picture's own transparency; without it the outline is a filled rounded rectangle. */
 export function makeMask(w: number, h: number, r: number, alpha: ((x: number, y: number, cell: number) => number) | null): Mask {
-  const long = Math.max(w, h), sigma0 = Math.max(0.6, long / 180), cell = sigma0 * 0.7, nx = Math.ceil(w / cell) + 3, ny = Math.ceil(h / cell) + 3, a = new Float32Array(nx * ny);
+  const long = Math.max(w, h), sigma0 = Math.max(0.6, long / 130), cell = sigma0 * 0.7, nx = Math.ceil(w / cell) + 3, ny = Math.ceil(h / cell) + 3, a = new Float32Array(nx * ny);
   for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
     const x = (i - 1) * cell, y = (j - 1) * cell, c = Math.min(1, Math.max(0, 0.5 - sdRound(x, y, w, h, r) / cell));
     a[j * nx + i] = c > 0 && alpha ? c * alpha(x, y, cell) : c;
@@ -39,13 +40,14 @@ export function makeMask(w: number, h: number, r: number, alpha: ((x: number, y:
   let level = soften({ sigma: 0, cell, pad: cell, nx, ny, a }, sigma0, cell, w, h);
   const levels = [level];
   while (level.sigma < long * 0.55) { level = soften(level, level.sigma * 2, level.cell * 2, w, h); levels.push(level); }
-  return { levels, sigma0, bytes: levels.reduce((s, l) => s + l.a.byteLength, 0) };
+  return { levels, sigma0, blocks: [], bytes: levels.reduce((n, l) => n + l.a.byteLength, 0) };
 }
 export function textureAlpha(t: Texture, uv: [number, number, number, number]): (x: number, y: number, cell: number) => number {
+  const { bytes } = open();
   return (x, y, cell) => {
     const n = Math.min(t.levels.length - 1, Math.max(0, Math.floor(Math.log2(Math.max(1, cell * uv[2]))))), l = t.levels[n], k = 1 / 2 ** n;
     const px = Math.min(l.w - 1, Math.max(0, Math.floor((uv[0] + x * uv[2]) * k))), py = Math.min(l.h - 1, Math.max(0, Math.floor((uv[1] + y * uv[3]) * k)));
-    return (l.px[py * l.w + px] >>> 24) / 255;
+    return bytes[l.at + (py * l.w + px) * 4 + 3] / 255;
   };
 }
 function read(l: Soft, x: number, y: number): number {
@@ -61,7 +63,8 @@ function cover(m: Mask, sigma: number, x: number, y: number): number {
 }
 
 export interface Caster { frame: Frame; mask: Mask; opacity: number; /** Surfaces of one object do not shade each other. */ group: number }
-export interface ShadowMap { frame: Frame; cell: number; nx: number; ny: number; m: Float32Array; bytes: number }
+/** Light left, 0–1, on a grid over a surface. `at` is its address. */
+export interface ShadowMap { frame: Frame; cell: number; nx: number; ny: number; at: number; m: Float32Array; blocks: number[] }
 
 /** How much light is left on a grid over `on`, or null when nothing shades it. */
 export function shadowMap(on: Frame, casters: Caster[], light: Vec3 | null, o: { size: number; key: number; contact: number; cells: number }): ShadowMap | null {
@@ -107,11 +110,7 @@ export function shadowMap(on: Frame, casters: Caster[], light: Vec3 | null, o: {
     }
   }
   if (!key && !near) return null;
-  const m = new Float32Array(nx * ny);
+  const block = alloc(nx * ny * 4), m = open().floats.subarray(block / 4, block / 4 + nx * ny);
   for (let i = 0; i < m.length; i++) m[i] = (1 - o.key * (1 - (key ? key[i] : 1))) * (1 - o.contact * (1 - (near ? near[i] : 1)));
-  return { frame: on, cell, nx, ny, m, bytes: m.byteLength };
-}
-export function lightLeft(s: ShadowMap, x: number, y: number): number {
-  const u = Math.min(s.nx - 1.001, Math.max(0, x / s.cell)), v = Math.min(s.ny - 1.001, Math.max(0, y / s.cell)), i = u | 0, j = v | 0, fx = u - i, fy = v - j, o = j * s.nx + i, a = s.m;
-  return (a[o] * (1 - fx) + a[o + 1] * fx) * (1 - fy) + (a[o + s.nx] * (1 - fx) + a[o + s.nx + 1] * fx) * fy;
+  return { frame: on, cell, nx, ny, at: block, m, blocks: [block] };
 }

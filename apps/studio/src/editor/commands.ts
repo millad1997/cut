@@ -161,14 +161,16 @@ export const setTrack = (id: string, label: string, set: Partial<Track>): boolea
 export function deleteKey(): void {
   const { key } = ed();
   if (!key) return;
-  if (commit('Delete keyframe', onClip(key.clipId, 'framing', (c) => setPath(c, key.path, removeKey(getPath(c, key.path), key.f))))) ed().set({ key: null });
+  if (commit('Delete keyframe', onClip(key.clipId, guards(key.path), (c) => setPath(c, key.path, removeKey(getPath(c, key.path), key.f))))) ed().set({ key: null });
 }
 export function moveSelectedKey(by: number): void {
   const { key } = ed();
   if (!key) return;
   const f = Math.max(0, key.f + by);
-  if (commit('Move keyframe', onClip(key.clipId, 'framing', (c) => setPath(c, key.path, moveKey(getPath(c, key.path), key.f, f))))) ed().set({ key: { ...key, f } });
+  if (commit('Move keyframe', onClip(key.clipId, guards(key.path), (c) => setPath(c, key.path, moveKey(getPath(c, key.path), key.f, f))))) ed().set({ key: { ...key, f } });
 }
+/** Which locks guard an animated value. */
+export const guards = (path: string): ChangeOf => (path === 'gain' || path === 'pan' ? 'sound' : /^(effects|mask|radius|params|trim)\b/.test(path) ? 'style' : 'framing');
 /** Every animated value on a clip, with a path to reach it. */
 export function animatedPaths(c: Clip): { path: string; frames: number[] }[] {
   const out: { path: string; frames: number[] }[] = [];

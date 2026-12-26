@@ -4,7 +4,7 @@
  * keeps the time offset of the piece it belongs to, so lips and hands stay in sync wherever the picture changes.
  */
 import type { AudioClip, Ease, Project, Rect, TextStyle, Vec4, VideoClip } from '@cut/core';
-import { contrast, type CutBuilder, type Look, type Recipe } from '@cut/director';
+import { breakText, contrast, rightLimit, type CutBuilder, type Look, type Recipe } from '@cut/director';
 import { activity, movers, union, type Box } from '@cut/media';
 import { levelVoices, roomTone, seconds, trim, type Piece, type Removed } from './assemble.ts';
 import type { Line } from './lines.ts';
@@ -15,7 +15,7 @@ import type { Beat, Insert } from './stories.ts';
 
 /** How one shot is framed. `stack` shows two things at once in a tall picture; `wide` keeps the whole width and leaves room above and below. */
 export type Framing =
-  | { type: 'one'; subject: Subject; zoom?: number; push?: number; at?: [number, number] }
+  | { type: 'one'; subject: Subject; zoom?: number; push?: number; at?: [number, number]; /** Uses only the part of the picture area that no app covers, which makes a wider frame. */ short?: boolean }
   | { type: 'stack'; top: Subject; bottom: Subject; topZoom?: number; bottomZoom?: number }
   | { type: 'wide'; box?: Box }
   /** Starts on one thing and widens to what explains it. */
@@ -45,7 +45,7 @@ export class Cutter {
     this.b = b; this.recipe = recipe; this.reels = reels; this.cleanup = cleanup; this.removed = shared?.removed ?? []; this.notes = shared?.notes ?? [];
   }
   /** For an opening: the same rules on its own timeline. */
-  on(b: CutBuilder): Cutter { return new Cutter(b, this.recipe, this.reels, this.cleanup, this); }
+  on(b: CutBuilder): Cutter { const c = new Cutter(b, this.recipe, this.reels, this.cleanup, this); c.lead = this.lead; c.onPicture = this.onPicture; return c; }
   reel(id: string): Reel { const r = this.reels.get(id); if (!r) throw new Error('A recording this story uses is no longer in the project.'); return r; }
   get now(): number { return this.b.now; }
   private get box(): Rect { return this.b.layout.picture; }
@@ -56,7 +56,7 @@ export class Cutter {
   /** One picture, or two for a stack, over [at, at + dur) of the cut. */
   shoot(assetId: string, from: number, seconds: number, f: Framing, o: { at?: number; beat?: string; evidenceId?: string; transition?: 'accent' | null; linkId?: string } = {}): VideoClip[] {
     // Both ends are rounded to frames on their own, so neighbouring pictures always meet exactly.
-    const { b } = this, at = b.sec(b.frame(o.at ?? b.now)), dur = b.sec(Math.max(1, b.frame((o.at ?? b.now) + seconds) - b.frame(at))), base = { at, beat: o.beat, evidenceId: o.evidenceId, sound: 'none' as const, transition: o.transition === 'accent' ? 'accent' as const : null };
+    const { b } = this, at = b.sec(b.frame(o.at ?? b.now)), dur = b.sec(Math.max(1, b.frame((o.at ?? b.now) + seconds) - b.frame(at))), base = { at, beat: o.beat, evidenceId: o.evidenceId, sound: 'none' as const, transition: o.transition === 'accent' && f.type !== 'stack' ? 'accent' as const : null };
     const out: VideoClip[] = [], own = (c: VideoClip) => { if (o.linkId) c.linkId = o.linkId; out.push(c); return c; };
     const put = (id: string, a: number, span: number, box: Rect, crop: Vec4 | { t: number; crop: Vec4; ease?: Ease }[] | undefined, role: 'picture' | 'detail', speed = 1, name?: string, transition: typeof base.transition = base.transition) => {
       const len = this.reel(id).asset.video!.durationSec, start = Math.max(0, Math.min(a, len - 0.05)), end = Math.min(len, start + span * speed), hold = Math.max(0, span - (end - start) / speed);
@@ -73,8 +73,9 @@ export class Cutter {
     }
     const a = this.reel(assetId).analysis, src = this.src(assetId), to = from + dur;
     if (f.type === 'reveal') {
-      const aspect = this.box[2] / this.box[3], full = cropSize(src, aspect), z = Math.min(0.62, Math.max(0.34, (f.tight[2] * 1.15) / full[0])), near = cropAt([f.tight[0] + f.tight[2] / 2, f.tight[1] + f.tight[3] / 2], cropSize(src, aspect, z)), end = frame(a, src, f.wide, from + dur * 0.7, to, { aspect }).crop, wide = Array.isArray(end[0]) || typeof end[0] === 'object' ? (end as { crop: Vec4 }[])[0].crop : end as Vec4;
-      put(assetId, from, dur, this.box, [{ t: 0, crop: near, ease: 'linear' }, { t: dur * 0.42, crop: near.map((v, i) => v + (wide[i] - v) * 0.04) as Vec4, ease: 'inOutCubic' }, { t: Math.min(dur * 0.8, dur * 0.42 + 1), crop: wide }], 'picture');
+      const roomy = f.wide.type !== 'boxes' || fits(src, this.box[2] / this.box[3], f.wide.boxes, 0.04), area = roomy ? this.box : this.shortBox(), aspect = area[2] / area[3], full = cropSize(src, aspect);
+      const z = Math.min(0.62, Math.max(0.34, (f.tight[2] * 1.15) / full[0], (f.tight[3] * 1.05) / full[1])), near = cropAt([f.tight[0] + f.tight[2] / 2, f.tight[1] + f.tight[3] / 2], cropSize(src, aspect, z)), wide = frame(a, src, f.wide, from + dur * 0.7, to, { aspect }).first;
+      put(assetId, from, dur, area, [{ t: 0, crop: near, ease: 'linear' }, { t: dur * 0.42, crop: near.map((v, i) => v + (wide[i] - v) * 0.04) as Vec4, ease: 'inOutCubic' }, { t: Math.min(dur * 0.8, dur * 0.42 + 1), crop: wide }], 'picture');
       return out;
     }
     if (f.type === 'wide') {
@@ -91,8 +92,8 @@ export class Cutter {
       put(assetId, from, dur, [x, y + h1 + gap, w, h2], one(f.bottom, h2, f.bottomZoom ?? this.closeUp(a, f.bottom, from, w / h2, src)), 'detail');
       return out;
     }
-    const opts: FrameOptions = { aspect: this.box[2] / this.box[3], zoom: f.zoom, push: f.push ?? (this.b.look.framing.drift || undefined), at: f.at };
-    put(assetId, from, dur, this.box, frame(a, src, f.subject, from, to, opts).crop, 'picture', 1);
+    const area = f.short ? this.shortBox() : this.box, opts: FrameOptions = { aspect: area[2] / area[3], zoom: f.zoom, push: f.push ?? (this.b.look.framing.drift || undefined), at: f.at };
+    put(assetId, from, dur, area, frame(a, src, f.subject, from, to, opts).crop, 'picture', 1);
     return out;
   }
   /** Two recordings at once, one above the other, each showing the same part of its picture. */
@@ -104,6 +105,8 @@ export class Cutter {
     });
     this.lastTake = null;
   }
+  /** The picture area down to where the app's own caption begins. */
+  private shortBox(): Rect { const [x, y, w, h] = this.box, s = this.b.layout.safe; return [x, y, w, Math.round(Math.min(h, Math.max(w * 0.7, s[1] + s[3] + 40 * this.b.layout.k - y)))]; }
   private sameBox(r: Rect) { return r.every((v, i) => v === this.box[i]); }
   /** A zoom that shows head and shoulders, or the whole of a thing with some air. */
   private closeUp(a: Reel['analysis'], s: Subject, t: number, aspect: number, src: { width: number; height: number }): number {
@@ -202,12 +205,16 @@ export class Cutter {
     if (!thing) return { type: 'one', subject: p ? { type: 'person', speaker } : { type: 'action' } };
     if (!p) return { type: 'one', subject: { type: 'action', box: thing } };
     const face = faceAt(p, (from + to) / 2), both = [face, grow(thing, 0.12)];
-    if (fits(this.src(assetId), aspect, both, 0.02)) return { type: 'one', subject: { type: 'boxes', boxes: both }, zoom: 1 };
+    if (fits(this.src(assetId), aspect, both, 0.1)) return { type: 'one', subject: { type: 'boxes', boxes: both }, zoom: 1 };
+    const tight = this.shortBox();
+    if (this.recipe.look.framing.layout !== 'bleed' && fits(this.src(assetId), tight[2] / tight[3], both, 0.02)) return { type: 'one', subject: { type: 'boxes', boxes: both }, zoom: 1, short: true };
     return aspect < 0.85 ? { type: 'stack', top: { type: 'person', speaker }, bottom: { type: 'boxes', boxes: [clearOf(grow(thing, 0.16), face)] } } : { type: 'wide', box: union(both) };
   }
 
   // ── words ──
 
+  /** Keeps subtitles on the picture, because the space for words beside it is in use all the time. */
+  onPicture = false;
   /** Subtitles for everything said so far, coloured by voice when more than one person talks. */
   subtitles(look: Look = this.recipe.look): void {
     const said = this.words.filter((w) => w.evidenceId !== 'silent').sort((a, b) => a.t0 - b.t0);
@@ -215,9 +222,22 @@ export class Cutter {
     const voices = [...new Set(said.flatMap((w) => (w.speaker ? [w.speaker] : [])))], main = [...voices].sort((a, b) => said.filter((w) => w.speaker === b).length - said.filter((w) => w.speaker === a).length)[0];
     // Quick talkers get a word more per subtitle, so that each one stays up long enough to be read.
     const rate = said.reduce((n, w) => n + w.text.length + 1, 0) / Math.max(0.5, said.reduce((n, w) => n + w.t1 - w.t0, 0)), punchy = this.recipe.captionPreset === 'punchy' && rate > 15;
-    const clips = this.b.captionsFromWords(said.map(({ t0, t1, text, speaker }) => ({ t0, t1, text, speaker })), punchy ? { cues: { maxWords: 5, maxChars: 21, maxSec: 1.8 } } : {});
+    const clips = this.b.captionsFromWords(said.map(({ t0, t1, text, speaker }) => ({ t0, t1, text, speaker })), { ...(punchy && { cues: { maxWords: 5, maxChars: 21, maxSec: 1.8 } }), ...(this.onPicture && this.pictureCaption(look)) });
+    if (this.onPicture) for (const c of clips) c.text = this.wrapped(c.text, look);
     if (voices.length > 1 || this.conversation()) { const other = otherVoice(look); for (const c of clips) if (c.speaker && c.speaker !== (this.lead ?? main)) c.style = { ...c.style, ...other }; }
   }
+  /** Two centred lines on a panel, low in the picture and clear of the app's interface. */
+  pictureCaption(look: Look): { y: number; cues: { maxChars: number }; style: Partial<TextStyle> } {
+    const k = this.b.layout.k, cap = look.type.caption;
+    return { y: this.b.layout.caption.alt, cues: { maxChars: 36 }, style: { size: Math.round(cap.size * 0.86), align: 'center', color: look.palette.panelInk, box: { color: look.palette.panel, padX: 22 * k, padY: 9 * k, radius: look.framing.radius ? 14 * k : 0, mode: 'line' } } };
+  }
+  /** Breaks a line where the app's buttons would cover its end. */
+  wrapped(text: string, look: Look = this.recipe.look): string {
+    const { style, y } = this.pictureCaption(look), { b } = this, half = style.size! * 1.6, right = rightLimit(b.destination, b.width, b.height, y - half, y + half, 48 * b.layout.k);
+    return breakText(text.replace(/\s+/g, ' '), { ...look.type.caption, ...style } as TextStyle, 2 * Math.min(right - b.width / 2, b.width / 2 - 48 * b.layout.k) - 2 * (style.box?.padX ?? 0) - 8);
+  }
+  /** Where two stacked pictures meet: the one place that covers neither. */
+  get seam(): number { const [, y, , h] = this.box; return Math.round(y + h * 0.48); }
   /** The voice that keeps the look's own caption colour. The same in every opening and in the body. */
   lead?: string;
   private conversation(): boolean { return this.lead !== undefined; }

@@ -1,1 +1,18 @@
-{"name":"@cut/server","version":"0.1.0","private":true,"type":"module","exports":{".":"./src/index.ts","./*":"./src/*"},"dependencies":{"@fastify/multipart":"^10.1.10","@fastify/static":"^11.0.0","fastify":"^5.12.10","fflate":"^0.8.4"}}
+{
+  "name": "@cut/server",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./*": "./src/*"
+  },
+  "dependencies": {
+    "@cut/core": "*",
+    "@fastify/multipart": "^10.1.10",
+    "@fastify/static": "^11.0.0",
+    "fastify": "^5.12.10",
+    "fflate": "^0.8.4",
+    "zod": "4.6.7"
+  }
+}

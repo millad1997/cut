@@ -12,7 +12,7 @@ import { loadAnalyses, loadAnalysis, save } from './shelf.ts';
 import type { Action, Closeup, FootageAnalysis, Part } from './types.ts';
 
 /** Raise one of these when the method behind that part changes. */
-const METHOD: Record<Part, number> = { sound: 1, vision: 1, faces: 1, text: 1, closeup: 2 };
+const METHOD: Record<Part, number> = { sound: 1, vision: 1, faces: 2, text: 1, closeup: 2 };
 
 export interface AnalyzeOptions { assets: Asset[]; project: Project; projectDir: string; signal: AbortSignal; onProgress: Progress }
 export async function analyzeFootage(o: AnalyzeOptions): Promise<{ transcripts: Transcript[]; evidence: Evidence[]; analyses: Record<string, FootageAnalysis> }> {

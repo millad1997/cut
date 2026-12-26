@@ -4,11 +4,11 @@
  */
 import type { Scene3DClip, Vec3 } from '@cut/core';
 import { parseColour } from '../colour.ts';
-import { at3, dot, sub, unit, type Camera, type Frame } from './math.ts';
-import type { Shade } from './fill.ts';
-import { lightLeft, type ShadowMap } from './shadow.ts';
+import { dot, sub, unit, type Camera, type Frame } from './math.ts';
+import type { Surface3D } from './fill.ts';
+import type { ShadowMap } from './shadow.ts';
 
-export interface Lamp { dir: Vec3; pos: Vec3 | null; power: number; rgb: Vec3; rim: boolean }
+export interface Lamp { dir: Vec3; pos: Vec3; power: number; rgb: Vec3; rim: boolean }
 export interface Lights { ambient: number; lamps: Lamp[]; /** The lamp that casts shadows. */ key: Lamp | null; /** Average lamp colour, for sheens. */ tint: Vec3; none: boolean }
 const DEFAULTS: Record<string, Vec3> = { key: [-900, 1400, 1600], rim: [900, 900, -1200] };
 
@@ -32,26 +32,13 @@ const facing = (l: Lights, n: Vec3): number => { let s = l.ambient; for (const x
 const ramp = (t: number): number => { const x = Math.min(1, Math.max(0, t)); return x * x * (3 - 2 * x); };
 
 /** Returns null when the surface needs no shading at all. */
-export function surfaceShade(f: Frame, cam: Camera, l: Lights, shadow: ShadowMap | null, o: { gloss: number; lit: boolean; fade?: (x: number, y: number) => number; /** Where this rectangle starts on the surface the shadows were worked out for. */ dx: number; dy: number }): ((x: number, y: number, out: Shade) => void) | null {
+export function surfaceLight(f: Frame, cam: Camera, l: Lights, o: { gloss: number; lit: boolean; shadow: ShadowMap | null; dx: number; dy: number; fade: Surface3D['fade'] }): Surface3D | null {
   const back = dot(sub(cam.pos, f.o), f.n) < 0, n: Vec3 = back ? [-f.n[0], -f.n[1], -f.n[2]] : f.n;
   const turned = 1 + dot(n, cam.fwd), front = facing(l, [0, 0, 1]);
   const dim = o.lit && !l.none ? 1 - 0.85 * ramp(turned / 0.1) * (1 - Math.min(1, facing(l, n) / front)) : 1;
   const sheen = o.lit && !l.none ? o.gloss * ramp(turned / 0.02) : 0, lamps = sheen > 0.001 ? l.lamps.filter((x) => dot(n, x.dir) > 0) : [];
-  const fade = o.fade;
-  if (!shadow && !lamps.length && dim > 0.999 && !fade) return null;
-  return (x, y, out) => {
-    out.m = shadow ? dim * lightLeft(shadow, x + o.dx, y + o.dy) : dim;
-    out.s = 0;
-    out.a = fade ? fade(x, y) : 1;
-    if (!lamps.length) return;
-    const p = at3(f, x, y), v = unit(sub(cam.pos, p));
-    let s = 0;
-    for (const a of lamps) {
-      const d = a.pos ? unit(sub(a.pos, p)) : a.dir, h = unit([v[0] + d[0], v[1] + d[1], v[2] + d[2]]), c = Math.max(0, dot(n, h)), c2 = c * c, c8 = c2 * c2 * c2 * c2, c32 = c8 * c8 * c8 * c8;
-      s += a.power * (0.16 * c8 * c2 * c2 + 0.5 * c32 * c32 * c8);
-    }
-    out.s = Math.min(0.6, s * sheen);
-  };
+  if (!o.shadow && !lamps.length && dim > 0.999 && !o.fade) return null;
+  return { frame: { ...f, n }, eye: cam.pos, dim, sheen, lamps, shadow: o.shadow, dx: o.dx, dy: o.dy, fade: o.fade };
 }
 
 /** The dim studio that shiny edges reflect: darker below, a soft strip overhead, and the lamps themselves. */

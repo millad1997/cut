@@ -12,7 +12,7 @@ import type { Guided, GuidedStep } from './manifest.ts';
 const KIND: Partial<Record<ActionStep['type'], GuidedStep['kind']>> = { tap: 'tap', type: 'type', select: 'select', slide: 'slide', drag: 'slide', press: 'key', scrollTo: 'scroll', goto: 'tap', hover: 'tap' };
 const TAIL = 1.4;
 
-export interface GuidedPlan { start: number; end: number; steps: GuidedStep[]; /** Capture frames in order, with the moment each appears. */ frames: { t: number; file: string; hash: string }[] }
+export interface GuidedPlan { start: number; end: number; exact: boolean; steps: GuidedStep[]; /** Capture frames in order, with the moment each appears. */ frames: { t: number; file: string; hash: string }[] }
 
 /** What the viewer can redo from this moment on. When nothing follows, the recording starts over from its beginning. */
 export function planGuided(c: Capture, t: number): GuidedPlan | null {
@@ -31,7 +31,7 @@ export function planGuided(c: Capture, t: number): GuidedPlan | null {
   const end = Math.min(c.durationSec, Math.max(...steps.map((s) => s.to)) + TAIL);
   const first = Math.max(0, c.frames.findLastIndex((f) => f.t <= start + 1e-4));
   const frames = c.frames.slice(first).filter((f, i) => i === 0 || f.t <= end).map((f, i) => ({ ...f, t: i === 0 ? start : f.t }));
-  return { start, end, steps, frames };
+  return { start, end, exact: Math.abs(start - t) < 0.01, steps, frames };
 }
 
 /** Writes the pictures, small enough to share, and returns the recording as the player reads it. `folder` is relative to `outDir`. */
@@ -48,5 +48,5 @@ export async function writeGuided(o: { capture: Capture; plan: GuidedPlan; windo
     o.onProgress?.(i + 1, unique.length);
   }
   const lift = <T extends number[] | null>(r: T): T => (r ? r.map((v, i) => (i === 1 ? v - o.scroll : v)) as T : r);
-  return { window: o.window, start: plan.start, end: plan.end, steps: plan.steps.map((s) => ({ ...s, rect: lift(s.rect), point: lift(s.point) })), states: plan.frames.map((f) => ({ t: f.t, src: `${o.folder}/${f.hash}.webp` })) };
+  return { window: o.window, exact: plan.exact, start: plan.start, end: plan.end, steps: plan.steps.map((s) => ({ ...s, rect: lift(s.rect), point: lift(s.point) })), states: plan.frames.map((f) => ({ t: f.t, src: `${o.folder}/${f.hash}.webp` })) };
 }

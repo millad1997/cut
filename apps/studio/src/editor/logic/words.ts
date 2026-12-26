@@ -121,12 +121,13 @@ export function addWords(p: Project, seq: Sequence, t: Transcript, [from, to]: [
 }
 
 /** Picture and sound of a recording as a linked pair, filling the frame. */
-export function sourceClips(p: Project, seq: Sequence, assetId: string, start: number, sourceIn: number, duration: number): { trackId: string; clip: Clip }[] {
+export function sourceClips(p: Project, seq: Sequence, assetId: string, start: number, sourceIn: number, duration: number, track?: (kind: 'visual' | 'audio') => string): { trackId: string; clip: Clip }[] {
   const a = p.assets[assetId], linkId = a.video && a.audio ? newId('link') : undefined, end = start + duration;
+  const on = track ?? ((kind: 'visual' | 'audio') => freeTrack(seq, kind, a.name, start, end).id);
   const base = { name: a.name, start, duration, locked: false, enabled: true, assetId, sourceIn, speed: 1, ...(linkId && { linkId }) };
   const out: { trackId: string; clip: Clip }[] = [];
-  if (a.video) out.push({ trackId: freeTrack(seq, 'visual', a.name, start, end).id, clip: { ...base, id: newId('clip'), kind: 'video', box: [seq.width, seq.height], fit: 'cover', transform: { x: seq.width / 2, y: seq.height / 2, scale: 1, rotation: 0, anchor: [0.5, 0.5], opacity: 1 }, blend: 'normal', effects: [] } });
-  if (a.audio) out.push({ trackId: freeTrack(seq, 'audio', a.name, start, end).id, clip: { ...base, id: newId('clip'), kind: 'audio', gain: 0, pan: 0, fadeIn: 0, fadeOut: 0, bus: a.origin === 'narration' || a.origin === 'voiceover' ? 'voice' : 'source', fx: [], clean: false, channel: 'both' } });
+  if (a.video) out.push({ trackId: on('visual'), clip: { ...base, id: newId('clip'), kind: 'video', box: [seq.width, seq.height], fit: 'cover', transform: { x: seq.width / 2, y: seq.height / 2, scale: 1, rotation: 0, anchor: [0.5, 0.5], opacity: 1 }, blend: 'normal', effects: [] } });
+  if (a.audio) out.push({ trackId: on('audio'), clip: { ...base, id: newId('clip'), kind: 'audio', gain: 0, pan: 0, fadeIn: 0, fadeOut: 0, bus: a.origin === 'narration' || a.origin === 'voiceover' ? 'voice' : 'source', fx: [], clean: false, channel: 'both' } });
   return out;
 }
 

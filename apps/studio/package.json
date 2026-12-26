@@ -1,1 +1,22 @@
-{"name":"@cut/studio","version":"0.1.0","private":true,"type":"module","scripts":{"build":"vite build","dev":"vite"},"dependencies":{"immer":"^11.2.26","lucide-react":"^1.96.0","react":"^19.3.1","react-dom":"^19.3.1","zustand":"^5.1.1"}}
+{
+  "name": "@cut/studio",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "vite build",
+    "dev": "vite"
+  },
+  "dependencies": {
+    "@cut/audio": "*",
+    "@cut/core": "*",
+    "@cut/director": "*",
+    "@cut/renderer": "*",
+    "@cut/research": "*",
+    "immer": "^11.2.26",
+    "lucide-react": "^1.96.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "zustand": "^5.1.1"
+  }
+}

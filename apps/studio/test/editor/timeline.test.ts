@@ -82,3 +82,20 @@ describe('editing a timeline', () => {
     expect(clipEnd(clip(run(p, (q, d) => trim(q, d, 'z', 'out', -5)).s, 'z'))).toBe(85);
   });
 });
+
+describe('trimming next to a lock', () => {
+  it('only needs the stretch the edge passes over to be free', () => {
+    const p = project();
+    p.sequences.s.locks = [{ id: 'k', from: 60, to: 90, trackIds: [], what: ['trims'], reason: 'approved' }];
+    expect(clip(run(p, (q, d) => trim(q, d, 'y', 'in', 10)).s, 'y')).toMatchObject({ start: 40, duration: 20 });
+    expect(() => run(p, (q, d) => trim(q, d, 'z', 'out', -5))).toThrow(/approved/);
+    expect(() => run(p, (q, d) => trim(q, d, 'x', 'out', -5, { ripple: true }), true)).toThrow(/approved/);
+  });
+  it('makes a J cut when only the sound is trimmed', () => {
+    const { s } = run(project(), (q, d) => { trim(q, d, 'xs', 'out', -8, { solo: true }); trim(q, d, 'ys', 'in', -8, { solo: true }); });
+    expect([clip(s, 'y').start, clip(s, 'ys').start, clip<'audio'>(s, 'ys').sourceIn]).toEqual([30, 22, 4 - 8 / 30]);
+  });
+  it('trims the start of a generated sound without restarting it', () => {
+    expect(clip<'synth'>(run(project(), (q, d) => trim(q, d, 'bed', 'in', 30)).s, 'bed').params).toMatchObject({ offset: 1, length: 3 });
+  });
+});

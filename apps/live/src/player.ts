@@ -1,0 +1,338 @@
+/**
+ * The player's one source of truth: film, checkpoint, live window. Views read `state` and call methods.
+ *
+ *   start → playing ⇄ paused → matching → aligned → opening → live → returning → playing → … → ended
+ *
+ * `aligned` is the swap itself: the live page lies exactly over the film before anything moves.
+ */
+import type { LiveCheckpoint, LiveManifest, LiveSession } from '@cut/livekit/manifest.ts';
+import { Demo } from './demo.ts';
+import { alignedPose, contain, largePose, openPose, poseStyle, type Box, type Pose } from './geometry.ts';
+import { Replay } from './replay.ts';
+
+export type Phase = 'start' | 'playing' | 'paused' | 'matching' | 'aligned' | 'opening' | 'live' | 'returning' | 'ended';
+export interface State {
+  phase: Phase; frame: number;
+  checkpoint: LiveCheckpoint | null;
+  /** What the viewer has in hand. */
+  mode: 'live' | 'guided' | null;
+  /** Why it is the recording, or what differs from the film. */
+  why: string | null; changed: string | null;
+  steps: { done: number; total: number } | null;
+  /** The page shows what the film was waiting for; seconds until it goes on by itself. */
+  goingOn: number | null;
+  /** Recording: which action is next, or null while one plays; `total` when all are done. */
+  guidedStep: number | null; missed: number;
+  restarting: boolean; large: boolean; small: boolean;
+  message: string | null;
+  muted: boolean; captions: boolean; waiting: boolean; failed: string | null;
+}
+type Ready = { kind: 'live'; demo: Demo; same: boolean; differences: string[] } | { kind: 'guided'; replay: Replay; why: string } | { kind: 'none'; why: string };
+
+const EASE = 'cubic-bezier(0.3, 0, 0.1, 1)';
+const EARLY_SEC = 20, GO_ON_SEC = 4;
+const calm = matchMedia('(prefers-reduced-motion: reduce)');
+const sleep = (ms: number) => new Promise<void>((r) => { setTimeout(r, ms); });
+const remembered = (key: string): string | null => { try { return localStorage.getItem(key); } catch { return null; } };
+const remember = (key: string, v: string): void => { try { localStorage.setItem(key, v); } catch { /* private windows may refuse */ } };
+
+export class Player {
+  readonly manifest: LiveManifest; readonly session: LiveSession;
+  readonly fps: number;
+  state: State;
+  readonly #listeners = new Set<() => void>();
+  #stage!: HTMLElement; #video!: HTMLVideoElement; #window!: HTMLElement;
+  #film: Box = { x: 0, y: 0, w: 1, h: 1 };
+  #next: { id: string; ready: Promise<Ready> } | null = null;
+  #current: Ready | null = null;
+  #off: (() => void)[] = []; #countdown: ReturnType<typeof setInterval> | undefined; #messageTimer: ReturnType<typeof setTimeout> | undefined;
+  /** Counts viewings of a checkpoint, so work for one that was left does nothing. */
+  #visit = 0;
+  #last = -1;
+
+  constructor(manifest: LiveManifest, session: LiveSession) {
+    this.manifest = manifest; this.session = session; this.fps = manifest.video.fps.num / manifest.video.fps.den;
+    this.state = {
+      phase: 'start', frame: 0, checkpoint: null, mode: null, why: null, changed: null, steps: null, goingOn: null, guidedStep: null, missed: 0, restarting: false, large: false, small: false, message: null,
+      muted: false, captions: remembered('cut-live-captions') !== 'off', waiting: false, failed: null,
+    };
+  }
+  subscribe = (fn: () => void): (() => void) => { this.#listeners.add(fn); return () => this.#listeners.delete(fn); };
+  snapshot = (): State => this.state;
+  #set(patch: Partial<State>): void {
+    const before = this.state.phase;
+    this.state = { ...this.state, ...patch };
+    for (const f of this.#listeners) f();
+    if (this.state.phase !== before) dispatchEvent(new CustomEvent('cut-live', { detail: { phase: this.state.phase, checkpoint: this.state.checkpoint?.id ?? null, mode: this.state.mode } }));
+  }
+  #say(message: string): void { clearTimeout(this.#messageTimer); this.#set({ message }); this.#messageTimer = setTimeout(() => this.#set({ message: null }), 6000); }
+
+  // ── the stage ──
+  attach(stage: HTMLElement, video: HTMLVideoElement, win: HTMLElement): () => void {
+    this.#stage = stage; this.#video = video; this.#window = win;
+    const on = <K extends keyof HTMLMediaElementEventMap>(t: K, f: () => void) => { video.addEventListener(t, f); this.#off.push(() => video.removeEventListener(t, f)); };
+    on('ended', () => { if (this.state.phase === 'playing') this.#set({ phase: 'ended', frame: this.manifest.video.frames }); });
+    on('waiting', () => this.#set({ waiting: true })); on('playing', () => this.#set({ waiting: false })); on('canplay', () => this.#set({ waiting: false }));
+    on('error', () => this.#set({ failed: 'The film could not be played. The file may be missing, or this browser cannot show it.' }));
+    on('pause', () => { if (this.state.phase === 'playing' && !video.ended) this.#set({ phase: 'paused' }); });
+    if (video.error) this.#set({ failed: 'The film could not be played. The file may be missing, or this browser cannot show it.' });
+    const size = new ResizeObserver(() => this.layout());
+    size.observe(stage); this.#off.push(() => size.disconnect());
+    this.#watchFilm();
+    this.layout();
+    return () => { this.#leave(); this.#next?.ready.then(drop, () => {}); this.#next = null; for (const f of this.#off) f(); this.#off = []; video.pause(); };
+  }
+  #area(margin = 0): Box { return { x: margin, y: margin, w: this.#stage.clientWidth - margin * 2, h: this.#stage.clientHeight - margin * 2 }; }
+  layout(): void {
+    const f = contain(this.manifest.video, this.#area());
+    this.#film = f;
+    Object.assign(this.#video.style, { left: `${f.x}px`, top: `${f.y}px`, width: `${f.w}px`, height: `${f.h}px` });
+    this.#stage.style.setProperty('--film-w', `${f.w}px`); this.#stage.style.setProperty('--film-x', `${f.x}px`); this.#stage.style.setProperty('--film-b', `${this.#stage.clientHeight - f.y - f.h}px`);
+    const c = this.state.checkpoint;
+    if (!c) return;
+    this.#place(this.state.phase === 'live' || this.state.phase === 'opening' ? this.#open(c) : this.#aligned(c) ?? this.#open(c));
+  }
+  #aligned(c: LiveCheckpoint): Pose | null { return c.placement && alignedPose(this.#film, this.manifest.video, c.placement, c.window); }
+  #open(c: LiveCheckpoint): Pose {
+    const pose = openPose(c.window, this.#area(this.#stage.clientWidth < 700 ? 6 : 14)), small = pose.scale < 0.6;
+    if (small !== this.state.small) this.#set({ small });
+    return this.state.large && small ? largePose(c.window, this.#area(6)) : pose;
+  }
+  #place(p: Pose): void {
+    const w = this.#window, open = this.state.phase === 'live';
+    Object.assign(w.style, poseStyle(p), open ? { clipPath: 'none', borderRadius: `${p.radius}px` } : { borderRadius: '0' });
+    w.style.setProperty('--px', String(1 / p.scale));
+  }
+  async #move(from: Pose, to: Pose, ms: number): Promise<void> {
+    if (!calm.matches) await this.#window.animate([poseStyle(from), poseStyle(to)], { duration: ms, easing: EASE }).finished.catch(() => {});
+    this.#place(to);
+  }
+  async #fade(from: number, to: number, ms: number): Promise<void> {
+    this.#window.style.opacity = String(from);
+    await this.#window.animate([{ opacity: from }, { opacity: to }], { duration: calm.matches ? 120 : ms, easing: 'linear' }).finished.catch(() => {});
+    this.#window.style.opacity = String(to);
+  }
+
+  // ── the film ──
+  /** Follows the picture itself where the browser can report it, so the film stops on the frame that was chosen. */
+  #watchFilm(): void {
+    const v = this.#video, precise = typeof v.requestVideoFrameCallback === 'function';
+    let handle = 0;
+    const look = (time: number) => {
+      const frame = Math.floor(time * this.fps + 0.01);
+      if (this.state.phase === 'playing') {
+        const hit = this.manifest.checkpoints.find((c) => c.frame > this.#last && c.frame <= frame);
+        this.#last = frame;
+        if (hit) { void this.enter(hit.id); return; }
+        this.#prepareNext(frame);
+      }
+      if (frame !== this.state.frame && this.state.phase !== 'ended') this.#set({ frame: Math.min(frame, this.manifest.video.frames) });
+    };
+    const tick = precise
+      ? () => { handle = v.requestVideoFrameCallback((_n, m) => { look(m.mediaTime); tick(); }); }
+      : () => { handle = requestAnimationFrame(() => { if (!v.seeking) look(v.currentTime); tick(); }); };
+    tick();
+    this.#off.push(() => (precise ? v.cancelVideoFrameCallback(handle) : cancelAnimationFrame(handle)));
+  }
+  async #showFrame(frame: number): Promise<void> {
+    const v = this.#video, t = Math.min((frame + 0.5) / this.fps, Math.max(0, (v.duration || Infinity) - 0.001));
+    this.#last = frame;
+    this.#set({ frame });
+    if (Math.abs(v.currentTime - t) < 1e-4 && !v.seeking) return;
+    await Promise.race([new Promise<void>((r) => { v.addEventListener('seeked', () => r(), { once: true }); v.currentTime = t; }), sleep(3000)]);
+    // The new picture is on screen one paint after the seek has finished.
+    await new Promise((r) => { requestAnimationFrame(() => requestAnimationFrame(r)); });
+  }
+  async play(): Promise<void> {
+    if (this.#busy()) return;
+    if (this.state.phase === 'ended') await this.#showFrame(0);
+    if (this.state.phase === 'start') this.#prepareNext(0);
+    this.#set({ phase: 'playing' });
+    try { await this.#video.play(); } catch (e) {
+      if ((e as Error).name === 'NotAllowedError' && !this.#video.muted) { this.setMuted(true); this.#say('This browser starts films without sound. Turn it on below.'); await this.#video.play().catch(() => this.#set({ phase: 'paused' })); }
+      else if ((e as Error).name !== 'AbortError') this.#set({ phase: 'paused' });
+    }
+  }
+  pause(): void { if (this.state.phase === 'playing') { this.#set({ phase: 'paused' }); this.#video.pause(); } }
+  toggle(): void { if (this.state.phase === 'playing') this.pause(); else void this.play(); }
+  #busy(): boolean { return ['matching', 'aligned', 'opening', 'live', 'returning'].includes(this.state.phase); }
+  /** Moving past a checkpoint by hand does not open it; only playing into one does, or choosing it. */
+  seek(frame: number): void {
+    if (this.#busy()) return;
+    const f = Math.max(0, Math.min(this.manifest.video.frames - 1, Math.round(frame)));
+    if (this.state.phase === 'start' || this.state.phase === 'ended') this.#set({ phase: 'paused' });
+    void this.#showFrame(f);
+  }
+  setMuted(muted: boolean): void { this.#video.muted = muted; this.#set({ muted }); }
+  setCaptions(captions: boolean): void { remember('cut-live-captions', captions ? 'on' : 'off'); this.#set({ captions }); }
+
+  // ── getting ready ──
+  whyNotLive(id: string): string | null { const s = this.session.checkpoints[id]; return !s ? 'No live demo was set up for this moment.' : 'whyNot' in s ? s.whyNot : null; }
+  #prepareNext(frame: number): void {
+    const c = this.manifest.checkpoints.find((x) => x.frame > frame);
+    if (c && c.frame - frame < EARLY_SEC * this.fps && this.#next?.id !== c.id) this.#prepare(c);
+  }
+  #prepare(c: LiveCheckpoint): Promise<Ready> {
+    if (this.#next?.id === c.id) return this.#next.ready;
+    this.#next?.ready.then(drop, () => {});
+    const box = document.createElement('div');
+    box.className = 'window-content';
+    this.#window.replaceChildren(box);
+    this.#window.style.width = `${c.window.width}px`; this.#window.style.height = `${c.window.height}px`;
+    this.#window.style.opacity = '0';
+    const p = this.#aligned(c);
+    if (p) this.#place(p);
+    const ready = this.#openDemo(c, box);
+    this.#next = { id: c.id, ready };
+    return ready;
+  }
+  async #openDemo(c: LiveCheckpoint, box: HTMLElement): Promise<Ready> {
+    const s = this.session.checkpoints[c.id];
+    let why = this.whyNotLive(c.id);
+    if (s && 'link' in s) {
+      let demo: Demo | null = null;
+      try {
+        demo = new Demo(s.link, box);
+        const r = await demo.reach((done, total) => { if (this.state.checkpoint?.id === c.id) this.#set({ steps: { done, total } }); });
+        // Playing starts the work early; a field the demo focused must not take the keyboard from the film.
+        if (document.activeElement === demo.frame && !this.#busy()) demo.frame.blur();
+        return { kind: 'live', demo, same: r.same && c.match.verdict !== 'different', differences: r.differences.length ? r.differences : c.match.verdict === 'different' ? [c.match.note] : [] };
+      } catch (e) {
+        demo?.close();
+        why = e instanceof Error ? e.message : String(e);
+      }
+    }
+    if (!c.guided) return { kind: 'none', why: why ?? 'The live demo is not available.' };
+    const replay = new Replay(c.guided, box);
+    try { await replay.load(); } catch { return { kind: 'none', why: 'The guided recording could not be loaded.' }; }
+    return { kind: 'guided', replay, why: why ?? '' };
+  }
+
+  // ── handing over ──
+  async enter(id: string): Promise<void> {
+    const c = this.manifest.checkpoints.find((x) => x.id === id);
+    if (!c || this.#busy()) return;
+    const visit = ++this.#visit;
+    this.#video.pause();
+    this.#set({ phase: 'matching', checkpoint: c, mode: null, why: null, changed: null, steps: null, goingOn: null, guidedStep: null, large: false, message: null });
+    const frame = this.#showFrame(c.frame), ready = await this.#prepare(c);
+    await frame;
+    if (visit !== this.#visit) return;
+    this.#next = null;
+    if (ready.kind === 'none') { this.#say(`${ready.why} The film plays on.`); return this.#goOn(); }
+    this.#current = ready;
+    this.#set({ mode: ready.kind, why: ready.kind === 'guided' ? ready.why : null, changed: ready.kind === 'live' && !ready.same ? ready.differences[0] ?? 'The page is not quite as it was filmed.' : null });
+
+    // Only something that is what the film shows may take its place without a seam.
+    const from = this.#aligned(c), seamless = from !== null && (ready.kind === 'live' ? ready.same : ready.replay.guided.exact), to = this.#open(c);
+    this.#place(seamless ? from : to);
+    await this.#fade(0, 1, 200);
+    if (visit !== this.#visit) return;
+    if (seamless) {
+      this.#set({ phase: 'aligned' });
+      await sleep(calm.matches ? 0 : 60);
+      if (visit !== this.#visit) return;
+      this.#set({ phase: 'opening' });
+      await this.#move(from, this.#open(c), 680);
+    } else this.#set({ phase: 'opening' });
+    if (visit !== this.#visit) return;
+    this.#set({ phase: 'live' });
+    this.layout();
+    this.#begin(c, ready);
+  }
+  #begin(c: LiveCheckpoint, r: Ready): void {
+    if (r.kind === 'live') {
+      r.demo.frame.focus({ preventScroll: true });
+      r.demo.talk.onNotice = (n) => {
+        if (n.what === 'reached') this.#startCountdown();
+        else if (n.what === 'active') this.stay();
+        else if (n.what === 'escape') void this.resume();
+        else if (n.what === 'left') this.#say(`That link leads to ${n.detail}. The live demo stays on its own site.`);
+      };
+      r.demo.talk.onProblem = (why) => void this.#swapToRecording(c, why);
+      if (c.resume.when === 'state') r.demo.talk.ask('watch', { selector: c.resume.selector, ...(c.resume.text && { text: c.resume.text }) }).catch(() => { /* the button is always there */ });
+    }
+    if (r.kind === 'guided') void this.#guide(r.replay, 0);
+  }
+  /** The demo broke while in use: the recording takes over, and says so. */
+  async #swapToRecording(c: LiveCheckpoint, why: string): Promise<void> {
+    if (this.state.phase !== 'live' || this.#current?.kind !== 'live') return;
+    this.#current.demo.close(); this.#current = null;
+    if (!c.guided) { this.#say(why); return this.resume(); }
+    const box = this.#window.querySelector<HTMLElement>('.window-content')!, replay = new Replay(c.guided, box);
+    try { await replay.load(); } catch { this.#say(why); return this.resume(); }
+    this.#current = { kind: 'guided', replay, why };
+    this.#set({ mode: 'guided', why, changed: null, goingOn: null });
+    void this.#guide(replay, 0);
+  }
+
+  #startCountdown(): void {
+    if (this.state.phase !== 'live' || this.state.goingOn !== null) return;
+    this.#set({ goingOn: GO_ON_SEC });
+    this.#countdown = setInterval(() => { const left = (this.state.goingOn ?? 0) - 1; if (left <= 0) void this.resume(); else this.#set({ goingOn: left }); }, 1000);
+  }
+  /** Keep trying things: the film waits for the button. */
+  stay(): void { clearInterval(this.#countdown); if (this.state.goingOn !== null) this.#set({ goingOn: null }); }
+
+  async startOver(): Promise<void> {
+    const c = this.state.checkpoint, r = this.#current;
+    if (!c || !r || this.state.phase !== 'live' || this.state.restarting) return;
+    this.stay();
+    if (r.kind === 'guided') { r.replay.rewind(); void this.#guide(r.replay, 0); return; }
+    if (r.kind !== 'live') return;
+    const visit = this.#visit;
+    this.#set({ restarting: true });
+    r.demo.close();
+    this.#current = null;
+    const ready = await this.#openDemo(c, this.#window.querySelector<HTMLElement>('.window-content')!);
+    if (visit !== this.#visit) return drop(ready);
+    this.#set({ restarting: false });
+    if (ready.kind === 'none') { this.#say(ready.why); return this.resume(); }
+    this.#current = ready;
+    this.#set({ mode: ready.kind, why: ready.kind === 'guided' ? ready.why : null });
+    this.#begin(c, ready);
+  }
+  setLarge(large: boolean): void { this.#set({ large }); this.layout(); this.#stage.scrollTo({ left: 0, top: 0 }); }
+
+  // ── the recording ──
+  async #guide(replay: Replay, step: number): Promise<void> {
+    const steps = replay.guided.steps, s = steps[step];
+    this.#set({ guidedStep: step, missed: 0 });
+    if (!s) { await replay.play(steps.at(-1)?.to ?? replay.guided.start, replay.guided.end); return; }
+    if (!s.rect && !s.point) await this.#perform(replay, step);
+  }
+  async #perform(replay: Replay, step: number): Promise<void> {
+    const s = replay.guided.steps[step], visit = this.#visit;
+    this.#set({ guidedStep: null });
+    await replay.play(s.from, s.to);
+    if (visit === this.#visit && this.#current?.kind === 'guided' && this.#current.replay === replay) await this.#guide(replay, step + 1);
+  }
+  /** The viewer did the marked action. */
+  doStep(): void { const r = this.#current, i = this.state.guidedStep; if (r?.kind === 'guided' && i !== null && r.replay.guided.steps[i]) void this.#perform(r.replay, i); }
+  missStep(): void { this.#set({ missed: this.state.missed + 1 }); }
+
+  // ── and back ──
+  /** Leaves the live page, or stops waiting for it, and goes on with the film. */
+  async resume(): Promise<void> {
+    const c = this.state.checkpoint;
+    if (!c) return;
+    if (this.state.phase === 'matching') { this.#visit++; this.#next?.ready.then(drop, () => {}); this.#next = null; this.#window.replaceChildren(); return this.#goOn(); }
+    if (this.state.phase !== 'live') return;
+    this.stay();
+    const visit = ++this.#visit, back = this.#aligned(c), from = this.state.large ? null : this.#open(c);
+    this.#stage.scrollTo({ left: 0, top: 0 });
+    this.#set({ phase: 'returning', restarting: false, guidedStep: null });
+    if (back && from) { this.#window.style.clipPath = poseStyle(from).clipPath; await this.#move(from, back, 560); }
+    if (visit !== this.#visit) return;
+    await this.#fade(1, 0, 220);
+    if (visit !== this.#visit) return;
+    this.#leave();
+    await this.#goOn();
+  }
+  #leave(): void { clearInterval(this.#countdown); if (this.#current) drop(this.#current); this.#current = null; this.#window.replaceChildren(); this.#window.style.opacity = '0'; }
+  async #goOn(): Promise<void> {
+    this.#set({ phase: 'paused', checkpoint: null, mode: null, why: null, changed: null, steps: null, goingOn: null, guidedStep: null, large: false });
+    await this.play();
+  }
+}
+function drop(r: Ready): void { if (r.kind === 'live') r.demo.close(); if (r.kind === 'guided') r.replay.close(); }

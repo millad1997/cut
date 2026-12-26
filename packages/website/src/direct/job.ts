@@ -1,7 +1,7 @@
 /** Everything one cut is made with, and the small moves every kind of cut shares: headlines, a running count, the sign-off, time in beats. */
 import type { CaptureClip, DirectOptions, Evidence, Rect, StoryIdea, StudioContext, TextStyle } from '@cut/core';
 import { hashJson } from '@cut/core';
-import { measureText, scaleStyle, type CutBuilder, type OpeningSpec, type Recipe } from '@cut/director';
+import { measureText, readingSec, scaleStyle, type CutBuilder, type OpeningSpec, type Recipe } from '@cut/director';
 import type { Shown } from '../story/demo.ts';
 import type { Shape } from '../story/shapes.ts';
 import type { Cam, Framer, Framing } from './frame.ts';
@@ -27,6 +27,11 @@ export const evidenceOf = (idea: StoryIdea, role: string): string | undefined =>
 /** First beat at or after a time, on a whole frame. */
 export const nextBeat = (j: Job, sec: number, step = 1): number => { const g = j.beat * step; return j.b.sec(j.b.frame(Math.ceil(sec / g - 0.02) * g)); };
 
+/** Seconds a line set as a headline has to be up: read once, with its arrival and exit on top. */
+export function readable(j: Job, text: string): number {
+  const m = j.recipe.look.motion;
+  return text.trim() ? readingSec(text) * 0.86 + (m.hookIn.frames / 2 + m.hookOut.frames) / 30 : 0;
+}
 /** The headline of a moment, set in the look's own type and filling the words area. */
 export function headline(j: Job, b: CutBuilder, text: string, fr: Framing, o: { at: number; to: number; emphasis?: string; lines?: number; /** Stays up until the picture ends instead of leaving first. */ stay?: boolean; style?: Partial<TextStyle>; v?: 0 | 0.5 | 1 }) {
   const { look } = j.recipe, grow = look.framing.layout === 'page' || look.type.hook.size < 100 ? 1.2 : 1;
@@ -64,6 +69,8 @@ export function breath(j: Job, spans: { from: number; to: number; depth?: number
   for (const s of spans.filter((x) => x.to - x.from > 0.25)) keys.push({ f: j.b.frame(s.from), v: base, ease: 'linear' }, { f: j.b.frame(s.from + 0.16), v: base - (s.depth ?? 26), ease: 'linear' }, { f: j.b.frame(s.to) - 1, v: base - (s.depth ?? 26), ease: 'linear' }, { f: j.b.frame(s.to) + 1, v: base, ease: 'linear' });
   if (keys.length > 1) bed.gain = { keys: keys.filter((k, i) => !i || k.f > keys[i - 1].f) };
 }
+/** The look's own flourish for a reveal, but only inside one picture area: across two different ones a transition shows its seams. */
+export const flourish = (j: Job, same: boolean): 'accent' | null => (same && !j.f.bleed ? 'accent' : null);
 /** A counted fact about a moment of the film, kept with the project so the number on screen can be traced. */
 export function counted(j: Job, claim: string, captureId: string, t0: number, t1: number, result = false): string {
   const id = `ev_${hashJson([j.b.scope, claim]).replace(/[^a-z0-9]/gi, '').slice(0, 10)}`;

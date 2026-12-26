@@ -2,7 +2,7 @@ import { ease, EaseName, type Ease } from '@cut/core';
 import { Trash2 } from 'lucide-react';
 import { useRef, type PointerEvent } from 'react';
 import { cx } from '../../ui/index.tsx';
-import { animatedPaths, onClip } from '../commands.ts';
+import { animatedPaths, guards, onClip } from '../commands.ts';
 import { player } from '../engine/player.ts';
 import { getPath, keysOf, moveKey, removeKey, setEase, setPath } from '../logic/keys.ts';
 import { follow } from '../pointer.ts';
@@ -21,7 +21,7 @@ function nameOf(path: string, clip: unknown): string {
 
 /** Every animated property of the clip on one small time axis. */
 export function Keyframes() {
-  const { clip, f, seq } = useTarget(), { blocked } = useWrite('framing'), { key, set } = useEd('key', 'set'), box = useRef<HTMLDivElement>(null);
+  const { clip, f, seq } = useTarget(), { key, set } = useEd('key', 'set'), { blocked } = useWrite(guards(key?.clipId === clip.id ? key.path : '')), box = useRef<HTMLDivElement>(null);
   const rows = animatedPaths(clip);
   if (!rows.length) return null;
   const x = (n: number) => `${(Math.max(0, Math.min(clip.duration, n)) / clip.duration) * 100}%`, mine = key?.clipId === clip.id ? key : null;
@@ -32,7 +32,7 @@ export function Keyframes() {
     let to = from;
     follow(e, {
       cursor: 'grabbing',
-      move(dx) { if (blocked) return; const n = Math.max(0, Math.min(clip.duration, Math.round(from + (dx / w) * clip.duration))); if (n === to) return; to = n; preview(onClip(clip.id, 'framing', (c) => setPath(c, path, moveKey(getPath(c, path), from, to)))); set({ key: { clipId: clip.id, path, f: to } }); },
+      move(dx) { if (blocked) return; const n = Math.max(0, Math.min(clip.duration, Math.round(from + (dx / w) * clip.duration))); if (n === to) return; to = n; preview(onClip(clip.id, guards(path), (c) => setPath(c, path, moveKey(getPath(c, path), from, to)))); set({ key: { clipId: clip.id, path, f: to } }); },
       end(moved, keep) { if (to !== from && keep) finishPreview('Move keyframe'); else { cancelPreview(); set({ key: { clipId: clip.id, path, f: from } }); if (!moved) seekTo(from); } },
     });
   };
@@ -47,9 +47,9 @@ export function Keyframes() {
         </div>
       </div>
       {mine && picked && <>
-        <div className="row key-edit"><NumberField label="Keyframe time" bare="Frame" value={picked.f} min={0} max={clip.duration} disabled={blocked} on={{ show: () => undefined, save: () => undefined, set: (n) => { if (commit('Move keyframe', onClip(clip.id, 'framing', (c) => setPath(c, mine.path, moveKey(getPath(c, mine.path), mine.f, n))))) set({ key: { ...mine, f: Math.round(n) } }); } }} />
-          <button type="button" className="mini" aria-label="Delete keyframe" title="Delete keyframe (Del)" disabled={!!blocked} onClick={() => { commit('Delete keyframe', onClip(clip.id, 'framing', (c) => setPath(c, mine.path, removeKey(getPath(c, mine.path), mine.f)))); set({ key: null }); }}><Trash2 size={13} /></button></div>
-        {after ? <Easing value={picked.ease} span={(after.f - picked.f) / (seq.fps.num / seq.fps.den)} blocked={blocked} show={(e) => { preview(onClip(clip.id, 'framing', (c) => setPath(c, mine.path, setEase(getPath(c, mine.path), mine.f, e)))); }} save={() => { finishPreview('Change easing'); }} set={(e) => { commit('Change easing', onClip(clip.id, 'framing', (c) => setPath(c, mine.path, setEase(getPath(c, mine.path), mine.f, e)))); }} />
+        <div className="row key-edit"><NumberField label="Keyframe time" bare="Frame" value={picked.f} min={0} max={clip.duration} disabled={blocked} on={{ show: () => undefined, save: () => undefined, set: (n) => { if (commit('Move keyframe', onClip(clip.id, guards(mine.path), (c) => setPath(c, mine.path, moveKey(getPath(c, mine.path), mine.f, n))))) set({ key: { ...mine, f: Math.round(n) } }); } }} />
+          <button type="button" className="mini" aria-label="Delete keyframe" title="Delete keyframe (Del)" disabled={!!blocked} onClick={() => { commit('Delete keyframe', onClip(clip.id, guards(mine.path), (c) => setPath(c, mine.path, removeKey(getPath(c, mine.path), mine.f)))); set({ key: null }); }}><Trash2 size={13} /></button></div>
+        {after ? <Easing value={picked.ease} span={(after.f - picked.f) / (seq.fps.num / seq.fps.den)} blocked={blocked} show={(e) => { preview(onClip(clip.id, guards(mine.path), (c) => setPath(c, mine.path, setEase(getPath(c, mine.path), mine.f, e)))); }} save={() => { finishPreview('Change easing'); }} set={(e) => { commit('Change easing', onClip(clip.id, guards(mine.path), (c) => setPath(c, mine.path, setEase(getPath(c, mine.path), mine.f, e)))); }} />
           : <p className="prop-hint">This is the last keyframe. Easing is set on the keyframe a move starts from.</p>}
       </>}
     </Section>

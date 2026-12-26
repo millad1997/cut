@@ -60,7 +60,8 @@ export function checkCut(p: Project, cut: Cut): string[] {
       }
       if (rect && hidesSubject(p, seq, rect, frame)) say(`${where}${quote} at ${at(clip.start)} covers the part of the page being pointed at.`);
       const spoken = clip.kind === 'caption' && clip.words.length > 0;
-      if (facts && !spoken) { const g = guardLine(clip.text, facts); if (!g.ok) say(`${where}${quote}: ${g.problems[0]}`); }
+      // A step's numeral counts the steps, not something in the source.
+      if (facts && !spoken && !/^\d{1,2}$/.test(clip.text.trim())) { const g = guardLine(clip.text, facts); if (!g.ok) say(`${where}${quote}: ${g.problems[0]}`); }
     }
   }
   if (fast.length) { const worst = fast.sort((a, b) => b.cps - a.cps)[0]; say(`${fast.length === 1 ? 'One subtitle is' : `${fast.length} subtitles are`} faster than ${MAX_CPS} characters a second. The fastest is “${brief(worst.text)}” at ${worst.cps.toFixed(0)}.`); }

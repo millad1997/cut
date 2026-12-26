@@ -112,7 +112,7 @@ function arc(r: Reel, lines: Line[], keep: Keep, all: Reel[]): Story | null {
       if (p.t0 < a - 0.3 || p.t0 >= b - 0.2) return;
       spots.push({ t: p.t0, add: () => {
         const won = better?.b === k, again = !won && beats.some((x) => x.kind === 'hear'), earlier = better && passages[better.a];
-        const claim = won ? `The same passage plays again at ${Math.abs(better.level) < 1.5 ? 'the same level' : 'a similar level'}, and ${better.hum <= -12 ? 'the electrical hum' : 'the steady noise'} under it is gone.` : `${passageClaim(p)}${again ? ' It sounds the same as before.' : ''}`;
+        const claim = won ? `The same passage plays again at ${Math.abs(better.level) < 1.5 ? 'the same level' : 'a similar level'}, and the ${better.hum <= -12 ? 'electrical hum' : 'steady noise'} is gone. There is no ${better.hum <= -12 ? 'hum' : 'noise'} under it.` : `${passageClaim(p)}${again ? ' It sounds the same as before.' : ''}`;
         const id = keep(evidence(r.asset, { kind: won ? 'comparison' : 'sound', claim, basis: 'observed', roles: won ? ['payoff', 'proof'] : again ? ['failure'] : ['problem', 'hook'], t0: p.t0, t1: p.t1, strength: won ? 0.95 : 0.85, context: won && earlier ? [{ assetId: r.asset.id, t0: earlier.t0, t1: earlier.t1 }] : [], data: won ? { compared: { alike: better.same, noiseDb: better.steady, humDb: better.hum, levelDb: better.level } } : {} }));
         beats.push({ role: won ? 'payoff' : again ? 'failure' : 'problem', kind: 'hear', assetId: r.asset.id, t0: p.t0, t1: p.t1, lines: [], evidenceId: id, need: 1, attempt: turned ? undefined : attempt || undefined, ...(moverIn(r, p.t0, p.t1) && { box: moverIn(r, p.t0, p.t1)! }) });
       } });
