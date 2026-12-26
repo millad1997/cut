@@ -1,10 +1,10 @@
 /** Everything one cut is made with, and the small moves every kind of cut shares: headlines, a running count, the sign-off, time in beats. */
-import type { DirectOptions, Evidence, StoryIdea, StudioContext, TextAnim, TextStyle } from '@cut/core';
+import type { CaptureClip, DirectOptions, Evidence, StoryIdea, StudioContext, TextAnim, TextStyle, Transition } from '@cut/core';
 import { hashJson } from '@cut/core';
-import { breakText, measureText, readingSec, scaleStyle, type CutBuilder, type OpeningSpec, type Recipe } from '@cut/director';
+import { breakText, measureText, readingSec, scaleStyle, type CutBuilder, type HighlightSpec, type OpeningSpec, type Recipe, type SourceSpan, type ViewKey } from '@cut/director';
 import type { Shown } from '../story/demo.ts';
 import type { Shape } from '../story/shapes.ts';
-import type { Cam, Framer, Framing } from './frame.ts';
+import { pointerColour, type Cam, type Framer, type Framing } from './frame.ts';
 import type { Voice } from './voice.ts';
 
 export interface Job {
@@ -22,8 +22,8 @@ export interface Job {
   covers: { at: number; label: string }[];
   /** Moments before a turn when the music holds its breath. */
   quiet: { from: number; to: number }[];
-  /** When two pictures stand on the look's own ground, away from the top of the frame. */
-  bare: { from: number; to: number }[];
+  /** The page's own colour behind the words, shot by shot, for looks where the page fills the frame. Openings are timelines of their own. */
+  grounds: Map<CutBuilder, { from: number; to: number; color: string }[]>;
 }
 export type Length = 'loop' | 'normal' | 'long';
 export const lengthOf = (sec?: [number, number]): Length => (sec && sec[1] <= 8 ? 'loop' : sec && sec[0] >= 35 ? 'long' : 'normal');
@@ -45,6 +45,39 @@ export const beats = (idea: StoryIdea, role: string) => idea.beats.filter((b) =>
 export const line = (idea: StoryIdea, role: string, n = 0): string => beats(idea, role)[n]?.line.trim() ?? '';
 export const evidenceOf = (idea: StoryIdea, role: string): string | undefined => idea.beats.find((b) => b.role === role)?.evidenceId;
 
+// ───────────────────────────── pictures ─────────────────────────────
+
+export interface Shot {
+  at: number; spans: SourceSpan[];
+  /** Camera keys from the shot's start; otherwise the framing itself, with an optional slow push. */ keys?: ViewKey[]; drift?: number;
+  highlights?: HighlightSpec[]; /** False when nothing is touched in this shot. */ finger?: boolean; transition?: Transition | 'accent' | 'cut' | null;
+  beat?: string; evidenceId?: string;
+}
+/** Films one framing: the picture, its second part when it has one, a finger that stands out from this page, and the ground above. */
+export function shoot(j: Job, b: CutBuilder, cam: Cam, fr: Framing, o: Shot): CaptureClip {
+  const { at, spans, beat, evidenceId, highlights } = o, look = { matte: fr.matte, sounds: false, beat, evidenceId, at, spans, pointer: o.finger === false ? { style: 'none' as const } : { color: pointerColour(fr.matte, j.recipe.look) } };
+  const clip = b.captureClip(cam.capture.id, { ...look, box: fr.box, ...(o.keys ? { viewKeys: o.keys } : { view: fr.view, drift: fr.under ? 0 : o.drift }), highlights, transition: o.transition ?? null });
+  if (fr.under) b.captureClip(cam.capture.id, { ...look, role: 'detail', box: fr.under.box, view: fr.under.view, transition: null });
+  band(j, b, at, at + spans.reduce((n, s) => n + (s.dur ?? s.to - s.from), 0), fr.ground);
+  return clip;
+}
+export function band(j: Job, b: CutBuilder, from: number, to: number, color: string): void { if (j.f.bleed) j.grounds.set(b, [...(j.grounds.get(b) ?? []), { from, to, color }]); }
+/** Lays the page's own colour under everything, once all shots of a timeline are in place. */
+export function ground(j: Job, b: CutBuilder, seconds: number): void {
+  const list = [...(j.grounds.get(b) ?? [])].sort((x, y) => x.from - y.from);
+  let from = 0;
+  list.forEach((x, i) => {
+    const next = list[i + 1], to = next ? next.from : seconds;
+    if ((next && next.color === x.color) || to - from < 0.02) return;
+    b.add('ground', { kind: 'texture', at: from, dur: to - from, name: 'Page ground', texture: 'solid', colors: [x.color], box: [b.width, b.height], transform: { x: b.width / 2, y: b.height / 2 } });
+    from = to;
+  });
+}
+
+// ───────────────────────────── time ─────────────────────────────
+
+/** Where the body begins: on a beat, or half a beat when waiting for the whole one would only be waiting. */
+export function handoffAt(j: Job, sec: number): number { const whole = nextBeat(j, sec); return whole - sec <= 0.3 ? whole : nextBeat(j, sec, 0.5); }
 /** First beat at or after a time, on a whole frame. */
 export const nextBeat = (j: Job, sec: number, step = 1): number => { const g = j.beat * step; return j.b.sec(j.b.frame(Math.ceil(sec / g - 0.02) * g)); };
 
@@ -67,14 +100,14 @@ export function headline(j: Job, b: CutBuilder, text: string, fr: Framing, o: { 
 }
 
 /** "6 routes left", with only the number changing. Each value stays until the next one lands. */
-export function counter(j: Job, b: CutBuilder, values: { at: number; n: number }[], to: number, label: string, fr: Framing): void {
+export function counter(j: Job, b: CutBuilder, values: { at: number; n: number }[], to: number, label: string, fr: Framing, /** Was up already in the shot before. */ on = false): void {
   const { look } = j.recipe, k = b.layout.k, num = { ...look.type.number, size: Math.min(look.type.number.size * (look.framing.layout === 'bleed' ? 1.3 : 1), (fr.words[3] / k) * 0.74), align: 'left' as const };
   const pad = num.box?.padX ?? 0, digits = Math.max(...values.map((v) => measureText(String(v.n), scaleStyle(num, k), 1e6).width)) + 2 * pad * k, gap = (num.box ? 26 : 34) * k;
   const lab: TextStyle = { ...look.type.hook, size: Math.round(look.type.hook.size * 0.8), align: 'left' }, labW = Math.min(fr.words[2] - digits - gap, measureText(label, scaleStyle(lab, k), 1e6).width + 2 * (lab.box?.padX ?? 0) * k + 4);
   const centred = look.type.hook.align === 'center', x = centred ? Math.round(fr.words[0] + (fr.words[2] - digits - gap - labW) / 2) : Math.round(fr.words[0]);
   const high = num.size * num.lineHeight * k + 2 * (num.box?.padY ?? 0) * k, y = Math.round(centred || j.f.wide ? fr.words[1] + fr.words[3] / 2 : fr.words[1] + Math.min(fr.words[3], high) / 2);
-  values.forEach((v, i) => b.text(String(v.n), { at: v.at, to: values[i + 1]?.at ?? to, role: 'label', style: num, spot: { x, y, anchor: [0, 0.5], align: 'left', maxWidth: Math.ceil(digits) + 8, maxHeight: 520 * k, maxLines: 1 }, animIn: i ? { type: 'pop', frames: 5, stagger: 0, by: 'block', ease: 'outBack' } : look.motion.labelIn }));
-  b.text(label, { at: values[0].at, to, role: 'label', style: lab, spot: { x: Math.round(x + digits + gap), y, anchor: [0, 0.5], align: 'left', maxWidth: Math.ceil(labW), maxHeight: 260 * k, maxLines: 2 }, minSize: 44, animIn: look.motion.labelIn });
+  values.forEach((v, i) => b.text(String(v.n), { at: v.at, to: values[i + 1]?.at ?? to, role: 'label', style: num, spot: { x, y, anchor: [0, 0.5], align: 'left', maxWidth: Math.ceil(digits) + 8, maxHeight: 520 * k, maxLines: 1 }, animIn: i ? { type: 'pop', frames: 5, stagger: 0, by: 'block', ease: 'outBack' } : on ? NONE : look.motion.labelIn }));
+  b.text(label, { at: values[0].at, to, role: 'label', style: lab, spot: { x: Math.round(x + digits + gap), y, anchor: [0, 0.5], align: 'left', maxWidth: Math.ceil(labW), maxHeight: 260 * k, maxLines: 2 }, minSize: 44, animIn: on ? NONE : look.motion.labelIn });
 }
 
 /** A numbered step where the headline goes, set like the running count. */
