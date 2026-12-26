@@ -236,7 +236,7 @@ export function reveal(st: Stage, span: Span, o: { name: string; line: string; s
   const x0 = pos[0] - body / 2, x1 = pos[0] + body / 2, foot3 = at3(frame, 0, h), lid = at3(frame, 0, 0);
   all.push([x0, lid[1] + 20, lid[2]], [x1, lid[1] + 20, lid[2]], [x0, foot, foot3[2]], [x1, foot, foot3[2]]);
   if (!phone) all.push([x0, foot, foot3[2] + h * 0.97], [x1, foot, foot3[2] + h * 0.97]);
-  const side = wide ? -1 : -1, near = holdAll(all, { yaw: side * (phone ? 14 : 20), pitch: phone ? 5 : 15 }, st.aspect, 0.055), last = holdAll(all, { yaw: side * (phone ? 19 : 25), pitch: phone ? 4 : 12 }, st.aspect, 0.06);
+  const side = wide && !phone ? 1 : -1, near = holdAll(all, { yaw: side * (phone ? 14 : 15), pitch: phone ? 5 : 13 }, st.aspect, 0.05), last = holdAll(all, { yaw: side * (phone ? 19 : 22), pitch: phone ? 4 : 9 }, st.aspect, 0.05);
   const start: Pose = o.match ? { f: 0, at: center, see: restSee(st), yaw: 0, pitch: -tilt, stop: true } : { f: 0, ...near, see: near.see * 0.66, yaw: 10 };
   const poses: Pose[] = [start, ...(o.match ? [{ ...start, f: o.still ?? 5 }] : []), { f: Math.max(24, name + 14), ...near }, { f: n, ...last }];
   return { name: 'reveal', clip: st.scene(span.start, n, 'Reveal', planes, shoot(poses, n, st.aspect), { floor: { y: foot, reflect: st.look.floor.reflect, fade: phone ? 260 : 380, color: st.look.floor.color } }), cues };

@@ -26,6 +26,11 @@ Read `docs/BRIEF.md` for what the product must do, and `PROGRESS.md` for where t
 | `@cut/website` | Node | Isolated browser, site understanding, exploration, capture, website studio |
 | `@cut/footage` | Node | Footage analysis, moments, assembly, footage studio |
 | `@cut/director` | Node | Looks, platform recipes, cut builder, fact guard, post copy, openings |
+| `@cut/combined` | Node | The studio that joins a website with footage |
+| `@cut/film` | Node | Launch films, looping heroes, campaign stills |
+| `@cut/assist` | Node | Direction by chat |
+| `@cut/reference` | Node | Looks learned from reference videos |
+| `@cut/livekit` | Node | CUT Live manifests, matching, guided recordings |
 | `@cut/research` | Node | Providers, snapshots, trends, imports |
 | `@cut/insights` | Node | Analytics import, retention, comparisons, playbook |
 | `@cut/server` | Node | HTTP API, storage, jobs, chat edits |

@@ -10,7 +10,7 @@ import { called, narrowingOf, narrowingStories, resultLine, type Narrowing, type
 import { Many, aOr, allOf, many, oneOf, say } from '../story/say.ts';
 import { Framer, type Cam, type Framing } from './frame.ts';
 import { beats, closingSec, counted, counter, evidenceOf, flourish, headline, leading, line, nextBeat, numbered, readable, signOff, tapSound, type Job, type Laid } from './job.ts';
-import { headlineOf, typeIn } from './look.ts';
+import { headlineOf, typeIn, wholeRowAbove } from './look.ts';
 import { held, playPins, rewind, tapBeats, type Pin } from './time.ts';
 import type { Said } from './voice.ts';
 
@@ -25,6 +25,7 @@ interface Scene extends Narrowing {
   /** Page rectangles: the choices with the things they rule out, the area that states the result, and the words of the answer. */
   board: Rect; stated: Rect | null; answer: Rect; answers: Rect[]; /** What the result area says a moment before the last choice. */ waiting: Rect | null;
   /** The page states the result and names what is left. Where it only counts, or answers in colour alone, our own type has to name it. */ tells: boolean;
+  /** The answer with whole rows of the page above it. */ context: Rect;
   /** A one-line result is small on its own: the option it talks about and the line together, when they fit one picture. */ pair: Rect | null;
 }
 const plain = (t: string) => t.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
@@ -46,7 +47,8 @@ async function readScene(j: Job, cam: Cam, f: Framer): Promise<Scene> {
   // Where the page answers in colour alone, the surviving options are the answer.
   const says = plain(n.last.said), tells = !!stated && (!n.left || !!j.shown!.facts.outcome.names.length && j.shown!.facts.outcome.names.every((x) => says.includes(plain(x))));
   const answer = words ?? (answers.length ? unionRect(answers) : stated ?? options ?? board), both = stated && answers.length ? unionRect([...answers, stated]) : null, room = both ? f.roomFor(board) : 0;
-  return { ...n, cam, f, taps, tells, pair: both && answer[3] < room * 0.12 && both[3] + 10 < room ? both : null, start: Math.max(0, taps[0].t0 - 0.04), ready, done, off: again('-off'), on: again('-on'), board, stated, waiting, answers, answer };
+  const top = await wholeRowAbove(j.ctx.projectDir, c, done, answer, 90), context: Rect = [answer[0], top, answer[2], answer[1] + answer[3] - top];
+  return { ...n, cam, f, taps, tells, context, pair: both && answer[3] < room * 0.12 && both[3] + 10 < room ? both : null, start: Math.max(0, taps[0].t0 - 0.04), ready, done, off: again('-off'), on: again('-on'), board, stated, waiting, answers, answer };
 }
 /** The part of a wide row that names it, with the place the finger lands. */
 const named = (t: Tap): Rect => (t.rect[2] <= 230 ? t.rect : [t.rect[0], t.rect[1], Math.min(t.rect[2], Math.max(150, t.point[0] - t.rect[0] + 34)), t.rect[3]]);
@@ -54,8 +56,11 @@ const named = (t: Tap): Rect => (t.rect[2] <= 230 ? t.rect : [t.rect[0], t.rect[
 const rowsOf = (s: Scene, taps: Tap[]): Rect => { const r = unionRect(taps.map(named)); return unionRect(s.taps.map(named).filter((t) => t[1] < r[1] + r[3] - 4 && t[1] + t[3] > r[1] + 4)); };
 /** Those rows close up, and wide enough that the result below them is not cut off mid-word when it nearly fits. */
 function nearRows(s: Scene, taps: Tap[], like: Framing): Framing {
-  const [x, y, w, h] = rowsOf(s, taps), below = s.waiting && s.waiting[1] > y ? s.waiting : null, x0 = Math.min(x, below?.[0] ?? x), x1 = Math.max(x + w, below ? below[0] + below[2] + 6 : 0);
-  return s.f.shared(x1 - x0 < 300 ? [x0, y, x1 - x0, h] : [x, y, w, h], { pad: 6, like });
+  return s.f.shared(withResult(s, rowsOf(s, taps)), { pad: 6, like });
+}
+function withResult(s: Scene, [x, y, w, h]: Rect): Rect {
+  const below = s.waiting && s.waiting[1] > y ? s.waiting : null, x0 = Math.min(x, below?.[0] ?? x), x1 = Math.max(x + w, below ? below[0] + below[2] + 6 : 0);
+  return x1 - x0 < 300 ? [x0, y, x1 - x0, h] : [x, y, w, h];
 }
 /** The lowest part of the board together with the stated result: where the whole outcome fits a phone-safe area. */
 function outcomeArea(s: Scene, height: number): Rect {
@@ -180,7 +185,7 @@ function turnAndAnswer(j: Job, s: Scene, other: Scene | null, wide: Framing, fro
   const { b, voice } = j, last = s.taps.at(-1)!, quick = j.recipe.pace === 'quick', saidAt = from + 0.1;
   const tap = nextBeat(j, Math.max(voice.spoken ? saidAt + voice.sec('turn') + 0.08 : from + readable(j, voice.text('turn')) - 0.1, from + 0.8)), press = tap + 0.13;
   // The finger is seen landing, from the second angle when there is one; then the cut goes wide on the change it causes.
-  const near = other && j.recipe.destination === 'shorts' ? other : s, tn = near.taps.at(-1)!, clear = near.f.bleed && !near.f.wide, close = near.f.wide ? near.f.shared(named(tn), { pad: 60 }) : clear ? near.f.shared(named(tn), { pad: 12, low: true }) : near.f.close(named(tn), { pad: 34 });
+  const near = other && j.recipe.destination === 'shorts' ? other : s, tn = near.taps.at(-1)!, clear = near.f.bleed && !near.f.wide, close = near.f.wide ? near.f.shared(named(tn), { pad: 60 }) : clear ? near.f.shared(withResult(near, rowsOf(near, [tn])[2] < 260 ? rowsOf(near, [tn]) : named(tn)), { pad: 10, low: true }) : near.f.close(named(tn), { pad: 34 });
   b.captureClip(near.cam.capture.id, { ...shotOf(near), at: from, box: close.box, view: close.view, drift: 0.05, ...(clear ? {} : { highlights: [{ rect: tn.rect, style: 'spotlight' as const, from: 0, pad: 5 }] }), beat: 'The last one', evidenceId: evidenceOf(j.idea, 'turn'), spans: playPins(near.cam.capture, [{ src: tn.t0 - Math.max(0.05, (tn.t0 - near.ready) * 0.5), at: from }, { src: tn.t0, at: tap }, { src: tn.t0 + 0.1, at: press }]) });
   b.beat('The last one', from);
   voice.say(b, 'turn', saidAt);
@@ -202,7 +207,7 @@ function turnAndAnswer(j: Job, s: Scene, other: Scene | null, wide: Framing, fro
 const verdict = (j: Job, s: Scene, at: number) => (s.left ? j.b.accent('reveal', at) : j.b.sfx('error', { at, gain: -2 }));
 /** The answer in the page's own type, as large as it stays sharp. The page already shows it, so saying it is enough. */
 function theAnswer(j: Job, s: Scene, at: number, to: number, cut: 'accent' | null = flourish(j, true), said = 'names'): Framing {
-  const { b, voice } = j, spelled = !s.tells && said === 'names' && voice.has('names'), target = !s.stated ? s.f.shared(s.answer, { pad: 60 }) : spelled ? s.f.shared(s.stated, { pad: 8, low: true }) : onAnswer(s);
+  const { b, voice } = j, spelled = !s.tells && said === 'names' && voice.has('names'), target = !s.stated ? s.f.shared(s.context, { pad: 5 }) : spelled ? s.f.shared(s.stated, { pad: 8, low: true }) : onAnswer(s);
   b.captureClip(s.cam.capture.id, { ...shotOf(s), at, spans: held(s.done, at, to), box: target.box, view: target.view, drift: 0.035, pointer: { style: 'none' }, beat: 'The answer', evidenceId: evidenceOf(j.idea, 'payoff'), transition: cut });
   paidAt(j, at + 0.1);
   if (voice.spoken) voice.say(b, said, at + 0.14);

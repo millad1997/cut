@@ -15,7 +15,7 @@ import { MakingCover, useMaking } from './Making.tsx';
 import { isVideo, useProjectById } from './parts.tsx';
 import { useInsights, useRecord, type Sheet } from './state.ts';
 import { stillOf, useEdit } from './useEdit.ts';
-import { at } from './words.ts';
+import { at, sameFrames } from './words.ts';
 
 /** One side of the comparison: a cut inside the project it is read from, which for the original may be the copy kept when it was posted. */
 interface Side { cut: Cut; project: Project; label: string; file?: ExportRecord; still(frame: number): string; /** Can still be rendered, because the project holds exactly this edit. */ here: boolean }
@@ -42,7 +42,7 @@ export function Versions({ sheet, onClose }: { sheet: Extract<Sheet, { kind: 've
       <span className="spacer" />
       <Button onClick={() => { onClose(); navigate(to.edit(project.id, alt.sequenceId)); }}><Scissors size={13} />Open in the editor</Button><Button tone="light" onClick={onClose}>Done</Button></>}>
       <div className="ap-twoup">
-        <div className="ap-twoup-change"><Check size={15} aria-hidden /><div><p><b>One change.</b> {alt.derivedFrom?.change}</p>{sheet.made && <p className="quiet">CUT compared the {sheet.made.framesCompared.toLocaleString('en')} frames this should leave alone with the original. They are identical.</p>}</div></div>
+        <div className="ap-twoup-change"><Check size={15} aria-hidden /><div><p><b>One change.</b> {alt.derivedFrom?.change}</p>{sheet.made && <p className="quiet">{sameFrames(sheet.made)}</p>}</div></div>
         <Pair projectId={project.id} sides={sides} altId={alt.id} making={making} compareAt={p ? [p.before.sec, p.after.sec] : null} stillAtStart={outcome?.kind === 'swap-opening'} />
         <section className="ap-predicts"><h3>What to look for after posting both</h3>
           <p>{p?.text ?? alt.derivedFrom?.prediction}</p>

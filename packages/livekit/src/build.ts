@@ -115,7 +115,7 @@ export async function buildLive(o: BuildOptions): Promise<{ record: LiveRecord; 
     const chapters = seq.markers.filter((m) => m.kind === 'beat').toSorted((a, b) => a.frame - b.frame).filter((m, i, l) => m.label && m.frame < seq.duration && (i === 0 || m.frame > l[i - 1].frame)).map((m) => ({ frame: m.frame, label: m.label }));
     const manifest = LiveManifest.parse({
       format: LIVE_FORMAT, version: LIVE_VERSION, id, title, createdAt: new Date().toISOString(),
-      video: { src, type: src.endsWith('webm') ? 'video/webm' : 'video/mp4', width: film.width, height: film.height, fps: seq.fps, frames: seq.duration, poster: 'poster.webp', sound: film.loudness !== undefined },
+      video: { src, type: src.endsWith('webm') ? 'video/webm' : 'video/mp4', width: seq.width, height: seq.height, fps: seq.fps, frames: seq.duration, poster: 'poster.webp', sound: film.loudness !== undefined },
       captions, chapters, checkpoints: cps.toSorted((a, b) => a.frame - b.frame),
     } satisfies LiveManifest);
     await writeFile(join(out, 'manifest.json'), JSON.stringify(manifest, null, 1));

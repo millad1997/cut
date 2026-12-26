@@ -2,7 +2,7 @@ import type { PredictedIssue } from '@cut/insights/explain.ts';
 import type { RetentionCurve } from '@cut/insights/types.ts';
 import { describe, expect, it } from 'vitest';
 import { readingAt, rowsOf, topOf } from '../src/insights/Plot.tsx';
-import { amount, hoursOld, postTitle, share } from '../src/insights/words.ts';
+import { amount, hoursOld, postTitle, sameFrames, share } from '../src/insights/words.ts';
 import { parseRoute, to } from '../src/router.ts';
 
 const curve = (points: [number, number][]): RetentionCurve => ({ id: 'c', postId: null, takenAt: null, durationSec: 10, points: points.map(([t, pct]) => ({ t, pct })), spacingSec: 1, resolutionPct: 1, views: null, source: 's', asReportedName: 'r', notes: [] });
@@ -30,6 +30,11 @@ describe('after posting', () => {
     expect(at.a).toBe(1);
     expect(at.c).toBe(2);
     expect(at.b).toBe(1);
+  });
+  it('claims only what the check of an alternate proves', () => {
+    expect(sameFrames({ framesCompared: 465, framesChanged: 0, framesRemoved: 0 })).toMatch(/All 465 frames are also in the original, and only their order/);
+    expect(sameFrames({ framesCompared: 1379, framesChanged: 86, framesRemoved: 86 })).toBe('CUT checked the timeline frame by frame. 1,379 frames are the same as in the original, 86 are new and 86 of the original are gone.');
+    expect(sameFrames({ framesCompared: 400, framesChanged: 0, framesRemoved: 1 })).toMatch(/original, 1 of the original is gone\.$/);
   });
   it('writes numbers the way the platforms do', () => {
     expect(amount(1402, 'count')).toBe('1,402');

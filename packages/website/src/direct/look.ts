@@ -69,6 +69,11 @@ export async function typeIn(projectDir: string, c: Capture, sec: number, r: Rec
   const lines = (await inkLines(projectDir, c, sec, r)).filter(isType);
   return lines.length ? union(lines.map((l) => l.rect)) : null;
 }
+/** The highest place above an area where a crop begins on a whole line or row instead of slicing one. */
+export async function wholeRowAbove(projectDir: string, c: Capture, sec: number, r: Rect, reach: number): Promise<number> {
+  const top = Math.max(0, r[1] - reach), lines = await inkLines(projectDir, c, sec, [0, top, c.viewport.width, r[1] - top + 6]);
+  return Math.min(r[1], ...lines.filter((l) => l.rect[1] > top + 4.5).map((l) => l.rect[1]));
+}
 /** The page's own colour along the line where a crop will end, so the ground above the picture continues it. Null when it is nowhere one colour. */
 export async function pageColour(projectDir: string, c: Capture, sec: number, y: number): Promise<string | null> {
   for (const at of [y, y + 5, y - 8, y - 20, y - 40, 2]) {

@@ -39,6 +39,13 @@ export function hoursOld(h: number | null): string {
   if (h === null) return 'Age not known';
   return h < 1 ? 'Under an hour old' : h < 48 ? `${Math.round(h)} ${Math.round(h) === 1 ? 'hour' : 'hours'} old` : `${Math.round(h / 24)} days old`;
 }
+/** What the check behind a one-change alternate proves, no more: it reads both timelines, frame by frame. It does not look at pictures. */
+export function sameFrames(v: { framesCompared: number; framesChanged: number; framesRemoved: number }): string {
+  const n = (x: number) => x.toLocaleString('en'), is = (x: number) => (x === 1 ? 'is' : 'are');
+  if (!v.framesChanged && !v.framesRemoved) return `CUT checked the timeline frame by frame. All ${n(v.framesCompared)} frames are also in the original, and only their order is different.`;
+  const rest = [v.framesChanged && `${n(v.framesChanged)} ${is(v.framesChanged)} new`, v.framesRemoved && `${n(v.framesRemoved)} of the original ${is(v.framesRemoved)} gone`].filter(Boolean).join(' and ');
+  return `CUT checked the timeline frame by frame. ${n(v.framesCompared)} frames are the same as in the original, ${rest}.`;
+}
 /** Value for <input type="datetime-local"> in this computer's zone. */
 export function localInput(d: Date): string { return new Date(d.getTime() - d.getTimezoneOffset() * 60_000).toISOString().slice(0, 16); }
 

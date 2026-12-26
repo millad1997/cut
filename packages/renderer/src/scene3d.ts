@@ -59,7 +59,7 @@ function build(env: Env, pl: Plane, group: number, frame: Frame, opacity: number
   if (!got) return [];
   const { w, h } = frame, d = pl.device, i = deviceInsets(d, w, h), r = Math.max(pl.radius, i.radius), thick = bodyThickness(d, w, h);
   const base = { opacity, lit: pl.lit, casts: pl.castShadow, group, device: d !== 'none' };
-  const screen: Face = { frame, r: d === 'browser' ? 0 : r, tex: got.tex, color: got.color, uv: got.uv, gloss: d === 'phone' || d === 'laptop' ? 0.9 : d === 'none' ? 0.55 : 0.4 };
+  const screen: Face = { frame, r: d === 'browser' ? 0 : r, tex: got.tex, color: got.color, uv: got.uv, gloss: d === 'phone' ? 0.7 : d === 'none' ? 0.55 : 0.4 };
   const extra: Face[] = got.decal ? [{ frame: inset(frame, got.decal.rect[0], got.decal.rect[1], got.decal.rect[2], got.decal.rect[3]), r: 0, tex: got.decal.tex, color: 0, uv: [0, 0, got.decal.tex.w / got.decal.rect[2], got.decal.tex.h / got.decal.rect[3]], gloss: 0 }] : [];
   if (d === 'none') return [{ ...base, faces: [screen, ...extra], slab: null, frame, r, outline: got.outline && got.tex ? { key: got.outline, tex: got.tex, uv: got.uv } : null }];
   const outer = inset(frame, -i.left, -i.top, w + i.left + i.right, h + i.top + (d === 'laptop' ? i.left : i.bottom));

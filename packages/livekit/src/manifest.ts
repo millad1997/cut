@@ -127,6 +127,7 @@ export type LiveCheckpoint = z.infer<typeof LiveCheckpoint>;
 export const LiveManifest = z.object({
   format: z.literal(LIVE_FORMAT), version: z.literal(LIVE_VERSION),
   id: z.string(), title: z.string(), createdAt: z.string(),
+  /** `width` and `height` are the film's own units, which placements use. The file may hold more or fewer pixels. */
   video: z.object({ src: z.string(), type: z.string(), width: z.number().int(), height: z.number().int(), fps: Rational, frames: z.number().int().positive(), poster: z.string(), sound: z.boolean() }),
   /** Subtitles the player can switch on. Empty when they are part of the picture. */
   captions: z.array(z.object({ lang: z.string(), label: z.string(), src: z.string() })),

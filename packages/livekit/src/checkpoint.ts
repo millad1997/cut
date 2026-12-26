@@ -65,6 +65,9 @@ function invitation(s: ActionStep | undefined): string {
 }
 export const nextAction = (c: Capture, t: number): ActionStep | undefined => c.script.find((s) => ACTS.has(s.type) && (startOf(c, s.id) ?? -1) >= t - EPS);
 
+/** A film may show details of a page beside the page itself. The viewer gets the largest, if it can be covered. */
+const main = (pages: Shown[]): Shown | undefined => pages.toSorted((a, b) => Number(Boolean(b.placement)) - Number(Boolean(a.placement)) || b.size - a.size)[0];
+
 export interface DescribeOptions extends CheckpointChoices {
   /** Which clip to hand over when several pages are on screen. When it is not one of them, the largest is taken. */
   clipId?: string;
@@ -77,7 +80,7 @@ export function describeCheckpoint(p: Project, seqId: string, frame: number, o: 
   if (!seq) throw new LiveError('That timeline is not in this project.');
   if (!Number.isInteger(frame) || frame < 0 || frame >= seq.duration) throw new LiveError(`Frame ${frame} is outside this timeline, which has ${seq.duration} frames.`);
   const shown = pagesAt(p, seqId, frame).filter((x) => p.captures[x.captureId]);
-  const pick = shown.find((s) => s.clip.id === o.clipId) ?? shown.toSorted((a, b) => Number(Boolean(b.placement)) - Number(Boolean(a.placement)) || b.size - a.size)[0];
+  const pick = shown.find((s) => s.clip.id === o.clipId) ?? main(shown);
   if (!pick) throw new LiveError('No filmed page is on screen at this frame, so there is nothing to hand over.', 'Move the checkpoint to a moment that shows your website.');
   const c = p.captures[pick.captureId], t = Math.max(0, pick.time), win = windowFor(c, pick.placement), notes = [...pick.notes];
   const { steps, busy } = stepsUntil(c, t, o.prelude);
@@ -152,9 +155,9 @@ export function suggestCheckpoints(p: Project, seqId: string, limit = 3): Sugges
     const calm = hit - travel - 1, target = c.events.find((e) => e.stepId === s.id && e.rect)?.rect;
     let best: ReturnType<typeof before> = null;
     for (let f = hit - 1; f >= Math.max(0, hit - Math.round(fps * 1.5)); f--) {
-      const page = pages(f).findLast((x) => x.captureId === c.id && x.time <= t + EPS && x.time >= rest - EPS);
+      const page = main(pages(f).filter((x) => x.captureId === c.id && x.time <= t + EPS && x.time >= rest - EPS));
       if (!page) break;
-      const next = pages(f + 1).findLast((x) => x.captureId === c.id), pl = page.placement;
+      const next = pages(f + 1).find((x) => x.captureId === c.id && x.clip.id === page.clip.id), pl = page.placement;
       const moving = pl && next?.placement ? drift(pl, next.placement) / root.width : 0, spot = pl && target ? project(mapOf(pl), target[0] + target[2] / 2, target[1] + target[3] / 2) : null;
       const inView = !pl || !target || (spot![0] > 0 && spot![0] < root.width && spot![1] > 0 && spot![1] < root.height && target[1] > pl.view[1] && target[1] + target[3] < pl.view[1] + pl.view[3] && target[0] + target[2] / 2 > pl.view[0] && target[0] + target[2] / 2 < pl.view[0] + pl.view[2]);
       const cost = Math.min(3, moving * 400) + (inView ? 0 : 2) + (pl ? 0 : 3) + (page.notes.length ? 1 : 0) + Math.abs(f - calm) / fps + (f > calm ? 0.4 : 0);

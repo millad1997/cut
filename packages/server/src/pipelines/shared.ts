@@ -110,7 +110,7 @@ export const studioContext = async (kit: Kit, t: TaskContext, onProgress: Progre
   if (usable && !waits.has(t)) waits.set(t, patient(usable));
   return { project, projectDir: dir, writer: usable && waits.get(t)!, narrator: allowed(narrator), research: project.brief.confidential ? null : research, signal: t.signal, onProgress };
 };
-export async function studioFor(kit: Kit, id: StudioId): Promise<Studio> { return (await kit.services.use(id === 'combined' ? 'director' : id, 'studio')).studio; }
+export async function studioFor(kit: Kit, id: StudioId): Promise<Studio> { return (await kit.services.use(id, 'studio')).studio; }
 
 /** Which studios have something to work with. */
 export function studiosOf(p: Project): StudioId[] {

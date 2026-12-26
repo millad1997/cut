@@ -22,7 +22,7 @@ export interface ServiceModules {
     studio: Studio;
     analyzeFootage(o: Job & { assets: Asset[]; project: Project; projectDir: string; onProgress: Progress }): Promise<{ transcripts: Transcript[]; evidence: Evidence[]; analyses: Record<string, unknown> }>;
   };
-  director: { studio: Studio };
+  combined: { studio: Studio };
   research: {
     runResearch(o: Job & { project: Project; projectDir: string; onProgress: Progress }): Promise<ResearchSnapshot>;
     importResearch(o: Job & { project: Project; projectDir: string; previous: ResearchSnapshot | null; urls: string[]; notes: string; csv: string; screenshots: string[]; platform?: string; onProgress: Progress }): Promise<ResearchSnapshot>;
@@ -66,7 +66,7 @@ export type ServiceOverrides = { [K in ServiceName]?: Partial<ServiceModules[K]>
 const PACKAGES: Record<ServiceName, { spec: string; does: string }> = {
   website: { spec: '@cut/website', does: 'The website studio' },
   footage: { spec: '@cut/footage', does: 'The footage studio' },
-  director: { spec: '@cut/director', does: 'The studio that combines a website with footage' },
+  combined: { spec: '@cut/combined', does: 'The studio that combines a website with footage' },
   research: { spec: '@cut/research', does: 'Research' },
   exporter: { spec: '@cut/export', does: 'Rendering' },
   media: { spec: '@cut/media', does: 'Reading media files' },

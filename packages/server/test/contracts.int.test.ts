@@ -5,7 +5,7 @@ import { Services, type ServiceName } from '../src/services.ts';
 const NEEDED: Record<ServiceName, string[]> = {
   website: ['studio', 'analyzeSite', 'recapture'],
   footage: ['studio', 'analyzeFootage'],
-  director: ['studio'],
+  combined: ['studio'],
   research: ['runResearch', 'importResearch', 'applyToIdeas'],
   exporter: ['exportKit', 'renderStill', 'mixHash', 'cachedMix', 'encoderInfo'],
   media: ['tools', 'ffmpeg', 'importAsset', 'buildDerived', 'fingerprintFile', 'frameAt'],

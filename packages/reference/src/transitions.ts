@@ -16,15 +16,17 @@ function busy(c: Float32Array): number {
   return quantile(Float32Array.from(d).sort(), 0.72) / 3;
 }
 
-/**
- * Sharpness across and down: a sideways smear removes the first and leaves the second. The sharpest fifth of the picture does not
- * count, because that is where words lie on top, and those stay sharp while the picture behind them rushes by.
- */
-function edges(g: Uint8Array, w: number, h: number): [number, number] {
-  const cw = w >> 3, ch = h >> 3, gx = new Float32Array(cw * ch), gy = new Float32Array(cw * ch);
-  for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) { const i = y * w + x, c = (y >> 3) * cw + (x >> 3); gx[c] += Math.abs(g[i + 1] - g[i - 1]); gy[c] += Math.abs(g[i + w] - g[i - w]); }
-  const kept = Array.from(gx, (v, i) => i).sort((a, b) => gx[a] + gy[a] - gx[b] - gy[b]).slice(0, Math.ceil(cw * ch * 0.8)), sum = (v: Float32Array) => kept.reduce((n, i) => n + v[i], 0) / (kept.length * 64);
-  return [sum(gx), sum(gy)];
+/** Sharpness across and down: a sideways smear removes the first and leaves the second. */
+function edges(g: Uint8Array, w: number, h: number, skip?: Uint8Array): [number, number] {
+  let gx = 0, gy = 0, n = 0;
+  for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) { const i = y * w + x; if (skip?.[i]) continue; n++; gx += Math.abs(g[i + 1] - g[i - 1]); gy += Math.abs(g[i + w] - g[i - w]); }
+  return n ? [gx / n, gy / n] : [0, 0];
+}
+/** Pixels that look the same before, during and after a change: words and marks lying on top of the picture, with a pixel around them. */
+function onTop(a: Uint8Array, m: Uint8Array, b: Uint8Array, w: number, h: number): Uint8Array {
+  const out = new Uint8Array(a.length);
+  for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) { const i = y * w + x; if (Math.abs(a[i] - m[i]) < 12 && Math.abs(b[i] - m[i]) < 12 && Math.abs(m[i + 1] - m[i - 1]) + Math.abs(m[i + w] - m[i - w]) > 40) for (const o of [0, 1, -1, w, -w]) out[i + o] = 1; }
+  return out;
 }
 
 /** How far each frame between `a` and `b` is along a straight mixture of the two, and how badly a mixture explains it. */
@@ -117,7 +119,7 @@ export function findJoins(s: Small, cutTimes: number[]): JoinAt[] {
       const own = quiet(i, k), other = quiet(i, k ? 0 : 1);
       if (own < 2 || other < 1) continue;
       const smeared = (j: number, loose = 1) => j >= 0 && j < n && sharp[j][k] < own * 0.55 * loose && sharp[j][k] / own < 0.74 * loose * (sharp[j][k ? 0 : 1] / other) && sharp[j][k ? 0 : 1] > other * 0.3;
-      if (!smeared(i)) continue;
+      if (!smeared(i) && !(smeared(i, 1.35) && behind(i, k))) continue;
       let a = i, b = i;
       while (smeared(b + 1, 1.35) || smeared(b + 2, 1.35)) b++;
       while (smeared(a - 1, 1.35) || smeared(a - 2, 1.35)) a--;
@@ -125,6 +127,13 @@ export function findJoins(s: Small, cutTimes: number[]): JoinAt[] {
       if (len >= Math.max(2, fps * 0.06) && len <= fps * 0.8) return [Math.max(0, a - 1), Math.min(n - 1, b + 1)];
     }
     return null;
+  }
+  /** Large captions stay sharp through a whip and hide it. This looks at the picture behind them. */
+  function behind(i: number, k: 0 | 1): boolean {
+    const far = Math.round(fps * 0.3), a = i - far, b = i + far;
+    if (a < 0 || b >= n) return false;
+    const skip = onTop(s.gray[a], s.gray[i], s.gray[b], s.w, s.h), [A, M, B] = [a, i, b].map((j) => edges(s.gray[j], s.w, s.h, skip)), o = k ? 0 : 1, along = M[k] / Math.max(1, (A[k] + B[k]) / 2), across = M[o] / Math.max(1, (A[o] + B[o]) / 2);
+    return along < 0.58 && along < 0.76 * across;
   }
   for (const c of cuts) if (!used[c]) add(c, c, 'cut');
 
