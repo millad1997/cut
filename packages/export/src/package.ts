@@ -1,6 +1,6 @@
 import { stat } from 'node:fs/promises';
 
-import { collectDeps, FORMAT, type Project } from '@cut/core';
+import { collectDeps, FORMAT, sourceTimeAt, type Project, type Transcript } from '@cut/core';
 import { inProject, MediaError } from '@cut/media';
 import { writeZip, type ZipEntry } from './zip.ts';
 
@@ -35,10 +35,35 @@ export function projectForCut(p: Project, sequenceId: string): Project {
     sequences: Object.fromEntries([...sequences].map((id) => { const { parent, ...s } = p.sequences[id]; return [id, parent && sequences.has(parent.sequenceId) ? { ...s, parent } : s]; })),
     // Working copies are rebuilt on opening, except cleaned-up sound, which belongs to the edit.
     assets: Object.fromEntries(Object.entries(kept).map(([id, a]) => [id, { ...a, derived: a.derived.audioClean ? { audioClean: a.derived.audioClean } : {} }])),
-    transcripts: Object.fromEntries(Object.entries(p.transcripts).filter(([, t]) => assets.has(t.assetId))),
+    transcripts: Object.fromEntries(Object.entries(p.transcripts).filter(([, t]) => assets.has(t.assetId)).map(([id, t]) => [id, onlySpoken(t, usedRanges(p, sequences, t.assetId))])),
     sites: captures.size ? p.sites.map(({ modelFile: _m, ...s }) => s) : [],
     comments: p.comments.filter((c) => sequences.has(c.sequenceId)),
   };
+}
+
+/** Source seconds of one recording that the given sequences play or show. */
+function usedRanges(p: Project, sequences: Iterable<string>, assetId: string): [number, number][] {
+  const out: [number, number][] = [];
+  for (const id of sequences) for (const t of p.sequences[id].tracks) for (const c of t.clips) {
+    if ((c.kind !== 'audio' && c.kind !== 'video') || c.assetId !== assetId) continue;
+    const times = c.timeMap ? c.timeMap.map((k) => k.s) : [c.sourceIn, sourceTimeAt(c, c.duration, p.sequences[id].fps)];
+    out.push([Math.min(...times), Math.max(...times)]);
+  }
+  return out;
+}
+/**
+ * A package is made to be passed on, so it carries the words of the cut and nothing else that was said on the recording,
+ * least of all something a speaker asked to leave out. The recording itself is only referenced; it can be transcribed again.
+ */
+function onlySpoken(t: Transcript, ranges: [number, number][]): Transcript {
+  const kept = new Map<number, number>(), words = t.words.filter((w, i) => { const mid = (w.t0 + w.t1) / 2, used = ranges.some(([a, b]) => mid >= a && mid < b); if (used) kept.set(i, kept.size); return used; });
+  const sentences = t.sentences.flatMap((s) => {
+    const at = Array.from({ length: s.w1 - s.w0 }, (_, k) => s.w0 + k).filter((i) => kept.has(i));
+    if (!at.length) return [];
+    const w0 = kept.get(at[0])!, w1 = kept.get(at[at.length - 1])! + 1;
+    return [at.length === s.w1 - s.w0 ? { ...s, w0, w1 } : { ...s, w0, w1, t0: words[w0].t0, t1: words[w1 - 1].t1, text: words.slice(w0, w1).map((w) => w.text).join(' ') }];
+  });
+  return { ...t, words, sentences };
 }
 
 /** Writes an editable `.cut` package: the project, the media CUT made for it, and the research it used. Originals are referenced, not included. */

@@ -62,7 +62,8 @@ export function ProgressBar({ value, label, color }: { value: number | null; lab
 export function Dialog({ title, onClose, children, foot, width, sheet, head }: { title: string; onClose(): void; children: ReactNode; foot?: ReactNode; width?: number; sheet?: boolean; head?: ReactNode }) {
   const ref = useRef<HTMLDialogElement>(null);
   const id = useId();
-  useEffect(() => { const d = ref.current!; if (!d.open) d.showModal(); return () => d.close(); }, []);
+  // Closed while it is still in the page: only then does the browser put the focus back on whatever opened it.
+  useLayoutEffect(() => { const d = ref.current!; if (!d.open) d.showModal(); return () => d.close(); }, []);
   return createPortal(
     <dialog ref={ref} className={cx('dialog', sheet && 'sheet')} aria-labelledby={id} style={width ? ({ '--dialog-w': `${width}px` } as React.CSSProperties) : undefined}
       onCancel={(e) => { e.preventDefault(); onClose(); }} onPointerDown={(e) => { if (e.target === ref.current) onClose(); }}>
@@ -128,7 +129,7 @@ export function Menu({ label, items, trigger, className, size, tone = 'plain', a
                 {m.rule && <hr />}
                 {m.href
                   ? <a role="menuitem" href={m.href} download={m.download ?? ''} onClick={close}>{m.icon}{m.label}{m.note && <small className="mono">{m.note}</small>}</a>
-                  : <button type="button" role="menuitem" className={cx(m.danger && 'danger')} disabled={m.disabled} onClick={() => { close(); m.run?.(); }}>{m.icon}{m.label}{m.note && <small className="mono">{m.note}</small>}</button>}
+                  : <button type="button" role="menuitem" className={cx(m.danger && 'danger')} disabled={m.disabled} onClick={() => { close(); anchor.current?.focus(); m.run?.(); }}>{m.icon}{m.label}{m.note && <small className="mono">{m.note}</small>}</button>}
               </div>
             ))}
           </div>

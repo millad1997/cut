@@ -14,9 +14,10 @@ const WRITER_MS = 45_000;
 function refusal(ctx: StudioContext, why: string): StoryIdea {
   return { id: `mix_none_${hashJson([ctx.project.id, why]).replace(/[^a-z0-9]/gi, '').slice(0, 8)}`, studio: 'combined', title: 'Recording and website kept apart', archetype: 'demonstration', hook: '', firstFrame: '', viewer: '', payoff: '', shareLine: '', whyWatch: '', sourceNote: '', evidence: [], beats: [], score: { total: 0, parts: {} }, evergreen: true, status: 'rejected', rejectedReason: why, writer: 'rules' };
 }
-export function whyApart(site: string, bonds: Bond[], o: { spoken: boolean; shown: boolean }): string {
+export function whyApart(site: string, bonds: Bond[], o: { spoken: boolean; shown: boolean; /** Set when nothing was said in English. */ foreign?: string }): string {
   if (!o.shown) return `CUT has not filmed anything happening on ${site}, so the recording has nothing to be put next to.`;
   if (!o.spoken) return 'Nothing is said in the recordings, so there are no words to match with the product.';
+  if (o.foreign) return `The recording is in “${o.foreign}”. CUT can only match English speech with a website, so it makes separate videos from each.`;
   const near = bonds.map((b) => b.nearest).filter((m) => m !== null).sort((a, b) => b.score - a.score)[0];
   return `The recording and ${site} are about different things. ${near ? `The closest sentence is “${near.speech.text}”, which ${near.reasons[0]} but nothing else that was filmed.` : `No sentence names anything that was filmed on ${site}.`} CUT makes separate videos from each instead.`;
 }
@@ -25,8 +26,8 @@ export const studio: Studio = {
   id: 'combined',
   async propose(ctx) {
     ctx.onProgress({ stage: 'ideas', label: 'Matching what is said with what the product does', progress: 0.1 });
-    const { bonds, reels, shown } = await bondsOf(ctx), best = bonds[0], p = ctx.project;
-    if (!best || best.strength < RELATED) return [refusal(ctx, whyApart(siteOf(p), bonds, { spoken: reels.some((r) => r.lines.length > 0), shown: shown.length > 0 }))];
+    const { bonds, reels, shown } = await bondsOf(ctx), best = bonds[0], p = ctx.project, langs = reels.flatMap((r) => (r.transcript?.lang ? [r.transcript.lang.toLowerCase()] : []));
+    if (!best || best.strength < RELATED) return [refusal(ctx, whyApart(siteOf(p), bonds, { spoken: reels.some((r) => r.lines.length > 0), shown: shown.length > 0, ...(langs.length && !langs.some((l) => l.startsWith('en')) && { foreign: langs[0] }) }))];
     ctx.onProgress({ stage: 'ideas', label: 'Finding stories', progress: 0.4, detail: `${best.matches.length} sentences match the film` });
     const { ideas, bonus } = ideasOf(p, best), lookup = { ...p.evidence, ...Object.fromEntries(best.speech.map((s) => evidenceOfSpeech(p, best, s)).map((e) => [e.id, e])) };
     for (const i of ideas) {

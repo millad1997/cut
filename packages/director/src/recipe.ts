@@ -80,16 +80,15 @@ export function recipeFor(dest: Destination, idea: StoryIdea, ctx: Pick<StudioCo
   // A quotation read off a web page is text, not a recording of someone.
   const spoken = evidence.some((e) => e.kind === 'speech' || (e.studio === 'footage' && e.basis === 'quoted'));
   const heard = evidence.some((e) => e.studio === 'footage' && (e.kind === 'sound' || e.kind === 'reaction'));
-  const recorded = Object.values(ctx.project.assets).some((a) => a.origin === 'voiceover');
   let voice: Voice;
   if (brief.voice !== 'auto') { voice = brief.voice; because('voice', VOICE[voice], 'Set in your brief.'); }
   else if (spoken || heard) { voice = 'source'; because('voice', VOICE.source, spoken ? 'The recording already says it better than a narrator could.' : 'The real sound is the proof.'); }
   else if (col === 'reels') { voice = 'captions'; because('voice', VOICE.captions, 'The reveal is visual, so words stay out of its way and the sound design does the talking.'); }
-  else if (recorded) { voice = 'voiceover'; because('voice', VOICE.voiceover, 'You recorded one.'); }
   else if (ctx.narrator) { voice = 'narration'; because('voice', VOICE.narration, col === 'tiktok' ? 'Says the premise in the first second while the picture is already moving.' : 'A clear spoken explanation answers the question while the screen shows it.'); }
   else { voice = 'captions'; because('voice', VOICE.captions, 'No narrator is installed, so the words are on screen.'); }
   if (voice === 'narration' && !ctx.narrator) { voice = 'captions'; warnings.push('Narration was requested but no voice is installed, so this cut is led by captions.'); because('voice', VOICE.captions, 'The requested narration voice is not installed.'); }
-  if (voice === 'voiceover' && !recorded) { voice = ctx.narrator ? 'narration' : 'captions'; warnings.push(`Voiceover was requested but none has been recorded yet, so this cut uses ${VOICE[voice].toLowerCase()} for now.`); }
+  // A recording belongs to the cut it was made for, so a new cut starts with a voice that is there and can be replaced.
+  if (voice === 'voiceover') { voice = ctx.narrator ? 'narration' : 'captions'; warnings.push(`You asked for your own voice. This cut uses ${VOICE[voice].toLowerCase()} until you record it for this cut.`); because('voice', VOICE[voice], 'Your own recording is added to a finished cut.'); }
 
   // Opening
   const table = OPENING_TABLE[col];

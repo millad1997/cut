@@ -20,6 +20,8 @@ export function SourcePanel({ project, jobs }: { project: Project; jobs: Job[] }
   const assets = importedAssets(project).sort((a, b) => Number(b.offline) - Number(a.offline));
   const uploads = useUploads((s) => s.uploads).filter((u) => u.projectId === project.id);
   const opening = jobs.filter((j) => j.kind === 'site' && !isIdeasJob(j));
+  // Files that were handed over but are not listed yet, so the panel never looks empty while they are on their way.
+  const adding = assets.length ? [] : jobs.filter((j) => j.kind === 'media' && !j.input.only);
   const preparing = jobs.some((j) => (j.kind === 'media' || j.kind === 'proxy') && !isIdeasJob(j));
   const [viewing, setViewing] = useState<{ asset: Asset; at: number } | null>(null);
   const missing = assets.filter((a) => a.offline).length;
@@ -42,7 +44,8 @@ export function SourcePanel({ project, jobs }: { project: Project; jobs: Job[] }
             <ProgressBar value={u.total ? u.sent / u.total : null} label={`Copying ${u.label}`} color="var(--film)" />
           </div>
         ))}
-        <AddFootage project={project} first={!assets.length && !uploads.length} />
+        {adding.map((j) => <div key={j.id} className="source-busy"><span className="clamp-1">{j.title}</span><ProgressBar value={j.state === 'queued' ? 0 : j.progress} label={j.title} color="var(--film)" /></div>)}
+        <AddFootage project={project} first={!assets.length && !uploads.length && !adding.length} />
       </section>
       {viewing && <SourceViewer project={project} asset={viewing.asset} at={viewing.at} onClose={() => setViewing(null)} />}
     </aside>

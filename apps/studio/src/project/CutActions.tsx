@@ -24,13 +24,13 @@ export function CutActions({ project, r }: { project: Project; r: Result }) {
   return (
     <div className="cut-actions-all">
       <div className="cut-actions">
-        <a className="btn" href={to.edit(project.id, sequence.id)}><Scissors size={14} />Open in editor</a>
-        <Button onClick={() => setOpen('export')}><SlidersHorizontal size={14} />Export</Button>
+        <a className="btn" href={to.edit(project.id, sequence.id)} aria-label={`Open in editor, ${cut.name}`}><Scissors size={14} />Open in editor</a>
+        <Button aria-label={`Export ${cut.name}`} onClick={() => setOpen('export')}><SlidersHorizontal size={14} />Export</Button>
         <Menu label={`Download files of ${cut.name}`} className="icon" trigger={<Download size={16} />} items={downloads(project, file, () => void revealFile(project.id, file!.id))} />
       </div>
       <div className="cut-extras">
-        <Button size="sm" tone="plain" title="Record yourself, or add a recording, in place of the narration" onClick={() => setOpen('voice')}><Mic size={13} />Use your voice</Button>
-        {showsPage && <Button size="sm" tone="plain" title="A web player that stops at one moment and lets people use the real page" onClick={() => setOpen('live')}><MousePointerClick size={13} />Make it interactive</Button>}
+        <Button size="sm" tone="plain" aria-label={`Use your voice in ${cut.name}`} title="Record yourself, or add a recording, in place of the narration" onClick={() => setOpen('voice')}><Mic size={13} />Use your voice</Button>
+        {showsPage && <Button size="sm" tone="plain" aria-label={`Make it interactive, ${cut.name}`} title="A web player that stops at one moment and lets people use the real page" onClick={() => setOpen('live')}><MousePointerClick size={13} />Make it interactive</Button>}
       </div>
       {lives.length > 0 && <LiveList project={project} lives={lives} />}
       {open === 'export' && <ExportDialog project={project} r={r} onClose={close} />}

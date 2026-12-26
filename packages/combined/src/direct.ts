@@ -2,20 +2,18 @@
  * Cuts one joined story for one destination. The voice is laid first and decides every time; the page is retimed to it and
  * goes on top; the person runs underneath from the first word to the last.
  */
-import type { CaptureClip, CutPlan, DirectOptions, Evidence, Rect, Sequence, StoryIdea, StudioContext, TextAnim, TextStyle } from '@cut/core';
-import { coveredBy, CutBuilder, cutScope, finishCut, guardLine, factsFrom, measureText, moveSize, readingSec, recipeFor, rightLimit, scaleStyle, type CameraStop, type OpeningSpec, type Recipe, type SourceSpan, type TextSpot } from '@cut/director';
-import { plain } from '@cut/footage/material.ts';
-import { bondsOf, evidenceOfSpeech, matchesOf, type Bond } from './bond.ts';
-import { askedOn } from '@cut/website/story/propose.ts';
-import { evenly, Film, onWords, slice, tapSounds, type Act, type Scene, type Tap } from './page.ts';
-import { answerWord, BEAT, bodyOf, coverFor, switchesOf, warningsOf, type Item, type Length, type Switch } from './script.ts';
-import { stageFor, type Kind, type Stage } from './stage.ts';
+import type { CutPlan, DirectOptions, Evidence, StoryIdea, StudioContext } from '@cut/core';
+import { CutBuilder, cutScope, factsFrom, finishCut, recipeFor, type OpeningSpec, type Recipe } from '@cut/director';
+import { bondsOf, evidenceOfSpeech, matchesOf } from './bond.ts';
+import { byline, credit, music, name, subtitleFile, verdicts } from './labels.ts';
+import { openingsFor } from './openings.ts';
+import { evenly, Film, onWords, type Act } from './page.ts';
+import { answerWord, BEAT, bodyOf, coverFor, switchesOf, warningsOf, type Item } from './script.ts';
+import { pages, type Job } from './shots.ts';
 import { bare, type Speech } from './speech.ts';
-import { ideaId, outcomeOf, quote, shapeOf, SHAPES, type Shape } from './stories.ts';
+import { stageFor, type Kind } from './stage.ts';
+import { ideaId, shapeOf, SHAPES, type Shape } from './stories.ts';
 import { Talk, type Heard, type Shot } from './talk.ts';
-
-const STILL: TextAnim = { type: 'none', frames: 0, stagger: 0, by: 'block' };
-interface Job { ctx: StudioContext; idea: StoryIdea; shape: Shape; bond: Bond; recipe: Recipe; b: CutBuilder; stage: Stage; film: Film; facts: string[]; warnings: string[]; length: Length; removed: Talk['removed']; /** Words on screen as headlines, per timeline. */ unseen: Map<CutBuilder, Talk>; ev(s: Speech): Evidence }
 
 export async function direct(ctx: StudioContext, idea: StoryIdea, o: DirectOptions): Promise<CutPlan> {
   const { project: p } = ctx, range = p.brief.targetSec, own = o.targetSec, special = own && (own[0] !== range[0] || own[1] !== range[1]) ? own : undefined, shape = shapeOf(idea);
@@ -139,168 +137,3 @@ function actsOf(j: Job, items: Item[], heard: Heard[]): { acts: Act[]; landed: {
   return { acts, landed: last && last.tap === film.last ? { at: last.at } : null };
 }
 const SMALL = /^(?:a|an|the|to|of|and|or|that|who|are|is|it|in|on|for|just|you|i|we|with|then|so|now)$/;
-
-/** Every shot of the page. Each one shows the same running film, so they agree with one another at every cut. */
-function pages(j: Job, b: CutBuilder, sw: Switch[], acts: Act[], from: number, until: number, joined: boolean, role: 'picture' | 'detail', titled = false): CaptureClip[] {
-  const out: CaptureClip[] = [], { film, stage, recipe, bond } = j, first = acts[0]?.taps[0]?.tap, before = first && film.taps.indexOf(first) > 0 && !sw.some((s) => s.scene === 'start') ? film.taps[film.taps.indexOf(first) - 1].rest : !first && sw[0]?.scene === 'answer' ? film.done : film.start;
-  const run = film.run(acts, from, until, before), place = (k: Kind) => (titled ? stage.titled : k === 'both' ? stage.shared : stage.page), taps = acts.flatMap((a) => a.taps);
-  const up = sw.map((s, i) => ({ ...s, to: sw[i + 1]?.at ?? until })).filter((s) => s.kind !== 'face' && s.scene && s.to - s.at > 0.03);
-  for (let i = 0; i < up.length;) {
-    const s = up[i], pl = place(s.kind), group = [s], views = (x: (typeof up)[number], start: number): CameraStop[] => {
-      if (x.scene === 'follow') return film.follow(pl, taps.filter((t) => t.at >= x.at - 0.05 && t.at < x.to), start).map((v, k) => (k || x.at - start < 0.02 ? v : { ...v, at: x.at - start + 0.2 }));
-      const view = film.view(x.scene!, pl, taps.filter((t) => t.at < x.to - 0.05).at(-1)?.tap ?? film.last), late = x.at - start;
-      // The first picture of a cut is already moving: it lands in the first half second and then holds still enough to read.
-      if (titled) return [{ view: [view[0], view[1], Math.min(film.c.viewport.width, view[2] * 1.16)], at: 0, hold: 0 }, { view, at: 0.62, hold: 0.5 }];
-      return [{ view, at: late > 0.02 ? late + 0.22 : 0, hold: 0.5 }];
-    };
-    while (up[i + group.length] && up[i + group.length].kind === s.kind && Math.abs(up[i + group.length].at - group.at(-1)!.to) < 0.02 && (joined || moveSize(views(group.at(-1)!, s.at).at(-1)!.view, views(up[i + group.length], s.at)[0].view) < 0.45)) group.push(up[i + group.length]);
-    const to = group.at(-1)!.to, stops = group.flatMap((x) => views(x, s.at)), at = b.sec(b.frame(s.at)), end = b.sec(b.frame(to)), main = group.some((x) => x.scene === 'answer') || group.some((x) => x.scene === 'last') ? bond.shown.main : group.some((x) => x.scene === 'start') ? bond.shown.setup ?? bond.shown.main : bond.shown.main;
-    const count = group.find((x) => x.scene === 'start' && film.options && (!titled || j.shape === 'test')), spans: SourceSpan[] = slice(run, at - from, end - from);
-    const clip = b.captureClip(film.c.id, {
-      at, role, transition: null, sounds: false, spans, view: stops, drift: titled ? 0.04 : 0.022, matte: film.ground ?? undefined, name: NAME[group.at(-1)!.scene!], beat: NAME[group[0].scene!], evidenceId: main.id,
-      ...(pl.own ? {} : { box: pl.box, radius: 0 }), pointer: { ...(group.every((x) => x.scene === 'answer' || x.scene === 'start') ? { style: 'none' as const } : {}) },
-      highlights: count ? [{ rect: film.options!, style: 'box', pad: 4, from: count.at - s.at + 0.1, to: count.to - s.at }] : [],
-    });
-    out.push(clip);
-    kinds.set(clip, s.kind);
-    tapSounds(b, recipe, clip, film, taps);
-    if (taps.some((t) => t.tap === film.last && t.at >= at - 0.05 && t.at < end - 0.1)) { const t = taps.find((x) => x.tap === film.last)!.at + film.last.shown - film.last.t0, accent = outcomeOf(bond).none ? b.sfx('error', { at: t, gain: -10 }) : b.accent('reveal', t); if (accent && !outcomeOf(bond).none && typeof accent.gain === 'number') accent.gain -= 8; }
-    if (role === 'detail' && !pl.own === false && stage.tile && s.kind === 'both') mount(j, b, at, end);
-    i += group.length;
-  }
-  return out;
-}
-/** Which arrangement a shot of the page was made for. */
-const kinds = new WeakMap<CaptureClip, Kind>();
-const NAME: Record<Scene, string> = { start: 'What is there', follow: 'The choices', last: 'The deciding step', answer: 'The result' };
-/** The look puts a shadow and a border behind the picture area on its own, but only while the main track fills it. */
-function mount(j: Job, b: CutBuilder, at: number, to: number): void {
-  const f = j.recipe.look.framing, k = b.layout.k, [x, y, w, h] = b.layout.picture, edge = (f.border?.width ?? 0) * k;
-  if (f.layout === 'bleed' || (!f.shadow && !f.border)) return;
-  b.add('mount', { kind: 'shape', name: 'Frame', shape: 'rect', at, dur: to - at, box: [w + edge * 2, h + edge * 2], transform: { x: x + w / 2, y: y + h / 2, rotation: f.rotate }, radius: f.radius * k + edge * 0.3, fill: f.border?.color ?? j.recipe.look.palette.panel, effects: f.shadow ? [{ id: b.id('fx'), type: 'drop-shadow', enabled: true, params: { color: f.shadow.color, opacity: f.shadow.opacity, blur: f.shadow.blur * k, y: f.shadow.y * k, x: 0 } }] : [] });
-}
-
-// ───────────────────────────── words around the picture ─────────────────────────────
-
-function byline(j: Job, b: CutBuilder, s: Shot | undefined): void {
-  const who = j.bond.roles.who, at = j.stage.byline, look = j.recipe.look, k = b.layout.k;
-  if (!who || !at || !s || !guardLine(who, [...j.facts, ...j.bond.speech.slice(0, 6).map((x) => x.text), who.split(',')[0]]).ok) return;
-  const from = s.from + 0.25, to = Math.min(s.to, s.from + (j.stage.bleed ? 3 : 60)), lines = j.stage.bleed ? who : who.replace(', who ', ' ');
-  if (to - from < readingSec(who) * 0.86 + 0.6) return;
-  b.text(lines, { at: from, to, role: 'label', style: { ...look.type.label, size: Math.max(38, look.type.label.size * 0.9), align: 'left' }, spot: { x: Math.round(at.x), y: Math.round(at.y), anchor: [0, 1], align: 'left', maxWidth: Math.round(at.maxWidth), maxHeight: Math.round(150 * k), maxLines: 2 }, animIn: look.motion.labelIn, animOut: look.motion.labelOut });
-}
-/** The product's name while its answer is held. */
-function credit(j: Job, b: CutBuilder, at: number, to: number): void {
-  const { bond, stage, recipe } = j, look = recipe.look;
-  if (to - at < readingSec(bond.site) * 0.8 || stage.byline && !stage.bleed) return;
-  b.label(bond.site, { at, to, role: 'credit', style: { size: Math.max(46, look.type.label.size) }, animOut: STILL });
-}
-/** Quiet under the voice, and gone before the last dry line, which gets the room to itself. */
-function music(j: Job, b: CutBuilder, from: number, until: number, punch: Heard | null): void {
-  if (!j.recipe.bed) return;
-  const base = (j.recipe.look.sound.bedGain ?? -3) - 5, bed = b.bed({ gain: base });
-  if (!bed || !punch) return;
-  const f = (t: number) => b.frame(t), stop = Math.max(from + 0.5, punch.from - 0.35);
-  bed.gain = { keys: [{ f: 0, v: base, ease: 'linear' }, { f: f(stop - 0.5), v: base, ease: 'linear' }, { f: f(stop), v: base - 34, ease: 'linear' }, { f: f(until), v: base - 34 }] };
-}
-/** What was said, held against the page: a small label once the page has settled it, beside the answer and never on it. */
-function verdicts(j: Job, b: CutBuilder, clips: CaptureClip[], heard: Heard[], items: Item[], acts: Act[]): void {
-  const { film, bond } = j, f = bond.shown.facts;
-  heard.forEach((h, i) => {
-    const ms = matchesOf(bond, items[i].speech), drop = ms.find((m) => m.moment.kind === 'drop'), end = ms.find((m) => m.moment.kind === 'answer'), tap = drop && acts.flatMap((a) => a.taps).filter((t) => t.at < h.to).at(-1);
-    if (drop && tap && f.options && tap.tap.left !== undefined) stamp(j, b, clips, tap.at + tap.tap.shown - tap.tap.t0 + 0.3, h.to + 1.1, acts);
-    if (end) stamp(j, b, clips, Math.max(h.first + 0.2, Math.min((h.at(end.cue)?.t1 ?? h.first) + 0.3, h.said - 0.9)), h.said + 0.1, acts);
-  });
-}
-function stamp(j: Job, b: CutBuilder, clips: CaptureClip[], at: number, until: number, acts: Act[] = []): void {
-  const clip = clips.find((c) => c.start <= b.frame(at) && c.start + c.duration > b.frame(at) + 20), { film, recipe } = j, k = b.layout.k, text = 'Checked';
-  if (!clip) return;
-  const to = Math.min(until, b.sec(clip.start + clip.duration)), top = (clip.transform.y as number) - clip.box[1] / 2, left = (clip.transform.x as number) - clip.box[0] / 2;
-  // The camera may still be moving, so the place is where the answer will come to rest.
-  const said = acts.flatMap((a) => a.taps).filter((t) => t.at <= at).at(-1)?.tap.answer ?? film.last.answer, panel = b.locate(clip, said?.area ?? film.answer, to - 0.05), type = b.locate(clip, said?.type ?? film.headline, to - 0.05), ink = (said?.ink ?? []).map((r) => b.locate(clip, r, to - 0.05)), style = recipe.look.type.callout, m = measureText(text, scaleStyle(style, k), 1e6), w = m.width + 2 * (style.box?.padX ?? 0) * k, h = m.height + 2 * (style.box?.padY ?? 0) * k;
-  const foot = Math.min(panel[1] + panel[3], top + clip.box[1]), right = Math.min(panel[0] + panel[2], left + clip.box[0], rightLimit(b.destination, b.width, b.height, panel[1], foot, 40 * k)) - 26 * k, clear = (x: number, y: number) => [type, ...ink].every((r) => x > r[0] + r[2] + 12 * k || x + w < r[0] - 12 * k || y > r[1] + r[3] + 6 * k || y + h < r[1] - 6 * k);
-  if (to - at < 0.8) return;
-  const spot = [{ x: right - w, y: type[1] + type[3] / 2 - h / 2 }, { x: right - w, y: foot - 22 * k - h }, { x: type[0], y: Math.max(panel[1] + panel[3], ...ink.map((r) => r[1] + r[3])) + 22 * k }].find((s) => clear(s.x, s.y) && s.y > panel[1] && s.y + h < top + clip.box[1] && !coveredBy([s.x, s.y, w, h], b.destination, b.width, b.height));
-  // No blank corner on the page: the label goes to the person, or to where the look keeps its labels.
-  const { stage } = j, t = stage.tile?.box, l = b.layout.label, cap = recipe.look.type.caption, words = (stage.words.page.y ?? l.y + 4 * h) - cap.size * cap.lineHeight * k, side = t && (t[2] >= b.width * 0.9 ? { x: rightLimit(b.destination, b.width, b.height, t[1] + 28 * k, t[1] + 28 * k + h, 40 * k) - 26 * k - w, y: t[1] + 28 * k } : { x: Math.min(t[0] + t[2] - w * 0.86, b.width - w - 30 * k), y: t[1] + t[3] - h * 0.62 });
-  const place = spot ?? (kinds.get(clip) === 'both' && side ? side : { x: l.x - l.anchor[0] * w, y: stage.bleed || stage.wide ? l.y : Math.max(b.layout.safe[1], Math.min(l.y, words - h - 14 * k)) });
-  if (!coveredBy([place.x, place.y, w, h], b.destination, b.width, b.height)) b.text(text, { at, to, role: 'callout', style, spot: { x: Math.round(place.x), y: Math.round(place.y), anchor: [0, 0], align: 'left', maxWidth: Math.ceil(w) + 8, maxHeight: 200 * k, maxLines: 1 }, animIn: recipe.look.motion.labelIn, animOut: STILL });
-}
-/** Tracks are called what they hold. */
-function name(s: Sequence): void { for (const t of s.tracks) if (t.kind === 'visual' && t.clips.length) { if (/^Picture/.test(t.name) && t.clips.every((c) => c.kind === 'video' || c.kind === 'sequence') && t.clips.some((c) => c.kind === 'video')) t.name = 'Person'; else if (/^(?:Picture|Detail)/.test(t.name) && t.clips.every((c) => c.kind === 'capture')) t.name = 'Page'; } }
-/** Lines that are set as headlines are not drawn twice, but the subtitle files still need them. */
-function subtitleFile(b: CutBuilder, talk: Talk | undefined, s: Sequence): void {
-  if (!talk?.unseen.length) return;
-  const w = talk.unseen, start = b.frame(w[0].t0), end = Math.min(s.duration, b.frame(w[w.length - 1].t1) + 6);
-  s.tracks.push({ id: b.id('trk'), kind: 'caption', name: 'Subtitle file only', locked: false, hidden: false, muted: false, solo: false, height: 44, lang: 'en', burnIn: false, clips: [{ id: b.id('cap'), kind: 'caption', name: '', start, duration: Math.max(1, end - start), locked: false, enabled: true, text: w.map((x) => x.text).join(' '), words: w.map((x) => ({ text: x.text, f0: b.frame(x.t0) - start, f1: Math.max(b.frame(x.t0) - start + 1, b.frame(x.t1) - start) })) }] });
-}
-
-// ───────────────────────────── ways in ─────────────────────────────
-
-interface Way { kind: 'person' | 'result' | 'line'; label: string; hypothesis: string; build(b: CutBuilder, sec: number): void }
-function openingsFor(j: Job): { handoff: number; specs: Way[]; used: Speech[] } {
-  const { b, bond, recipe, stage, film, shape } = j, { roles: r } = bond, page0 = askedOn(j.ctx.project), o = outcomeOf(bond, page0?.asks ? page0.text : null), gap = 0.2, own = (shape === 'test' && r.count) || null, P = r.problem, told = shape === 'answer' || shape === 'person';
-  const measure = new Talk(b, bond, recipe, stage, j.ctx.project.brief.cleanup), whole = own ? bond.troubles.find((t) => t.kind === 'corrected' && t.usable && t.speech.line === own.line)?.speech ?? own : null;
-  const spare = bond.speech.find((s) => !r.told.includes(s) && s !== r.count && !r.after.includes(s) && s.line.t1 - s.line.t0 < 4.5) ?? null, loop = j.length === 'loop' && r.turn ? r.turn : null;
-  // The second sentence about the problem opens the body of a story told in order. In the others it is free to lead.
-  const lead = loop ? [loop] : whole ? [whole] : P.length ? P.slice(0, 1) : spare ? [spare] : [], line = own ? own : !loop && !told && P.length === 2 ? P[1] : lead[0] ?? null;
-  const say = (t: Talk, s: Speech, more: { tail?: number; shown?: boolean; whole?: boolean } = {}) => t.say(s, { tail: gap, fresh: true, whole: s === whole, beat: BEAT.problem, evidenceId: j.ev(s).id, ...more });
-  const sec = lead.length ? lead.reduce((n, s) => n + measure.measure(s, { tail: gap, fresh: true, whole: s === whole }), 0) : 2.4, text = loop ? quote(loop.text) : [P.length ? quote(P[0].text) : o.short, j.idea.hook].sort((x, y) => y.length - x.length)[0], handoff = b.sec(b.frame(Math.min(5.6, Math.max(loop ? 1.6 : 2.2, sec, Math.min(sec + 0.45, readingSec(text) * 0.86 + 0.08)))));
-  const talkOn = (q: CutBuilder, from = 0) => { const t = new Talk(q, bond, recipe, stage, j.ctx.project.brief.cleanup, from, j.removed); j.unseen.set(q, t); return t; };
-  const page = (q: CutBuilder, sw: Switch[], acts: Act[], until: number, role: 'picture' | 'detail', titled = false) => {
-    // Under a headline the page is laid lower, and its own colour carries on above it.
-    if (titled && !stage.titled.own) q.add(role === 'detail' ? 'detail' : 'ground', { kind: 'texture', at: 0, dur: until, name: 'Page ground', texture: 'solid', colors: [(sw[0].scene === 'answer' ? film.over : film.sky) ?? film.ground ?? recipe.look.palette.ground], box: [q.width, stage.wide ? q.height : stage.titled.box[1]], transform: { x: q.width / 2, y: stage.wide ? q.height / 2 : stage.titled.box[1] / 2 } });
-    return pages({ ...j, b: q }, q, sw, acts, 0, until, true, role, titled);
-  };
-  const used: Speech[] = [...lead], specs: Way[] = [], hasFace = !!bond.reel.asset.video, final = film.last;
-
-  if (lead.length && hasFace) specs.push({ kind: 'person', label: whole ? 'The claim first' : 'The person first', hypothesis: whole ? 'A person getting a number wrong and putting it right should hold people until the page settles it.' : 'A face saying what went wrong should keep more people past two seconds than a page does.', build: (q, until) => {
-    const t = talkOn(q), hook = loop ? null : j.idea.hook, same = (s: Speech) => !!hook && plain(hook).toLowerCase().includes(plain(s.text).toLowerCase()), heard = lead.map((s) => say(t, s, { shown: same(s) }));
-    const count = whole && bond.matches.find((m) => m.moment.kind === 'start'), word = whole?.correction ? heard[0].at(whole.correction.to) : null, turn = count && word ? word.t0 - 0.1 : null;
-    const shots: Shot[] = turn ? [{ from: 0, to: turn, kind: 'face' }, { from: turn, to: until, kind: stage.tile ? 'both' : 'page' }] : [{ from: 0, to: until, kind: 'face' }];
-    t.person(shots, until);
-    if (turn) { const clips = page(q, [{ at: turn, kind: shots[1].kind, scene: 'start', item: 0 }], [], until, 'detail'); stamp(j, q, clips, turn + 0.4, until); }
-    t.subtitles(shots, hook ? shots[0] : undefined);
-    if (hook) headline(j, q, hook, 0, Math.min(turn ?? until, until), t);
-  } });
-
-  specs.push({ kind: 'result', label: 'The result first', hypothesis: 'Seeing the answer on the page at once should raise average watch time if how it got there is the interesting part.', build: (q, until) => {
-    page(q, [{ at: 0, kind: 'page', scene: 'answer', item: 0 }], loop ? [{ from: 0, taps: [{ tap: final, at: 0.35 }] }] : [], until, 'picture', true);
-    headline(j, q, P.length && !loop ? quote(P[0].text) : o.short, 0, until);
-    const tone = new Talk(q, bond, recipe, stage, 'light');
-    if (!recipe.bed) tone.room(0, until);
-  } });
-
-  if (shape === 'product' && !loop && o.dare) specs.push({ kind: 'line', label: 'The question first', hypothesis: 'A question the page is about to answer should hold people who have never seen the speaker.', build: (q, until) => {
-    page(q, [{ at: 0, kind: 'page', scene: 'start', item: 0 }], [], until, 'picture', true);
-    headline(j, q, o.dare, 0, until);
-    if (!recipe.bed) new Talk(q, bond, recipe, stage, 'light').room(0, until);
-  } });
-  else if (line) { used.push(line); specs.push({ kind: 'line', label: 'The line first', hypothesis: 'The strongest sentence, large enough to read without sound, should earn more sends than a face does.', build: (q, until) => {
-    const t = talkOn(q);
-    say(t, line, { shown: true });
-    t.person([{ from: 0, to: until, kind: 'page' }], until);
-    const clips = page(q, [{ at: 0, kind: 'page', scene: 'start', item: 0 }], [], until, hasFace ? 'detail' : 'picture', true);
-    if (own) stamp(j, q, clips, 0.9, until);
-    headline(j, q, own ? line.text : quote(line.text), 0, until);
-  } }); }
-
-  const lead0: Way['kind'] = loop ? 'person' : recipe.opening === 'question' || shape === 'product' ? 'line' : recipe.opening === 'result' || recipe.opening === 'reveal' ? 'result' : 'person';
-  specs.sort((x, y) => Number(y.kind === lead0) - Number(x.kind === lead0));
-  return { handoff, specs, used };
-}
-/** Text for the first seconds, in the place the look keeps for headlines. A line that goes beyond the evidence is not shown. */
-function headline(j: Job, b: CutBuilder, text: string, at: number, to: number, /** Given when the person fills the picture: the words stay off the face. */ talk?: Talk): void {
-  const g = guardLine(text, [...j.facts, ...j.bond.speech.map((s) => s.text)]), { stage } = j, l = b.layout, k = l.k;
-  if (!g.ok) { j.warnings.push(`The opening text “${text}” was left out: ${g.problems[0]}`); return; }
-  let spot: Partial<TextSpot> | undefined = talk ? undefined : stage.titled.words, style: Partial<TextStyle> = {};
-  const face = talk && stage.bleed ? talk.faceOn(at + 0.2) : null;
-  if (face) {
-    // Between chin and subtitles when there is no clear space above the hair.
-    const top = l.safe[1] + 24 * k, above = face.top - top - 16 * k, low = Math.round(face.chin + face.high * 0.3), caption = l.caption.y - 90 * k, wide = (y: number) => Math.round(2 * Math.min(rightLimit(b.destination, b.width, b.height, y, y + 260 * k, 60 * k) - b.width / 2, b.width / 2 - 60 * k)), left = l.hook.align === 'left';
-    spot = above > 210 * k ? { y: Math.round(top), anchor: [l.hook.anchor[0], 0], maxHeight: Math.round(above), maxLines: 2 } : { x: left ? l.hook.x : Math.round(b.width / 2), y: Math.round(Math.min(low, caption - 210 * k)), anchor: [left ? 0 : 0.5, 0], maxWidth: wide(low), maxHeight: Math.round(Math.max(200 * k, caption - low)), maxLines: 3 };
-    style = { size: Math.round(j.recipe.look.type.hook.size * 0.92) };
-  }
-  b.hook(text, { at, to, animOut: STILL, minSize: 56, ...(spot && { spot }), ...(style.size && { style }) });
-}
-export type { Tap };

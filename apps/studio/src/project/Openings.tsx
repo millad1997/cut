@@ -20,7 +20,7 @@ export function Openings({ project, r, onCompare }: { project: Project; r: Resul
   const pick = async (id: string) => { setBusy(id); try { await useOpening(project.id, r.cut.id, id); } catch (e) { toastError(e, 'The opening was not switched.'); } finally { setBusy(''); } };
   return (
     <div className="openings">
-      <div className="openings-row" role="radiogroup" aria-label="Opening">
+      <div className="openings-row" role="radiogroup" aria-label={`Opening of ${r.cut.name}`}>
         {o.variants.map((v, i) => (
           <button key={v.id} type="button" role="radio" aria-checked={o.active === v.id} aria-busy={busy === v.id} className={cx(busy === v.id && 'busy')} title={`${v.label}. ${v.hypothesis}`} disabled={!!busy} onClick={() => o.active !== v.id && void pick(v.id)}>
             <Picture src={url.still(project.id, v.sequenceId, 0, 120, contentHash(project, v.sequenceId))} alt="" loading="lazy" fallback={<i className="no-picture" />} />
@@ -28,7 +28,7 @@ export function Openings({ project, r, onCompare }: { project: Project; r: Resul
           </button>
         ))}
       </div>
-      <Button size="sm" tone="plain" onClick={onCompare}>Compare openings</Button>
+      <Button size="sm" tone="plain" aria-label={`Compare openings of ${r.cut.name}`} onClick={onCompare}>Compare openings</Button>
     </div>
   );
 }

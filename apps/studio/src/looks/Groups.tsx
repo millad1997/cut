@@ -21,7 +21,7 @@ export function Groups({ look }: Look) {
 
 function GroupCard({ look, id, odd }: Look & { id: GroupId; odd?: string }) {
   const { mix, targets, references } = look.learned, m = mix[id], has = targets[id] !== null, sure = certaintyOf(references, id), name = GROUP_LABEL[id], lower = name.toLowerCase();
-  const notes = [...new Set(references.flatMap((r) => r[id].notes))];
+  const notes = notesOf(references, id);
   return (
     <section className={cx('look-group', (!m.on || !has) && 'off')} aria-label={name}>
       <header>
@@ -38,6 +38,8 @@ function GroupCard({ look, id, odd }: Look & { id: GroupId; odd?: string }) {
   );
 }
 
+/** Limits that hold for every reference once, the others with the reference they belong to. */
+const notesOf = (refs: Measurement[], id: GroupId): string[] => [...new Set(refs.flatMap((r, i) => r[id].notes.map((n) => (refs.every((x) => x[id].notes.includes(n)) ? n : `Reference ${i + 1}: ${n}`))))];
 /** A slider that shows its value while it moves and saves once, when it is let go. */
 export function Slide({ label, value, min, max, step, format, onCommit, disabled, wide }: { label: string; value: number; min: number; max: number; step: number; format(v: number): string; onCommit(v: number): void; disabled?: boolean; wide?: boolean }) {
   const [draft, setDraft] = useState(value), [from, setFrom] = useState(value), held = useRef(draft);
@@ -86,7 +88,7 @@ function Chart({ look, id }: Look & { id: GroupId }) {
   switch (id) {
     case 'rhythm': { const rows = rowsOf(refs, (r) => r.rhythm.data?.shots); return <DotPlot rows={rows} from={0} to={reach(rows, 2, [t.rhythm?.shot])} format={sec} one="shot" target={t.rhythm?.shot} what="How long each shot lasts" ends={['0 s', sec(reach(rows, 2, [t.rhythm?.shot]))]} />; }
     case 'captions': { const rows = rowsOf(refs, (r) => r.captions.data?.size), y = refs.map((r) => r.captions.data).filter((c) => !!c); return <div className="with-place"><div><DotPlot rows={rows} from={20} to={Math.max(120, reach(rows, 100, [t.captions?.size]))} format={px} one="caption" bins={24} target={t.captions?.size} what="Size of each caption" /><DotPlot rows={rowsOf(refs, (r) => r.captions.data?.hold)} from={0} to={reach(rowsOf(refs, (r) => r.captions.data?.hold), 2)} format={sec} one="caption" bins={24} what="How long each stays" ends={['0 s', sec(reach(rowsOf(refs, (r) => r.captions.data?.hold), 2))]} /></div>{y[0] && <PlaceMap aspect={first.width / first.height} lines={y[0].y} target={t.captions?.y ?? null} what={`Captions sit about ${pc(y[0].y.median)} down the picture`} />}</div>; }
-    case 'colour': return <><Palette colours={first.colour.data!.palette} />{([['brightness', 'Brightness', 0, 1, ['dark', 'bright']], ['contrast', 'Contrast', 0, 1, ['flat', 'strong']], ['saturation', 'Colour', 0, 0.5, ['grey', 'vivid']], ['warmth', 'Warmth', -0.4, 0.4, ['cool', 'warm']]] as const).map(([k, label, a, b, ends]) => <Strip key={k} label={label} rows={rowsOf(refs, (r) => r.colour.data?.[k])} from={a} to={b} target={t.colour?.[k] ?? null} ends={ends} />)}</>;
+    case 'colour': return <>{refs.map((r, i) => r.colour.data && <Palette key={i} name={NAME(refs, i)} colours={r.colour.data.palette} />)}{([['brightness', 'Brightness', 0, 1, ['dark', 'bright']], ['contrast', 'Contrast', 0, 1, ['flat', 'strong']], ['saturation', 'Colour', 0, 0.5, ['grey', 'vivid']], ['warmth', 'Warmth', -0.4, 0.4, ['cool', 'warm']]] as const).map(([k, label, a, b, ends]) => <Strip key={k} label={label} rows={rowsOf(refs, (r) => r.colour.data?.[k])} from={a} to={b} target={t.colour?.[k] ?? null} ends={ends} />)}</>;
     case 'camera': { const c = refs.map((r) => r.camera.data).filter((x) => !!x), avg = (k: 'still' | 'push' | 'pan' | 'handheld' | 'unclear') => c.reduce((n, x) => n + x[k], 0) / c.length; return <Meters what="Screen time by what the camera does" parts={([['Still', 'still'], ['Pushing in or out', 'push'], ['Panning', 'pan'], ['Handheld', 'handheld'], ['Could not tell', 'unclear']] as const).map(([label, k]) => ({ label, value: avg(k), text: pc(avg(k)) }))} />; }
     case 'transitions': { const tr = refs.map((r) => r.transitions.data).filter((x) => !!x), n = tr.reduce((q, x) => q + x.n, 0); return n ? <Meters what="How shots are joined" parts={JOIN_NAMES.map(([k, , many]) => { const q = tr.reduce((a, x) => a + (x.counts[k] ?? 0), 0); return { k, q, label: many.replace(/^./, (x) => x.toUpperCase()) }; }).filter((p) => p.q > 0 || p.k === 'cut' || p.k === 'dissolve').map((p) => ({ label: p.label, value: p.q / n, text: String(p.q) }))} /> : <p className="quiet">No joins were found.</p>; }
     case 'framing': { const f = first.framing.data!; return <div className="with-place"><FaceMap aspect={first.width / first.height} size={f.size} x={f.x} y={f.y} target={t.framing} what={`Faces fill ${pc(f.size.p10)} to ${pc(f.size.p90)} of the height, usually ${pc(f.size.median)}`} /><DotPlot rows={rowsOf(refs, (r) => r.framing.data?.size)} from={0} to={1} format={pc} one="picture" bins={24} target={t.framing?.size} what={f.basis === 'faces' ? 'Face height in the picture' : 'Height of what moves'} /></div>; }

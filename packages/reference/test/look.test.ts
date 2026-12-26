@@ -40,6 +40,9 @@ group('learning a look', () => {
   it('refuses values that make no sense', () => { expect(() => adjustLook(fast(), { targets: { rhythm: { shot: -3 } } })).toThrow(); expect(() => adjustLook(fast(), { base: 'nope' })).toThrow(/no look called/); });
   it('switches groups off when nothing was measured', () => { const l = learnLook({ references: [measurement({ captions: false, sound: false })], id: 'look_q', label: 'x' }); expect(l.learned.targets.captions).toBeNull(); expect(l.learned.mix.captions.on).toBe(false); expect(l.type.caption).toEqual(getLook(l.learned.base).type.caption); expect(describe(l.learned.references, 'sound')).toBe('There is no sound to learn from.'); });
   it('says so when references disagree', () => { const d = disagreements([FAST(), SLOW()]); expect(d.rhythm).toMatch(/^These references do not agree: their shots last 1\.0 s and 5\.0 s\./); expect(d.sound).toBeTruthy(); expect(disagreements([FAST(), FAST()])).toEqual({}); });
+  it('does not describe one reference as if it were all of them', () => {
+    expect(describe([FAST()], 'rhythm')).toMatch(/\d+% of the cuts land on the beat/); expect(describe([SLOW(), FAST()], 'rhythm')).toMatch(/In reference 2, \d+% of the cuts land/); expect(describe([FAST(), FAST()], 'captions')).toMatch(/, heavy white letters with an outline, in capitals\.$/); expect(describe([FAST(), SLOW()], 'captions')).toMatch(/One has heavy white letters with an outline, in capitals; another has .* on a panel\.$/);
+  });
   it('survives a round trip through a project file and rejects a damaged one', () => {
     const l = JSON.parse(JSON.stringify(fast())), learned = learnedOf(l)!;
     expect(resolveLook({ id: l.id, label: l.label, learned })).toEqual(fast());

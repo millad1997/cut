@@ -31,7 +31,7 @@ export function DotPlot({ rows, from, to, format, one, many = `${one}s`, target,
           <Middle spread={r.spread} from={from} to={to} format={format} />
         </div>
       ))}
-      {target !== undefined && target !== null && <Setting v={target} from={from} to={to} named={rows.length > 1}>{format(target)}</Setting>}
+      {target !== undefined && target !== null && <Setting v={target} from={from} to={to} named={rows.length > 1} narrow={BINS < 40}>{format(target)}</Setting>}
       <div className={cx('plot-axis', rows.length > 1 && 'named')}><span>{ends?.[0] ?? format(from)}</span><span>{ends?.[1] ?? format(to)}</span></div>
     </figure>
   );
@@ -41,9 +41,9 @@ function Middle({ spread: s, from, to, format }: { spread: Spread; from: number;
   const a = share(s.p25, from, to), b = share(s.p75, from, to);
   return <div className="plot-middle" title={`Middle ${format(s.median)}. Half are between ${format(s.p25)} and ${format(s.p75)}. With this many values the true middle lies between ${format(s.lo)} and ${format(s.hi)}.`}><i style={{ left: `${a * 100}%`, width: `${Math.max(0.6, (b - a) * 100)}%` }} /><b style={{ left: `${share(s.median, from, to) * 100}%` }} /></div>;
 }
-function Setting({ v, from, to, children, named }: { v: number; from: number; to: number; children: ReactNode; named?: boolean }) {
+function Setting({ v, from, to, children, named, narrow }: { v: number; from: number; to: number; children: ReactNode; named?: boolean; narrow?: boolean }) {
   const x = share(v, from, to);
-  return <div className={cx('plot-setting', named && 'named')} aria-hidden><div><i style={{ left: `${x * 100}%` }}><span data-side={x > 0.72 ? 'left' : undefined}>Your setting {children}</span></i></div></div>;
+  return <div className={cx('plot-setting', named && 'named')} aria-hidden><div><i style={{ left: `${x * 100}%` }}><span data-side={x > (narrow ? 0.45 : 0.72) ? 'left' : undefined}>Your setting {children}</span></i></div></div>;
 }
 
 export interface Part { label: string; value: number; text: string }
@@ -52,9 +52,9 @@ export function Meters({ parts, what }: { parts: Part[]; what: string }) {
   return <ul className="meters" aria-label={what}>{parts.map((p) => <li key={p.label} className={cx(p.value < 0.005 && 'nil')}><span>{p.label}</span><span className="meter" aria-hidden><i style={{ width: `${Math.min(1, Math.max(0, p.value)) * 100}%` }} /></span><span className="mono">{p.text}</span></li>)}</ul>;
 }
 /** Swatches in proportion. The colours are the data. */
-export function Palette({ colours }: { colours: { hex: string; share: number }[] }) {
+export function Palette({ colours, name }: { colours: { hex: string; share: number }[]; name: string }) {
   const total = colours.reduce((n, c) => n + c.share, 0) || 1;
-  return <div className="palette" role="img" aria-label={`Main colours: ${colours.map((c) => `${c.hex} ${Math.round(c.share * 100)}%`).join(', ')}`}>{colours.map((c) => <i key={c.hex} style={{ background: c.hex, flexGrow: c.share / total }} title={`${c.hex}, ${Math.round(c.share * 100)}% of the picture`} />)}</div>;
+  return <div className="palette" role="img" aria-label={`${name}, main colours: ${colours.map((c) => `${c.hex} ${Math.round(c.share * 100)}%`).join(', ')}`}>{colours.map((c) => <i key={c.hex} style={{ background: c.hex, flexGrow: c.share / total }} title={`${name}: ${c.hex}, ${Math.round(c.share * 100)}% of the picture`} />)}</div>;
 }
 
 /** The same area for every shape, so a wide reference does not look more important than a tall one. */

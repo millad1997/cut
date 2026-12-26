@@ -44,7 +44,7 @@ export function Phone({ id, src, poster, label, destination, aspect, seconds, ma
         {children}
       </div>
       {src && (
-        <div className="transport">
+        <div className="transport" role="group" aria-label={label}>
           <IconButton size="sm" label={playing ? 'Pause' : 'Play'} onClick={toggle}>{playing ? <Pause size={14} fill="currentColor" /> : <Play size={14} fill="currentColor" />}</IconButton>
           <span className="scrub">
             <input type="range" min={0} max={length || 1} step={1 / 30} value={Math.min(now, length || 1)} aria-label={`Position in ${label}`} aria-valuetext={clock(now)} onChange={(e) => seek(Number(e.target.value))} style={{ '--at': `${length ? (now / length) * 100 : 0}%` } as React.CSSProperties} />

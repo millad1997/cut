@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { Project, type Asset, type Capture, type Cut } from '@cut/core';
+import { Project, type Asset, type Capture, type Cut, type VideoClip } from '@cut/core';
 import { cueSheet, postCopyText, sourceLog, testPlanText } from '../src/papers.ts';
 import { projectForCut } from '../src/package.ts';
 import { slug } from '../src/kit.ts';
@@ -45,6 +45,16 @@ describe('.cut package', () => {
     expect(p.cuts.map((c) => c.id)).toEqual(['cut1']);
     expect(p.assets.a.derived).toEqual({});
     expect(Project.safeParse(p).success).toBe(true);
+  });
+  it('carries only the words the cut uses, never something said elsewhere on the recording', () => {
+    const p = make(), a = p.sequences.main.tracks.flatMap((t) => t.clips).find((c) => c.kind === 'video' && c.assetId === 'a') as VideoClip;
+    const said = (t0: number, text: string) => text.split(' ').map((w, i) => ({ text: w, t0: t0 + i * 0.2, t1: t0 + i * 0.2 + 0.18 }));
+    const words = [...said(1, 'He still owes me money.'), ...said(a.sourceIn + 0.1, 'One loose screw.')];
+    p.transcripts.t = { id: 't', assetId: 'a', lang: 'en', engine: 'x', imported: false, speakers: {}, words, sentences: [{ id: 's1', w0: 0, w1: 5, t0: 1, t1: 1.98, text: 'He still owes me money.' }, { id: 's2', w0: 5, w1: 8, t0: words[5].t0, t1: words[7].t1, text: 'One loose screw.' }] };
+    const t = projectForCut(p, 'main').transcripts.t;
+    expect(JSON.stringify(t)).not.toMatch(/owes|money/);
+    expect(t.sentences).toEqual([expect.objectContaining({ id: 's2', w0: 0, w1: 3, text: 'One loose screw.' })]);
+    expect(p.transcripts.t.words).toHaveLength(8);
   });
   it('keeps captures only when used', () => {
     const p = make();

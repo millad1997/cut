@@ -84,7 +84,7 @@ function Idea({ project, idea, picked, onToggle, onWatch }: { project: Project; 
           : <a className="link idea-source" href={source.href} target="_blank" rel="noreferrer noopener">Open<ExternalLink size={11} aria-hidden /></a>)}</dd>
       </dl>
       <div className="idea-pick" role="group" aria-label={`Make “${idea.title}” for`}>
-        {ALL_PLATFORMS.map((p) => <button key={p} type="button" aria-pressed={picked.includes(p)} title={made.has(p) ? `Already made as a ${PLATFORM_NAME[p]}. Tick to make another take.` : `Make as a ${PLATFORM_NAME[p]}`} onClick={() => onToggle(p)}>{PLATFORM_NAME[p]}{made.has(p) && <span className="made">made</span>}</button>)}
+        {ALL_PLATFORMS.map((p) => <button key={p} type="button" aria-pressed={picked.includes(p)} title={made.has(p) ? `Already made as a ${PLATFORM_NAME[p]}. Tick to make another take.` : `Make as a ${PLATFORM_NAME[p]}`} onClick={() => onToggle(p)}>{PLATFORM_NAME[p]}{made.has(p) && <span className="made"> made</span>}</button>)}
       </div>
     </li>
   );

@@ -31,7 +31,8 @@ export async function chooseFormat(s: RenderSettings, fps: Rational): Promise<Fo
   if (s.alpha && s.container === 'mp4') throw new MediaError('MP4 cannot store transparency.', { hint: 'Choose WebM, MOV (ProRes 4444) or a PNG sequence.' });
   switch (s.container) {
     case 'mp4': {
-      const base = { container: s.container, chunkExt: 'mp4', pixelFormat: 'rgb0' as const, audio: ['-c:a', 'aac', '-b:a', AAC[s.quality], '-ar', '48000', '-ac', '2'] };
+      const base = { container: s.container, chunkExt: 'mp4', pixelFormat: 'rgb0' as const, // ffmpeg's default AAC search can overshoot badly on sharp sounds, which is heard as pops; the simpler search does not.
+        audio: ['-c:a', 'aac', '-aac_coder', 'fast', '-b:a', AAC[s.quality], '-ar', '48000', '-ac', '2'] };
       const hw = s.encoder === 'software' ? { hardware: null, reason: '' } : await encoderInfo();
       if (s.encoder === 'hardware' && !hw.hardware) throw new MediaError(`Hardware encoding was requested but is not available. ${hw.reason}`, { hint: 'Choose Automatic or Software.' });
       // At the highest quality the software encoder is visibly better per megabyte, so Automatic prefers it there.
