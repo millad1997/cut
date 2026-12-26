@@ -108,7 +108,7 @@ export function slipSource(seq: Sequence, clip: Clip, from: number): Drag {
       const sec = (-(f - from) / fpsNumber(seq.fps)) * speed;
       preview(onTimeline(seq.id, (q, p) => slip(q, p, clip.id, sec)));
       const now = useEditor.getState().draft?.sequences[seq.id].tracks.flatMap((t) => t.clips).find((c) => c.id === clip.id) ?? clip;
-      player().peek(clip.start);
+      player().peek(clip.start + ('in' in clip && clip.in ? Math.min(clip.in.frames, clip.duration - 1) : 0));
       const a = sourceTimeAt(now as typeof clip, 0, seq.fps), b = sourceTimeAt(now as typeof clip, clip.duration, seq.fps);
       return { text: refused() ?? `Source ${a.toFixed(2)} to ${b.toFixed(2)} s`, guide: null };
     },

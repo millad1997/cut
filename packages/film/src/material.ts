@@ -1,0 +1,170 @@
+/**
+ * What a film may show and say, read from a project: the best filmed interaction with its steps and times, the part of the
+ * page where it happens, and lines that rest on evidence. Nothing here is specific to a site.
+ */
+import type { Capture, DomLayer, Evidence, Project, Rect, SiteSummary } from '@cut/core';
+import { factsFrom, guardLine, styleProblems, tidyLine } from '@cut/director';
+import type { DemoFacts } from '@cut/website';
+import { cap, listWords, numberWord } from '@cut/website/words.ts';
+
+export interface Step {
+  id: string;
+  /** Capture seconds: when the control is touched, and when the page has finished reacting. */
+  t: number; settled: number;
+  /** The control in CSS px of the capture. */
+  rect: Rect; name: string; kind: string; value?: string;
+  /** Options left after this step, when the page counts them. */
+  left?: number;
+  /** Result words on the page after this step. */
+  said: string;
+}
+export interface Material {
+  site: SiteSummary; product: string;
+  capture: Capture;
+  /** The interaction, in order. Empty for a site without one. */
+  steps: Step[];
+  facts: DemoFacts | null;
+  /** The evidence that the outcome rests on. */
+  proof: Evidence | null;
+  /** Where the result appears, and the answer inside the options when there is one. */
+  result: Rect | null; answers: Rect[]; options: Rect | null;
+  /** The working area of the page, in CSS px: controls, options and result with room around them. */
+  panel: Rect;
+  /** Everything a line may state; see `factsFrom`. */
+  known: string[];
+  headline: Evidence | null;
+  /** Other sentences from the page, best first. */
+  copy: string[];
+}
+
+const inside = (a: Rect, b: Rect, share = 0.6): boolean => { const w = Math.min(a[0] + a[2], b[0] + b[2]) - Math.max(a[0], b[0]), h = Math.min(a[1] + a[3], b[1] + b[3]) - Math.max(a[1], b[1]); return w > 0 && h > 0 && w * h >= share * Math.min(a[2] * a[3], b[2] * b[3]); };
+export const unionOf = (rs: Rect[]): Rect => { const x = Math.min(...rs.map((r) => r[0])), y = Math.min(...rs.map((r) => r[1])); return [x, y, Math.max(...rs.map((r) => r[0] + r[2])) - x, Math.max(...rs.map((r) => r[1] + r[3])) - y]; };
+export const rectAt = (c: Capture, id: string, t: number): Rect | null => c.anchors.find((a) => a.id === id)?.track.filter((k) => k.t <= t + 0.001).at(-1)?.rect ?? null;
+export const textAt = (c: Capture, id: string, t: number): string => c.anchors.find((a) => a.id === id)?.text.filter((k) => k.t <= t + 0.001).at(-1)?.text ?? '';
+/** Layers are stored with 36 px of room for shadows; this is the element itself, as far as the page edge lets us tell. */
+export const elementRect = (l: Pick<DomLayer, 'rect'>, view: { width: number; height: number }): Rect => {
+  const x0 = l.rect[0] <= 0.5 ? 0 : l.rect[0] + 36, y0 = l.rect[1] <= 0.5 ? 0 : l.rect[1] + 36, x1 = l.rect[0] + l.rect[2] >= view.width - 0.5 ? view.width : l.rect[0] + l.rect[2] - 36, y1 = l.rect[1] + l.rect[3] >= view.height - 0.5 ? view.height : l.rect[1] + l.rect[3] - 36;
+  return [x0, y0, Math.max(1, x1 - x0), Math.max(1, y1 - y0)];
+};
+
+const isFacts = (d: unknown): d is DemoFacts => !!d && typeof d === 'object' && 'steps' in d && 'outcome' in d;
+const ACTIONS = new Set(['tap', 'type', 'press', 'select', 'slide', 'hover', 'drag']);
+
+function stepsOf(c: Capture, facts: DemoFacts): Step[] {
+  const main = c.script.filter((s) => ACTIONS.has(s.type) && !/-(off|on)$/.test(s.id));
+  return main.flatMap((s) => {
+    const mine = c.events.filter((e) => e.stepId === s.id), first = mine.find((e) => e.point || e.rect), f = facts.steps.find((x) => x.id === s.id);
+    const rect = mine.find((e) => e.rect && e.type !== 'change')?.rect ?? (s.target ? c.anchors.find((a) => a.target.selector === s.target!.selector)?.track.at(-1)?.rect : null);
+    if (!first || !rect) return [];
+    const settled = mine.find((e) => e.type === 'settle')?.t ?? first.t + 0.6;
+    return [{ id: s.id, t: first.t, settled, rect, name: f?.name || s.target?.text || s.target?.name || '', kind: s.type, ...(f?.value !== undefined ? { value: f.value } : s.value !== undefined && s.type === 'type' ? { value: s.value } : {}), ...(f?.left !== undefined ? { left: f.left } : {}), said: textAt(c, 'result', settled) }];
+  });
+}
+
+export class FilmError extends Error { constructor(message: string) { super(message); this.name = 'FilmError'; } }
+
+/** `wide` prefers a desktop shot, otherwise a phone shot; either is used when it is the only one. */
+export function readMaterial(p: Project, wide: boolean): Material {
+  const site = p.sites[0], shots = Object.values(p.captures).filter((c) => c.frames.length && c.status !== 'failed');
+  if (!site || !shots.length) throw new FilmError('A film needs a filmed website. Paste an address first, then make the film.');
+  const all = Object.values(p.evidence), known = [...factsFrom(all), site.productName, site.title].filter(Boolean);
+  const headline = all.find((e) => e.kind === 'copy' && e.data.role === 'headline' && e.source.quote) ?? null;
+  const copy = all.filter((e) => e.kind === 'copy' && e.source.quote && ['lead', 'description', 'body'].includes(String(e.data.role))).sort((a, b) => b.strength - a.strength).flatMap((e) => e.source.quote!.match(/[^.!?]+[.!?]?/g) ?? []).map((s) => s.trim()).filter((s) => s.split(/\s+/).length >= 4);
+  const proven = all.filter((e) => isFacts(e.data) && e.basis === 'observed' && e.roles.includes('payoff')).sort((a, b) => b.strength - a.strength);
+  for (const proof of proven) {
+    const facts = proof.data as unknown as DemoFacts, own = p.captures[proof.source.captureId ?? ''];
+    if (!own) continue;
+    known.push(...facts.steps.map((s) => stop(s.label)));
+    const ids = facts.steps.filter((s) => !/-(off|on)$/.test(s.id)).map((s) => s.id);
+    // The same steps filmed at another width count as the same demonstration only when they end in the same words.
+    const same = shots.filter((c) => ids.every((id) => c.script.some((s) => s.id === id)) && (c === own || textAt(c, 'result', 1e9) === textAt(own, 'result', facts.outcome.t0)));
+    const capture = same.find((c) => c.viewport.mobile !== wide) ?? own, steps = stepsOf(capture, facts);
+    if (!steps.length) continue;
+    const end = steps.at(-1)!.settled, result = rectAt(capture, 'result', end), options = rectAt(capture, 'options', end), answers = capture.anchors.filter((a) => a.id.startsWith('answer')).flatMap((a) => { const r = rectAt(capture, a.id, end); return r ? [r] : []; });
+    return { site, product: p.brand.name || site.productName, capture, steps, facts, proof, result, answers: facts.outcome.type === 'none' ? [] : answers, options, panel: panelOf(capture, [...steps.map((s) => s.rect), ...(result ? [result] : []), ...(options ? [options] : [])]), known, headline, copy };
+  }
+  const still = shots.find((c) => c.viewport.mobile !== wide) ?? shots[0], spot = still.anchors.flatMap((a) => { const r = a.track[0]?.rect; return r ? [r] : []; }).filter((r) => r[1] + r[3] < 1100);
+  const height = Math.min(still.viewport.height, still.viewport.width * (wide ? 0.72 : 1.6));
+  return { site, product: p.brand.name || site.productName, capture: still, steps: [], facts: null, proof: headline, result: null, answers: [], options: null, panel: spot.length ? clampTo(still, grow(unionOf(spot.slice(0, 5)), 36), height) : [0, 0, still.viewport.width, height], known, headline, copy };
+}
+
+const grow = (r: Rect, m: number): Rect => [r[0] - m, r[1] - m, r[2] + m * 2, r[3] + m * 2];
+function clampTo(c: Capture, r: Rect, maxH = Infinity): Rect {
+  const x = Math.max(0, r[0]), y = Math.max(0, r[1]), w = Math.min(c.viewport.width, r[0] + r[2]) - x, h = Math.min(c.viewport.height, r[1] + r[3], y + maxH) - y;
+  return [Math.round(x), Math.round(y), Math.round(w), Math.round(h)];
+}
+/** Whole components, never half of one: any part of the page that holds something needed is included entirely. */
+function panelOf(c: Capture, needed: Rect[]): Rect {
+  const page = c.viewport.width * c.viewport.height, parts = c.layers.filter((l) => l.verified.ok && !l.id.startsWith('page')).map((l) => elementRect(l, c.viewport)).filter((r) => r[2] * r[3] < page * 0.6);
+  let u = unionOf([...needed, ...parts.filter((r) => needed.some((n) => inside(n, r, 0.8)))]);
+  // Something that sticks out of the area by a little belongs to it.
+  for (const r of parts) if (inside(r, u, 0.5) && !inside(r, u, 0.999) && r[2] < u[2] * 1.3 && r[3] < u[3] * 0.6) u = unionOf([u, r]);
+  const m = Math.max(18, Math.min(34, u[2] * 0.04));
+  return clampTo(c, grow(u, m));
+}
+
+// ───────────────────────────── lines ─────────────────────────────
+
+export interface Lines {
+  /** Two short lines that set the situation, shown one after the other. */
+  premise: [string, string] | [string];
+  /** What changes with each step but the last: a value and what it is. */
+  readout: { value: string; label: string }[];
+  /** Names the deciding action. */
+  turn: string;
+  /** What came of it. */
+  outcome: string;
+  /** The product's own words, for the end. */
+  close: string;
+  warnings: string[];
+}
+/** Sentences end properly and numbers up to twenty are written out. */
+const spell = (s: string): string => s.replace(/\b(\d{1,2})\b(?!\s*[.,:%–-]\d|\s*[–%°])/g, (m, d) => (Number(d) <= 20 ? numberWord(Number(d)) : m)).replace(/^\p{Ll}/u, (m) => m.toUpperCase());
+const stop = (s: string): string => (/[.?!…]$/.test(s) ? s : `${s}.`);
+/** Splits one sentence into two parts of about the same length, never after a small word. */
+export function halves(s: string): [string, string] | [string] {
+  const w = s.split(/\s+/);
+  if (w.length < 5) return [s];
+  let best = 1, cost = Infinity;
+  for (let i = 2; i < w.length - 1; i++) { const a = w.slice(0, i).join(' ').length, b = w.slice(i).join(' ').length, c = Math.abs(a - b) + (/^(a|an|the|of|to|in|on|for|and|or|is|are|your|every)$/i.test(w[i - 1]) ? 9 : 0); if (c < cost) { cost = c; best = i; } }
+  return [w.slice(0, best).join(' '), w.slice(best).join(' ')];
+}
+/** "Price (Small pack)" → "Small pack, price" */
+const label = (name: string): string => { const m = /^(.*?)\s*\((.*)\)$/.exec(name); return m ? `${cap(m[2])}, ${m[1].toLowerCase()}` : cap(name); };
+
+export function linesFor(m: Material, avoid: string[] = []): Lines {
+  const f = m.facts, warnings: string[] = [], quote = m.headline?.source.quote ?? '';
+  const fine = (s: string, max = 60) => !!s && !styleProblems(s, { maxChars: max, avoid }).length && guardLine(s, m.known).ok;
+  const first = (options: string[], fallback: string): string => options.map((s) => tidyLine(s)).find((s) => fine(s)) ?? fallback;
+  let premise: Lines['premise'];
+  if (f?.inputs?.sure && f.options?.sure) premise = [stop(cap(`${numberWord(f.inputs.count)} ${f.inputs.count === 1 ? f.inputs.one : f.inputs.many}`)), stop(cap(`${numberWord(f.options.count)} ${f.options.count === 1 ? f.options.one : f.options.many}`))];
+  else if (quote && fine(quote, 80)) premise = halves(quote);
+  else premise = [m.product];
+  // The page's own sentences are quoted as they are, unless they boast. The headline comes back only if the film has not opened on it.
+  const own = (s: string) => fine(s, 60) || (s.length <= 60 && !styleProblems(s, { avoid }).length && !/\b(best|fastest|easiest|cheapest|free|instant\w*|sav(e|es|ing)|trusted|loved|guarantee\w*|only|every|always|never|\d+x)\b|[#%$€£]/i.test(s));
+  const opened = premise.join(' ') === quote, close = [opened ? '' : quote, ...m.copy, m.site.promise].filter((s) => s && own(s)).map(stop)[0] ?? '';
+  if (!f) { const claims = m.site.claims.map((c) => c.text).filter((c) => fine(c, 48)); return { premise, readout: [], turn: '', outcome: claims[0] ? stop(claims[0]) : '', close: close || m.product, warnings }; }
+
+  const last = m.steps.at(-1)!, before = m.steps.slice(0, -1).filter((s) => s.name === last.name && s.value !== undefined).at(-1), o = f.outcome;
+  const turn = first([
+    last.value !== undefined && before ? `From ${before.value} to ${last.value}.` : '',
+    last.value !== undefined ? `${label(last.name)}: ${last.value}.` : '',
+    m.steps.length > 1 && last.name.length < 24 ? `Then ${last.name}.` : '',
+    last.name.length < 30 ? stop(cap(last.name)) : '',
+  ], '');
+  // The page's own words for the result, without the answer itself, which is on screen anyway.
+  let said = m.capture ? textAt(m.capture, 'result', last.settled) : o.said;
+  for (const n of o.names) said = said.replace(n, ' ');
+  // Separate blocks of the result are joined with a middle dot when they are read.
+  said = said.split(' · ').map((x) => x.replace(/\s+/g, ' ').trim()).find((x) => x.length > 5) ?? said.trim();
+  const sentence = /^(.{6,}?[.?!])(?:\s|$)/.exec(said)?.[1] ?? said, many = f.options?.sure ? f.options.many : 'options';
+  const outcome = first([
+    sentence.length <= 48 ? stop(spell(sentence)) : '',
+    o.left !== undefined && o.of ? (o.left === 0 ? `None of the ${numberWord(o.of)} ${many}.` : `${cap(numberWord(o.left))} of ${numberWord(o.of)} ${many}.`) : '',
+    o.names.length && o.names.length <= 2 ? stop(listWords(o.names)) : '',
+    said.length <= 60 ? stop(said) : '',
+  ], '');
+  if (!outcome) warnings.push('The result is shown without a line of its own, because no wording short enough was supported by the page.');
+  const readout = m.steps.slice(0, -1).map((s) => (s.left !== undefined ? { value: String(s.left), label: `${s.left === 1 ? f.options?.one ?? 'option' : many} left` } : s.value !== undefined ? { value: s.value, label: label(s.name) } : { value: s.name, label: '' }));
+  return { premise, readout, turn, outcome, close: close || m.product, warnings };
+}

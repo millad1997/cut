@@ -4,6 +4,7 @@
  * Everything returned is a measurement. Nothing here guesses what a sound is.
  */
 import { open } from 'node:fs/promises';
+import { loudness } from '@cut/audio';
 import { Fft, hann } from '@cut/audio/fft.ts';
 import { wavLayout } from '@cut/media';
 
@@ -16,6 +17,8 @@ export interface Passage {
   t0: number; t1: number;
   /** Average level, dBFS. */
   level: number;
+  /** Loudness as people hear it, LUFS. */
+  lufs: number;
   /** Level of what never stops during the passage: hum, hiss, fans. dBFS. */
   steady: number;
   /** How many dB the mains harmonics (50 or 60 Hz and multiples) stand above their neighbours. Above about 10 it hums audibly. */
@@ -131,7 +134,7 @@ async function measurePassage(wav: Wav, t0: number, t1: number): Promise<Passage
   const mid = frames.slice(Math.floor(frames.length * 0.08), Math.ceil(frames.length * 0.92));
   const steady = db(Array.from({ length: BANDS }, (_, b) => pct(mid.map((f) => f[b]), 0.1)).reduce((s, x) => s + Math.max(0, x), 0));
   const h50 = humOf(mono, 50), h60 = humOf(mono, 60), hum = Math.max(h50, h60);
-  return { t0: r3(t0), t1: r3(t1), level: r1(db(mono.reduce((s, x) => s + x * x, 0) / Math.max(1, mono.length))), steady: r1(steady), hum: r1(hum), humHz: hum < 6 ? null : h60 >= h50 ? 60 : 50, bands: bands.map(r1), onsets: onsetsOf(flux(frames)).map((i) => r3((i * 960) / RATE)) };
+  return { t0: r3(t0), t1: r3(t1), level: r1(db(mono.reduce((s, x) => s + x * x, 0) / Math.max(1, mono.length))), lufs: r1(loudness({ sampleRate: RATE, channels: [mono, mono] }).integrated), steady: r1(steady), hum: r1(hum), humHz: hum < 6 ? null : h60 >= h50 ? 60 : 50, bands: bands.map(r1), onsets: onsetsOf(flux(frames)).map((i) => r3((i * 960) / RATE)) };
 }
 /** Median, over the first eight harmonics, of how far each one stands above the spectrum around it. */
 export function humOf(x: Float32Array, base: number): number {

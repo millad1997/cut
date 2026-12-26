@@ -233,7 +233,7 @@ export class Player {
       await sleep(calm.matches ? 0 : 60);
       if (visit !== this.#visit) return;
       this.#set({ phase: 'opening' });
-      await this.#move(from, this.#open(c), 680);
+      await this.#move(this.#aligned(c) ?? from, this.#open(c), 680);
     } else this.#set({ phase: 'opening' });
     if (visit !== this.#visit) return;
     this.#set({ phase: 'live' });

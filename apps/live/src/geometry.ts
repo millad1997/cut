@@ -21,10 +21,10 @@ export function alignedPose(film: Box, video: Size, p: Placement, win: Size): Po
   };
 }
 
-/** A size that is comfortable to use: as large as the stage allows, never larger than life. */
+/** A size that is comfortable to use: as large as the stage allows, never larger than life. Whole pixels keep its edges clean. */
 export function openPose(win: Size, area: Box): Pose {
-  const c = contain(win, area, 1);
-  return { x: c.x, y: c.y, scale: c.scale, rotation: 0, clip: [0, 0, 0, 0], radius: 8 / c.scale };
+  const scale = Math.floor(contain(win, area, 1).w) / win.width, w = win.width * scale, h = win.height * scale;
+  return { x: Math.round(area.x + (area.w - w) / 2), y: Math.round(area.y + (area.h - h) / 2), scale, rotation: 0, clip: [0, 0, 0, 0], radius: 8 / scale };
 }
 /** For a page made for a big screen on a small one: large enough to hit things, with the stage scrolling. */
 export const largePose = (win: Size, area: Box): Pose => { const s = Math.min(1, Math.max(0.8, area.w / win.width)); return { x: area.x, y: area.y, scale: s, rotation: 0, clip: [0, 0, 0, 0], radius: 8 / s }; };

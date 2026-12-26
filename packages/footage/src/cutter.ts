@@ -4,8 +4,8 @@
  * keeps the time offset of the piece it belongs to, so lips and hands stay in sync wherever the picture changes.
  */
 import type { AudioClip, Ease, Project, Rect, TextStyle, Vec4, VideoClip } from '@cut/core';
-import { breakText, contrast, rightLimit, type CutBuilder, type Look, type Recipe } from '@cut/director';
-import { activity, movers, union, type Box } from '@cut/media';
+import { breakText, contrast, rightLimit, scaleStyle, type CutBuilder, type Look, type Recipe } from '@cut/director';
+import { activity, lookAt, movers, union, type Box } from '@cut/media';
 import { levelVoices, roomTone, seconds, trim, type Piece, type Removed } from './assemble.ts';
 import type { Line } from './lines.ts';
 import type { Reel } from './material.ts';
@@ -16,7 +16,7 @@ import type { Beat, Insert } from './stories.ts';
 /** How one shot is framed. `stack` shows two things at once in a tall picture; `wide` keeps the whole width and leaves room above and below. */
 export type Framing =
   | { type: 'one'; subject: Subject; zoom?: number; push?: number; at?: [number, number]; /** Uses only the part of the picture area that no app covers, which makes a wider frame. */ short?: boolean }
-  | { type: 'stack'; top: Subject; bottom: Subject; topZoom?: number; bottomZoom?: number }
+  | { type: 'stack'; top: Subject; bottom: Subject; topZoom?: number; bottomZoom?: number; /** Next to each other instead of one above the other, for wide picture areas. */ beside?: boolean }
   | { type: 'wide'; box?: Box }
   /** Starts on one thing and widens to what explains it. */
   | { type: 'reveal'; tight: Box; wide: Subject }
@@ -29,7 +29,8 @@ export interface TalkOptions {
   framing?: (p: Piece, i: number) => Framing;
   /** Covers part of the talk with another clip, in cut seconds from the start of this talk. */
   cover?: { insert: Insert; part: 'still' | 'change'; from: number; to: number };
-  captions?: boolean; reactions?: boolean; transition?: 'accent' | null; keepPauses?: number[];
+  /** The last seconds of the silence after the talk, seen on somebody else. */ close?: { sec: number; framing: Framing };
+  captions?: boolean; /** Sentences whose words are already on screen in another form. */ unsaid?: Line[]; reactions?: boolean; transition?: 'accent' | null; keepPauses?: number[];
 }
 
 const FADE = 0.034;
@@ -38,8 +39,10 @@ export class Cutter {
   readonly b: CutBuilder; readonly recipe: Recipe; readonly removed: Removed[]; readonly notes: string[];
   private reels: Map<string, Reel>; private cleanup: Project['brief']['cleanup'];
   private words: { t0: number; t1: number; text: string; speaker?: string; evidenceId?: string }[] = [];
-  private lastTake: { assetId: string; offset: number; key: string; zoom: number } | null = null;
+  private lastTake: { assetId: string; offset: number; key: string; zoom: number; since: number } | null = null;
   private gains = new Map<string, Map<string, number>>();
+  /** Stretches of the cut that show two pictures, one above the other. */
+  private seams: { from: number; to: number }[] = [];
 
   constructor(b: CutBuilder, recipe: Recipe, reels: Map<string, Reel>, cleanup: Project['brief']['cleanup'], shared?: Cutter) {
     this.b = b; this.recipe = recipe; this.reels = reels; this.cleanup = cleanup; this.removed = shared?.removed ?? []; this.notes = shared?.notes ?? [];
@@ -82,26 +85,46 @@ export class Cutter {
       const [x, y, w, h] = this.box, whole = src.width / src.height, tall = w / h < whole * 0.98;
       if (!tall) { put(assetId, from, dur, this.box, undefined, 'picture'); return out; }
       // As much of the width as the action needs, never less than square, so the picture stays as large as it can.
+      if (this.b.look.framing.layout === 'bleed') this.extend(assetId, from, at, dur);
       const need = f.box ? Math.min(1, f.box[2] + 0.12) : 1, aspect = Math.max(1, Math.min(whole, whole * need)), hh = Math.round(w / aspect), top = Math.round(this.b.look.framing.layout === 'bleed' ? y + (h - hh) * 0.42 : y);
       put(assetId, from, dur, [x, top, w, Math.min(hh, h)], cropAt(f.box ? [f.box[0] + f.box[2] / 2, 0.5] : [0.5, 0.5], cropSize(src, w / Math.min(hh, h))), 'picture');
       return out;
     }
     if (f.type === 'stack') {
-      const [x, y, w, h] = this.box, gap = 6, h1 = Math.round((h - gap) * 0.48), h2 = h - gap - h1, one = (s: Subject, H: number, zoom?: number) => frame(a, src, s, from, to, { aspect: w / H, zoom, dead: 0.1, at: s.type === 'person' ? [0.5, 0.52] : undefined }).crop;
-      put(assetId, from, dur, [x, y, w, h1], one(f.top, h1, f.topZoom ?? this.closeUp(a, f.top, from, w / h1, src)), 'picture');
-      put(assetId, from, dur, [x, y + h1 + gap, w, h2], one(f.bottom, h2, f.bottomZoom ?? this.closeUp(a, f.bottom, from, w / h2, src)), 'detail');
+      const [x, y, w, h] = this.box, gap = 6, h1 = Math.round((h - gap) * 0.48), w1 = Math.round((w - gap) / 2);
+      const [p, q]: Rect[] = f.beside ? [[x, y, w1, h], [x + w1 + gap, y, w - gap - w1, h]] : [[x, y, w, h1], [x, y + h1 + gap, w, h - gap - h1]];
+      const one = (s: Subject, r: Rect, zoom?: number) => frame(a, src, s, from, to, { aspect: r[2] / r[3], zoom: zoom ?? this.closeUp(a, s, from, r[2] / r[3], src), dead: 0.1, at: s.type === 'person' ? [0.5, f.beside ? 0.42 : 0.52] : undefined }).crop;
+      put(assetId, from, dur, p, one(f.top, p, f.topZoom), 'picture');
+      put(assetId, from, dur, q, one(f.bottom, q, f.bottomZoom), 'detail');
+      if (!f.beside) this.seams.push({ from: at, to: at + dur });
       return out;
     }
     const area = f.short ? this.shortBox() : this.box, opts: FrameOptions = { aspect: area[2] / area[3], zoom: f.zoom, push: f.push ?? (this.b.look.framing.drift || undefined), at: f.at };
     put(assetId, from, dur, area, frame(a, src, f.subject, from, to, opts).crop, 'picture', 1);
     return out;
   }
+  /** Continues the picture's own edge colours above and below it, so a wide shot sits in the frame instead of between black bars. */
+  private extend(assetId: string, from: number, at: number, dur: number): void {
+    const { b } = this, v = this.reel(assetId).analysis.vision;
+    if (!v) return;
+    const { rgb } = lookAt(v, from), row = (r: number) => { const m = [0, 1, 2].map((k) => { let n = 0; for (let c = 0; c < v.cols; c++) n += rgb[(r * v.cols + c) * 3 + k]; return Math.round(n / v.cols); }); return `#${m.map((x) => x.toString(16).padStart(2, '0')).join('')}`; };
+    b.add('ground', { kind: 'texture', at, dur, name: 'Matching surround', texture: 'gradient', colors: [row(0), row(v.rows - 1)], box: [b.width, b.height] });
+  }
+  /** Where part of the source lands on the canvas, for keeping words off it. */
+  keepSeen(area: Box, clip: VideoClip | undefined, at: number, to: number): void {
+    const c = clip?.crop, crop = (Array.isArray(c) ? c : c && typeof c === 'object' && 'keys' in c ? c.keys[c.keys.length - 1].v : null) as Vec4 | null;
+    if (!clip || !crop) return;
+    const x0 = (clip.transform.x as number) - clip.box[0] / 2, y0 = (clip.transform.y as number) - clip.box[1] / 2, sx = clip.box[0] / crop[2], sy = clip.box[1] / crop[3];
+    this.b.keepClear([x0 + (area[0] - crop[0]) * sx, y0 + (area[1] - crop[1]) * sy, area[2] * sx, area[3] * sy], at, to);
+  }
   /** Two recordings at once, one above the other, each showing the same part of its picture. */
   compare(a: { assetId: string; from: number }, z: { assetId: string; from: number }, dur: number, area: Box, o: { beat?: string; evidenceId?: string } = {}): void {
     const { b } = this, [x, y, w, h] = this.box, gap = 10, room = this.recipe.look.framing.layout === 'bleed' ? this.b.layout.stage : [x, y, w, Math.min(h, this.b.layout.safe[1] + this.b.layout.safe[3] - y)] as Rect, H = Math.round((room[3] - gap) / 2), at = b.now;
     [a, z].forEach((s, i) => {
       const src = this.src(s.assetId), aspect = Math.min(src.width / src.height, Math.max(w / H, 1.1)), hh = Math.min(H, Math.round(w / aspect)), len = this.reel(s.assetId).asset.video!.durationSec, to = Math.min(len, s.from + dur), box: Rect = [x, room[1] + i * (hh + gap), w, hh];
-      b.videoClip(s.assetId, { at, from: s.from, to, hold: Math.max(0, dur - (to - s.from)), box, role: i ? 'detail' : 'picture', transition: null, sound: 'none', crop: cropAt([area[0] + area[2] / 2, 0.5], cropSize(src, w / hh)), beat: o.beat, evidenceId: o.evidenceId, name: i ? 'Second try' : 'First try', radius: this.recipe.look.framing.radius ? 18 : 0 });
+      b.videoClip(s.assetId, { at, from: s.from, to, hold: Math.max(0, dur - (to - s.from)), box, role: i ? 'detail' : 'picture', transition: null, sound: 'none', crop: cropAt([area[0] + area[2] / 2, area[1] + area[3] / 2], cropSize(src, w / hh)), beat: o.beat, evidenceId: o.evidenceId, name: i ? 'Second try' : 'First try', radius: this.recipe.look.framing.radius ? 18 : 0 });
+      const { panel, panelInk } = this.recipe.look.palette;
+      b.label(i ? 'Second' : 'First', { at, to: at + dur, animIn: undefined, animOut: undefined, style: { size: 38, color: panelInk, align: 'left', box: { color: panel, padX: 16, padY: 8, radius: 10, mode: 'line' } }, spot: { x: Math.max(box[0], b.layout.safe[0]) + 24, y: box[1] + 22, anchor: [0, 0], align: 'left', maxWidth: 400, maxHeight: 90, maxLines: 1 } });
     });
     this.lastTake = null;
   }
@@ -117,9 +140,9 @@ export class Cutter {
   }
 
   /** Two takes of one framing in a row show as a twitch. A clear change of size hides the join. */
-  private sized(assetId: string, offset: number, key: string, jump: number): number {
-    const last = this.lastTake, same = last && last.assetId === assetId && last.key === key, zoom = same && (jump > 0.05 || Math.abs(last.offset - offset) > 0.05) ? (last.zoom > 0.92 ? 0.8 : 1) : same ? last.zoom : 1;
-    this.lastTake = { assetId, offset, key, zoom };
+  private sized(assetId: string, offset: number, key: string, jump: number, at: number): number {
+    const last = this.lastTake, same = last && last.assetId === assetId && last.key === key, turn = same && (jump > 0.05 || Math.abs(last.offset - offset) > 0.05 || at - last.since > this.recipe.shotSec * 1.4), zoom = turn ? (last.zoom > 0.92 ? 0.8 : 1) : same ? last.zoom : 1;
+    this.lastTake = { assetId, offset, key, zoom, since: same && !turn ? last.since : at };
     return zoom;
   }
 
@@ -140,7 +163,7 @@ export class Cutter {
       const sound = b.audioClip(id, { at: at - (p.from - a), from: a, to: z, gain, name: short(p.words.map((w) => w.text).join(' ')), beat: o.beat, evidenceId: o.evidenceId, fadeIn: FADE * 2, fadeOut: FADE * 2 });
       sound.linkId = b.id('link');
       laid.push({ piece: p, at, sound });
-      for (const w of p.words) this.words.push({ text: w.text, speaker: w.speaker, t0: Math.max(at, at + w.t0 - p.from), t1: Math.min(at + dur, at + w.t1 - p.from), evidenceId: o.captions === false ? 'silent' : o.evidenceId });
+      for (const w of p.words) this.words.push({ text: w.text, speaker: w.speaker, t0: Math.max(at, at + w.t0 - p.from), t1: Math.min(at + dur, at + w.t1 - p.from), evidenceId: o.captions === false || o.unsaid?.some((l) => w.t0 >= l.t0 - 0.02 && w.t1 <= l.t1 + 0.02) ? 'silent' : o.evidenceId });
       at += dur;
     }
     const end = at, voices = new Set(r.lines.map((l) => l.speaker)).size > 1, shots: { from: number; to: number; piece: Placed['pieces'][number]; framing: Framing; speaker?: string }[] = [];
@@ -155,11 +178,13 @@ export class Cutter {
       if (prev) prev.to = from;
       shots.push({ from, to: end, piece: p, framing, speaker: p.piece.speaker });
     });
+    const final = shots[shots.length - 1];
+    if (o.close && final.to - final.from > o.close.sec + 0.8) { final.to = end - o.close.sec; shots.push({ ...final, from: end - o.close.sec, to: end, framing: o.close.framing }); }
     const pictures: VideoClip[] = [];
     for (const [i, s] of shots.entries()) for (const part of this.divide(s, laid, r, voices && o.reactions !== false)) {
       const offset = s.piece.piece.from - s.piece.at, c = o.cover && { a: start + o.cover.from, z: Math.min(end, start + o.cover.to), ...o.cover };
       const draw = (a: number, z: number, f: Framing) => { if (z - a > 0.02) pictures.push(...this.shoot(id, a + offset, z - a, f, { at: a, beat: o.beat, evidenceId: o.evidenceId, linkId: s.piece.sound.linkId, transition: i === 0 && a === start ? o.transition : null })); };
-      const f = part.framing, zoomed: Framing = f.type === 'one' && f.zoom === undefined ? { ...f, zoom: this.sized(id, offset, `${f.subject.type}:${'speaker' in f.subject ? f.subject.speaker : ''}`, s.piece.piece.jump) } : f;
+      const f = part.framing, zoomed: Framing = f.type === 'one' && f.zoom === undefined ? { ...f, zoom: this.sized(id, offset, `${f.subject.type}:${'speaker' in f.subject ? f.subject.speaker : ''}`, s.piece.piece.jump, part.from) } : f;
       if (!c || c.z <= part.from + 0.02 || c.a >= part.to - 0.02) { draw(part.from, part.to, zoomed); continue; }
       draw(part.from, Math.max(part.from, c.a), zoomed);
       const from = Math.max(part.from, c.a), to = Math.min(part.to, c.z);
@@ -213,23 +238,38 @@ export class Cutter {
 
   // ── words ──
 
+  /** Sets spoken words large in the empty half of a page layout. For the body only: in an opening the headline is there. */
+  large = false;
+  private described: { text: string; at: number; to: number; seam: boolean }[] = [];
+  /** A sound described in words, for people who watch without it. */
+  note(text: string, at: number, to: number, seam: boolean): void { this.described.push({ text, at, to, seam }); }
   /** Keeps subtitles on the picture, because the space for words beside it is in use all the time. */
   onPicture = false;
   /** Subtitles for everything said so far, coloured by voice when more than one person talks. */
   subtitles(look: Look = this.recipe.look): void {
-    const said = this.words.filter((w) => w.evidenceId !== 'silent').sort((a, b) => a.t0 - b.t0);
-    if (!said.length) return;
-    const voices = [...new Set(said.flatMap((w) => (w.speaker ? [w.speaker] : [])))], main = [...voices].sort((a, b) => said.filter((w) => w.speaker === b).length - said.filter((w) => w.speaker === a).length)[0];
+    const said = this.words.filter((w) => w.evidenceId !== 'silent').sort((a, b) => a.t0 - b.t0), { b } = this;
+    const voices = [...new Set(said.flatMap((w) => (w.speaker ? [w.speaker] : [])))], main = [...voices].sort((a, z) => said.filter((w) => w.speaker === z).length - said.filter((w) => w.speaker === a).length)[0];
     // Quick talkers get a word more per subtitle, so that each one stays up long enough to be read.
-    const rate = said.reduce((n, w) => n + w.text.length + 1, 0) / Math.max(0.5, said.reduce((n, w) => n + w.t1 - w.t0, 0)), punchy = this.recipe.captionPreset === 'punchy' && rate > 15;
-    const clips = this.b.captionsFromWords(said.map(({ t0, t1, text, speaker }) => ({ t0, t1, text, speaker })), { ...(punchy && { cues: { maxWords: 5, maxChars: 21, maxSec: 1.8 } }), ...(this.onPicture && this.pictureCaption(look)) });
+    const rate = said.reduce((n, w) => n + w.text.length + 1, 0) / Math.max(0.5, said.reduce((n, w) => n + w.t1 - w.t0, 0)), punchy = this.recipe.captionPreset === 'punchy' && rate > 15, picture = this.onPicture ? this.pictureCaption(look) : null, page = !picture && this.large ? this.pageCaption(look) : null;
+    const clips = said.length ? b.captionsFromWords(said.map(({ t0, t1, text, speaker }) => ({ t0, t1, text, speaker })), { ...(punchy && { cues: { maxWords: 5, maxChars: 21, maxSec: 1.8 } }), ...(picture ?? page ?? {}) }) : [];
+    for (const n of this.described) {
+      // A subtitle that lingers after its last word makes room for the sound that follows it.
+      for (const c of clips) if (c.start < b.frame(n.at) && c.start + c.duration > b.frame(n.at)) c.duration = Math.max(1, b.frame(n.at) - c.start);
+      const next = clips.find((c) => c.start >= b.frame(n.at)), to = next ? Math.min(n.to, b.sec(next.start)) : n.to;
+      if (to - n.at > 0.3) clips.push(...b.captionLines([{ text: n.text, at: n.at, to }], picture ? { y: picture.y, style: picture.style } : page ? { y: page.y, style: page.style } : {}));
+    }
     if (this.onPicture) for (const c of clips) c.text = this.wrapped(c.text, look);
-    if (voices.length > 1 || this.conversation()) { const other = otherVoice(look); for (const c of clips) if (c.speaker && c.speaker !== (this.lead ?? main)) c.style = { ...c.style, ...other }; }
+    for (const c of clips) { const mid = b.sec(c.start + c.duration / 2); if (this.seams.some((s) => mid > s.from && mid < s.to)) c.y = this.seam; }
+    if (voices.length > 1 || this.lead !== undefined) { const other = otherVoice(look, this.onPicture ? look.palette.panel : undefined), full = scaleStyle(look.type.caption, b.layout.k); for (const c of clips) if (c.speaker && c.speaker !== (this.lead ?? main)) c.style = { ...full, ...c.style, ...other }; }
   }
   /** Two centred lines on a panel, low in the picture and clear of the app's interface. */
   pictureCaption(look: Look): { y: number; cues: { maxChars: number }; style: Partial<TextStyle> } {
     const k = this.b.layout.k, cap = look.type.caption;
-    return { y: this.b.layout.caption.alt, cues: { maxChars: 36 }, style: { size: Math.round(cap.size * 0.86), align: 'center', color: look.palette.panelInk, box: { color: look.palette.panel, padX: 22 * k, padY: 9 * k, radius: look.framing.radius ? 14 * k : 0, mode: 'line' } } };
+    return { y: this.b.layout.caption.alt, cues: { maxChars: 36 }, style: { size: Math.round(cap.size * 0.86 * k), align: 'center', color: look.palette.panelInk, box: { color: look.palette.panel, padX: 22 * k, padY: 9 * k, radius: look.framing.radius ? 14 * k : 0, mode: 'line' } } };
+  }
+  private pageCaption(look: Look): { y: number; cues: { maxChars: number; maxWords: number }; style: Partial<TextStyle> } {
+    const l = this.b.layout, top = l.picture[1] + l.picture[3], bottom = l.safe[1] + l.safe[3];
+    return { y: Math.round(top + (bottom - top) * 0.5), cues: { maxChars: 44, maxWords: 9 }, style: { size: Math.round(look.type.caption.size * 1.3 * l.k) } };
   }
   /** Breaks a line where the app's buttons would cover its end. */
   wrapped(text: string, look: Look = this.recipe.look): string {
@@ -240,7 +280,6 @@ export class Cutter {
   get seam(): number { const [, y, , h] = this.box; return Math.round(y + h * 0.48); }
   /** The voice that keeps the look's own caption colour. The same in every opening and in the body. */
   lead?: string;
-  private conversation(): boolean { return this.lead !== undefined; }
 
   /** The room's own sound under stretches where nothing recorded is playing, so a cutaway does not drop into nothing. */
   fillRoom(sequence: { from: number; to: number }[], assetId: string): void {
@@ -258,8 +297,8 @@ function clearOf(b: Box, face: Box): Box {
   return fx > x + w * 0.5 && fx < x + w * 1.3 ? [x, y, Math.max(w * 0.6, Math.min(w, fx - x - 0.02)), h] : fz < x + w * 0.5 && fz > x - w * 0.3 ? [Math.min(x + w * 0.4, Math.max(x, fz + 0.02)), y, Math.max(w * 0.6, x + w - Math.max(x, fz + 0.02)), h] : b;
 }
 /** A second caption colour that is as readable as the first. */
-function otherVoice(look: Look): Partial<TextStyle> {
-  const cap = look.type.caption, behind = cap.stroke?.color ?? cap.box?.color?.slice(0, 7) ?? look.palette.ground, taken = [cap.color, cap.highlight?.color].map((c) => c?.toLowerCase());
+function otherVoice(look: Look, panel?: string): Partial<TextStyle> {
+  const cap = look.type.caption, behind = panel ?? cap.stroke?.color ?? cap.box?.color?.slice(0, 7) ?? look.palette.ground, taken = [cap.color, cap.highlight?.color].map((c) => c?.toLowerCase());
   const color = [look.palette.accent, '#7FE0C3', '#FFB59E', '#0B5D4B', '#8A2A12'].find((c) => !taken.includes(c.toLowerCase()) && contrast(c.slice(0, 7), behind) >= 4.5);
   return color ? { color, ...(cap.highlight && cap.highlight.mode === 'color' && { highlight: { ...cap.highlight, color: cap.color } }) } : { italic: true };
 }

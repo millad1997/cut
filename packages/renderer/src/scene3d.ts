@@ -172,8 +172,8 @@ function paintThings(p: Pass, m: Moment, lights: Lights, shadows: Map<Thing, Sha
   for (const piece of paintOrder(p.cam, seen)) {
     const t = piece.item;
     if (t.slab) {
-      const s = floor ? { ...t.slab, front: mirror(t.slab.front, floor.y) } : t.slab, cut = floor ? aboveCut(t.slab.front, floor.y) : null;
-      drawSides(p.T, p.cam, s, lights, t.opacity, cut, floor ? (y) => { const q = Math.max(0, 1 - (floor.y - y) / floor.fade); return q * q; } : null);
+      const s = floor ? { ...t.slab, front: mirror(t.slab.front, floor.y) } : t.slab;
+      drawSides(p.T, p.cam, s, lights, t.opacity, floor);
       if (dot(sub(p.cam.pos, s.front.o), s.front.n) < 0) continue; // Seen from behind: the body hides its front.
     }
     for (const face of t.faces) paintFace(p, t, face, piece.cuts, t.frame, lights, shadows.get(t) ?? null);

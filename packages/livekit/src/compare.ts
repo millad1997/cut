@@ -40,7 +40,8 @@ export function likeness(a: Grey, b: Grey): Likeness {
     used++; sum += s;
     if (s < 0.6) bad[r * cols + c] = 1;
   }
-  const differs = clusters(bad, cols, rows).filter((x) => x.count >= 6).map((x): Rect => [x.x0 * STEP, x.y0 * STEP, Math.min(a.width, x.x1 * STEP + WIN) - x.x0 * STEP, Math.min(a.height, x.y1 * STEP + WIN) - x.y0 * STEP]);
+  // A line one window thick is an edge that fell on another part of a pixel, not a change anyone could see.
+  const differs = clusters(bad, cols, rows).filter((x) => x.count >= 6 && x.x1 > x.x0 && x.y1 > x.y0).map((x): Rect => [x.x0 * STEP, x.y0 * STEP, Math.min(a.width, x.x1 * STEP + WIN) - x.x0 * STEP, Math.min(a.height, x.y1 * STEP + WIN) - x.y0 * STEP]);
   differs.sort((p, q) => q[2] * q[3] - p[2] * p[3]);
   return { score: used ? sum / used : 1, differs: differs.slice(0, 8), share: differs.reduce((n, r) => n + r[2] * r[3], 0) / (a.width * a.height), blank: used === 0 };
 }
@@ -65,7 +66,7 @@ function clusters(bad: Uint8Array, cols: number, rows: number): { x0: number; y0
 /** The claim that may be made for a comparison. Generous to different font smoothing, strict about anything a viewer would see. */
 export function verdictOf(l: Likeness): MatchVerdict {
   const largest = l.differs[0] ? l.differs[0][2] * l.differs[0][3] : 0;
-  if (l.score >= 0.93 && largest < 1200 && l.share < 0.012) return 'matched';
+  if (l.score >= 0.93 && largest < 500 && l.share < 0.006) return 'matched';
   return l.score >= 0.78 && l.share < 0.12 ? 'close' : 'different';
 }
 

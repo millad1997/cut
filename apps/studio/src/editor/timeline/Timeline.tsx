@@ -1,5 +1,5 @@
 import { clipEnd, fpsNumber, framesToSec, makeTrack, type Sequence, type Track } from '@cut/core';
-import { Bookmark, Captions, Eye, EyeOff, FoldHorizontal, Lock, LockOpen, Magnet, MoreHorizontal, MousePointer2, Plus, Scissors, SquareSplitHorizontal, ArrowLeftRight, Trash2, Volume2, VolumeX, ZoomIn, ZoomOut } from 'lucide-react';
+import { Bookmark, Captions, Eye, EyeOff, FoldHorizontal, Headphones, Lock, LockOpen, Magnet, MoreHorizontal, MousePointer2, Plus, Scissors, SquareSplitHorizontal, ArrowLeftRight, Trash2, Volume2, VolumeX, ZoomIn, ZoomOut } from 'lucide-react';
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { mod } from '../../lib/format.ts';
 import { Button, cx, IconButton, Menu, Popover, type MenuItem } from '../../ui/index.tsx';
@@ -268,7 +268,7 @@ function ContextMenu({ at, seq, onClose, onMarker }: { at: { x: number; y: numbe
 }
 
 function TimelineBar({ seq }: { seq: Sequence }) {
-  const { tool, snapping, ripple, scale, set, selection, range } = useEd('tool', 'snapping', 'ripple', 'scale', 'set', 'selection', 'range');
+  const { tool, snapping, ripple, scrubAudio, scale, set, selection, range } = useEd('tool', 'snapping', 'ripple', 'scrubAudio', 'scale', 'set', 'selection', 'range');
   const lockRef = useRef<HTMLButtonElement>(null), [locking, setLocking] = useState(false);
   const canLock = selection.length > 0 || (range.in !== null && range.out !== null), min = Math.min(1, (Math.max(200, width) * 0.6) / seq.duration), t = Math.log(scale / min) / Math.log(MAX_SCALE / min);
   return (
@@ -281,6 +281,7 @@ function TimelineBar({ seq }: { seq: Sequence }) {
       <i className="rule" />
       <Button size="sm" tone="plain" aria-pressed={snapping} title="Snap to edits, markers and the playhead (N)" onClick={() => set({ snapping: !snapping })}><Magnet size={13} />Snap</Button>
       <Button size="sm" tone="plain" aria-pressed={ripple} title="Trims and deletes move everything after them (R)" onClick={() => set({ ripple: !ripple })}><FoldHorizontal size={13} />Ripple</Button>
+      <IconButton size="sm" label="Hear sound while scrubbing" aria-pressed={scrubAudio} onClick={() => set({ scrubAudio: !scrubAudio })}><Headphones size={14} /></IconButton>
       <i className="rule" />
       <IconButton size="sm" label="Add marker (M)" onClick={cmd.addMarker}><Bookmark size={14} /></IconButton>
       <Button ref={lockRef} size="sm" tone="plain" disabled={!canLock} title={canLock ? 'Protect this part from changes' : 'Select clips or mark a range first'} onClick={() => setLocking((v) => !v)}><Lock size={13} />Lock part</Button>

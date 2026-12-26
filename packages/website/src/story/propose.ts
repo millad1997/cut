@@ -71,17 +71,19 @@ async function improve(ctx: StudioContext, ideas: StoryIdea[]): Promise<StoryIde
 /** Which kinds of story suit which app best, before looking at anything else. */
 const FIT: Record<'tiktok' | 'reels' | 'shorts', Partial<Record<Shape, number>>> = {
   tiktok: { predicament: 0.2, countdown: 0.16, lastone: 0.12, guess: 0.2, question: 0.1, flip: 0.08, rule: 0.16, callback: 0.18, outcome: 0.06, found: 0.1 },
-  reels: { lastone: 0.2, outcome: 0.14, sides: 0.14, flip: 0.18, whole: 0.18, callback: 0.12, rule: 0.12, countdown: 0.08, found: 0.12, numbers: 0.06 },
-  shorts: { howto: 0.2, question: 0.2, countdown: 0.14, sides: 0.08, numbers: 0.14, outcome: 0.06, rule: 0.08, found: 0.06 },
+  reels: { lastone: 0.24, outcome: 0.12, sides: 0.14, flip: 0.18, whole: 0.18, callback: 0.12, rule: 0.12, countdown: 0.08, found: 0.12 },
+  shorts: { howto: 0.2, question: 0.2, countdown: 0.14, sides: 0.08, outcome: 0.06, rule: 0.08, found: 0.06 },
 };
-const FAMILY: Record<Shape, string> = { predicament: 'race', countdown: 'race', lastone: 'turn', sides: 'turn', flip: 'turn', outcome: 'answer', howto: 'teach', question: 'answer', guess: 'race', found: 'teach', rule: 'detail', callback: 'detail', numbers: 'count', whole: 'detail', claim: 'none' };
+/** Numbered steps have a look made for them. Everything else follows the director's own choice for the destination. */
+export const lookFor = (shape: Shape | null, dest: Destination): { look: string; why: string } | null => (shape === 'howto' && dest === 'shorts' ? { look: 'fast-tutorial', why: 'Numbered steps and tight crops of the control being used.' } : null);
+const FAMILY: Record<Shape, string> = { predicament: 'race', countdown: 'race', lastone: 'turn', sides: 'turn', flip: 'turn', outcome: 'answer', howto: 'teach', question: 'answer', guess: 'race', found: 'teach', rule: 'detail', callback: 'detail', whole: 'detail', claim: 'none' };
 
 export function pick(ctx: StudioContext, ideas: StoryIdea[]): { ideaId: string; destination: Destination; why: string }[] {
   const wanted = ctx.project.brief.platforms.length ? ctx.project.brief.platforms : (['tiktok', 'reels', 'shorts'] as const);
   const usable = ideas.filter((i) => i.status !== 'rejected').slice(0, 9);
   if (!usable.length) return [];
   let best: { score: number; picks: { idea: StoryIdea; dest: (typeof wanted)[number] }[] } = { score: -Infinity, picks: [] };
-  const look = (idea: StoryIdea, dest: Destination) => recipeFor(dest, idea, ctx).look.id;
+  const look = (idea: StoryIdea, dest: Destination) => lookFor(shapeOf(idea), dest)?.look ?? recipeFor(dest, idea, ctx).look.id;
   const walk = (at: number, picks: typeof best.picks, score: number) => {
     if (at === wanted.length) { if (score > best.score) best = { score, picks }; return; }
     const dest = wanted[at];
@@ -99,5 +101,5 @@ const WHY: Record<Shape, string> = {
   predicament: 'It starts from a situation people recognise, which suits a fast feed.', countdown: 'A count that keeps changing gives every second something new.', lastone: 'One tap turns it around, so the picture can carry it without a voice.',
   outcome: 'It shows the answer first and earns the explanation.', sides: 'Two results next to each other read at a glance.', howto: 'People look this up, and the steps can be repeated.', question: 'It answers a question people actually ask.',
   guess: 'Viewers commit to a guess, then check it.', flip: 'One change and a different answer: easy to follow without sound.', found: 'A feature that is easy to miss.', rule: 'An odd rule is easier to pass on than a description.',
-  callback: 'Two details on the page set each other up.', numbers: 'Concrete numbers, one after another.', whole: 'A detail first, then the page that explains it.', claim: '',
+  callback: 'Two details on the page set each other up.', whole: 'A detail first, then the page that explains it.', claim: '',
 };

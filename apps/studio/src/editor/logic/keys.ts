@@ -60,7 +60,6 @@ export function setEase(a: unknown, f: number, ease: Ease | undefined): Animated
   if (!keys || !here) return a as Animated;
   return { keys: keys.map((k) => { if (k !== here) return k; const { ease: _old, ...rest } = k; return ease ? { ...rest, ease } : rest; }) };
 }
-export const stopAnimating = (a: unknown, f: number, ctx: AnimContext, fallback: Value): Value => valueAt(a, f, ctx, fallback);
 
 export const neighbours = (a: unknown, f: number): { prev: number | null; next: number | null } => {
   const fs = (keysOf(a) ?? []).map((k) => k.f);

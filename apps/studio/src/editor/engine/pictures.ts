@@ -28,7 +28,6 @@ export class PictureStore {
   }
   has(key: string): boolean { return this.#items.get(key)?.state === 'ready'; }
   failed(key: string): boolean { return this.#items.get(key)?.state === 'failed'; }
-  get loading(): number { let n = 0; for (const v of this.#items.values()) if (v.state === 'loading') n++; return n; }
 
   load(key: string, address: string): void {
     const known = this.#items.get(key);

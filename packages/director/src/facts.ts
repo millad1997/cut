@@ -231,7 +231,7 @@ export function guardLine(line: string, facts: string[]): { ok: boolean; problem
     if (SITUATION.test(s)) continue;
     for (const m of s.matchAll(ABSOLUTE)) {
       const w = m[1].toLowerCase(), family = /^(nobody|no one|never)$/.test(w) ? ABSOLUTE_FAMILY.none : /^(everyone|everybody|always|every|anyone)/.test(w) ? ABSOLUTE_FAMILY.all : null;
-      if (family ? !family.test(all) : !allLower.includes(w)) say(`“${m[1]}” claims more than the source shows.`);
+      if (!allLower.includes(w) && !family?.test(all)) say(`“${m[1]}” claims more than the source shows.`);
     }
   }
   const supers = [...text.matchAll(SUPERLATIVE)].map((m) => m[0]).concat([...text.matchAll(EST)].map((m) => m[1]).filter((w) => !NOT_EST.has(w.toLowerCase())));

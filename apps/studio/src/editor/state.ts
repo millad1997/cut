@@ -1,5 +1,5 @@
 /** What the editor is looking at. The project itself lives in state/project.ts; nothing here is saved with it. */
-import { clipEnd, edit as makeChange, LockedError, type Clip, type Project, type Sequence, type Track } from '@cut/core';
+import { clipEnd, edit as makeChange, type Clip, type Project, type Sequence, type Track } from '@cut/core';
 import { create } from 'zustand';
 import { useShallow } from 'zustand/react/shallow';
 import { useProject } from '../state/project.ts';
@@ -103,13 +103,13 @@ export function preview(recipe: Recipe): boolean {
 }
 /** Ends a drag. Saves what is on screen, or explains why nothing could change. */
 export function finishPreview(label: string): boolean {
-  const recipe = pending, refused = useEditor.getState().refused;
+  const recipe = pending, { refused, draft } = useEditor.getState();
   pending = null;
   let ok = false;
-  if (recipe) ok = commit(label, recipe);
+  // A drag that was refused from its first real step may still have been allowed at distance zero.
+  if (recipe && draft !== useProject.getState().payload?.project) ok = commit(label, recipe);
   else if (refused) toast(refused, 'warn');
   useEditor.setState({ draft: null, refused: null });
   return ok;
 }
 export function cancelPreview(): void { pending = null; useEditor.setState({ draft: null, refused: null }); }
-export const isLocked = (e: unknown): e is LockedError => e instanceof LockedError;

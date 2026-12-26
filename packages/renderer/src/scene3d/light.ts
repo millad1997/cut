@@ -41,18 +41,5 @@ export function surfaceLight(f: Frame, cam: Camera, l: Lights, o: { gloss: numbe
   return { frame: { ...f, n }, eye: cam.pos, dim, sheen, lamps, shadow: o.shadow, dx: o.dx, dy: o.dy, fade: o.fade };
 }
 
-/** The dim studio that shiny edges reflect: darker below, a soft strip overhead, and the lamps themselves. */
-export function studio(l: Lights, d: Vec3, out: Vec3): void {
-  const up = d[1] * 0.5 + 0.5, strip = Math.exp(-(((d[1] - 0.62) / 0.16) ** 2)) * 0.5, side = Math.exp(-(((Math.abs(d[0]) - 0.86) / 0.1) ** 2)) * 0.32, base = l.ambient * (0.1 + 0.4 * up * up) + (strip + side) * Math.min(1, l.ambient + 0.4);
-  out[0] = out[1] = out[2] = base;
-  for (const a of l.lamps) {
-    const c = Math.max(0, dot(d, a.dir)), c4 = c * c * c * c, g = a.power * (0.9 * c4 * c4 * c4 + 0.12 * c);
-    out[0] += (g * a.rgb[0]) / 255; out[1] += (g * a.rgb[1]) / 255; out[2] += (g * a.rgb[2]) / 255;
-  }
-}
-/** Light arriving on a dull surface. */
-export function wash(l: Lights, n: Vec3, out: Vec3): void {
-  const base = l.ambient * (0.7 + 0.3 * n[1]);
-  out[0] = out[1] = out[2] = base;
-  for (const a of l.lamps) { const g = a.power * Math.max(0, dot(n, a.dir)); out[0] += (g * a.rgb[0]) / 255; out[1] += (g * a.rgb[1]) / 255; out[2] += (g * a.rgb[2]) / 255; }
-}
+/** Lamps as the kernel reads them: position, power, squared distance, colour 0–1. */
+export const lampBlock = (l: Lights): number[] => l.lamps.flatMap((x) => [...x.pos, x.power, dot(x.pos, x.pos), x.rgb[0] / 255, x.rgb[1] / 255, x.rgb[2] / 255]);

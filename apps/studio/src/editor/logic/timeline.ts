@@ -275,10 +275,5 @@ export function freeTrack(seq: Sequence, kind: Track['kind'], name: string, from
   return seq.tracks[last + 1];
 }
 
-export interface EditPoint { left: string; right: string; frame: number }
-export function editPointAt(track: Track, frame: number): EditPoint | null {
-  for (let i = 0; i + 1 < track.clips.length; i++) if (track.clips[i + 1].start === frame && clipEnd(track.clips[i]) === frame) return { left: track.clips[i].id, right: track.clips[i + 1].id, frame };
-  return null;
-}
 /** Source second under the playhead for footage and sound, for display. */
 export const sourceSecond = (seq: Sequence, c: Clip, frame: number): number | null => (c.kind === 'video' || c.kind === 'audio' ? sourceTimeAt(c, frame - c.start, seq.fps) : null);

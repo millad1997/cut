@@ -346,7 +346,7 @@ export class CutBuilder {
       const natural = Math.max(this.frame(g[g.length - 1].t1), start + this.frame(cues.minSec), start + this.frame(text.length / 18));
       const end = Math.max(start + 1, next - natural < this.frame(0.25) ? next : natural);
       const clip = this.parse<CaptionClip>({
-        id: this.id('cap'), kind: 'caption', name: '', start, duration: end - start, text: this.wrapCaption(text, o.style), speaker: g[0].speaker, style: o.style, y: o.y, evidenceId: o.evidenceId,
+        id: this.id('cap'), kind: 'caption', name: '', start, duration: end - start, text: this.wrapCaption(text, o.style), speaker: g[0].speaker, style: this.fullCaption(o.style), y: o.y, evidenceId: o.evidenceId,
         words: g.map((w) => { const f0 = this.frame(w.t0) - start; return { text: w.text, f0, f1: Math.max(f0 + 1, this.frame(w.t1) - start) }; }),
       });
       this.place('captions', clip);
@@ -359,7 +359,7 @@ export class CutBuilder {
     return lines.map((l, i) => {
       const start = this.frame(l.at), next = lines[i + 1] ? this.frame(lines[i + 1].at) : Infinity;
       const end = Math.min(l.to === undefined ? start + this.frame(readingSec(l.text) + 0.25) : this.frame(l.to), next);
-      const clip = this.parse<CaptionClip>({ id: this.id('cap'), kind: 'caption', name: '', start, duration: Math.max(1, end - start), text: this.wrapCaption(typeset(l.text), o.style), style: o.style, y: o.y, evidenceId: l.evidenceId });
+      const clip = this.parse<CaptionClip>({ id: this.id('cap'), kind: 'caption', name: '', start, duration: Math.max(1, end - start), text: this.wrapCaption(typeset(l.text), o.style), style: this.fullCaption(o.style), y: o.y, evidenceId: l.evidenceId });
       this.place('captions', clip);
       return clip;
     });
@@ -372,6 +372,8 @@ export class CutBuilder {
     return tr.words.filter((w) => (w.t0 + w.t1) / 2 >= from && (w.t0 + w.t1) / 2 < to && !w.flags?.some((f) => o.skip?.includes(f)))
       .map((w) => ({ text: w.text, speaker: w.speaker, t0: Math.max(0, this.sec(clip.start) + (w.t0 - from) / clip.speed), t1: Math.min(this.sec(clipEnd(clip)), this.sec(clip.start) + (w.t1 - from) / clip.speed) }));
   }
+  /** A cue's own style is stored whole: the schema fills every field that is missing with a default, not with the track's value. */
+  private fullCaption(style?: Partial<TextStyle>): TextStyle | undefined { return style && { ...scaleStyle(this.look.type.caption, this.layout.k), ...style }; }
   /** Left-aligned captions share a margin with the headline, so their lines are broken here where buttons cover the right side. */
   private wrapCaption(text: string, style?: Partial<TextStyle>): string {
     const { maxWidth, wrap } = this.layout.caption;
@@ -650,9 +652,11 @@ export class CutBuilder {
     const b = this.layout.picture, uses = (this.lanes.get('picture') ?? []).flat().filter((c) => 'box' in c && c.box[0] === b[2] && c.box[1] === b[3] && c.kind !== 'sequence');
     if (!uses.length || (!f.shadow && !f.border)) return;
     const k = this.layout.k, w = (f.border?.width ?? 0) * k;
-    const from = Math.min(...uses.map((c) => c.start)), to = Math.max(...uses.map(clipEnd));
-    this.place('mount', this.parse({
-      id: this.id('clip'), kind: 'shape', name: 'Frame', shape: 'rect', start: from, duration: Math.min(to, duration) - from, box: [b[2] + w * 2, b[3] + w * 2], transform: this.boxTransform(b), radius: f.radius * k + w * 0.3,
+    // Only behind pictures that fill it: a smaller shot in between would show the frame as an empty block.
+    const runs: [number, number][] = [];
+    for (const c of [...uses].sort((x, y) => x.start - y.start)) { const last = runs.at(-1), end = Math.min(clipEnd(c), duration); if (last && c.start <= last[1] + 1) last[1] = Math.max(last[1], end); else if (end > c.start) runs.push([c.start, end]); }
+    for (const [from, to] of runs) this.place('mount', this.parse({
+      id: this.id('clip'), kind: 'shape', name: 'Frame', shape: 'rect', start: from, duration: to - from, box: [b[2] + w * 2, b[3] + w * 2], transform: this.boxTransform(b), radius: f.radius * k + w * 0.3,
       fill: f.border?.color ?? p.panel, effects: f.shadow ? this.effects([{ type: 'drop-shadow', params: { color: f.shadow.color, opacity: f.shadow.opacity, blur: f.shadow.blur * k, y: f.shadow.y * k, x: 0 } }]) : [],
     }));
   }
@@ -678,9 +682,9 @@ export class CutBuilder {
       if (Math.abs(best - y) < 1) continue;
       c.y = Math.round(best);
       // Type that was set for the plain ground needs a panel once it sits on the picture.
-      if (!style.box && !style.stroke) c.style = { ...c.style, color: panelInk, box: { color: panel, padX: 24 * k, padY: 10 * k, radius: this.look.framing.radius ? 16 * k : 0, mode: 'line' } };
+      if (!style.box && !style.stroke) c.style = { ...style, color: panelInk, box: { color: panel, padX: 24 * k, padY: 10 * k, radius: this.look.framing.radius ? 16 * k : 0, mode: 'line' } };
       const margin = Math.max(48 * k, this.layout.safe[0]), right = rightLimit(this.destination, this.width, this.height, best - half, best + half, margin), now = { ...st, ...c.style, align: 'center' as const };
-      if (st.align !== 'center') c.style = { ...c.style, align: 'center' };
+      if (st.align !== 'center') c.style = { ...style, ...c.style, align: 'center' };
       c.text = breakText(c.text.replace(/\s+/g, ' '), now, 2 * Math.min(right - this.width / 2, this.width / 2 - margin) - 2 * (now.box?.padX ?? 0));
     }
   }

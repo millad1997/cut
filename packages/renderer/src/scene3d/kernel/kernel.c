@@ -213,12 +213,17 @@ API(fill) void fill(const double *p) {
         i32 c;
         if (d < -e) c = 256; else if (d > e) c = 0; else {
           /* Direction of the nearest edge, to measure the distance in pixels along it. */
-          double qx = absd(x - w / 2) - w / 2 + r, qy = absd(yy - h / 2) - h / 2 + r, nx = 0, ny = 0;
-          if (qx > 0 && qy > 0) { double l = hyp(qx, qy); nx = qx / l; ny = qy / l; } else if (qx > qy) nx = 1; else ny = 1;
-          if (x < w / 2) nx = -nx;
-          if (yy < h / 2) ny = -ny;
-          double dist = d / fmax2(1e-9, hyp(nx * uxx + ny * vxx, nx * uyy + ny * vyy)), v;
-          if (coc < 0.6) v = clamp01(0.5 - dist); else { v = clamp01(0.5 - dist / (2 * coc + 1)); v = v * v * (3 - 2 * v); }
+          double qx = absd(x - w / 2) - w / 2 + r, qy = absd(yy - h / 2) - h / 2 + r, nx = 0, ny = 0, v;
+          if (coc < 0.6 || (qx > 0 && qy > 0 && r > e)) {
+            if (qx > 0 && qy > 0) { double l = hyp(qx, qy); nx = qx / l; ny = qy / l; } else if (qx > qy) nx = 1; else ny = 1;
+            if (x < w / 2) nx = -nx;
+            if (yy < h / 2) ny = -ny;
+            v = clamp01(0.5 - d / fmax2(1e-9, hyp(nx * uxx + ny * vxx, nx * uyy + ny * vyy)) / (coc < 0.6 ? 1 : 2 * coc + 1));
+            if (coc >= 0.6) v = v * v * (3 - 2 * v);
+          } else { /* Out of focus, both edges near a corner count. */
+            double a = clamp01(0.5 - (qx - r) / hyp(uxx, uyy) / (2 * coc + 1)), b = clamp01(0.5 - (qy - r) / hyp(vxx, vyy) / (2 * coc + 1));
+            v = a * a * (3 - 2 * a) * b * b * (3 - 2 * b);
+          }
           c = round32(v * 256);
         }
         cov[i] = c; any |= c;
@@ -303,6 +308,93 @@ static void pool(const double *lamp, i32 n, const double *p, const double *nrm, 
     out[0] += g * lamp[5]; out[1] += g * lamp[6]; out[2] += g * lamp[7];
   }
 }
+
+/* ───────────── sides of solid bodies ───────────── */
+
+/* The dim studio that shiny edges reflect: darker below, a soft strip overhead, two at the sides, and the lamps themselves. */
+static void studio(double ambient, const double *lamp, i32 n, const double *d, double *out) {
+  const double up = d[1] * 0.5 + 0.5, a = clamp01(1 - absd(d[1] - 0.62) / 0.3), b = clamp01(1 - absd(absd(d[0]) - 0.86) / 0.2);
+  const double base = ambient * (0.1 + 0.4 * up * up) + (a * a * (3 - 2 * a) * 0.5 + b * b * (3 - 2 * b) * 0.32) * fmin2(1, ambient + 0.4);
+  out[0] = out[1] = out[2] = base;
+  for (i32 i = 0; i < n; i++, lamp += 8) {
+    const double l = root(lamp[4]), c = fmax2(0, (d[0] * lamp[0] + d[1] * lamp[1] + d[2] * lamp[2]) / l), c2 = c * c, c4 = c2 * c2, g = lamp[3] * (0.9 * c4 * c4 * c4 + 0.12 * c);
+    for (i32 k = 0; k < 3; k++) out[k] += g * lamp[5 + k];
+  }
+}
+/* Light arriving on a dull surface. */
+static void wash(double ambient, const double *lamp, i32 n, const double *nrm, double *out) {
+  out[0] = out[1] = out[2] = ambient * (0.7 + 0.3 * nrm[1]);
+  for (i32 i = 0; i < n; i++, lamp += 8) { const double g = lamp[3] * fmax2(0, (nrm[0] * lamp[0] + nrm[1] * lamp[1] + nrm[2] * lamp[2]) / root(lamp[4])); for (i32 k = 0; k < 3; k++) out[k] += g * lamp[5 + k]; }
+}
+/*
+ * The visible edge of a rounded slab (and its back, seen from behind). Each line of sight is cut off by the slab's front and
+ * back planes; between the two it is a straight line over the outline, which it either misses or enters somewhere.
+ */
+API(sides) void sides(const double *p) {
+  u32 *out = (u32 *)(u32)p[0]; const i32 W = p[1], H = p[2]; const double *a = p + 3, *b = p + 14; /* front and back maps */
+  const double w = p[25], h = p[26], r = p[27], thick = p[28], sign = p[29], opacity = p[30], focal = p[31], metal = p[32], ambient = p[33], *base = p + 34, *o = p + 37, *u = p + 40, *v = p + 43, *nz3 = p + 46, *d0 = p + 49, *dx3 = p + 52, *dy3 = p + 55;
+  const double floorY = p[58], fade = p[59]; const float *srgb = (const float *)(u32)p[60]; const i32 lamps = p[61]; const double *lamp = p + 62, *rest = lamp + lamps * 8;
+  const i32 hull = rest[0]; const double *pts = rest + 1; const i32 inner = pts[hull * 2]; const double *in = pts + hull * 2 + 1;
+  double top = 1e18, bottom = -1e18;
+  for (i32 i = 0; i < hull; i++) { top = fmin2(top, pts[i * 2 + 1]); bottom = fmax2(bottom, pts[i * 2 + 1]); }
+  for (i32 y = (i32)fmax2(0, __builtin_floor(top) - 1), ye = (i32)fmin2(H - 1, __builtin_ceil(bottom) + 1); y <= ye; y++) {
+    double xa = 1e18, xb = -1e18, sa = 1e18, sb = -1e18; const double Y = y + 0.5;
+    for (i32 i = 0; i < hull; i++) {
+      const double *q = pts + i * 2, *s = pts + (i + 1 == hull ? 0 : i + 1) * 2, lo = fmax2(fmin2(q[1], s[1]), y - 1), hi = fmin2(fmax2(q[1], s[1]), y + 2);
+      if (hi < lo) continue;
+      const double k = absd(s[1] - q[1]) < 1e-9 ? 0 : (s[0] - q[0]) / (s[1] - q[1]), e0 = q[0] + k * (lo - q[1]), e1 = k ? q[0] + k * (hi - q[1]) : s[0];
+      xa = fmin2(xa, fmin2(e0, e1)); xb = fmax2(xb, fmax2(e0, e1));
+    }
+    /* The middle of the front face covers its own part of the body: no need to look there. */
+    for (i32 i = 0; i < inner; i++) { const double *q = in + i * 2, *s = in + (i + 1 == inner ? 0 : i + 1) * 2; if ((q[1] > Y) != (s[1] > Y)) { const double x = q[0] + (s[0] - q[0]) * (Y - q[1]) / (s[1] - q[1]); sa = fmin2(sa, x); sb = fmax2(sb, x); } }
+    if (xa > xb) continue;
+    for (i32 x = (i32)fmax2(0, __builtin_floor(xa) - 1), xe = (i32)fmin2(W - 1, __builtin_ceil(xb) + 1); x <= xe; x++) {
+      if (x > sa + 1 && x < sb - 1) x = (i32)sb;
+      const double X = x + 0.5, ia = a[0] * X + a[1] * Y + a[2], ib = b[0] * X + b[1] * Y + b[2];
+      if (ia <= 0 || ib <= 0) continue;
+      const double ax = a[3] + (a[4] * X + a[5] * Y + a[6]) / ia, ay = a[7] + (a[8] * X + a[9] * Y + a[10]) / ia, bx = b[3] + (b[4] * X + b[5] * Y + b[6]) / ib, by = b[7] + (b[8] * X + b[9] * Y + b[10]) / ib;
+      const double da = sdRound(ax, ay, w, h, r), per = 1 / (ia * focal);
+      double c = 1, at = 0;
+      if (da < -per * 2.5) { if (sign > 0) continue; }
+      else {
+        double lo = 0, hi = 1;
+        for (i32 i = 0; i < 9; i++) { const double q = lo + (hi - lo) / 3, s = hi - (hi - lo) / 3; if (sdRound(ax + (bx - ax) * q, ay + (by - ay) * q, w, h, r) < sdRound(ax + (bx - ax) * s, ay + (by - ay) * s, w, h, r)) hi = s; else lo = q; }
+        double t = (lo + hi) / 2; const double db = sdRound(bx, by, w, h, r), dt = sdRound(ax + (bx - ax) * t, ay + (by - ay) * t, w, h, r), least = fmin2(da, fmin2(db, dt));
+        if (db <= dt) t = 1;
+        c = clamp01(0.5 - least / per);
+        if (c <= 0) continue;
+        double from = 0; at = da <= 0 ? 0 : t;
+        if (da > 0 && least < 0) for (i32 i = 0; i < 9; i++) { const double q = (from + at) / 2; if (sdRound(ax + (bx - ax) * q, ay + (by - ay) * q, w, h, r) > 0) from = q; else at = q; }
+      }
+      const double px = ax + (bx - ax) * at, py = ay + (by - ay) * at, deep = at * thick, behindFront = sign > 0 ? deep : thick - deep;
+      double k = c * opacity;
+      if (fade > 0) { const double under = floorY - (o[1] + u[1] * px + v[1] * py - nz3[1] * behindFront); if (under < 0) continue; const double q = fmax2(0, 1 - under / fade); k *= q * q; }
+      if (k <= 0.003) continue;
+      /* Which way the edge faces here, rolling over towards the faces at both rims. */
+      const double qx = absd(px - w / 2) - w / 2 + r, qy = absd(py - h / 2) - h / 2 + r; double nx = 0, ny = 0;
+      if (qx > 0 && qy > 0) { const double l = fmax2(1e-9, hyp(qx, qy)); nx = qx / l; ny = qy / l; } else if (qx > qy) nx = 1; else ny = 1;
+      if (px < w / 2) nx = -nx;
+      if (py < h / 2) ny = -ny;
+      const double rim = fmin2(thick * 0.32, 7), e0 = fmax2(0, 1 - deep / rim), e1 = fmax2(0, 1 - (thick - deep) / rim), z = da <= 0 ? 1 : (e0 * e0 - e1 * e1) * 0.85, flat = root(fmax2(0, 1 - z * z));
+      double n[3], d[3], ref[3], la[3], lb[3], dn = 0;
+      for (i32 i = 0; i < 3; i++) { n[i] = (u[i] * nx + v[i] * ny) * flat + nz3[i] * z * sign; d[i] = d0[i] + dx3[i] * X + dy3[i] * Y; }
+      const double dl = 1 / root(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
+      for (i32 i = 0; i < 3; i++) { d[i] *= dl; dn += d[i] * n[i]; }
+      for (i32 i = 0; i < 3; i++) ref[i] = d[i] - 2 * dn * n[i];
+      studio(ambient, lamp, lamps, ref, la);
+      wash(ambient, lamp, lamps, n, lb);
+      double g = 1 - fmin2(1, absd(dn)); g *= g; g *= g;
+      const double noise = dither[((y & 63) << 6) | (x & 63)] / 256.0; const i32 al = round32(k * 255); u32 *t = out + y * W + x, was = *t, now = 0;
+      for (i32 i = 0; i < 4; i++) {
+        i32 q = al;
+        if (i < 3) q = imin(al, (i32)(toSrgb(srgb, metal * la[i] * (base[i] * 1.5 + 0.35 * g) + (1 - metal) * (base[i] * fmin2(1.05, lb[i]) + 0.03 * la[i])) * k + noise));
+        now |= (u32)imin(255, q + round32(((was >> (i * 8)) & 255) * (1 - k))) << (i * 8);
+      }
+      *t = now;
+    }
+  }
+}
+
 /* Fills a grid (one cell every four pixels) with the colour of the backdrop and the floor it curves into. */
 API(room) void room(const double *p) {
   float *cell = (float *)(u32)p[0]; const i32 nx = p[1], ny = p[2], hasBg = p[3], hasGround = p[4], lit = p[5], onF = p[6];

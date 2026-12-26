@@ -143,9 +143,6 @@ export class Sound {
     const read = (a: AnalyserNode | undefined): number => { if (!a) return -Infinity; const d = new Float32Array(a.fftSize); a.getFloatTimeDomainData(d); let p = 0; for (const v of d) if (Math.abs(v) > p) p = Math.abs(v); return p ? 20 * Math.log10(p) : -Infinity; };
     return [read(this.#meters[0]), read(this.#meters[1])];
   }
-  /** 1 = as mixed. Only what is heard here; never part of the project. */
-  volume(v: number): void { if (!this.#out) this.#open(); this.#out!.gain.value = v; }
-  get seconds(): number { return this.#buffer?.duration ?? 0; }
   close(): void { this.forget(); void this.#ctx?.close().catch(() => undefined); this.#ctx = null; }
 }
 async function reason(r: Response): Promise<string> { try { return ((await r.json()) as { error?: string }).error ?? `The sound could not be mixed (${r.status}).`; } catch { return `The sound could not be mixed (${r.status}).`; } }

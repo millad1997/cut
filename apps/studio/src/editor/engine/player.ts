@@ -16,8 +16,8 @@ const QUALITIES = [1, 0.75, 0.5, 0.35] as const;
 const EXACT_AFTER_MS = 110;
 const LOOK_AHEAD = 40;
 
-interface PreviewStatus { sound: SoundState; soundProblem: string; waiting: boolean; quality: number; warnings: string[]; noProxy: string[] }
-export const usePreview = create<PreviewStatus>(() => ({ sound: 'none', soundProblem: '', waiting: false, quality: 1, warnings: [], noProxy: [] }));
+interface PreviewStatus { sound: SoundState; soundProblem: string; waiting: boolean; quality: number; warnings: string[]; /** Recordings on screen without a light copy yet, and ones whose file is gone. */ noProxy: string[]; offline: string[] }
+export const usePreview = create<PreviewStatus>(() => ({ sound: 'none', soundProblem: '', waiting: false, quality: 1, warnings: [], noProxy: [], offline: [] }));
 const same = (a: string[], b: string[]): boolean => a.length === b.length && a.every((x, i) => x === b[i]);
 
 export class Player {
@@ -232,8 +232,9 @@ export class Player {
     const now = collectRequests(p, seq.id, f);
     for (const r of now) if (r.type !== 'video') this.#loadStill(p, r);
     const videos = now.filter((r): r is Extract<FrameRequest, { type: 'video' }> => r.type === 'video');
-    const missing = [...new Set(videos.filter((r) => !p.assets[r.assetId]?.derived.proxy).map((r) => p.assets[r.assetId]?.name ?? 'A recording'))];
-    if (!same(usePreview.getState().noProxy, missing)) usePreview.setState({ noProxy: missing });
+    const names = (test: (a: Project['assets'][string] | undefined) => boolean) => [...new Set(videos.filter((r) => test(p.assets[r.assetId])).map((r) => p.assets[r.assetId]?.name ?? 'A recording'))];
+    const offline = names((a) => !a || a.offline), noProxy = names((a) => !!a && !a.offline && !a.derived.proxy), shown = usePreview.getState();
+    if (!same(shown.noProxy, noProxy) || !same(shown.offline, offline)) usePreview.setState({ noProxy, offline });
 
     if (this.rate) {
       const fps = fpsNumber(seq.fps), after = collectRequests(p, seq.id, Math.min(seq.duration - 1, f + 1));
@@ -329,6 +330,5 @@ export class Player {
 let current: Player | null = null;
 /** The open editor's player. Only components inside the editor may ask for it. */
 export function player(): Player { if (!current) throw new Error('The editor is not open.'); return current; }
-export const hasPlayer = (): boolean => current !== null;
 export function openPlayer(): Player { return (current ??= new Player()); }
 export function closePlayer(): void { current?.close(); current = null; }

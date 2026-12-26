@@ -3,7 +3,7 @@ import { fpsNumber } from '@cut/core';
 import { isMac, mod } from '../lib/format.ts';
 import * as cmd from './commands.ts';
 import { player } from './engine/player.ts';
-import { openTimeline } from './nav.ts';
+import { isWaitingForField, openTimeline } from './nav.ts';
 import { currentSequence, under, useEditor, useHead, type Overlay } from './state.ts';
 import { fitTimeline, zoomTo } from './timeline/Timeline.tsx';
 import { toggleFullscreen } from './viewer/Viewer.tsx';
@@ -65,6 +65,7 @@ export function onKey(e: KeyboardEvent): void {
   if (e.defaultPrevented || e.isComposing || t?.closest?.('input:not([type=range]):not([readonly]), textarea, select, dialog, [popover], [contenteditable=true]')) return;
   // Space and Enter belong to a focused button; everything else still drives the timeline.
   if (e.key === ' ' && t?.closest?.('button, a, [role=switch]') && t.matches(':focus-visible')) return;
+  if (isWaitingForField()) { e.preventDefault(); return; }
   const hit = SHORTCUTS.find((s) => s.match(e));
   if (!hit) return;
   e.preventDefault();

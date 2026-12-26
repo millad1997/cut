@@ -169,4 +169,9 @@ body.dragging, body.dragging * { cursor: var(--drag, ew-resize) !important; }
 @media (max-width: 720px) { .keys { columns: 1; } }
 
 @container picture (max-width: 800px) { .when-wide { display: none; } }
-@container picture (max-width: 620px) { .clock > .quiet, .ed-transport .chip:not(.warn) { display: none; } .ed-transport .select { width: 64px; } }
+@container picture (max-width: 620px) { .clock > .quiet, .ed-transport .chip:not(.warn) { display: none; } .ed-transport .select { width: 64px; } .ed-transport .roomy { display: none; } }
+@container picture (max-width: 470px) { .ed-transport .roomier { display: none; } }
+
+/* ── notices, beside the picture ── */
+body:has(.ed) .toasts { inset: auto auto var(--ed-y, 20px) var(--ed-x, 20px); justify-items: start; }
+body:has(.ed) .toast { max-width: min(330px, calc(100vw - 24px)); }

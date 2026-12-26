@@ -1,10 +1,11 @@
-import { fpsNumber, isPlatform, PLATFORMS, safeArea, timecode, type Platform, type Sequence } from '@cut/core';
+import { isPlatform, PLATFORMS, safeArea, timecode, type Platform, type Sequence } from '@cut/core';
 import { ChartNoAxesColumn, ChevronFirst, ChevronLast, Expand, LoaderCircle, Pause, Play, Repeat, SkipBack, SkipForward, Smartphone, StepBack, StepForward, TriangleAlert, VolumeX } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { useInsets } from '../../state/playback.ts';
 import { Button, cx, IconButton, Popover } from '../../ui/index.tsx';
 import { jumpToEdit, setIn, setOut } from '../commands.ts';
 import { player, usePreview } from '../engine/player.ts';
+import { parseTime } from '../logic/parse.ts';
 import { focusField } from '../nav.ts';
 import { useEd, useEditor, useHead, useSequence, type Overlay, type ViewSize } from '../state.ts';
 import { useSize } from '../useSize.ts';
@@ -63,9 +64,9 @@ function AppOverlay({ platform, seq, k }: { platform: Platform; seq: Sequence; k
 }
 
 function StageNotes() {
-  const { waiting, warnings, noProxy, sound, soundProblem } = usePreview(), playing = useHead((s) => s.rate !== 0), refused = useEditor((s) => (s.onTimeline ? null : s.refused));
+  const { waiting, warnings, noProxy, offline, sound, soundProblem } = usePreview(), playing = useHead((s) => s.rate !== 0), refused = useEditor((s) => (s.onTimeline ? null : s.refused));
   const notes = [
-    ...(refused ? [refused] : []), ...warnings,
+    ...(refused ? [refused] : []), ...offline.map((n) => `“${n}” is not where it used to be, so an export would be missing it. Relink it on the project page.`), ...warnings,
     ...(playing && noProxy.length ? [`${noProxy.length === 1 ? `“${noProxy[0]}” has` : `${noProxy.length} recordings have`} no light copy yet, so playback shows single frames of it. Exports are not affected.`] : []),
     ...(sound === 'failed' ? [`No sound: ${soundProblem}`] : []),
   ];
@@ -84,17 +85,6 @@ function Clock({ seq }: { seq: Sequence }) {
     </div>
   );
 }
-/** Accepts 1:04:12 (minutes, seconds, frames), 4:12 (seconds, frames), 4.5 (seconds) and 130f. */
-export function parseTime(text: string, seq: Sequence): number | null {
-  const t = text.trim(), fps = fpsNumber(seq.fps);
-  if (/^\d+f$/i.test(t)) return parseInt(t, 10);
-  if (/^\d+(\.\d+)?s?$/.test(t)) return Math.round(parseFloat(t) * fps);
-  const parts = t.split(/[:.;]/).map(Number);
-  if (!parts.length || parts.length > 4 || parts.some((n) => !Number.isFinite(n))) return null;
-  const [f = 0, s = 0, m = 0, h = 0] = parts.reverse();
-  return Math.round((h * 3600 + m * 60 + s) * Math.round(fps) + f);
-}
-
 const VIEWS: { value: string; label: string }[] = [{ value: 'fit', label: 'Fit' }, { value: 'phone', label: 'Phone size' }, { value: '0.5', label: '50%' }, { value: '1', label: '100%' }, { value: '2', label: '200%' }];
 function Transport({ seq, scale }: { seq: Sequence; scale: number }) {
   const rate = useHead((s) => s.rate), { loop, view, overlay, scopes, set, range } = useEd('loop', 'view', 'overlay', 'scopes', 'set', 'range'), { sound, quality } = usePreview();
@@ -109,17 +99,17 @@ function Transport({ seq, scale }: { seq: Sequence; scale: number }) {
         {rate !== 0 && quality < 1 && <span className="ed-chip" title="The preview is drawn smaller so playback stays smooth. Exports are always full size.">Preview {Math.round(quality * 100)}%</span>}
       </div>
       <div className="ed-transport-main">
-        <IconButton size="sm" label="Set in point (I)" onClick={setIn} aria-pressed={range.in !== null}><ChevronFirst size={16} /></IconButton>
-        <IconButton size="sm" label="Previous edit (Up)" onClick={() => jumpToEdit(-1)}><SkipBack size={14} /></IconButton>
+        <IconButton size="sm" className="roomy" label="Set in point (I)" onClick={setIn} aria-pressed={range.in !== null}><ChevronFirst size={16} /></IconButton>
+        <IconButton size="sm" className="roomier" label="Previous edit (Up)" onClick={() => jumpToEdit(-1)}><SkipBack size={14} /></IconButton>
         <IconButton size="sm" label="One frame back (Left)" onClick={() => { p.pause(); p.seek(p.frame - 1); }}><StepBack size={14} /></IconButton>
         <IconButton className="play" tone="light" label={rate ? 'Pause (Space)' : 'Play (Space)'} onClick={() => p.toggle()}>{rate ? <Pause size={17} fill="currentColor" /> : <Play size={17} fill="currentColor" />}</IconButton>
         <IconButton size="sm" label="One frame forward (Right)" onClick={() => { p.pause(); p.seek(p.frame + 1); }}><StepForward size={14} /></IconButton>
-        <IconButton size="sm" label="Next edit (Down)" onClick={() => jumpToEdit(1)}><SkipForward size={14} /></IconButton>
-        <IconButton size="sm" label="Set out point (O)" onClick={setOut} aria-pressed={range.out !== null}><ChevronLast size={16} /></IconButton>
+        <IconButton size="sm" className="roomier" label="Next edit (Down)" onClick={() => jumpToEdit(1)}><SkipForward size={14} /></IconButton>
+        <IconButton size="sm" className="roomy" label="Set out point (O)" onClick={setOut} aria-pressed={range.out !== null}><ChevronLast size={16} /></IconButton>
       </div>
       <div className="ed-transport-side end">
-        <IconButton size="sm" label="Loop (Shift+Space)" aria-pressed={loop} onClick={() => set({ loop: !loop })}><Repeat size={14} /></IconButton>
-        <IconButton size="sm" label="Colour scopes" aria-pressed={scopes} onClick={() => set({ scopes: !scopes })}><ChartNoAxesColumn size={14} /></IconButton>
+        <IconButton size="sm" className="roomier" label="Loop (Shift+Space)" aria-pressed={loop} onClick={() => set({ loop: !loop })}><Repeat size={14} /></IconButton>
+        <IconButton size="sm" className="roomy" label="Colour scopes" aria-pressed={scopes} onClick={() => set({ scopes: !scopes })}><ChartNoAxesColumn size={14} /></IconButton>
         <Button ref={guide} size="sm" tone="plain" aria-pressed={overlay !== 'none'} title="App overlays and safe areas (G)" onClick={() => setGuides((g) => !g)}><Smartphone size={13} /><span className="when-wide">Guides</span></Button>
         {guides && <Popover anchor={guide} align="end" label="Guides" onClose={() => setGuides(false)}><GuideMenu tall={tall} onDone={() => setGuides(false)} /></Popover>}
         <select className="select sm" aria-label="Preview size" value={String(view)} title={`Showing at ${Math.round(scale * (devicePixelRatio || 1) * 100)}%`} onChange={(e) => set({ view: ['fit', 'phone'].includes(e.target.value) ? (e.target.value as ViewSize) : Number(e.target.value) })}>{VIEWS.map((v) => <option key={v.value} value={v.value}>{v.label}</option>)}</select>

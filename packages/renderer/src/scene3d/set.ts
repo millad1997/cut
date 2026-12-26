@@ -4,9 +4,9 @@
  */
 import type { Vec3 } from '@cut/core';
 import { parseColour } from '../colour.ts';
-import { dot, ray, sub, type Camera, type Frame } from './math.ts';
+import { ray, sub, type Camera, type Frame } from './math.ts';
 import type { Target } from './fill.ts';
-import type { Lights } from './light.ts';
+import { lampBlock, type Lights } from './light.ts';
 import { alloc, open, release } from './kernel.ts';
 import { pack, srgbTable, toLinear } from './pixels.ts';
 import type { ShadowMap } from './shadow.ts';
@@ -24,7 +24,7 @@ export function drawRoom(T: Target, cam: Camera, room: Room, lights: Lights, sha
   const p = [
     cells, nx, ny, bg ? 1 : 0, ground ? 1 : 0, lights.none ? 0 : 1, floor ? 1 : 0, floor?.y ?? 0, floor?.reflect ?? 0, 1400 + 3.2 * (floor?.fade ?? 600), ...(bg ?? dark), ...(ground ?? dark), ...cam.pos,
     ...d0, ...sub(ray(cam, STEP, 0), d0), ...sub(ray(cam, 0, STEP), d0), shadow?.at ?? 0, shadow?.nx ?? 0, shadow?.ny ?? 0, shadow?.cell ?? 1, shadow?.frame.o[0] ?? 0, shadow?.frame.o[2] ?? 0, 0.004, srgbTable(),
-    lights.lamps.length, ...lights.lamps.flatMap((l) => [...l.pos, l.power, dot(l.pos, l.pos), l.rgb[0] / 255, l.rgb[1] / 255, l.rgb[2] / 255]),
+    lights.lamps.length, ...lampBlock(lights),
   ];
   k.doubles.set(p, k.params / 8);
   k.room(k.params);

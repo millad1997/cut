@@ -1,4 +1,4 @@
-import { BlendMode, DeviceFrame, framesToSec, setCaptionText, Transition, VISUAL_KINDS, type CaptionClip, type Clip, type Sequence, type TextStyle, type Track, type VisualClip } from '@cut/core';
+import { BlendMode, DeviceFrame, framesToSec, mapTime, setCaptionText, Transition, VISUAL_KINDS, type CaptionClip, type Clip, type Sequence, type TextStyle, type Track, type VisualClip } from '@cut/core';
 import { BED_STYLES, FX_PARAMS, SYNTH_PARAMS } from '@cut/audio';
 import { DEFAULT_CAPTION_STYLE, defaultCaptionArea, TEXTURE_PARAMS } from '@cut/renderer';
 import { Crop, Dices, ExternalLink, Lock, LockOpen, Plus, Power, X } from 'lucide-react';
@@ -21,8 +21,9 @@ const visual = (c: Clip): c is VisualClip => (VISUAL_KINDS as readonly string[])
 
 export function Inspector() {
   // While something is dragged on the timeline the numbers may follow a moment later, so the drag itself stays smooth.
-  const p = useDeferredValue(useEdited()), seq = useDeferredValue(useSequence()), selection = useEditor((s) => s.selection), frame = useHead((s) => s.settled);
-  const picked = useMemo(() => selected(seq, selection), [seq, selection]);
+  const p = useEdited(), live = useSequence(), late = useDeferredValue(live), selection = useEditor((s) => s.selection), frame = useHead((s) => s.settled);
+  // Something just added is not in the late copy yet.
+  const seq = selected(late, selection).length === selection.length && late?.id === live?.id ? late : live, picked = useMemo(() => selected(seq, selection), [seq, selection]);
   if (!p || !seq) return null;
   if (!picked.length) return <SequencePanel seq={seq} p={p} />;
   // A shot and its own sound are one thing to the person editing, so the picture leads and the sound gets its own section.
@@ -30,7 +31,7 @@ export function Inspector() {
   const target = targetFor(p, seq, lead.track, lead.clip, alike, frame);
   const sound = visual(lead.clip) && lead.clip.linkId ? seq.tracks.flatMap((track) => track.clips.filter((c) => c.linkId === lead.clip.linkId && c.kind === 'audio').map((clip) => ({ track, clip })))[0] : null;
   return (
-    <div className="inspector">
+    <div className="inspector" data-clip={lead.clip.id}>
       <TargetContext value={target}>
         <Head count={picked.length} alike={alike.length} />
         <Body c={lead.clip} />
@@ -70,7 +71,7 @@ function Head({ count, alike }: { count: number; alike: number }) {
 }
 
 function Body({ c }: { c: Clip }) {
-  if (c.kind === 'audio' || c.kind === 'synth') return <Sound title="Sound" />;
+  if (c.kind === 'audio' || c.kind === 'synth') return <><Sound title="Sound" />{c.kind === 'audio' && <Speed c={c} />}</>;
   if (c.kind === 'caption') return <Caption c={c} />;
   return (
     <>
@@ -84,6 +85,7 @@ function Body({ c }: { c: Clip }) {
       {c.kind === 'scene3d' && <Camera />}
       {c.kind !== 'adjustment' && <Place />}
       {c.kind === 'video' && <Speed c={c} />}
+      {c.kind === 'capture' && <PageTime c={c} />}
       <Keyframes />
       <Colour />
       <Effects />
@@ -229,11 +231,24 @@ function MaskFields({ c }: { c: VisualClip }) {
   );
 }
 
-function Speed({ c }: { c: Extract<Clip, { kind: 'video' }> }) {
+/** Which moment of the filmed page is shown, and how fast it runs. Speed changes inside the clip keep their proportions. */
+function PageTime({ c }: { c: Extract<Clip, { kind: 'capture' }> }) {
+  const { seq, p } = useTarget(), { blocked, live } = useWrite('timing'), a = c.timeMap[0], z = c.timeMap[c.timeMap.length - 1], fps = seq.fps.num / seq.fps.den;
+  const speed = ((z.s - a.s) / Math.max(1, z.f - a.f)) * fps, end = p.captures[c.captureId]?.durationSec ?? Infinity;
+  return (
+    <Section title="Speed" open={false}>
+      <Row label="Starts at"><NumberField label="Page time at the first frame" value={mapTime(c.timeMap, 0)} min={0} max={end} step={0.05} unit="s" disabled={blocked} on={live('Change page time', (d, v: number) => { if (d.kind !== 'capture') return; const by = v - mapTime(d.timeMap, 0); for (const k of d.timeMap) k.s = Math.max(0, k.s + by); })} /></Row>
+      <Row label="Speed"><NumberField label="Page speed" value={speed * 100} min={0} max={800} unit="%" disabled={blocked} on={live('Change speed', (d, v: number) => { if (d.kind !== 'capture') return; const s0 = mapTime(d.timeMap, 0), k = speed > 0.001 ? v / 100 / speed : 0; for (const q of d.timeMap) q.s = k ? Math.max(0, s0 + (q.s - s0) * k) : s0 + ((v / 100) * q.f) / fps; })} /></Row>
+      <p className="prop-hint">{c.timeMap.length > 2 ? 'This shot changes speed along the way; the figure is its average. ' : ''}The page holds still once its recording ends.</p>
+    </Section>
+  );
+}
+
+function Speed({ c }: { c: Extract<Clip, { kind: 'video' | 'audio' }> }) {
   const { seq, clip, p } = useTarget(), { blocked } = useWrite('timing'), ripple = useEditor((s) => s.ripple);
   const r = (v: number) => onTimeline(seq.id, (s, d) => retime(s, d, clip.id, v / 100, ripple), { ripple });
   if (c.timeMap) return <Section title="Speed"><p className="prop-hint">This clip has {c.timeMap.length - 1} speed changes. Setting one speed replaces them.</p><button type="button" className="btn sm" disabled={!!blocked} onClick={() => { commit('Reset speed', r(100)); }}>Play at normal speed</button></Section>;
-  const native = p.assets[c.assetId]?.video?.fps ?? 30, out = seq.fps.num / seq.fps.den;
+  const native = (c.kind === 'video' && p.assets[c.assetId]?.video?.fps) || Infinity, out = seq.fps.num / seq.fps.den;
   return (
     <Section title="Speed" open={c.speed !== 1}>
       <Row label="Speed"><NumberField label="Speed" value={c.speed * 100} min={10} max={800} step={1} unit="%" disabled={blocked} on={{ show: (v) => { preview(r(v)); }, save: () => { finishPreview('Change speed'); }, set: (v) => { commit('Change speed', r(v)); } }} />{[50, 100, 200].map((v) => <button key={v} type="button" className="mini-text" disabled={!!blocked} onClick={() => { commit('Change speed', r(v)); }}>{v}%</button>)}</Row>

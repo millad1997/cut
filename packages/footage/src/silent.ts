@@ -83,7 +83,7 @@ function tries(group: Reel[], all: Reel[], keep: Keep): Story | null {
   beats.push(paid);
   const inserts: Insert[] = all.filter((r) => !group.includes(r) && r.analysis.closeup && set.some((x) => x.asset.id === r.analysis.closeup!.of)).map((r) => {
     const near = r.analysis.closeup!, a = start(r), b = end(r);
-    return { assetId: r.asset.id, still: a > 0.8 ? [0.1, a] : null, change: [0, b] as [number, number], after: null, evidenceId: keep(evidence(r.asset, { kind: 'visual', claim: `“${r.asset.name}” looks like a nearer view of the same thing. This match is a guess.`, basis: 'observed', roles: ['turn'], t0: 0, t1: b, strength: 0.6, data: { why: near.why } })), of: { assetId: near.of, t0: near.t0, t1: near.t1 } };
+    return { assetId: r.asset.id, still: a > 0.8 ? [0.1, a] : null, change: [a, b] as [number, number], after: null, evidenceId: keep(evidence(r.asset, { kind: 'visual', claim: `“${r.asset.name}” looks like a nearer view of the same thing. This match is a guess.`, basis: 'observed', roles: ['turn'], t0: 0, t1: b, strength: 0.6, data: { why: near.why } })), of: { assetId: near.of, t0: near.t0, t1: near.t1 } };
   });
   const topic = folderName(group), count = set.length === 2 ? 'Two' : set.length === 3 ? 'Three' : String(set.length);
   const frameId = keep(evidence(firstTry.asset, { kind: 'visual', claim: `${count} tries are filmed in the same place and begin with the same movement.${spot || between.length ? ' One thing is changed between them.' : ''}`, basis: 'observed', roles: ['context', 'hook'], t0: 0, t1: firstTry.analysis.durationSec, strength: 0.75, context: set.slice(1).map((r) => ({ assetId: r.asset.id, t0: 0, t1: r.analysis.durationSec })) }));

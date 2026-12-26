@@ -26,7 +26,7 @@ function split(run: TimedWord[], o: CueOptions): TimedWord[][] {
   const cost = (a: number, b: number) => {
     const fill = chars(a, b) / o.maxChars, last = b === n, sec = run[b - 1].t1 - run[a].t0;
     let c = 1 + (1 - Math.min(1, fill)) ** 2 * 0.9;
-    if (!last && WEAK_END.test(bare(run[b - 1].text))) c += 0.8;
+    if (!last && !/[,;:]$/.test(run[b - 1].text) && WEAK_END.test(bare(run[b - 1].text))) c += 0.8;
     if (!last && /[,;:]["”’)]?$/.test(run[b - 1].text)) c -= 0.35;
     if (!last && run[b].t0 - run[b - 1].t1 > 0.18) c -= 0.2;
     if (sec < o.minSec) c += 0.3;

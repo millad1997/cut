@@ -160,7 +160,9 @@ export function trimClip(seq: Sequence, clipId: string, edge: 'in' | 'out', delt
     } else d = Math.max(d, 1 - g.clip.duration);
   }
   if (!d) return;
-  for (const g of group) assertUnlocked(seq, g.track, g.clip, g.clip.start + Math.min(0, d), clipEnd(g.clip) + Math.max(0, d));
+  // Only the frames the edge passes over change, so a lock further along the same clip does not stand in the way.
+  const crossed = (c: Clip): [number, number] => { const e = edge === 'in' ? c.start : clipEnd(c); return d > 0 ? [e, e + d] : [e + d, e]; };
+  for (const g of group) assertUnlocked(seq, g.track, g.clip, ...crossed(g.clip));
   if (o.ripple) {
     const at = edge === 'in' ? clip.start : clipEnd(clip);
     if (edge === 'out') {
@@ -248,7 +250,10 @@ export function slipClip(seq: Sequence, clipId: string, seconds: number): void {
 export function rollEdit(seq: Sequence, leftId: string, rightId: string, delta: number): void {
   const l = mustFindClip(seq, leftId), r = mustFindClip(seq, rightId);
   if (clipEnd(l.clip) !== r.clip.start) throw new Error('Those clips do not share an edit point.');
-  const d = Math.max(1 - l.clip.duration, Math.min(r.clip.duration - 1, Math.round(delta)));
+  let d = Math.max(1 - l.clip.duration, Math.min(r.clip.duration - 1, Math.round(delta)));
+  if (d < 0 && (r.clip.kind === 'video' || r.clip.kind === 'audio') && !r.clip.timeMap) d = Math.max(d, -Math.floor((r.clip.sourceIn / r.clip.speed) * (seq.fps.num / seq.fps.den) + 1e-6));
+  if (d < 0 && r.clip.kind === 'sequence') d = Math.max(d, -r.clip.sourceIn);
+  if (!d) return;
   assertUnlocked(seq, l.track, l.clip, l.clip.start, clipEnd(l.clip)); assertUnlocked(seq, r.track, r.clip, r.clip.start, clipEnd(r.clip));
   growEdge(seq, l.clip, 'out', d); growEdge(seq, r.clip, 'in', d);
 }
@@ -259,7 +264,11 @@ export function setSpeed(seq: Sequence, clipId: string, speed: number): void {
   assertUnlocked(seq, track, clip, clip.start, clipEnd(clip));
   if (clip.timeMap) { clip.sourceIn = mapTime(clip.timeMap, 0); delete clip.timeMap; }
   const s = Math.min(8, Math.max(0.1, speed));
-  for (const g of linked(seq, clip)) if (g.clip.kind === 'video' || g.clip.kind === 'audio') { g.clip.duration = Math.max(1, Math.round((g.clip.duration * g.clip.speed) / s)); g.clip.speed = s; }
+  for (const g of linked(seq, clip)) if (g.clip.kind === 'video' || g.clip.kind === 'audio') {
+    const next = Math.min(Infinity, ...g.track.clips.filter((c) => c.id !== g.clip.id && c.start >= clipEnd(g.clip)).map((c) => c.start));
+    g.clip.duration = Math.max(1, Math.min(next - g.clip.start, Math.round((g.clip.duration * g.clip.speed) / s)));
+    g.clip.speed = s;
+  }
 }
 
 /** Corrects subtitle wording. Word timings are kept when the count matches and otherwise re-spread by length. */

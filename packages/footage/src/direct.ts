@@ -3,7 +3,7 @@
  * sound, its own words on screen and its own ending; the facts and the chronology inside the body stay the same.
  */
 import type { CutPlan, DirectOptions, StoryIdea, StudioContext } from '@cut/core';
-import { CutBuilder, cutScope, finishCut, guardLine, factsFrom, recipeFor, type OpeningSpec, type Recipe } from '@cut/director';
+import { CutBuilder, cutScope, finishCut, guardLine, factsFrom, recipeFor, rightLimit, type OpeningSpec, type Recipe } from '@cut/director';
 import { Cutter, type Framing, type Placed } from './cutter.ts';
 import type { Line } from './lines.ts';
 import { clock, materialOf, plain, reels, upper, type Reel } from './material.ts';
@@ -16,10 +16,10 @@ import { directTries } from './direct-silent.ts';
 export interface Scene { need: 1 | 2 | 3; sec: number; /** Shortest useful length, for passages that can be cut down. */ least?: number; lay(sec: number): void; name: string }
 /** One way into the story, playable for any length between `min` and `max` seconds. */
 export interface Opener { kind: 'problem' | 'result' | 'line'; label: string; hypothesis: string; min: number; max: number; build(c: Cutter, seconds: number): void }
-export interface Directing { ctx: StudioContext; story: Story; idea: StoryIdea; recipe: Recipe; b: CutBuilder; c: Cutter; reel: Map<string, Reel>; warnings: string[]; facts: string[] }
+export interface Directing { ctx: StudioContext; story: Story; idea: StoryIdea; recipe: Recipe; b: CutBuilder; c: Cutter; reel: Map<string, Reel>; warnings: string[]; facts: string[]; /** The longest length somebody asked for, when they did. */ asked?: number }
 
 export async function direct(ctx: StudioContext, idea: StoryIdea, o: DirectOptions): Promise<CutPlan> {
-  const material = await materialOf(ctx), found = findStories(material), story = storyFor(idea, found.stories);
+  const material = await materialOf(ctx), found = findStories(material), story = longer(storyFor(idea, found.stories), found.stories, o.targetSec?.[0] ?? ctx.project.brief.targetSec[0]);
   if (!story) throw new Error('The part of the recording this idea rests on has changed or was removed. Look for stories again, then make this cut.');
   const evidence = Object.fromEntries(found.evidence.map((e) => [e.id, e])), missing = found.evidence.filter((e) => !ctx.project.evidence[e.id]);
   const known: StudioContext = { ...ctx, project: { ...ctx.project, evidence: { ...evidence, ...ctx.project.evidence } } };
@@ -27,7 +27,7 @@ export async function direct(ctx: StudioContext, idea: StoryIdea, o: DirectOptio
   // The brief's upper limit is the limit; the recipe's shorter range is what each platform aims for.
   const scope = cutScope(known, idea, `${o.destination}${o.look ?? ''}${o.size ? `${o.size.width}x${o.size.height}` : ''}`, o.variation ?? 0), b = new CutBuilder({ project: known.project, recipe, name: `${idea.title}`, scope, size: o.size });
   const reel = new Map(reels(material).map((r) => [r.asset.id, r])), c = new Cutter(b, recipe, reel, known.project.brief.cleanup);
-  const used = idea.evidence.map((id) => known.project.evidence[id]).filter((e) => !!e), d: Directing = { ctx: known, story, idea, recipe, b, c, reel, warnings: [], facts: factsFrom(used) };
+  const used = idea.evidence.map((id) => known.project.evidence[id]).filter((e) => !!e), d: Directing = { ctx: known, story, idea, recipe, b, c, reel, warnings: [], facts: factsFrom(used), asked: o.targetSec?.[1] };
   const voices = [...new Set(story.beats.flatMap((x) => x.lines.flatMap((l) => (l.speaker ? [l.speaker] : []))))];
   if (voices.length > 1) c.lead = voices.sort((p, q) => talkTime(story, q) - talkTime(story, p))[0];
   const openings = story.shape === 'arc' ? directArc(d) : story.shape === 'tries' ? directTries(d) : directExchange(d);
@@ -41,6 +41,16 @@ export async function direct(ctx: StudioContext, idea: StoryIdea, o: DirectOptio
 const talkTime = (s: Story, v: string) => s.beats.flatMap((b) => b.lines).filter((l) => l.speaker === v).reduce((n, l) => n + l.t1 - l.t0, 0);
 const usesInsert = (b: CutBuilder, s: Story) => b.build().sequence.tracks.some((t) => t.clips.some((x) => x.kind === 'video' && s.inserts.some((i) => i.assetId === x.assetId)));
 
+/** For a longer piece: more of the same conversation, in the order it happened, each part with the question that led to it. */
+export function longer(s: Story | null, all: Story[], least: number): Story | null {
+  const length = (x: Story) => x.beats.reduce((n, b) => n + b.t1 - b.t0, 0);
+  if (!s || s.shape !== 'exchange' || length(s) >= least * 0.9) return s;
+  const own = [s], rest = all.filter((x) => x !== s && x.shape === 'exchange' && !x.weak && x.assetIds[0] === s.assetIds[0]);
+  while (rest.length && own.reduce((n, x) => n + length(x), 0) < least) own.push(rest.shift()!);
+  if (own.length === 1) return s;
+  const others = own.slice(1).sort((a, b) => a.beats[0].t0 - b.beats[0].t0);
+  return { ...s, beats: [...s.beats, ...others.flatMap((x) => x.beats.map((b) => (b.role === 'setup' ? { ...b, role: 'context' as const, need: 1 as const } : b.evidenceId === x.payoffId ? { ...b, role: 'turn' as const } : b)))] };
+}
 export function storyFor(idea: Pick<StoryIdea, 'evidence' | 'beats'>, stories: Story[]): Story | null {
   const has = new Set([...idea.evidence, ...idea.beats.flatMap((b) => (b.evidenceId ? [b.evidenceId] : []))]);
   const ranked = stories.map((s) => ({ s, n: s.beats.filter((b) => has.has(b.evidenceId)).length + (has.has(s.payoffId) ? 2 : 0) })).sort((a, b) => b.n - a.n);
@@ -53,16 +63,18 @@ function soundFor(r: Recipe, s: Story): Recipe {
   return { ...r, bed: null, reasons: [...r.reasons.filter((x) => x.axis !== 'sound'), { axis: 'sound', choice: 'Original sound only', because: heard ? 'The difference has to be heard, so no music covers it.' : 'The pauses belong to this story, so no music fills them.' }] };
 }
 
-/** Drops what matters least, then shortens passages, until the body fits. Never touches a scene the story needs. */
+/** Drops what matters least, then shortens passages, until the body fits. What the story needs is only touched when somebody asked for a very short piece. */
 export function fit(scenes: Scene[], budget: number): Scene[] {
   let list = [...scenes];
-  const total = () => list.reduce((s, x) => s + x.sec, 0);
+  const total = () => list.reduce((s, x) => s + x.sec, 0), slack = () => list.reduce((s, x) => s + (x.least !== undefined ? Math.max(0, x.sec - x.least) : 0), 0);
   for (const need of [3, 2] as const) while (total() > budget) { const out = list.filter((x) => x.need === need).sort((a, b) => b.sec - a.sec)[0]; if (!out) break; list = list.filter((x) => x !== out); }
-  const over = total() - budget, slack = list.reduce((s, x) => s + (x.least !== undefined ? Math.max(0, x.sec - x.least) : 0), 0);
-  return over > 0 && slack > 0 ? list.map((x) => (x.least !== undefined ? { ...x, sec: x.sec - Math.max(0, x.sec - x.least) * Math.min(1, over / slack) } : x)) : list;
+  const over = total() - budget, give = slack();
+  return over > 0 && give > 0 ? list.map((x) => (x.least !== undefined ? { ...x, sec: x.sec - Math.max(0, x.sec - x.least) * Math.min(1, over / give) } : x)) : list;
 }
+/** Says so when a story cannot be told in the time that was asked for, instead of cutting its meaning out. */
+export function overLength(d: Directing): void { const [, hi] = d.recipe.targetSec, most = Math.max(hi, d.asked ?? 0), now = d.c.now; if (d.asked !== undefined && now > most + 1.5) d.warnings.push(`You asked for ${Math.round(most)} seconds. This story needs about ${Math.round(now)} to keep its setup and its payoff.`); }
 /** The recipe's range is the aim; a story that needs a little more may take it, up to the brief's own limit. */
-export const budgetFor = (d: Directing): number => { const [, hi] = d.recipe.targetSec, most = Math.max(hi, d.ctx.project.brief.targetSec[1]); return hi + (most - hi) * 0.7; };
+export const budgetFor = (d: Directing): number => { const [, hi] = d.recipe.targetSec, most = Math.max(hi, d.asked ?? d.ctx.project.brief.targetSec[1]); return hi + (most - hi) * (d.recipe.destination === 'reels' ? 0.3 : 0.7); };
 /** The length that the most openings can fill exactly, near three seconds. */
 export function commonLength(openers: Opener[], aim = 3): number {
   let best = aim, score = -Infinity;
@@ -72,17 +84,16 @@ export function commonLength(openers: Opener[], aim = 3): number {
 export const asSpecs = (c: Cutter, openers: Opener[]): OpeningSpec[] => openers.map((o) => ({ label: o.label, hypothesis: o.hypothesis, build: (b, s) => { const own = c.on(b); own.lead = c.lead; o.build(own, s); own.subtitles(); } }));
 
 /** A spoken line stretched into the silence around it, so that it fills an opening exactly. */
-export function lineOpener(d: Directing, lines: Line[], o: { kind?: Opener['kind']; label: string; hypothesis: string; framing?: (c: Cutter) => Framing | undefined; hook?: string; under?: (c: Cutter, s: number) => void }): Opener {
+export function lineOpener(d: Directing, lines: Line[], o: { kind?: Opener['kind']; label: string; hypothesis: string; framing?: (c: Cutter) => Framing | undefined; hook?: string; /** The headline is what is being said, so it needs no subtitle. */ spoken?: boolean }): Opener {
   const first = lines[0], last = lines[lines.length - 1], base = d.c.measure(lines, { head: 0.08, tail: 0.14 }), before = Math.min(0.7, Math.max(0, first.gap - 0.12)), after = Math.min(1.1, Math.max(0, last.after - 0.2));
   return {
     kind: o.kind ?? 'line', label: o.label, hypothesis: o.hypothesis, min: base, max: base + before + after,
     build: (c, s) => {
       const extra = Math.max(0, s - base), tail = Math.min(after, extra * 0.75), head = Math.min(before, extra - tail), f = o.framing?.(c);
-      const t = c.talk(lines, { head: 0.08 + head, tail: 0.14 + tail, reactions: false, ...(f && { framing: () => f }) });
+      const t = c.talk(lines, { head: 0.08 + head, tail: 0.14 + tail, reactions: false, captions: !o.spoken, ...(f && { framing: () => f }) });
       // Rounding to frames can leave a frame or two; the last picture is held for those.
       if (t.to > s) c.b.endAt(s);
-      if (o.hook) hookOn(c, d, o.hook, s);
-      o.under?.(c, s);
+      if (o.hook) hookOn(c, d, o.hook, s, { over: f });
     },
   };
 }
@@ -91,8 +102,8 @@ export function hookOn(c: Cutter, d: Directing, text: string, to: number, o: { e
   const g = guardLine(text, d.facts);
   if (!g.ok) { d.warnings.push(`The opening text “${text}” was left out: ${g.problems[0]}`); return; }
   // Over two stacked pictures the words sit on the seam, where they cover neither face nor thing.
-  const l = c.b.layout, [px, py, pw, ph] = l.picture, seam = o.over?.type === 'stack' && l.hook.y >= py;
-  c.b.hook(text, { at: o.at ?? 0, to, ...(d.recipe.destination === 'shorts' && { animOut: STILL }), ...(seam && { spot: { x: px + pw / 2, y: Math.round(py + ph * 0.48), anchor: [0.5, 0.5], align: 'center', maxWidth: Math.round(pw * 0.8), maxHeight: Math.round(ph * 0.15), maxLines: 2 }, style: { align: 'center' as const, size: Math.min(l.k * 84, 84) }, minSize: 60 }), ...(o.emphasis && text.includes(o.emphasis) && { emphasis: o.emphasis }) });
+  const l = c.b.layout, [px, py, pw, ph] = l.picture, seam = o.over?.type === 'stack' && !o.over.beside && l.hook.y >= py && l.hook.x >= px, y = Math.round(py + ph * 0.48), room = 2 * Math.min(rightLimit(c.b.destination, c.b.width, c.b.height, y - 130 * l.k, y + 130 * l.k, 60 * l.k) - c.b.width / 2, pw * 0.42);
+  c.b.hook(text, { at: o.at ?? 0, to, ...(d.recipe.destination === 'shorts' && { animOut: STILL }), ...(seam && { spot: { x: px + pw / 2, y, anchor: [0.5, 0.5], align: 'center', maxWidth: Math.round(room), maxHeight: Math.round(ph * 0.15), maxLines: 3 }, style: { align: 'center' as const, size: 84 }, minSize: 60 }), ...(o.emphasis && text.includes(o.emphasis) && { emphasis: o.emphasis }) });
 }
 export const quote = (s: string): string => `“${s.replace(/[“”"]/g, '').trim()}”`;
 const numberIn = (s: string): string | undefined => /[$€£]?\d[\d,.]*\d|[$€£]?\d/.exec(s)?.[0];
@@ -112,10 +123,11 @@ function directArc(d: Directing): OpeningSpec[] {
   const heard = beats.filter((x) => x.kind === 'hear'), won = beats.find((x) => x.role === 'payoff')!, trouble = heard.find((x) => x !== won), insert = s.inserts[0], speaker = r.lines.find((l) => l.speaker)?.speaker;
   const thing = won.box ?? trouble?.box, button = say('button').at(-1), reaction = say('reaction')[0], problem = say('problem').find((x) => !x.lines[0].tags.has('listen')) ?? say('problem')[0], cause = say('turn')[0], ruled = say('correction')[0];
   const both = (from: number, to: number) => c.together(r.asset.id, from, to, thing, speaker);
-  const caption = (text: string, at: number, to: number, f: Framing) => { if (guardLine(text, d.facts).ok) { const p = c.onPicture ? c.pictureCaption(recipe.look) : null; b.captionLines([{ text, at, to }], p ? { y: p.y, style: p.style } : f.type === 'stack' ? { y: c.seam } : {}); } };
-  /** Large words where the headline was, for as long as they are true. */
-  const headline = (text: string, at: number, to: number, still = false) => { if (guardLine(text, d.facts).ok && to - at > 0.6) b.hook(text, { at, to, ...(still && { animIn: STILL, animOut: STILL }) }); };
-  c.onPicture = dest === 'shorts' && recipe.look.framing.layout !== 'bleed';
+  const caption = (text: string, at: number, to: number, f: Framing) => { if (guardLine(text, d.facts).ok) c.note(text, at, to, f.type === 'stack'); };
+  c.onPicture = recipe.look.framing.layout !== 'bleed' && (dest === 'shorts' || (d.idea.archetype === 'demonstration' && s.suspects.length > 1));
+
+  // The two passages are compared by ear, so they play equally loud. Nothing else is done to either of them.
+  const loud = (x?: Beat) => r.analysis.sound?.passages.find((p) => x && Math.abs(p.t0 - x.t0) < 0.1)?.lufs, gap = (loud(trouble) ?? 0) - (loud(won) ?? 0), even = trouble && won.kind === 'hear' && Math.abs(gap) >= 1 ? Math.round(Math.max(-6, Math.min(6, gap)) * 10) / 10 : 0;
 
   // ── ways in ──
   const cost = button?.lines.find((l) => l.tags.has('number')), openers: Opener[] = [], q = whyQuestion(problem?.lines[0].text ?? '');
@@ -128,7 +140,7 @@ function directArc(d: Directing): OpeningSpec[] {
   else if (problem) openers.push(lineOpener(d, problem.lines, { kind: 'problem', label: 'The problem first', hypothesis: 'Starting on the complaint itself should reach people who have the same one.', hook: q ?? undefined }));
   if (won.kind === 'hear') openers.push({ kind: 'result', label: 'The clean result first', hypothesis: 'Starting on the sound people want, with the answer already on screen, should raise average watch time if the how is the interesting part.', min: 1.6, max: won.t1 - won.t0 - 0.1, build: (o, sec) => {
     const from = Math.max(won.t0 + 0.02, won.t1 - 0.12 - sec), f = dest === 'reels' && thing ? { type: 'reveal', tight: thing, wide: { type: 'boxes', boxes: [thing, ...faceBox(r, from)] } } as Framing : both(from, from + sec);
-    o.hear(r.asset.id, from, from + sec, f, { beat: 'The result', evidenceId: won.evidenceId });
+    o.hear(r.asset.id, from, from + sec, f, { beat: 'The result', evidenceId: won.evidenceId, gain: even });
     const answer = button?.lines.find((l) => l.is) ?? cause?.lines[0];
     if (answer) hookOn(o, d, quote(answer.text), sec, { over: f });
   } });
@@ -142,13 +154,11 @@ function directArc(d: Directing): OpeningSpec[] {
   b.openingUntil(handoff);
 
   // ── the body ──
-  let after = () => {};
   const scenes: Scene[] = [], add = (x: Scene) => scenes.push(x), tail = (x: Beat, most: number) => Math.min(most, Math.max(0.16, x.lines[x.lines.length - 1].after - 0.15));
   const talk = (x: Beat, o: Partial<Parameters<Cutter['talk']>[1]> & { need?: Beat['need']; after?: (p: Placed) => void } = {}) => { const { need, after: then, ...rest } = o; add({ name: x.role, need: need ?? (refuted(x) ? 1 : x.need), sec: c.measure(x.lines, rest), lay: () => { const p = c.talk(x.lines, { beat: BEAT[x.role], evidenceId: x.evidenceId, ...rest }); then?.(p); } }); };
   const listen = (x: Beat, sec: number, label: string, o: { need?: Beat['need']; note?: string; pay?: boolean; transition?: 'accent' } = {}) => add({ name: 'hear', need: o.need ?? 1, sec: Math.min(sec, x.t1 - x.t0), least: Math.min(1.2, x.t1 - x.t0), lay: (n) => {
-    const from = x.t0, f = both(from, from + n), h = c.hear(r.asset.id, from + 0.02, from + 0.02 + n, f, { beat: label, evidenceId: x.evidenceId, transition: o.transition });
+    const from = x.t0, f = both(from, from + n), h = c.hear(r.asset.id, from + 0.02, from + 0.02 + n, f, { beat: label, evidenceId: x.evidenceId, transition: o.transition, gain: x === won ? even : 0 });
     if (o.pay) b.payoff({ at: h.from + 0.15, text: 'The difference is heard', evidenceId: x.evidenceId });
-    if (dest === 'reels' && recipe.look.framing.layout !== 'bleed') headline(label, h.from, h.to);
     if (o.note) caption(o.note, h.from + 0.12, h.to - 0.05, f);
   } });
   /** A wrong guess has to be heard when it is taken back later. */
@@ -162,59 +172,68 @@ function directArc(d: Directing): OpeningSpec[] {
   };
   const hum = trouble && r.analysis.sound!.passages.some((p) => Math.abs(p.t0 - trouble.t0) < 0.1 && p.hum > 12) ? '[electrical hum]' : trouble ? '[noise]' : '', clear = won.kind === 'hear' && hum ? (hum === '[noise]' ? '[same sound, no noise]' : '[same sound, no hum]') : '';
 
-  if (dest === 'reels') {
-    // Before, the cause, the fix, after. The sound tells it, the words stay short.
-    if (trouble) listen(trouble, 2.4, 'Before', { note: hum }); else if (problem) talk(problem);
-    const right = s.suspects.find((x) => x.right), k = scenes.length;
-    if (cause) talk(cause, covered(cause)); else if (ruled) talk(ruled);
-    for (const x of beats) if (x.kind === 'do' && x.role === 'turn') work(x, 2.4, 1);
-    if (right && recipe.look.framing.layout !== 'bleed') { const own = scenes.slice(k); let from = 0; own.forEach((x, i) => { const lay = x.lay; x.lay = (n) => { if (!i) from = c.now; lay(n); if (i === own.length - 1) headline(upper(right.text), from, c.now); }; }); }
-    for (const x of say('setup')) talk(x, { need: 2 });
-    if (won.kind === 'hear') listen(won, 3.1, 'After', { note: clear, pay: true }); else talk(won, { after: (p) => b.payoff({ at: p.from + 0.2, text: plain(won.lines[0].text), evidenceId: won.evidenceId }) });
-    if (reaction) talk(reaction, { need: 1, tail: tail(reaction, 0.9) });
-  } else if (dest === 'shorts') {
-    // One suspect after another, each with a number and a verdict.
-    const steps = s.suspects, shown = new Set<Beat>(), marks: { at: number; n: number; title: string }[] = [];
-    let ended = 0;
-    /** Runs something at the moment the next scene begins, whatever was dropped before it. */
-    const tag = (k: number, f: () => void) => { for (const x of scenes.slice(k)) { const lay = x.lay; let first = true; x.lay = (n) => { if (first) f(); first = false; lay(n); }; } };
-    if (problem) talk(problem);
-    steps.forEach((x, i) => {
-      const own = x.right ? beats.filter((y) => (y === cause || (y.role === 'turn' && y.kind !== 'say')) && !shown.has(y)) : beats.filter((y) => y.attempt === x.attempt && y.kind !== 'do' && !shown.has(y)), k = scenes.length;
-      own.forEach((y) => { shown.add(y); if (y.kind === 'hear') listen(y, 1.4, 'Still there', { note: hum }); else if (y.kind === 'do') work(y, 2, 1); else talk(y, y === cause ? covered(y) : {}); });
-      // Why this one was ruled out belongs to its own number.
-      if (!x.right && ruled && !shown.has(ruled) && ruled.lines.some((l) => l.not && sameThing(l.not, x.text))) { shown.add(ruled); talk(ruled); }
-      const title = `${upper(x.text)}${x.right ? '.' : '?'}`;
-      let done = false;
-      tag(k, () => { if (!done) marks.push({ at: c.now, n: i + 1, title }); done = true; });
-    });
-    if (ruled && !shown.has(ruled)) talk(ruled);
-    if (cause && !shown.has(cause)) talk(cause, covered(cause));
+  // Words beside the picture: a question, a numbered suspect, "Before", the answer. Each stays until the next one.
+  const board: { at: number; text: string; n?: number; still?: boolean }[] = [], roomy = recipe.look.framing.layout !== 'bleed';
+  const sign = (text: string, o: { n?: number; still?: boolean } = {}) => board.push({ at: c.now, text, ...o });
+  /** Runs `f` when the first of the scenes added since `k` begins, whichever of them were dropped by then. */
+  const when = (k: number, f: () => void) => { let done = false; for (const x of scenes.slice(k)) { const lay = x.lay; x.lay = (n) => { if (!done) f(); done = true; lay(n); }; } };
+
+  // ── parts of the story ──
+  const right = s.suspects.find((x) => x.right), wrong = s.suspects.filter((x) => !x.right);
+  const before = (sec: number) => { const k = scenes.length; if (trouble) listen(trouble, sec, 'Before', { note: hum }); else if (problem) talk(problem); if (trouble) when(k, () => sign('Before')); };
+  const outcome = (sec: number, o: { test?: boolean; sign?: string; accent?: boolean } = {}) => {
+    if (o.test !== false) { const k = scenes.length; for (const x of say('setup')) talk(x, { need: 2 }); if (o.sign) when(k, () => sign('')); }
     const k = scenes.length;
-    for (const x of say('setup')) talk(x, { need: 2 });
-    if (won.kind === 'hear') listen(won, 2.6, 'The result', { note: clear, pay: true, transition: 'accent' }); else talk(won, { after: (p) => b.payoff({ at: p.from + 0.2, text: plain(won.lines[0].text), evidenceId: won.evidenceId }) });
-    if (reaction) talk(reaction, { need: 2, tail: tail(reaction, 0.35) });
-    if (button) { const l = button.lines.filter((x) => x.is || x === button.lines[button.lines.length - 1]); add({ name: 'button', need: 1, sec: c.measure(l, { tail: tail(button, 1.1) }), lay: () => { ended = c.now; c.talk(l, { beat: 'The answer', evidenceId: button.evidenceId, tail: tail(button, 1.1), captions: false }); } }); }
-    tag(k, () => { if (!ended) ended = c.now; });
-    after = () => {
-      // The question stays up until the first suspect, each suspect until the next, and the answer until the end.
-      if (q && marks.length) headline(q, handoff, marks[0].at, true);
-      marks.forEach((m, i) => { if (guardLine(m.title, d.facts).ok) b.step(m.n, m.title, { at: m.at, to: marks[i + 1]?.at ?? ended }); });
-      const line = button?.lines.find((x) => x.is) ?? button?.lines.at(-1);
-      if (line && ended) headline(plain(line.text) + '.', ended, c.now);
-    };
-  } else {
-    // In the order it happened, quickly, wrong guesses included, down to the last line.
+    if (won.kind === 'hear') listen(won, sec, o.sign ?? 'The result', { note: clear, pay: true, ...(o.accent && { transition: 'accent' as const }) }); else talk(won, { after: (p) => b.payoff({ at: p.from + 0.2, text: plain(won.lines[0].text), evidenceId: won.evidenceId }) });
+    if (o.sign) when(k, () => sign(o.sign!));
+  };
+  const why = (sec: number, title?: string) => { const k = scenes.length; if (cause) talk(cause, covered(cause)); else if (ruled) talk(ruled); for (const x of beats) if (x.kind === 'do' && x.role === 'turn') work(x, sec, 1); if (title !== undefined) when(k, () => sign(title)); };
+  const react = (hold: number, need: Beat['need'] = 1) => { if (reaction) { const k = scenes.length; talk(reaction, { need, tail: tail(reaction, hold) }); when(k, () => board.at(-1)?.text === 'After' && sign('')); } };
+  const lastWord = () => { if (button) talk(button, { tail: tail(button, 1.2), keepPauses: button.lines.slice(1).map((l) => l.t0 - 0.05) }); };
+  /** Ends on the answer in large type, long enough to read it twice. */
+  const answer = () => { if (!button) return; const l = button.lines.filter((x) => x.is || x === button.lines[button.lines.length - 1]), line = l.find((x) => x.is) ?? l[l.length - 1]; add({ name: 'answer', need: 1, sec: c.measure(l, { tail: tail(button, 1.1) }), lay: () => { sign(`${plain(line.text)}.`); c.talk(l, { beat: 'The answer', evidenceId: button.evidenceId, tail: tail(button, 1.1), captions: !roomy }); } }); };
+  const ask = () => { if (q) board.push({ at: handoff, text: q, still: true }); };
+  /** The tries as they happened, up to the outcome. */
+  const tries = (o: { all: boolean }) => {
     const again = heard.filter((x) => x !== won).length > 1;
     for (const x of beats) {
-      if (x.lines[0]?.tags.has('listen') && x.role === 'problem') continue;
-      if (x.kind === 'hear') { if (x === won) listen(x, 2.5, 'The result', { note: clear, pay: true, transition: 'accent' }); else if (x !== trouble || !again) listen(x, 1.5, 'Still there', { note: hum }); } else if (x.kind === 'do') work(x, x.role === 'turn' ? 1.7 : 1.2, x.role === 'turn' ? 1 : 3);
-      else if (x === won) talk(x, { after: (p) => b.payoff({ at: p.from + 0.2, text: plain(x.lines[0].text), evidenceId: x.evidenceId }) });
-      else talk(x, x === cause ? covered(x) : x === reaction ? { tail: tail(x, 0.5) } : x === button ? { tail: tail(x, 1.2), keepPauses: x.lines.slice(1).map((l) => l.t0 - 0.05) } : {});
+      if (x === won || x.role === 'setup' || x.role === 'reaction' || x.role === 'button' || x.role === 'payoff' || x.lines[0]?.tags.has('listen') || (!o.all && (x.attempt ?? 1) > 1) || (!o.all && x === ruled && cause)) continue;
+      if (x.kind === 'hear') { if (x !== trouble || !again) listen(x, 1.5, 'Still there', { note: hum }); } else if (x.kind === 'do') work(x, x.role === 'turn' ? 1.7 : 1.2, x.role === 'turn' ? 1 : 3); else talk(x, x === cause ? covered(x) : {});
     }
-  }
-  for (const x of fit(scenes, budgetFor(d) - handoff)) x.lay(x.sec);
-  after();
+  };
+  /** One suspect after another, each with a number and a verdict. `brief` keeps only the sentences that name them. */
+  const suspects = (brief = false) => {
+    const shown = new Set<Beat>();
+    s.suspects.forEach((x, i) => {
+      const k = scenes.length, own = x.right ? beats.filter((y) => (y === cause || (y.role === 'turn' && y.kind !== 'say')) && !shown.has(y)) : beats.filter((y) => y.attempt === x.attempt && y.kind !== 'do' && !shown.has(y) && (!brief || y.lines.some((l) => l.is === x.text)));
+      for (const y of own) { shown.add(y); if (y.kind === 'hear') listen(y, 1.4, 'Still there', { note: hum }); else if (y.kind === 'do') work(y, 2, 1); else talk(y, y === cause ? covered(y) : {}); }
+      // Why this one was ruled out belongs to its own number.
+      if (!x.right && ruled && !shown.has(ruled) && ruled.lines.some((l) => l.not && sameThing(l.not, x.text))) { shown.add(ruled); talk(ruled); }
+      when(k, () => sign(`${upper(x.text)}${x.right ? '.' : '?'}`, { n: i + 1 }));
+    });
+    if (ruled && !shown.has(ruled) && !brief) talk(ruled);
+    if (cause && !shown.has(cause)) talk(cause, covered(cause));
+  };
+
+  // ── the order ── The idea decides what kind of telling this is; the destination decides how it starts, what it leaves out and how it ends.
+  const telling = s.suspects.length >= 2 && (d.idea.archetype === 'demonstration' || d.idea.archetype === 'tutorial') ? 'steps' : won.kind === 'hear' && trouble && d.idea.archetype === 'comparison' ? 'sides' : reaction && d.idea.archetype === 'reaction' ? 'face' : 'order';
+  const named = right && roomy ? upper(right.text) : undefined, finish = () => { if (dest === 'reels') react(0.9); else if (dest === 'shorts') { react(0.35, 2); answer(); } else { react(0.5); lastWord(); } };
+  const tiny = (d.asked ?? Infinity) <= 12 && trouble && won.kind === 'hear';
+  if (dest === 'shorts' && !tiny) ask();
+  if (tiny) { before(1.6); outcome(2.2, { test: false, sign: 'After' }); if (d.asked! > 8) react(0.3); } else if (telling === 'steps') { if (problem && dest !== 'reels') talk(problem); suspects(dest === 'reels'); outcome(dest === 'reels' ? 3 : 2.6, { test: dest === 'shorts', accent: true }); finish(); } else if (telling === 'sides') {
+    if (dest === 'tiktok') { before(2); outcome(2.4, { test: false, sign: 'After' }); react(0.4); if (wrong[0]) for (const x of beats) if (x.attempt === wrong[0].attempt && x.role === 'attempt' && x.kind === 'say') talk(x); why(1.7, ''); lastWord(); } else { if (dest === 'shorts' && problem) talk(problem); before(2.4); why(2.4, named); outcome(3.1, { sign: 'After' }); finish(); }
+  } else if (telling === 'face') { outcome(2.6, { test: dest === 'shorts' }); react(0.9); if (problem) talk(problem); if (dest !== 'reels') tries({ all: false }); else why(2.2, named); if (dest === 'tiktok') lastWord(); if (dest === 'shorts') answer(); } else { tries({ all: dest !== 'reels' }); outcome(2.5, { accent: true }); finish(); }
+
+  const fitted = fit(scenes, budgetFor(d) - handoff);
+  for (const x of fitted) x.lay(x.sec);
+  overLength(d);
+  board.forEach((x, i) => {
+    const to = board[i + 1]?.at ?? c.now, from = Math.max(x.at, handoff);
+    if (!x.text || to - from < 0.6 || !guardLine(x.text, d.facts).ok) return;
+    if (x.n) b.step(x.n, x.text, { at: from, to });
+    else if (roomy) b.hook(x.text, { at: from, to, ...(x.still && { animIn: STILL }), ...((x.still || i === board.length - 1) && { animOut: STILL }) });
+    else if (x.text.length < 16) b.label(x.text, { at: from, to }); else b.hook(x.text, { at: from, to: Math.min(to, from + 3.2), animIn: STILL, animOut: STILL });
+  });
   c.subtitles();
   finishSound(d, r.asset.id);
   return asSpecs(c, openers);
@@ -242,15 +261,22 @@ function directExchange(d: Directing): OpeningSpec[] {
   const asked = setup.flatMap((x) => x.lines), told = rest.flatMap((x) => x.lines), paid = s.beats.find((x) => x.evidenceId === s.payoffId) ?? rest[rest.length - 1], talkers = new Set(s.beats.flatMap((x) => x.lines.map((l) => l.speaker))).size;
   const premise = asked.find((l) => l.text === s.premise) ?? asked[asked.length - 1] ?? told[0], onScreen = premise.tags.has('question') ? premise.text : quote(premise.text);
   const host = asked[0]?.speaker, main = c.lead ?? told[0]?.speaker;
-  const pair = (from: number, to: number): Framing => { const p = personFor(r.analysis, { type: 'person', speaker: host }, from), g = personFor(r.analysis, { type: 'person', speaker: main }, from); return p && g && p !== g ? (recipe.look.framing.layout === 'page' ? { type: 'wide', box: [Math.min(faceAt(p, from)[0], faceAt(g, from)[0]), 0, Math.abs(faceAt(p, from)[0] - faceAt(g, from)[0]) + faceAt(g, to)[2], 1] } : { type: 'stack', top: { type: 'person', speaker: host }, bottom: { type: 'person', speaker: main } }) : { type: 'one', subject: { type: 'person', speaker: main } }; };
+  const pair = (from: number): Framing => { const p = personFor(r.analysis, { type: 'person', speaker: host }, from), g = personFor(r.analysis, { type: 'person', speaker: main }, from); return p && g && p !== g ? { type: 'stack', beside: b.layout.picture[2] / b.layout.picture[3] > 0.95, ...(faceAt(p, from)[0] <= faceAt(g, from)[0] || b.layout.picture[2] / b.layout.picture[3] <= 0.95 ? { top: { type: 'person', speaker: host }, bottom: { type: 'person', speaker: main } } : { top: { type: 'person', speaker: main }, bottom: { type: 'person', speaker: host } }) } : { type: 'one', subject: { type: 'person', speaker: main } }; };
 
   // ── ways in ──
-  const openers: Opener[] = [], ask = asked.length ? shortest(d, asked, premise) : null, quotable = [...told].filter((l) => l.speaker === main && !paid.lines.includes(l) && l.t1 - l.t0 >= 1.3 && l.t1 - l.t0 <= 4.3).sort((x, y) => punch(y) - punch(x))[0], end = paid.lines.filter((l) => l.t1 - l.t0 <= 4.4).sort((x, y) => punch(y) - punch(x))[0];
-  if (ask) openers.push(lineOpener(d, ask, { kind: 'problem', label: premise.tags.has('question') ? 'The question first' : 'The claim first', hypothesis: 'Hearing the question asked should help people decide quickly that this is for them.', framing: () => (talkers > 1 && dest !== 'tiktok' ? pair(ask[0].t0, ask[ask.length - 1].t1) : undefined), hook: undefined }));
+  const openers: Opener[] = [], ask = asked.length ? shortest(d, asked, premise) : null, comic = s.archetype === 'anecdote' || s.archetype === 'funny', length = (l: Line[]) => l[l.length - 1].t1 - l[0].t0;
+  // The last line of a joke is never shown first. Its strongest line, with the listener's real answer, is.
+  const ending = comic ? rest[rest.length - 1].lines : paid.lines, end = ending.filter((l) => length([l]) <= 4.4 && l.w1 - l.w0 >= 4).sort((x, y) => punch(y) - punch(x))[0];
+  const quotable = told.filter((l) => l.speaker === main && !paid.lines.includes(l) && l !== end && length([l]) >= 1.2).flatMap((l) => { const next = told[told.indexOf(l) + 1], answered = next && next.speaker !== l.speaker && next.tags.has('reaction') && next.gap < 1; return [{ l: [l], v: punch(l) }, ...(answered ? [{ l: [l, next], v: punch(l) + 0.25 }] : [])]; }).filter((x) => length(x.l) <= 4.3).sort((x, y) => y.v - x.v).map((x) => x.l);
+  const objection = told.find((l) => l.tags.has('disagree'));
+  if (ask) openers.push(lineOpener(d, ask, { kind: 'problem', label: premise.tags.has('question') ? 'The question first' : 'The claim first', hypothesis: 'Hearing the question asked should help people decide quickly that this is for them.', framing: () => (talkers > 1 && (dest !== 'tiktok' || !objection) ? pair(ask[0].t0) : undefined), hook: objection ? quote(objection.text) : onScreen, spoken: !objection }));
   if (end) openers.push(lineOpener(d, [end], { kind: 'result', label: 'The ending first', hypothesis: 'Opening on where it ends up should make people want to know how it got there.', hook: onScreen }));
-  if (quotable) openers.push(lineOpener(d, [quotable], { label: 'The strongest line first', hypothesis: 'The most surprising complete sentence should earn more sends than the question does.', hook: onScreen }));
-  if (!openers.length) openers.push(lineOpener(d, [told[0]], { label: 'Straight in', hypothesis: 'Starting without an introduction should keep more people past two seconds.' }));
-  const lead: Opener['kind'] = dest === 'reels' ? 'result' : dest === 'shorts' || recipe.opening === 'question' ? 'problem' : 'line';
+  const lineFrom = (l: Line[]) => lineOpener(d, l, { label: l.length > 1 ? 'The strongest line and the reaction' : 'The strongest line first', hypothesis: 'The most surprising complete sentence should earn more sends than the question does.', hook: onScreen });
+  // The strongest line that can play for as long as the other openings do.
+  const candidates = quotable.map(lineFrom), together = (x: Opener) => { const all = [...openers, x], n = commonLength(all, 3); return all.every((o) => n >= o.min - 0.02 && n <= o.max + 0.45); };
+  if (candidates.length) openers.push(candidates.find(together) ?? candidates[0]);
+  if (!openers.length) openers.push(lineOpener(d, [told[0]], { label: 'Straight in', hypothesis: 'Starting without an introduction should keep more people past two seconds.', hook: quote(told[0].text), spoken: true }));
+  const lead: Opener['kind'] = comic ? 'line' : dest === 'reels' ? 'result' : dest === 'shorts' || recipe.opening === 'question' ? 'problem' : 'line';
   openers.sort((x, y) => Number(y.kind === lead) - Number(x.kind === lead));
   // An opening that cannot be made the common length is not offered.
   const handoff = commonLength(openers, 3), usable = openers.filter((o) => handoff >= o.min - 0.02 && handoff <= o.max + 0.45);
@@ -260,20 +286,31 @@ function directExchange(d: Directing): OpeningSpec[] {
   // ── the body ──
   const scenes: Scene[] = [], tail = (x: Beat, most: number) => Math.min(most, Math.max(0.16, x.lines[x.lines.length - 1].after - 0.15)), body = asked.length ? rest : s.beats;
   let step = 0;
+  const lesson = dest === 'shorts' && s.archetype === 'tutorial' && recipe.look.framing.layout !== 'bleed', marks: { at: number; text: string }[] = [];
+  c.onPicture = lesson; c.large = !lesson && recipe.look.framing.layout === 'page' && b.height > b.width;
+  const teach = (l: Line) => (dest === 'shorts' && s.archetype === 'tutorial' && l.tags.has('instruction') ? imperative(l.text) : null), same = (l: Line, t: string) => t.split(' ').length >= (l.w1 - l.w0) * 0.75;
   body.forEach((x, i) => {
-    const last = i === body.length - 1, prev = body[i - 1], need: Beat['need'] = dest === 'reels' && x.need === 2 && x !== paid && !last ? 3 : x.need;
+    const last = i === body.length - 1, need: Beat['need'] = dest === 'reels' && x.need === 2 && x !== paid && !last ? 3 : x.need;
     // Silence that belongs to the telling: before the payoff, and before a turn after somebody asked.
     const wait = x === paid || last ? [x.lines[0].t0 - 0.05, ...x.lines.slice(1).map((l) => l.t0 - 0.05)] : [], end = last ? tail(x, dest === 'reels' ? 1.3 : 1) : x === paid || body[i + 1] === paid ? tail(x, 0.6) : tail(x, 0.24);
     const clash = talkers > 1 && dest === 'tiktok' && (x.role === 'correction' || x.role === 'reaction') && x.t1 - x.t0 < 3.6;
     scenes.push({ name: x.role, need, sec: c.measure(x.lines, { tail: end }), lay: () => {
-      const p = c.talk(x.lines, { beat: BEAT[x.role], evidenceId: x.evidenceId, tail: end, keepPauses: wait, ...(clash && { framing: () => pair(x.t0, x.t1) }), ...(dest === 'reels' && i === 0 && talkers > 1 && { framing: () => pair(x.t0, x.t1) }) });
+      const taught = x.lines.filter((l) => { const t = teach(l); return (lesson && l === told[0]) || (t && same(l, t)); }), p = c.talk(x.lines, { unsaid: taught, ...(last && dest === 'reels' && talkers > 1 && end > 0.8 && { close: { sec: Math.min(1.1, end - 0.25), framing: { type: 'one', subject: { type: 'person', not: x.lines[x.lines.length - 1].speaker } } as Framing } }), beat: BEAT[x.role], evidenceId: x.evidenceId, tail: end, keepPauses: wait, ...(clash && { framing: () => pair(x.t0) }), ...(dest === 'reels' && i === 0 && talkers > 1 && { framing: () => pair(x.t0) }) });
       if (x === paid) b.payoff({ at: p.from + 0.15, text: plain(paid.lines[paid.lines.length - 1].text), evidenceId: paid.evidenceId });
-      if (dest === 'shorts' && s.archetype === 'tutorial') for (const l of x.lines) if (l.tags.has('instruction')) { const t = p.pieces.find((q) => q.piece.words.some((w) => Math.abs(w.t0 - l.t0) < 0.02)); const text = imperative(l.text); if (t && text) b.step(++step, text, { at: t.at + Math.max(0, l.t0 - t.piece.from), to: Math.min(p.to, t.at + Math.max(0, l.t1 - t.piece.from) + 0.4) }); }
+for (const l of x.lines) { const text = teach(l), q = text ? p.pieces.find((y) => y.piece.words.some((w) => Math.abs(w.t0 - l.t0) < 0.02)) : null; if (text && q) { const from = q.at + Math.max(0, l.t0 - q.piece.from); if (lesson) marks.push({ at: from, text }); else b.step(++step, text, { at: from, to: Math.max(from + 2.6, q.at + Math.max(0, l.t1 - q.piece.from) + 0.3) }); } }
     } });
-    void prev;
   });
   for (const x of fit(scenes, budgetFor(d) - handoff)) x.lay(x.sec);
-  if (s.who && talkers > 1 && dest !== 'tiktok') { const who = plain(s.who); if (guardLine(who, [...d.facts, s.who, ...r.lines.slice(0, 4).map((l) => l.text)]).ok) b.label(who, { at: handoff + 0.3, to: handoff + 3.4 }); }
+if (lesson) {
+    // The advice stays up until the next piece of it, so it can be read, tried and photographed.
+    const lead = told[0], first = marks[0]?.at ?? c.now;
+    if (first - handoff > 1.2) b.hook(lead.text, { at: handoff, to: first, animOut: STILL });
+    marks.forEach((m, i) => b.step(i + 1, m.text, { at: m.at, to: marks[i + 1]?.at ?? c.now }));
+  }
+  if (s.who && talkers > 1 && dest !== 'tiktok' && !lesson) {
+    const who = plain(s.who), l = b.layout, [px, py, , ph] = l.picture, bleed = recipe.look.framing.layout === 'bleed', { panel, panelInk } = recipe.look.palette;
+    if (guardLine(who, [...d.facts, s.who, ...r.lines.slice(0, 4).map((x) => x.text)]).ok) b.label(who, { at: handoff + 0.3, to: handoff + 3.6, style: { family: recipe.look.type.caption.family, weight: 600, size: 40, tracking: 0, color: panelInk, align: 'left', box: { color: panel, padX: 20, padY: 12, radius: recipe.look.framing.radius ? 14 : 0, mode: 'line' } }, spot: bleed ? {} : { x: Math.max(px, l.safe[0]) + 24 * l.k, y: Math.round(Math.min(py + ph, l.safe[1] + l.safe[3]) - 40 * l.k), anchor: [0, 1], align: 'left', maxWidth: 900 * l.k, maxHeight: 130 * l.k, maxLines: 1 } });
+  }
   c.subtitles();
   finishSound(d, r.asset.id);
   return asSpecs(c, usable);

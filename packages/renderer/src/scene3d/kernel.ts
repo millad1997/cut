@@ -8,17 +8,17 @@ interface Exports {
   __heap_base: WebAssembly.Global; setup(): number;
   premultiply(px: number, n: number): number; unmultiply(px: number, n: number): void;
   halve(src: number, w: number, h: number, dst: number, nw: number, nh: number): void;
-  fill(params: number): void; room(params: number): void; enlarge(cells: number, nx: number, out: number, w: number, h: number): void;
+  fill(params: number): void; room(params: number): void; sides(params: number): void; enlarge(cells: number, nx: number, out: number, w: number, h: number): void;
   overlay(half: number, w: number, h: number, out: number, W: number, H: number, k: number): void;
   expose(src: number, n: number, sum: number, lin: number): void; develop(sum: number, n: number, count: number, out: number, srgb: number): void;
 }
-/** Only reserved, not used: untouched pages cost nothing. Never grows, so views into it stay valid. */
-const BYTES = 1 << 30;
-/** Prepared pictures are kept while they total less than this: about fourteen interface pictures at double density. */
-const KEEP = 320e6;
+/** Only reserved, not used: untouched pages cost nothing. Never grows, so views into it stay valid. Smaller where a browser refuses. */
+const SIZES = [1024, 512, 256].map((mb) => mb << 20);
+/** Prepared pictures are kept while they total less than this share: about fourteen interface pictures at double density. */
+const KEEP = 0.3;
 
 export interface Kernel extends Exports { bytes: Uint8Array; words: Uint32Array; floats: Float32Array; doubles: Float64Array; /** 64×64 thresholds, 0–255. */ dither: Uint8Array; /** Where `fill` reads its parameters. */ params: number }
-let kernel: Kernel | null = null;
+let kernel: Kernel | null = null, limit = 0;
 let free: { at: number; size: number }[] = [];
 const taken = new Map<number, number>();
 
@@ -26,9 +26,13 @@ export function open(): Kernel {
   if (kernel) return kernel;
   const bin = atob(KERNEL), code = new Uint8Array(bin.length);
   for (let i = 0; i < code.length; i++) code[i] = bin.charCodeAt(i);
-  const memory = new WebAssembly.Memory({ initial: BYTES >> 16, maximum: BYTES >> 16 }), b = memory.buffer;
+  let memory: WebAssembly.Memory | null = null, why: unknown;
+  for (const size of SIZES) try { memory = new WebAssembly.Memory({ initial: size >> 16, maximum: size >> 16 }); break; } catch (e) { why = e; }
+  if (!memory) throw new Error(`3D scenes need 256 MB of free memory: ${(why as Error).message}`);
+  const b = memory.buffer;
+  limit = b.byteLength * KEEP;
   const x = new WebAssembly.Instance(new WebAssembly.Module(code), { env: { memory } }).exports as unknown as Exports, base = Math.ceil(Number(x.__heap_base.value) / 16) * 16, dither = x.setup();
-  free = [{ at: base + 4096, size: BYTES - base - 4096 }];
+  free = [{ at: base + 4096, size: b.byteLength - base - 4096 }];
   kernel = Object.assign(Object.create(null) as Kernel, x, { bytes: new Uint8Array(b), words: new Uint32Array(b), floats: new Float32Array(b), doubles: new Float64Array(b), dither: new Uint8Array(b, dither, 4096), params: base });
   return kernel;
 }
@@ -65,7 +69,7 @@ function dropOldest(): boolean {
 let depth = 0;
 /** Results used while one scene is drawn (and any scenes nested in it) are not dropped before it is finished. */
 export function scene<T>(draw: () => T): T {
-  if (!depth) { turn++; while (total > KEEP && dropOldest()); }
+  if (!depth) { turn++; while (total > limit && dropOldest()); }
   depth++;
   try { return draw(); } finally { depth--; }
 }

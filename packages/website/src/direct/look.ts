@@ -69,8 +69,18 @@ export async function typeIn(projectDir: string, c: Capture, sec: number, r: Rec
   const lines = (await inkLines(projectDir, c, sec, r)).filter(isType);
   return lines.length ? union(lines.map((l) => l.rect)) : null;
 }
-/** The page's own colour along the line where a crop will end, so the ground above the picture continues it. Null when it is not one colour. */
+/** The page's own colour along the line where a crop will end, so the ground above the picture continues it. Null when it is nowhere one colour. */
 export async function pageColour(projectDir: string, c: Capture, sec: number, y: number): Promise<string | null> {
-  const strip = Math.min(c.viewport.height - 2, Math.max(1, y)), { d } = await pixels(projectDir, c, sec, [0, strip, c.viewport.width, 2]), m = mode(d);
-  return m.share > 0.55 ? hex(...m.rgb) : null;
+  for (const at of [y, y + 5, y - 8, y - 20, y - 40, 2]) {
+    if (at < 1 || at > c.viewport.height - 3) continue;
+    const m = mode((await pixels(projectDir, c, sec, [0, at, c.viewport.width, 2])).d);
+    if (m.share > 0.7) return hex(...m.rgb);
+  }
+  return null;
+}
+/** Whether a line of type stands on its own just above an area: a field's caption, and not the lower half of something else. */
+export async function captionAbove(projectDir: string, c: Capture, sec: number, r: Rect, reach = 26): Promise<Rect | null> {
+  const strip: Rect = [r[0], Math.max(0, r[1] - reach), Math.min(r[2], 260), reach - 2], lines = await inkLines(projectDir, c, sec, strip);
+  const own = lines.filter((l) => isType(l) && l.rect[3] < reach * 0.8 && l.rect[1] > strip[1] + 3.5);
+  return own.length === lines.length && own.length ? union(own.map((l) => l.rect)) : null;
 }

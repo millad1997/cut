@@ -11,7 +11,7 @@ const IDLE_MS = 2600;
 
 export function Theatre({ player, onReload }: { player: Player; onReload(): void }) {
   const s = useSyncExternalStore(player.subscribe, player.snapshot), m = player.manifest;
-  const room = useRef<HTMLDivElement>(null), stage = useRef<HTMLDivElement>(null), video = useRef<HTMLVideoElement>(null), win = useRef<HTMLDivElement>(null), big = useRef<HTMLButtonElement>(null);
+  const room = useRef<HTMLDivElement>(null), stage = useRef<HTMLDivElement>(null), video = useRef<HTMLVideoElement>(null), win = useRef<HTMLDivElement>(null);
   const idle = useIdle(s.phase === 'playing');
   const cue = useCue(video, s.captions);
   useEffect(() => player.attach(stage.current!, video.current!, win.current!), [player]);
@@ -35,9 +35,11 @@ export function Theatre({ player, onReload }: { player: Player; onReload(): void
         <div className="window" ref={win} style={{ opacity: 0 }} inert={s.phase !== 'live' || s.restarting} data-open={s.phase === 'live' || undefined} />
         {s.mode === 'guided' && s.phase === 'live' && s.checkpoint?.guided && <GuidedLayer player={player} state={s} guided={s.checkpoint.guided} win={win} />}
         {s.phase === 'start' && (
-          <button type="button" className="begin" ref={big} onClick={() => void player.play()} autoFocus>
-            <span className="begin-play"><PlayIcon size={26} /></span>
-            <span className="begin-text"><b>Play</b><span>{seconds} seconds{turns > 0 && `, with ${turns === 1 ? 'a moment' : `${turns} moments`} where you take over`}</span></span>
+          <button type="button" className="begin" onClick={() => void player.play()}>
+            <span className="plate">
+              <span className="plate-play"><PlayIcon size={24} /><span className="sr-only">Play</span></span>
+              <span className="plate-text"><b>{m.title}</b><span>{seconds} seconds{turns > 0 && `. You take over ${turns === 1 ? 'once' : `${turns} times`}.`}</span></span>
+            </span>
           </button>
         )}
         {s.waiting && s.phase === 'playing' && <span className="pass floating" role="status" aria-label="Loading"><i /></span>}

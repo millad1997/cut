@@ -73,16 +73,19 @@ export function motionSpans(s: VisionScan, o: { minSec?: number; joinSec?: numbe
     return { from: a / s.perSecond, to: Math.min(s.durationSec, b / s.perSecond), peak: (peak + 0.5) / s.perSecond, strength: Math.min(1, e[peak] / top), path: pathOf(s, a, b, o.box), box: union(things.length ? things.map((m) => m.box) : [[0, 0, 1, 1]]) };
   });
 }
-/** Centre of the movement for each step; repeats the last one while nothing moves. */
+/** Centre of the movement for each step; while nothing moves it stays where it was, and before that where it will be. */
 export function pathOf(s: VisionScan, a: number, b: number, box?: Box): [number, number][] {
-  const inside = box && cellsIn(box, s), out: [number, number][] = [];
+  const inside = box && cellsIn(box, s), steps: { e: number; x: number; y: number }[] = [];
   for (let i = a; i < b; i++) {
     const c = s.active[i] ?? [];
     let e = 0, x = 0, y = 0;
     for (let j = 0; j < c.length; j += 2) if (!inside || inside[c[j]]) { e += c[j + 1]; x += c[j + 1] * ((c[j] % s.cols) + 0.5); y += c[j + 1] * (Math.floor(c[j] / s.cols) + 0.5); }
-    out.push(e ? [x / e / s.cols, y / e / s.rows] : out.at(-1) ?? [0.5, 0.5]);
+    steps.push({ e, x, y });
   }
-  return out;
+  // A few stray cells while the picture is otherwise still are noise, not a direction.
+  const least = percentile(steps.map((p) => p.e), 0.9) * 0.08, out = steps.map((p): [number, number] | null => (p.e > least && p.e > 0 ? [p.x / p.e / s.cols, p.y / p.e / s.rows] : null));
+  let last = out.find((p) => p !== null) ?? ([0.5, 0.5] as [number, number]);
+  return out.map((p) => (last = p ?? [last[0], last[1]]));
 }
 export const union = (b: Box[]): Box => { const x = Math.min(...b.map((r) => r[0])), y = Math.min(...b.map((r) => r[1])); return [x, y, Math.max(...b.map((r) => r[0] + r[2])) - x, Math.max(...b.map((r) => r[1] + r[3])) - y]; };
 export const percentile = (v: ArrayLike<number>, p: number): number => { const s = Array.from(v).sort((a, b) => a - b); return s.length ? s[Math.min(s.length - 1, Math.max(0, Math.floor(s.length * p)))] : 0; };

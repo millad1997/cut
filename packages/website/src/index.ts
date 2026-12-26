@@ -10,3 +10,4 @@ export { extractLayers, layersFromPage, layerTime } from './layers.ts';
 export { DESKTOP, PHONE, SiteSession, SitePage, type Blocked, type StorageState, type View } from './browser.ts';
 export type { SiteUnderstanding, SiteControl, SiteClaim, CopyBlock, CopyRole, VisitedPage } from './understand.ts';
 export { cap, countOf, listWords, nounFor, numberWord, plural, singular, statedCount, type Noun } from './words.ts';
+export { studio } from './studio.ts';

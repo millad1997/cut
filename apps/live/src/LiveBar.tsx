@@ -10,22 +10,22 @@ export function LiveBar({ player, state: s }: { player: Player; state: State }) 
   if (opening) return (
     <div className="livebar" role="status">
       <span className="chip" data-kind="opening"><i />Opening</span>
-      <p className="say">{live ? `Bringing ${live.host} to this moment` : 'Opening the recording of this moment'}{s.steps && s.steps.total > 1 && <span className="quiet">, step {Math.min(s.steps.done + 1, s.steps.total)} of {s.steps.total}</span>}</p>
+      <p className="say"><span>{live ? `Bringing ${live.host} to this moment` : 'Opening the recording of this moment'}{s.steps && s.steps.total > 1 && <span className="quiet">, step {Math.min(s.steps.done + 1, s.steps.total)} of {s.steps.total}</span>}</span></p>
       <button type="button" className="btn plain" onClick={() => void player.resume()}>Skip</button>
     </div>
   );
   const next = s.guidedStep !== null ? steps[s.guidedStep] : null, done = guided && s.guidedStep !== null && s.guidedStep >= steps.length;
   const say = guided
-    ? s.missed > 0 && next ? 'Only the recorded steps work here. Use the marked spot.' : done ? 'That is everything that was recorded.' : next ? `${next.label}` : 'Playing what was recorded'
-    : s.goingOn !== null ? 'That is where the film goes on.' : c.instructions;
+    ? s.missed > 0 && next ? 'Only the recorded steps work here.' : done ? 'That is everything that was recorded.' : next ? `${next.label}` : 'Playing what was recorded'
+    : s.goingOn !== null ? 'That is what the film shows next.' : c.instructions;
   return (
     <div className="livebar" data-kind={guided ? 'guided' : 'live'}>
       <span className="chip" data-kind={guided ? 'guided' : 'live'}><i />{guided ? GUIDED_LABEL : <>Live{live && <span className="quiet">{live.host}</span>}</>}<About state={s} live={live} matched={!guided && !s.changed} /></span>
-      <p className="say">{s.restarting ? 'Starting over' : say}{guided && next && steps.length > 1 && !s.missed && <span className="quiet"> {s.guidedStep! + 1} of {steps.length}</span>}{!guided && s.changed && s.goingOn === null && <small>This page has changed since it was filmed.</small>}</p>
+      <p className="say"><span>{s.restarting ? 'Starting over' : say}{guided && next && steps.length > 1 && !s.missed && <span className="quiet"> {s.guidedStep! + 1} of {steps.length}</span>}</span>{!guided && s.changed && s.goingOn === null && <small>This page has changed since it was filmed.</small>}</p>
       <div className="acts">
         {s.small && !guided && <button type="button" className="btn plain" aria-pressed={s.large} onClick={() => player.setLarge(!s.large)}>Larger</button>}
-        {s.goingOn !== null ? <button type="button" className="btn plain" onClick={() => player.stay()}>Stay here</button> : <button type="button" className="btn plain" disabled={s.restarting} onClick={() => void player.startOver()}><ReplayIcon />Start over</button>}
-        <button type="button" className="btn light" onClick={() => void player.resume()}><PlayIcon size={12} />Continue the film{s.goingOn !== null && <span className="count" key={s.goingOn}>{s.goingOn}</span>}</button>
+        {s.goingOn !== null ? <button type="button" className="btn plain" onClick={() => player.stay()}>Stay here</button> : <button type="button" className="btn plain again" disabled={s.restarting} onClick={() => void player.startOver()}><ReplayIcon /><span>Start over</span></button>}
+        <button type="button" className="btn light" onClick={() => void player.resume()}><PlayIcon size={12} /><span>Continue<span className="wide-only"> the film</span></span>{s.goingOn !== null && <span className="count" key={s.goingOn}>{s.goingOn}</span>}</button>
       </div>
     </div>
   );

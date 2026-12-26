@@ -25,7 +25,8 @@ export type Resume = z.infer<typeof Resume>;
 
 /** What the person making the film decides about a checkpoint. Everything else follows from the frame. */
 export const CheckpointChoices = z.object({
-  instructions: z.string().max(240).optional(),
+  /** Has to fit two lines on a phone. */
+  instructions: z.string().max(140).optional(),
   resume: Resume.optional(),
   /** guided: show the recording when the live demo cannot be shown. skip: let the film play on. */
   fallback: z.enum(['guided', 'skip']).optional(),

@@ -17,10 +17,20 @@ export function openTimeline(id: string): void {
   navigate(to.edit(p.id, id));
 }
 
-/** Puts the cursor in a field of the inspector, opening it first when needed. */
-export function focusField(name: string, tries = 12): void {
-  const el = document.querySelector<HTMLInputElement | HTMLTextAreaElement>(`[data-field="${name}"]:not(:disabled)`);
-  if (el) { el.focus(); el.select(); return; }
+let waiting = 0;
+/** True for the moment between asking for a field and it being there, when typing must not trigger shortcuts. */
+export const isWaitingForField = (): boolean => waiting > 0;
+/** Puts the cursor in a field of the selected clip, opening the inspector first when needed. */
+export function focusField(name: string): void {
+  const id = useEditor.getState().selection[0], turn = ++waiting;
+  if (!id) { waiting = 0; return; }
   useEditor.getState().set({ rightPanel: 'inspector' });
-  if (tries) requestAnimationFrame(() => focusField(name, tries - 1));
+  const until = performance.now() + 1500;
+  const look = () => {
+    if (turn !== waiting) return;
+    const el = document.querySelector<HTMLInputElement | HTMLTextAreaElement>(`[data-clip="${id}"] [data-field="${name}"]:not(:disabled)`);
+    if (el) { el.focus(); el.select(); }
+    if (el || performance.now() > until) waiting = 0; else requestAnimationFrame(look);
+  };
+  look();
 }

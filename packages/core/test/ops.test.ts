@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { activateOpening, addTrack, at, captionClips, checkExpression, createProject, edit, applyChange, evalExpression, insertClip, keys, LockedError, makeSequence, makeTrack, mapTime, moveClip, openProject, parseSubtitles, rippleDelete, spring, splitClip, toSRT, trimClip, unmapTime, type AudioClip, type Project, type SequenceClip, type SynthClip, type VideoClip } from '../src/index.ts';
+import { activateOpening, addTrack, at, captionClips, checkExpression, createProject, edit, applyChange, evalExpression, insertClip, keys, LockedError, makeSequence, makeTrack, mapTime, moveClip, openProject, parseSubtitles, rippleDelete, rollEdit, setSpeed, spring, splitClip, toSRT, trimClip, unmapTime, type AudioClip, type Project, type SequenceClip, type SynthClip, type VideoClip } from '../src/index.ts';
 
 const video = (id: string, start: number, duration: number, sourceIn = 10, extra: Partial<VideoClip> = {}): VideoClip => ({
   id, kind: 'video', name: id, assetId: 'a', start, duration, sourceIn, speed: 1, box: [1080, 1920], fit: 'cover', locked: false, enabled: true,
@@ -71,6 +71,19 @@ describe('timeline edits', () => {
     expect(JSON.stringify(p.sequences.s.tracks.slice(0, 2))).toBe(body);
     p.sequences.o1.duration = 61;
     expect(() => activateOpening(p, 's', 'A')).toThrow(/handoff/);
+  });
+  it('checks only the frames an edge passes over, and never runs into a neighbour', () => {
+    const p = setup();
+    p.sequences.s.locks.push({ id: 'k', from: 90, to: 100, trackIds: [], what: ['all'], reason: 'approved' });
+    trimClip(p.sequences.s, 'v1', 'in', 20);
+    expect(p.sequences.s.tracks[0].clips[0].start).toBe(20);
+    expect(() => trimClip(p.sequences.s, 'v1', 'out', -15)).toThrow(LockedError);
+    const q = setup();
+    setSpeed(q.sequences.s, 'v1', 0.5);
+    expect(q.sequences.s.tracks[0].clips[0].duration).toBe(100);
+    (q.sequences.s.tracks[0].clips[1] as VideoClip).sourceIn = 0.5;
+    rollEdit(q.sequences.s, 'v1', 'v2', -60);
+    expect((q.sequences.s.tracks[0].clips[1] as VideoClip).sourceIn).toBeGreaterThanOrEqual(0);
   });
   it('keeps a generated bed playing on through a split', () => {
     const p = setup();

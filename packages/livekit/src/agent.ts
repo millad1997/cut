@@ -235,7 +235,7 @@ export function agentMain(cfg: AgentConfig): void {
     const run = async (): Promise<unknown> => {
       switch (m.ask) {
         case 'hello': return null;
-        case 'act': await act(body.step); return null;
+        case 'act': await act(body.step); lastChange = performance.now(); return null; // the page may answer a little later
         case 'until': await until(body); return null;
         case 'align': return align(body);
         case 'watch': watch(body); return null;
