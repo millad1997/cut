@@ -3,6 +3,7 @@ import { LOOKS } from '@cut/director/looks.ts';
 import { Minus, Plus } from 'lucide-react';
 import { useState } from 'react';
 import { languageName } from '../lib/format.ts';
+import { LooksEntry, savedLooks } from '../looks/index.tsx';
 import { useProject } from '../state/project.ts';
 import { Segmented } from '../ui/index.tsx';
 import { CLEANUPS, GOALS, LENGTHS, VOICES } from './model.ts';
@@ -14,7 +15,7 @@ export function setBrief(label: string, change: Partial<Brief>): void {
     d.brief.assumed = d.brief.assumed.filter((k) => !(k in change));
   });
 }
-export const lookLabel = (id: string): string => LOOKS[id]?.label ?? id;
+export const lookLabel = (id: string): string => LOOKS[id]?.label ?? savedLooks(useProject.getState().payload?.project).find((l) => l.id === id)?.label ?? id;
 
 /** Saves on Enter or when the field is left, not on every key, so undo steps stay meaningful. */
 export function TextField({ id, value, placeholder, label, onSave, multiline, autoFocus }: { id: string; value: string; placeholder: string; label: string; onSave(v: string): void; multiline?: boolean; autoFocus?: boolean }) {
@@ -70,10 +71,14 @@ export function Length({ value }: Pick<Props<'targetSec'>, 'value'>) {
 }
 
 export function Look({ value }: Pick<Props<'look'>, 'value'>) {
-  const all = [{ id: 'auto', label: 'CUT decides', blurb: 'Each cut gets the look that suits its story and platform.' }, ...Object.values(LOOKS)];
+  const learned = savedLooks(useProject((s) => s.payload?.project));
+  const all = [{ id: 'auto', label: 'CUT decides', blurb: 'Each cut gets the look that suits its story and platform.' }, ...learned, ...Object.values(LOOKS)];
   return (
-    <div className="looks" role="radiogroup" aria-label="Look">
-      {all.map((l) => <button key={l.id} type="button" role="radio" aria-checked={value === l.id} onClick={() => setBrief('Change look', { look: l.id })}><strong>{l.label}</strong><span>{l.blurb}</span></button>)}
-    </div>
+    <>
+      <div className="looks" role="radiogroup" aria-label="Look">
+        {all.map((l) => <button key={l.id} type="button" role="radio" aria-checked={value === l.id} onClick={() => setBrief('Change look', { look: l.id })}><strong>{l.label}</strong><span>{l.blurb}</span></button>)}
+      </div>
+      <div className="looks-foot"><LooksEntry /></div>
+    </>
   );
 }

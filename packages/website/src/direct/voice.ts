@@ -62,4 +62,4 @@ export class Voice {
 const MONTHS: Record<string, string> = { Jan: 'January', Feb: 'February', Mar: 'March', Apr: 'April', Jun: 'June', Jul: 'July', Aug: 'August', Sep: 'September', Sept: 'September', Oct: 'October', Nov: 'November', Dec: 'December' };
 const DAYS: Record<string, string> = { Mon: 'Monday', Tue: 'Tuesday', Tues: 'Tuesday', Wed: 'Wednesday', Thu: 'Thursday', Thur: 'Thursday', Thurs: 'Thursday', Fri: 'Friday', Sat: 'Saturday', Sun: 'Sunday' };
 /** Calendar shorthand written out, because a voice reads "Feb" as a word. */
-export const speakable = (s: string): string => s.replace(/\b(Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sept?|Oct|Nov|Dec)\b\.?(?=\s+\d)/g, (_, m: string) => MONTHS[m]).replace(/\b(Mon|Tues?|Wed|Thu|Thurs?|Fri|Sat|Sun)\b\.?(?=\s*(?:$|[,;&–-]|\d|(?:and|to|or)\b))/g, (_, d: string) => DAYS[d]);
+const speakable = (s: string): string => s.replace(/\b(Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sept?|Oct|Nov|Dec)\b\.?(?=\s+\d)/g, (_, m: string) => MONTHS[m]).replace(/\b(Mon|Tues?|Wed|Thu|Thurs?|Fri|Sat|Sun)\b\.?(?=\s*(?:$|[,;&–-]|\d|(?:and|to|or)\b))/g, (_, d: string) => DAYS[d]);

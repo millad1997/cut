@@ -23,16 +23,20 @@ export function toneOf(px: Uint8ClampedArray | Uint8Array): Tone & { blacks: num
   return { brightness: sum / n, contrast: whites - blacks, saturation: chroma / n / 255, warmth: warm / n / 255, blacks, whites };
 }
 
+/** Part of the picture in which a channel is pushed to its end, where detail and hue are lost. */
+function clipped(px: Uint8ClampedArray): number { let n = 0; for (let i = 0; i < px.length; i += 4) if (Math.max(px[i], px[i + 1], px[i + 2]) > 252 || (Math.min(px[i], px[i + 1], px[i + 2]) < 3 && Math.max(px[i], px[i + 1], px[i + 2]) > 60)) n++; return n / (px.length / 4 || 1); }
+
 /** Settings of CUT's colour effect that bring these pixels as near to the wanted tone as reasonable limits allow. */
 export function gradeTowards(px: Uint8ClampedArray, want: Tone, amount = 1): ColourParams {
   // Black and white is a choice, not a very weak colour. Everything else keeps enough colour for skin to look alive.
   const none = want.saturation < 0.025;
-  const have = toneOf(px), goal: Tone = { brightness: have.brightness + (want.brightness - have.brightness) * amount, contrast: have.contrast + (want.contrast - have.contrast) * amount, saturation: have.saturation + (want.saturation - have.saturation) * amount, warmth: have.warmth + (want.warmth - have.warmth) * amount };
-  const limits: Record<keyof ColourParams, [number, number]> = { exposure: [-0.6, 0.6], contrast: [-0.25, 0.45], saturation: none ? [0, 0.2] : [0.35, 1.7], temperature: [-0.38, 0.38] };
+  // The rest of the difference is what the reference shows, not how it was graded. Going all the way would paint faces orange.
+  const have = toneOf(px), near = (k: keyof Tone, most: number) => have[k] + clamp(want[k] - have[k], -most, most) * amount, goal: Tone = { brightness: near('brightness', 0.14), contrast: near('contrast', 0.18), saturation: near('saturation', 0.12), warmth: near('warmth', 0.07) }, burnt = clipped(px);
+  const limits: Record<keyof ColourParams, [number, number]> = { exposure: [-0.6, 0.6], contrast: [-0.25, 0.4], saturation: none ? [0, 0.2] : [0.35, 1.5], temperature: [-0.3, 0.3] };
   const p: ColourParams = { exposure: 0, contrast: 0, saturation: none ? 1 - amount : 1, temperature: 0 };
   if (none) limits.saturation = [p.saturation, p.saturation];
-  const tryIt = (q: ColourParams) => { const c = new Uint8ClampedArray(px); gradePixels(c, q); return toneOf(c); };
-  const off = (t: Tone) => (t.brightness - goal.brightness) ** 2 * 2 + (t.contrast - goal.contrast) ** 2 + (t.saturation - goal.saturation) ** 2 * 3 + (t.warmth - goal.warmth) ** 2 * 3;
+  const tryIt = (q: ColourParams) => { const c = new Uint8ClampedArray(px); gradePixels(c, q); return { ...toneOf(c), burnt: Math.max(0, clipped(c) - burnt) }; };
+  const off = (t: Tone & { burnt: number }) => t.burnt ** 2 * 6 + (t.brightness - goal.brightness) ** 2 * 2 + (t.contrast - goal.contrast) ** 2 + (t.saturation - goal.saturation) ** 2 * 3 + (t.warmth - goal.warmth) ** 2 * 3;
   // One setting at a time, in smaller and smaller steps. Four settings and a few thousand pixels need nothing cleverer.
   const step: ColourParams = { exposure: 0.4, contrast: 0.2, saturation: 0.35, temperature: 0.25 };
   let best = off(tryIt(p));

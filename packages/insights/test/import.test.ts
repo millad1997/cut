@@ -111,3 +111,19 @@ it('needs Node only for the store, so the studio can use the rest in the browser
   const src = join(import.meta.dirname, '../src');
   expect(readdirSync(src).filter((f) => /from 'node:/.test(readFileSync(join(src, f), 'utf8')))).toEqual(['store.ts']);
 });
+
+describe('a file that is damaged half-way', () => {
+  it('is not added in part, because the rows after the damage would be lost without a word', () => {
+    const p = previewImport({ text: 'Video title,Post time,Total views\n"Fine",2026-12-20,1200\n"Never closed,2026-12-21,900\nMore,2026-12-22,800\n', name: 'x.csv', defaults: { platform: 'tiktok' } });
+    expect(p.problems.find((x) => x.level === 'error')?.message).toMatch(/never closed/);
+    expect(p.canCommit).toBe(false);
+  });
+});
+
+describe('numbers pasted from an app', () => {
+  it('reads every line when a thousands comma looks like a separator and the last value is missing', () => {
+    const p = previewImport({ text: 'Views 1,200\nReach 1,000\nLikes 40\nShares -', name: 'Pasted text', defaults: { platform: 'tiktok', postId: 'post_1' } });
+    expect(p.format).toBe('pairs');
+    expect(p.rows[0].metrics.map((m) => [m.name, m.value])).toEqual([['views', 1200], ['reach', 1000], ['likes', 40], ['shares', null]]);
+  });
+});

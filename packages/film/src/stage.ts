@@ -103,7 +103,7 @@ export class Stage {
   scene(start: number, duration: number, name: string, planes: Plane[], camera: Scene3DClip['camera'], o: Partial<Scene3DClip> = {}): Scene3DClip {
     const { look } = this;
     return {
-      ...this.base(start, duration, this.width / 2, this.height / 2), kind: 'scene3d', name, box: [this.width, this.height], planes: [...this.window(duration), ...planes], camera: { motionBlur: { samples: 12, shutter: 0.5 }, ...camera },
+      ...this.base(start, duration, this.width / 2, this.height / 2), kind: 'scene3d', name, ...(this.m.proof ? { evidenceId: this.m.proof.id } : {}), box: [this.width, this.height], planes: [...this.window(duration), ...planes], camera: { motionBlur: { samples: 12, shutter: 0.5 }, ...camera },
       lights: look.lights, floor: { y: this.ground, reflect: look.floor.reflect, fade: look.floor.fade * (this.panel.h / 550), color: look.floor.color }, background: look.background, ...o,
     };
   }

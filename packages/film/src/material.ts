@@ -2,7 +2,7 @@
  * What a film may show and say, read from a project: the best filmed interaction with its steps and times, the part of the
  * page where it happens, and lines that rest on evidence. Nothing here is specific to a site.
  */
-import type { Capture, DomLayer, Evidence, Project, Rect, SiteSummary } from '@cut/core';
+import type { Asset, Capture, DomLayer, Evidence, Project, Rect, SiteSummary } from '@cut/core';
 import { factsFrom, guardLine, styleProblems, tidyLine } from '@cut/director';
 import type { DemoFacts } from '@cut/website';
 import { cap, listWords, numberWord } from '@cut/website/words.ts';
@@ -39,6 +39,17 @@ export interface Material {
   copy: string[];
   /** Places on the page worth looking at, top to bottom. */
   spots: Rect[];
+}
+
+/** A short moment from the owner's own footage that can open a film: somebody naming the situation, in full and with its sound. */
+export interface Spoken { asset: Asset; t0: number; t1: number; quote: string; evidence: Evidence }
+export function spokenOf(p: Project): Spoken | null {
+  const fit = Object.values(p.evidence).flatMap((evidence): Spoken[] => {
+    const { assetId, t0, t1, quote } = evidence.source, asset = assetId ? p.assets[assetId] : undefined;
+    if (evidence.studio !== 'footage' || !asset?.video || asset.offline || t0 === undefined || t1 === undefined || t1 - t0 < 1.4 || t1 - t0 > 8 || !evidence.roles.some((r) => r === 'hook' || r === 'problem' || r === 'setup')) return [];
+    return [{ asset, t0, t1, quote: quote?.trim() ?? '', evidence }];
+  });
+  return fit.sort((a, b) => b.evidence.strength - a.evidence.strength)[0] ?? null;
 }
 
 const inside = (a: Rect, b: Rect, share = 0.6): boolean => { const w = Math.min(a[0] + a[2], b[0] + b[2]) - Math.max(a[0], b[0]), h = Math.min(a[1] + a[3], b[1] + b[3]) - Math.max(a[1], b[1]); return w > 0 && h > 0 && w * h >= share * Math.min(a[2] * a[3], b[2] * b[3]); };
@@ -168,8 +179,8 @@ export interface Lines {
   close: string;
   warnings: string[];
 }
-/** Sentences end properly and numbers up to twenty are written out. */
-const spell = (s: string): string => s.replace(/\b(\d{1,2})\b(?!\s*[.,:%–-]\d|\s*[–%°])/g, (m, d) => (Number(d) <= 20 ? numberWord(Number(d)) : m)).replace(/^\p{Ll}/u, (m) => m.toUpperCase());
+/** Small counts are written out, unless the sentence also holds a measurement, a time or a large number: "One weekend works for all six", but "Gas 7, 425 °F". */
+const spell = (s: string): string => (/\d{3,}|\d[.,:]\d|[°%$€£]|\d\s?(?:g|kg|mg|ml|l|cm|mm|m|km|px|pt|am|pm|min|sec|s|h)\b|\p{Lu}\p{Ll}* \d/u.test(s) ? s : s.replace(/(?<![\w–-])(\d{1,2})(?![\w–-])/g, (m, d) => (Number(d) <= 20 ? numberWord(Number(d)) : m))).replace(/^\p{Ll}/u, (m) => m.toUpperCase());
 const stop = (s: string): string => (/[.?!…]$/.test(s) ? s : `${s}.`);
 /** Splits one sentence into two parts of about the same length, never after a small word. */
 export function halves(s: string): [string, string] | [string] {
@@ -184,7 +195,7 @@ const label = (name: string): string => { const m = /^(.*?)\s*\((.*)\)$/.exec(na
 
 export function linesFor(m: Material, avoid: string[] = []): Lines {
   const f = m.facts, warnings: string[] = [], quote = m.headline?.source.quote ?? '';
-  const fine = (s: string, max = 60) => !!s && !styleProblems(s, { maxChars: max, avoid }).length && guardLine(s, m.known).ok;
+  const fine = (s: string, max = 60) => /\p{L}{2,}/u.test(s) && !styleProblems(s, { maxChars: max, avoid }).length && guardLine(s, m.known).ok;
   const first = (options: string[], fallback: string): string => options.map((s) => tidyLine(s)).find((s) => fine(s)) ?? fallback;
   let premise: Lines['premise'];
   if (f?.inputs?.sure && f.options?.sure) premise = [stop(cap(`${numberWord(f.inputs.count)} ${f.inputs.count === 1 ? f.inputs.one : f.inputs.many}`)), stop(cap(`${numberWord(f.options.count)} ${f.options.count === 1 ? f.options.one : f.options.many}`))];
@@ -203,14 +214,11 @@ export function linesFor(m: Material, avoid: string[] = []): Lines {
     m.steps.length > 1 && last.name.length < 24 ? `Then ${last.name}.` : '',
     last.name.length < 30 ? stop(cap(last.name)) : '',
   ], '');
-  // The page's own words for the result, without the answer itself, which is on screen anyway.
-  let said = m.capture ? textAt(m.capture, 'result', last.settled) : o.said;
-  for (const n of o.names) said = said.replace(n, ' ');
-  // Separate blocks of the result are joined with a middle dot when they are read.
-  said = said.split(' · ').map((x) => x.replace(/\s+/g, ' ').trim()).find((x) => x.length > 5) ?? said.trim();
-  const sentence = /^(.{6,}?[.?!])(?:\s|$)/.exec(said)?.[1] ?? said, many = f.options?.sure ? f.options.many : 'options';
+  // The page's own words for the result. Separate blocks are joined with a middle dot when they are read; the first that is a sentence speaks for them.
+  const blocks = textAt(m.capture, 'result', last.settled).split(' · ').map((x) => x.replace(/\s+/g, ' ').trim()).filter(Boolean), said = blocks.find((x) => /\p{L}{2,}\s+\S/u.test(x)) ?? blocks[0] ?? '';
+  const sentence = /^(.{6,}?[.?!])(?:\s|$)/.exec(said)?.[1] ?? said, bare = o.names.reduce((t, n) => t.replace(n, ''), said).replace(/[\s:,]+$/, '').replace(/\s+/g, ' ').trim(), many = f.options?.sure ? f.options.many : 'options';
   const outcome = first([
-    sentence.length <= 48 ? stop(spell(sentence)) : '',
+    sentence.length <= 48 ? stop(spell(sentence)) : '', sentence.length <= 48 ? stop(sentence) : '', bare.split(' ').length > 2 ? stop(spell(bare)) : '',
     o.left !== undefined && o.of ? (o.left === 0 ? `None of the ${numberWord(o.of)} ${many}.` : `${cap(numberWord(o.left))} of ${numberWord(o.of)} ${many}.`) : '',
     o.names.length && o.names.length <= 2 ? stop(listWords(o.names)) : '',
     said.length <= 60 ? stop(said) : '',

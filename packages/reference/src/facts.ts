@@ -6,8 +6,9 @@ import { readFile } from 'node:fs/promises';
 import type { Facts } from './apply.ts';
 import { tonePixels } from './measure.ts';
 
-export async function gatherFacts(p: Project, projectDir: string, cutId: string, o: { colour: boolean; faces: boolean; signal?: AbortSignal; onProgress?(done: number): void }): Promise<Facts & { problems: string[] }> {
-  const cut = p.cuts.find((c) => c.id === cutId), out: Facts & { problems: string[] } = { pixels: {}, faces: {}, problems: [] };
+/** `cut` may be one that is not in the project yet, as long as its timelines are. */
+export async function gatherFacts(p: Project, projectDir: string, cut: Cut | undefined, o: { colour: boolean; faces: boolean; signal?: AbortSignal; onProgress?(done: number): void }): Promise<Facts & { problems: string[] }> {
+  const out: Facts & { problems: string[] } = { pixels: {}, faces: {}, problems: [] };
   if (!cut) return out;
   const clips = sequencesOf(p, cut).flatMap((s) => s.tracks.flatMap((t) => t.clips.filter((c): c is VideoClip => c.kind === 'video').map((c) => ({ c, s })))), byAsset = new Map<string, typeof clips>();
   for (const x of clips) byAsset.set(x.c.assetId, [...(byAsset.get(x.c.assetId) ?? []), x]);

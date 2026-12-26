@@ -4,6 +4,7 @@ export type Intent =
   | { do: 'payoff-first' }
   | { do: 'opening'; pick: number | string }
   | { do: 'look'; look: string }
+  /** `keepPauseBefore` is a quoted line, 'payoff', or 'last' for the punchline. */
   | { do: 'dead-air'; keepPauseBefore?: string; longerThan?: number }
   | { do: 'length'; seconds: number }
   | { do: 'captions'; size?: number; move?: 'up' | 'down'; show?: boolean; color?: string }

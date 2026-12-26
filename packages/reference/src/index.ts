@@ -5,6 +5,6 @@
 export * from './types.ts';
 export { learnLook, adjustLook, resetGroup, resolveLook, learnedOf, targetsFrom, nearestLook, describe, disagreements, certaintyOf, pooled, type LearnedLook, type LookChange } from './look.ts';
 export { measureReference, type MeasureOptions } from './measure.ts';
-export { applyLook, addStyled, dropStyled, storyOf, type ApplyOptions, type Facts, type Styled, type StyledRecord, type Note } from './apply.ts';
+export { applyLook, finishPlan, addStyled, dropStyled, storyOf, type ApplyOptions, type Facts, type Styled, type StyledRecord, type Note } from './apply.ts';
 export { gatherFacts } from './facts.ts';
 export { gradeTowards, toneOf, type Tone } from './colour.ts';

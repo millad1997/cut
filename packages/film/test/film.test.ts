@@ -3,6 +3,7 @@ import { mapTime, type Rect, type Vec3 } from '@cut/core';
 import { makeCamera, toScreen } from '@cut/renderer/scene3d/math.ts';
 import { holdAll, poseAt, shoot, stand } from '../src/camera.ts';
 import { rhythm } from '../src/film.ts';
+import { filmLook } from '../src/looks.ts';
 import { halves, linesFor, readMaterial, withRoom } from '../src/material.ts';
 import { playSteps } from '../src/shots.ts';
 import { makeProject } from './project.ts';
@@ -72,6 +73,16 @@ describe('words', () => {
     expect(halves('Is the bigger pack actually cheaper?')).toEqual(['Is the bigger pack', 'actually cheaper?']);
     expect(halves('Short one here')).toEqual(['Short one here']);
   });
+});
+
+it('takes the brand kit where it can be read, and the page’s own colours otherwise', async () => {
+  const { project } = await makeProject(), plain = filmLook(project), branded = filmLook({ ...project, brand: { name: 'Tablewise', colors: ['#ff8a5b'], fonts: ['Fraunces'], avoid: [] } });
+  expect(plain.day).toBe(false);
+  expect(branded.display.family).toBe('Fraunces');
+  expect(branded.label2.color).toBe('#ff8a5b');
+  expect(branded.lights.find((l) => l.type === 'rim')!.color).not.toBe(plain.lights.find((l) => l.type === 'rim')!.color);
+  // A brand colour that disappears on the set is not used for type.
+  expect(filmLook({ ...project, brand: { name: '', colors: ['#1a2a55'], fonts: [], avoid: [] } }).label2.color).not.toBe('#1a2a55');
 });
 
 it('cuts the panel out where nothing is cut through', () => {

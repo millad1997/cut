@@ -54,15 +54,15 @@ function Recommend({ data, project }: { data: InsightsState; project: Project | 
 const RESULT: Record<Outcome['result'], string> = { pending: 'Waiting for numbers', held: 'Prediction held', reversed: 'Went the other way', inconclusive: 'Inconclusive' };
 const freshest = (list: PostRecord[]): PostRecord | undefined => [...list].sort((a, b) => Number(!!b.curves.length) - Number(!!a.curves.length) || (b.post.uploadedAt ?? '').localeCompare(a.post.uploadedAt ?? ''))[0];
 function Tried({ data, project }: { data: InsightsState; project: Project | null }) {
-  const list = data.outcomes.filter((o) => (!project || o.projectId === project.id) && (!project || o.result !== 'pending' || project.cuts.some((c) => c.id === o.cutId))).sort((a, b) => b.at.localeCompare(a.at));
+  const list = data.outcomes.filter((o) => !project || o.projectId === project.id).sort((a, b) => b.at.localeCompare(a.at));
   return (
     <section aria-labelledby="tried-title">
       <h2 id="tried-title">Experiments</h2>
-      {list.length ? <ul className="ap-tried">{list.map((o) => <Experiment key={o.id} o={o} data={data} />)}</ul> : <p className="quiet">None yet. When you make a one-change alternate, its prediction is written down here before you post it, so it cannot be reworded afterwards.</p>}
+      {list.length ? <ul className="ap-tried">{list.map((o) => <Experiment key={o.id} o={o} data={data} from={project || !o.projectId ? null : data.projects[o.projectId] ?? 'a deleted project'} />)}</ul> : <p className="quiet">None yet. When you make a one-change alternate, its prediction is written down here before you post it, so it cannot be reworded afterwards.</p>}
     </section>
   );
 }
-function Experiment({ o, data }: { o: Outcome; data: InsightsState }) {
+function Experiment({ o, data, from }: { o: Outcome; data: InsightsState; from: string | null }) {
   const open = useInsights((s) => s.open), [busy, setBusy] = useState(false), a = freshest(recordsOfCut(data, o.baseCutId, o.projectId)), b = freshest(recordsOfCut(data, o.cutId, o.projectId));
   const bucket: Bucket = [...POINTS].reverse().find((p) => a && b && snapshotFor(a, p) && snapshotFor(b, p)) ?? '7d';
   const todo: { text: string; label: string; run(): void }[] = [
@@ -78,7 +78,7 @@ function Experiment({ o, data }: { o: Outcome; data: InsightsState }) {
   };
   return (
     <li>
-      <div className="ap-tried-head"><b>{o.kind === 'other' ? 'Change' : KIND_LABEL[o.kind]}</b><span className={`tag ${o.result === 'held' ? 'ok' : o.result === 'reversed' ? 'warn' : ''}`}>{RESULT[o.result]}</span><span className="quiet">{dayTime(o.at)}</span></div>
+      <div className="ap-tried-head"><b>{o.kind === 'other' ? 'Change' : KIND_LABEL[o.kind]}</b><span className={`tag ${o.result === 'held' ? 'ok' : o.result === 'reversed' ? 'warn' : ''}`}>{RESULT[o.result]}</span><span className="quiet">{dayTime(o.at)}{from && `, ${from}`}</span></div>
       <p>{o.change}</p>
       {o.evidence && <p className="ap-tried-evidence">{o.evidence}</p>}
       {o.prediction && <details className="weak"><summary>The prediction, as written down</summary><p>{o.prediction.text}</p><p>{o.prediction.reverseIf}</p><p>{o.prediction.caveat}</p></details>}
@@ -115,10 +115,10 @@ function LessonRow({ n, project, allowed, data }: { n: Lesson; project: Project 
     try {
       const made = await insightsApi.alternate(project!.id, { cutId: cut.id, kind: n.kind as keyof typeof KIND_LABEL, noteId: n.id, ...(drop && { postId: r!.post.id, curveId: curve!.id, dropId: drop.id }) });
       await useProject.getState().refresh(); await useInsights.getState().load();
-      open({ kind: 'versions', projectId: project!.id, cutId: made.cut.id, made: true });
+      open({ kind: 'versions', projectId: project!.id, cutId: made.cut.id, made: made.verified });
     } catch (e) { toastError(e, 'The lesson was not applied.'); }
   };
-  const cuts = project?.cuts.filter((c) => project.sequences[c.sequenceId] && !c.derivedFrom) ?? [], where = n.scope === 'brand' ? `For everything by ${n.brand}` : n.brand ? `From a project for ${n.brand}` : 'From one project';
+  const cuts = project?.cuts.filter((c) => project.sequences[c.sequenceId] && !c.derivedFrom) ?? [], origin = n.projectId && data.projects[n.projectId], where = n.scope === 'brand' ? `For everything by ${n.brand}` : n.projectId === project?.id && project ? 'From this project' : `From ${origin ?? 'a deleted project'}${n.brand && n.brand !== origin ? `, for ${n.brand}` : ''}`;
   return (
     <li>
       <div><p>{n.text}</p><p className="quiet"><span className={`tag ${n.status === 'supported' ? 'ok' : n.status === 'contradicted' ? 'warn' : ''}`}>{STATUS[n.status]}</span> {where}. {n.evidence.text}{allowed && ' You agreed to use it here.'}</p></div>

@@ -40,7 +40,6 @@ describe('a recording with a wrong guess, a fix and a reaction', () => {
       expect(p.cut.warnings.filter((w) => /sits under|overlap|too little contrast|not in the source|empty/.test(w))).toEqual([]);
       const sec = p.sequences[0].duration / 30; expect(sec).toBeGreaterThan(12); expect(sec).toBeLessThanOrEqual(31);
     }
-    // The rest of the timeline is the same whichever opening plays: nothing but the nested clip refers to an opening.
   });
   it('plays before and after untouched and equally loud', () => {
     for (const p of plans) for (const c of p.sequences.flatMap((q) => q.tracks.flatMap((t) => t.clips))) if (c.kind === 'audio') { expect(c.clean).toBe(false); expect(c.fx).toEqual([]); expect(Math.abs(c.gain as number)).toBeLessThanOrEqual(6); }
@@ -69,6 +68,8 @@ describe('a conversation', () => {
     for (const i of good) for (const destination of ['tiktok', 'reels', 'shorts'] as const) {
       const p = await studio.direct(ctx, i, { destination });
       for (const c of p.sequences.flatMap((q) => q.tracks.flatMap((x) => x.clips))) if (c.kind === 'audio' || c.kind === 'video') expect(c.sourceIn + c.duration / 30 <= from + 0.05 || c.sourceIn >= to - 0.05).toBe(true);
+      // Two pictures that share the frame arrive and leave together, held frames included.
+      for (const q of p.sequences) { const v = q.tracks.flatMap((x) => x.clips).filter((c) => c.kind === 'video'); for (const x of v) for (const y of v) if (x.start === y.start) expect(clipEnd(x)).toBe(clipEnd(y)); }
       // Listeners are shown at the very moment they listened: every picture keeps the time of the sound under it.
       const main = p.sequences[0], sounds = main.tracks.flatMap((x) => x.clips).filter((c) => c.kind === 'audio');
       for (const v of main.tracks.flatMap((x) => x.clips)) if (v.kind === 'video') expect(sounds.some((a) => a.kind === 'audio' && a.start < clipEnd(v) && clipEnd(a) > v.start && Math.abs((v.sourceIn - v.start / 30) - (a.sourceIn - a.start / 30)) < 0.05)).toBe(true);

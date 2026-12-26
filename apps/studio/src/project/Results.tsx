@@ -112,7 +112,7 @@ function Direction({ r: { cut }, paid, onPlay }: { r: Result; paid: number | nul
     <dl className="facts">
       {DIRECTION.map((d) => cut.direction[d.key] && <div key={d.key}><dt>{d.label}</dt><dd>{cut.direction[d.key]}</dd></div>)}
       {cut.promise && <div><dt>Promise</dt><dd>“{cut.promise.text}” <button type="button" className="link" onClick={() => onPlay(Math.max(0, paid! - 1))}>Paid off at <span className="mono">{clock(paid!)}</span></button></dd></div>}
-      {cut.derivedFrom && <div><dt>Changed</dt><dd>{cut.derivedFrom.change}. {cut.derivedFrom.prediction}</dd></div>}
+      {cut.derivedFrom && <div><dt>Changed</dt><dd>{cut.derivedFrom.change.replace(/\.$/, '')}. {cut.derivedFrom.prediction}</dd></div>}
     </dl>
   );
 }

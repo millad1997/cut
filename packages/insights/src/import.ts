@@ -163,19 +163,22 @@ export function previewImport(o: ImportOptions): ImportPreview {
   const problems: Problem[] = [], needs = new Set<'platform' | 'dateOrder'>(), d = o.defaults ?? {};
   const src = cleanText(o.text).trim();
   let format: ImportPreview['format'] = o.format && o.format !== 'auto' ? o.format : /^[[{]/.test(src) ? 'json' : 'table';
-  let delimiter: string | null = null, grid: Grid = { headers: [], rows: [] };
+  let delimiter: string | null = null, grid: Grid = { headers: [], rows: [] }, broken = false;
   if (format === 'json') { try { grid = fromJson(src); } catch (e) { problems.push({ level: 'error', message: (e as Error).message }); } }
   else {
     delimiter = o.delimiter ?? detectDelimiter(src);
     const table = delimiter && format === 'table' ? parseDelimited(src, delimiter) : null;
     const score = (cells: string[]) => cells.filter((c) => known(c, d.platform) || (o.mapping && c in o.mapping)).length;
-    const top = table?.rows.slice(0, 10) ?? [];
+    // Headings have something underneath and more than one column. "Shares -" on the last line of a pasted list is neither.
+    const top = (table?.rows.slice(0, 10) ?? []).filter((r, i) => i === 0 || (i < table!.rows.length - 1 && r.cells.length > 1));
     const best = top.reduce((b, r, i) => (score(r.cells) > score(top[b].cells) ? i : b), 0);
     const downward = table && table.rows.filter((r) => known(r.cells[0], d.platform)).length > Math.max(1, table.rows.length ? score(top[best].cells) : 0);
     if (table && table.rows.length > 1 && !downward && (score(top[best].cells) > 0 || o.format === 'table' || top[0].cells.some((c) => RETENTION_Y.test(c)))) {
       problems.push(...table.problems);
+      // Rows after an unclosed quotation mark ended up inside one cell. Adding the rest would quietly lose them.
+      broken = table.problems.some((x) => x.level === 'error');
       const width = top[best].cells.length;
-      grid = { headers: top[best].cells.map((h, i) => h || `Column ${i + 1}`), rows: table.rows.slice(best + 1) };
+      grid = { headers: top[best].cells.map((h, i) => h || `Column ${i + 1}`), rows: table.rows.slice(table.rows.indexOf(top[best]) + 1) };
       const ragged = grid.rows.filter((r) => r.cells.length !== width);
       if (ragged.length) problems.push({ level: 'warn', row: ragged[0].line, message: `${ragged.length === 1 ? 'One row has' : `${ragged.length} rows have`} a different number of cells from the headings (first on line ${ragged[0].line}). Missing cells are treated as unknown.` });
     } else { format = 'pairs'; delimiter = null; grid = fromPairs(src, d.platform ?? null, problems); }
@@ -302,6 +305,6 @@ export function previewImport(o: ImportOptions): ImportPreview {
   const mapped = columns.map((c) => [c.header, c.target]);
   return {
     format, delimiter, decimal, name: o.name, columns, rows, skipped, problems, needs: [...needs], postId: d.postId ?? null, looksLikeRetention,
-    hash: hashString(JSON.stringify([src, mapped, decimal, o.dateOrder ?? null, o.percentAs ?? null, d])), canCommit: rows.length > 0 && !looksLikeRetention,
+    hash: hashString(JSON.stringify([src, mapped, decimal, o.dateOrder ?? null, o.percentAs ?? null, d])), canCommit: rows.length > 0 && !looksLikeRetention && !broken,
   };
 }

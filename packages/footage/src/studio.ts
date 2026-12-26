@@ -3,7 +3,7 @@ import type { Archetype, Destination, Evidence, Platform, StoryIdea, Studio, Stu
 import { hashString } from '@cut/core';
 import { dedupeIdeas, factsFrom, guardLine, writeLines } from '@cut/director';
 import { direct, imperative, quote, whyQuestion } from './direct.ts';
-import { clock, materialOf, plain } from './material.ts';
+import { clock, materialOf, plain, upper } from './material.ts';
 import { findStories, type Found, type Story } from './stories.ts';
 
 const WANTED = 6;
@@ -78,16 +78,32 @@ function ideasFrom(s: Story, evidence: Record<string, Evidence>): StoryIdea[] {
     const viewer = 'Someone who has blamed the wrong thing before finding the real one', share = bought && wrong.length ? 'Check the small thing before you buy the big one.' : wrong.length ? 'Check the simple thing first.' : 'This is what mine does too.';
     const main = base('arc', { hook: cost ? quote(cost.text) : quote(problem?.lines[0].text ?? s.premise), firstFrame: heard ? 'The fault plays while the person who has it listens' : 'The person describes the problem', viewer, payoff: button ? plain(button.lines[button.lines.length - 1].text) : 'It works at the end', shareLine: share, whyWatch: 'Each wrong guess makes you want to know what it really was' });
     const out = [main];
-    if (heard) out.push(base('compare', { archetype: 'comparison', title: test ? plain(test.lines[0].text.replace(/^(?:okay|so|alright),? /i, '')).replace(/^./, (x) => x.toUpperCase()) : 'Before and after, at the same level', hook: `Hear the ${hums ? 'hum' : 'noise'}. Then hear it gone.`, firstFrame: 'The sound people want, before any explanation', viewer: 'Anyone who can hear the difference and wonders what caused it', payoff: `The same passage plays without the ${hums ? 'hum' : 'noise'}`, shareLine: 'Listen to this with headphones.', whyWatch: 'The difference can be judged by ear in seconds', evidence: ids, beats: s.beats.filter((b) => b.kind !== 'say' || ['turn', 'setup', 'reaction'].includes(b.role)).map(beat), variationOf: main.id }));
-    if (right && wrong.length >= 2) out.push(base('steps', { archetype: 'demonstration', title: ruled?.lines.find((l) => l.not) ? plain(ruled.lines.find((l) => l.not)!.text) : `What it was: ${right.text}`, hook: q ?? quote(problem?.lines[0].text ?? s.premise), firstFrame: 'One complete sentence about what it was not', viewer: 'Someone with the same fault who wants to know where to look first', payoff: `It was ${right.text}`.replace(/\bthis\b/, 'the'), shareLine: 'Try these in this order.', whyWatch: 'It answers one question by ruling things out', variationOf: main.id }));
-    if (reaction && heard) out.push(base('reaction', { archetype: 'reaction', title: plain(reaction.lines[reaction.lines.length - 1].text), hook: quote(reaction.lines[reaction.lines.length - 1].text), firstFrame: 'A face, before the reason for it is known', viewer: 'People who like the moment something finally works', payoff: plain(reaction.lines[0].text), shareLine: 'That face when it finally works.', whyWatch: 'The relief is real and you hear what caused it', beats: s.beats.filter((b) => b.role !== 'attempt').map(beat), variationOf: main.id }));
+    const what = hums ? 'hum' : 'noise', tested = test && plain(test.lines[0].text.replace(/^(?:okay|so|alright),? /i, ''));
+    if (heard) out.push(base('compare', {
+      archetype: 'comparison', title: tested ? upper(tested) : 'Before and after, at the same level', hook: `Hear the ${what}. Then hear it gone.`, firstFrame: 'The sound people want, before any explanation', viewer: 'Anyone who can hear the difference and wonders what caused it',
+      payoff: `The same passage plays without the ${what}`, shareLine: 'Listen to this with headphones.', whyWatch: 'The difference can be judged by ear in seconds', beats: s.beats.filter((b) => b.kind !== 'say' || ['turn', 'setup', 'reaction'].includes(b.role)).map(beat), variationOf: main.id,
+    }));
+    const denied = ruled?.lines.find((l) => l.not);
+    if (right && wrong.length >= 2) out.push(base('steps', {
+      archetype: 'demonstration', title: denied ? plain(denied.text) : `What it was: ${right.text}`, hook: q ?? quote(problem?.lines[0].text ?? s.premise), firstFrame: 'One complete sentence about what it was not', viewer: 'Someone with the same fault who wants to know where to look first',
+      payoff: `It was ${right.text}`.replace(/\bthis\b/, 'the'), shareLine: 'Try these in this order.', whyWatch: 'It answers one question by ruling things out', variationOf: main.id,
+    }));
+    const relief = reaction?.lines[reaction.lines.length - 1].text ?? '';
+    if (reaction && heard) out.push(base('reaction', {
+      archetype: 'reaction', title: plain(relief), hook: quote(relief), firstFrame: 'A face, before the reason for it is known', viewer: 'People who like the moment something finally works', payoff: plain(reaction.lines[0].text),
+      shareLine: 'That face when it finally works.', whyWatch: 'The relief is real and you hear what caused it', beats: s.beats.filter((b) => b.role !== 'attempt').map(beat), variationOf: main.id,
+    }));
     // Hooks made by rule still have to be supported; the plain quotation is the fallback.
     for (const i of out) if (!guardLine(i.hook, factsFrom(ids.map((id) => evidence[id]).filter((e) => !!e))).ok) i.hook = quote(problem?.lines[0].text ?? s.premise);
     return out;
   }
   if (s.shape === 'tries') {
     const main = base('tries', { hook: s.premise, firstFrame: 'The first try begins', viewer: 'People who like watching something get worked out', payoff: evidence[s.payoffId]?.claim ?? '', shareLine: 'Watch what one small change does.', whyWatch: 'You see both tries and the one change between them' });
-    return !s.beats.some((b) => b.attempt) ? [{ ...main, viewer: 'People who like to watch it happen', firstFrame: 'The liveliest moment', shareLine: 'All of it, in order.', whyWatch: 'It shows the order things happened in' }] : [main, base('side', { archetype: 'comparison', title: 'Both tries at once', hook: 'They start the same way.', firstFrame: 'The last moment of the second try', viewer: 'People who look for the difference', payoff: evidence[s.payoffId]?.claim ?? '', shareLine: 'Spot what changed.', whyWatch: 'Two tries run side by side from the same start', beats: s.beats.filter((b) => b.role !== 'setup').map(beat), variationOf: main.id })];
+    if (!s.beats.some((b) => b.attempt)) return [{ ...main, viewer: 'People who like to watch it happen', firstFrame: 'The liveliest moment', shareLine: 'All of it, in order.', whyWatch: 'It shows the order things happened in' }];
+    return [main, base('side', {
+      archetype: 'comparison', title: 'Both tries at once', hook: 'They start the same way.', firstFrame: 'The last moment of the last try', viewer: 'People who look for the difference', payoff: evidence[s.payoffId]?.claim ?? '',
+      shareLine: 'Spot what changed.', whyWatch: 'Two tries run side by side from the same start', beats: s.beats.filter((b) => b.role !== 'setup').map(beat), variationOf: main.id,
+    })];
   }
   const asked = s.beats.find((b) => b.role === 'setup'), paid = s.beats.find((b) => b.evidenceId === s.payoffId)!, told = s.beats.filter((b) => b.role !== 'setup'), step = told.flatMap((b) => b.lines).find((l) => l.tags.has('instruction'));
   const words: Partial<Record<Archetype, [viewer: string, share: string, why: string]>> = {

@@ -26,7 +26,7 @@ export function Next({ project, cut, record, report, curve, data, goal }: { proj
       const made = await insightsApi.alternate(project.id, { cutId: cut.id, kind: e.kind, ...(record && { postId: record.post.id }), ...(curve && { curveId: curve.id }), ...(e.dropId && { dropId: e.dropId }) });
       if (useProject.getState().payload?.project.id === project.id) await useProject.getState().refresh();
       await useInsights.getState().load();
-      open({ kind: 'versions', projectId: project.id, cutId: made.cut.id, made: true });
+      open({ kind: 'versions', projectId: project.id, cutId: made.cut.id, made: made.verified });
     } catch (err) { toastError(err, 'The alternate was not made.'); } finally { setBusy(false); }
   };
   return (

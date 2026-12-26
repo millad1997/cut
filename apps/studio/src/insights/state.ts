@@ -3,7 +3,7 @@ import type { Brief, Platform, Project } from '@cut/core';
 import type { ImportOptions } from '@cut/insights/import.ts';
 import type { Drop } from '@cut/insights/drops.ts';
 import type { PostRecord } from '@cut/insights/types.ts';
-import type { InsightsState, PostedEdit } from '@cut/insights/wire.ts';
+import type { AlternateMade, InsightsState, PostedEdit } from '@cut/insights/wire.ts';
 import { useEffect, useMemo } from 'react';
 import { create } from 'zustand';
 import { api } from '../api.ts';
@@ -19,7 +19,7 @@ export type Sheet =
   | { kind: 'post'; postId?: string; projectId?: string; cutId?: string }
   | { kind: 'attach'; postId: string }
   | { kind: 'trial'; projectId: string }
-  | { kind: 'versions'; projectId: string; cutId: string; made?: boolean };
+  | { kind: 'versions'; projectId: string; cutId: string; /** Set right after it was made: the proof that nothing else changed. */ made?: AlternateMade['verified'] };
 
 interface Store {
   data: InsightsState | null; error: string | null;

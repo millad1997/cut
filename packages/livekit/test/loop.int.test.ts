@@ -36,13 +36,13 @@ async function startDemo(port = 0): Promise<void> {
 const api = async <T = any>(method: string, path: string, body?: unknown): Promise<{ status: number; body: T }> => { const r = await fetch(base + path, { method, ...(body !== undefined && { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }) }); return { status: r.status, body: (await r.json()) as T }; };
 async function makeLive(body: object = {}): Promise<Job> { const r = await api<Job>('POST', `/api/projects/${ID}/live`, { sequenceId: seqId, ...body }); expect(r).toMatchObject({ status: 200 }); return cut.app.jobs.settled(r.body.id); }
 
-async function watch(url: string, o: BrowserContextOptions = {}, hold: string[] = []): Promise<{ page: Page; phases: string[]; errors: string[]; close(): Promise<void> }> {
-  const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 }, ...o }), page = await ctx.newPage(), phases: string[] = [], errors: string[] = [];
+async function watch(url: string, o: BrowserContextOptions = {}, hold: string[] = []): Promise<{ page: Page; phases: string[]; /** Where the film was at each change, in seconds. */ times: number[]; errors: string[]; close(): Promise<void> }> {
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 }, ...o }), page = await ctx.newPage(), phases: string[] = [], times: number[] = [], errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
-  await page.exposeFunction('__phase', (p: string) => { phases.push(p); });
-  await page.addInitScript((h) => { if (window === top) addEventListener('cut-live', (e) => { const p = (e as CustomEvent).detail.phase; (window as any).__phase(p); if (h.includes(p)) requestAnimationFrame(() => document.getAnimations().forEach((a) => { a.currentTime = 0; a.pause(); })); }); }, hold);
+  await page.exposeFunction('__phase', (p: string, t: number) => { phases.push(p); times.push(t); });
+  await page.addInitScript((h) => { if (window === top) addEventListener('cut-live', (e) => { const p = (e as CustomEvent).detail.phase; (window as any).__phase(p, document.querySelector('video')?.currentTime ?? 0); if (h.includes(p)) requestAnimationFrame(() => document.getAnimations().forEach((a) => { a.currentTime = 0; a.pause(); })); }); }, hold);
   await page.goto(url);
-  return { page, phases, errors, close: () => ctx.close() };
+  return { page, phases, times, errors, close: () => ctx.close() };
 }
 const at = (p: Page, phase: string, timeout = 30_000) => p.waitForSelector(`.room[data-phase=${phase}]`, { timeout });
 const inside = async (p: Page): Promise<Frame> => (await (await p.waitForSelector('.window iframe', { state: 'attached' })).contentFrame())!;
@@ -108,18 +108,18 @@ describe('CUT Live from beginning to end', () => {
     await hide.evaluate((e) => e.parentNode!.removeChild(e)); await w.page.evaluate(() => document.getAnimations().forEach((a) => a.play()));
     await at(w.page, 'live');
     expect(await w.page.locator('.chip').innerText()).toContain('Live');
-    const f = await inside(w.page), stopped = await w.page.locator('.stage video').evaluate((v: HTMLVideoElement) => v.currentTime);
+    const f = await inside(w.page);
     // Not what the film does: Lena and Theo stay home.
     await f.getByRole('button', { name: 'Lena' }).click(); await f.getByRole('button', { name: 'Theo' }).click();
     expect((await f.locator('#count').innerText())).toBe('3 of 6 friends selected');
     await w.page.screenshot({ path: join(SHOTS, 'live.png') });
     await w.page.getByRole('button', { name: /Continue/ }).click();
     await at(w.page, 'playing');
-    const sound = await w.page.locator('.stage video').evaluate((v: HTMLVideoElement) => ({ muted: v.muted, at: v.currentTime, volume: v.volume }));
-    expect(sound).toMatchObject({ muted: false, volume: 1 });
-    expect(sound.at).toBeGreaterThanOrEqual(stopped); expect(sound.at).toBeLessThan(stopped + 0.6);
+    const sound = await w.page.locator('.stage video').evaluate((v: HTMLVideoElement) => ({ muted: v.muted, volume: v.volume }));
+    expect(sound).toEqual({ muted: false, volume: 1 });
     await at(w.page, 'ended');
     expect(w.phases).toEqual(['playing', 'matching', 'aligned', 'opening', 'live', 'returning', 'paused', 'playing', 'ended']);
+    expect(w.times[7]).toBeCloseTo(w.times[4], 1); // on from the frame it stopped at
     expect(w.errors).toEqual([]);
     await w.close();
   }, 120_000);

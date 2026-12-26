@@ -9,13 +9,13 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { createCanvas, loadImage } from '@napi-rs/canvas';
 import { bedGrid } from '@cut/audio';
-import { LOOKS, type Hit } from '@cut/director';
+import { checkCut, LOOKS, type Hit } from '@cut/director';
 import { captureFrameAt } from '@cut/renderer';
 import { filmLook, type FilmLook } from './looks.ts';
-import { isBlank, linesFor, readMaterial, unionOf, withRoom, type Lines, type Material, type Step } from './material.ts';
+import { isBlank, linesFor, readMaterial, spokenOf, unionOf, withRoom, type Lines, type Material, type Spoken, type Step } from './material.ts';
 import { takeApart } from './parts.ts';
 import { compose, pickBed, type Score } from './score.ts';
-import { glide, lean, reveal, separate, signpost, sway, work, type Cue, type Shot } from './shots.ts';
+import { aside, glide, lean, reveal, separate, signpost, sway, work, type Cue, type Shot } from './shots.ts';
 import { Stage } from './stage.ts';
 
 export type FilmKind = 'launch' | 'hero-loop' | 'teaser';
@@ -37,7 +37,7 @@ export async function prepare(ctx: StudioContext, o: { size: { width: number; he
   m.panel = withRoom(m.capture, m.panel, pictures);
   m.spots = m.spots.filter((r) => !isBlank(m.capture, r, pictures[0])).map((r) => withRoom(m.capture, r, pictures));
   const parts = await takeApart(ctx, m);
-  if (!parts) warnings.push('The page could not be taken apart exactly, so nothing separates in this film. Film the site again with it running to add that shot.');
+  if (!parts) warnings.push('The page could not be taken apart exactly, so nothing separates in this film. Film the site again to add that.');
   return { m, look, lines, stage: new Stage({ material: m, look, parts, width: o.size.width, height: o.size.height, scope: o.scope }), warnings };
 }
 
@@ -56,28 +56,31 @@ export function rhythm(beats: number, least: number[]): number[] {
 
 // ───────────────────────────── the cut ─────────────────────────────
 
-interface Laid { shots: Shot[]; total: number; score: Score; payoff: number }
+interface Laid { shots: Shot[]; total: number; score: Score; payoff: number; said?: Spoken }
 
-function launch(p: Prepared, score: Score, teaser: boolean): Laid {
+function launch(p: Prepared, score: Score, teaser: boolean, said: Spoken | null): Laid {
   const { stage: st, m, lines } = p, { beat, bars, drop } = score, F = (b: number) => Math.round(b * beat * 30), total = Math.round(score.seconds * 30), end = bars * 4, last = m.steps.at(-1)!;
   const turn = teaser ? 4 * Math.ceil(2.2 / (beat * 4)) : drop * 4, breath = beat * 4 < 2.7 ? 4 : 3, hold = Math.max(3, Math.ceil(1.9 / beat)), out = Math.max(3, Math.ceil(2.7 / beat)), shots: Shot[] = [];
   // A teaser is the deciding moment and what follows from it; a launch film earns it first.
   const early = teaser ? [] : m.steps.slice(0, -1), leanFrom = teaser ? 0 : turn - breath;
   // How long the premise may take: about five seconds, less when there is much to do afterwards.
   const least = early.map((s, i) => Math.max(1, Math.ceil((s.settled - s.t) / beat - 0.35)) + (i === early.length - 1 ? 1 : 0)), busy = least.reduce((a, b) => a + b, 0) + 1;
-  const premise = early.length ? Math.max(Math.ceil(2.4 / beat), Math.min(Math.round(5.6 / beat / 2) * 2, leanFrom - busy)) : leanFrom;
+  const spoken = said && !teaser && Math.ceil((said.t1 - said.t0 + 0.2) / beat) <= leanFrom - busy ? said : null;
+  const premise = spoken ? Math.ceil((spoken.t1 - spoken.t0 + 0.2) / beat) : early.length ? Math.max(Math.ceil(2.4 / beat), Math.min(Math.round(5.6 / beat / 2) * 2, leanFrom - busy)) : Math.min(leanFrom, Math.round(5.6 / beat / 2) * 2);
   const first = m.steps.length > 1 ? unionOf(m.steps.map((s) => s.rect)) : last.rect, controls = m.facts?.kind === 'input' ? early.slice(0, 2).map((s) => s.rect) : [first], later = m.facts?.kind === 'input' && early.length > 2 ? unionOf(early.slice(2).map((s) => s.rect)) : (m.options ?? m.result ?? last.rect);
-  if (premise > 0) shots.push(signpost(st, { start: 0, length: F(premise) }, { lines: lines.premise, first: unionOf(controls), second: later }));
+  if (spoken) shots.push(aside(st, { start: 0, length: F(premise) }, { said: spoken }));
+  else if (premise > 0) shots.push(signpost(st, { start: 0, length: F(premise) }, { lines: lines.premise, first: unionOf(controls), second: later }));
+  // With a single action there is nothing to work through; the whole panel is seen once before the camera leans in.
+  if (!early.length && !teaser && leanFrom > premise) shots.push(work(st, { start: F(premise), length: F(leanFrom) - F(premise) }, { steps: [], at: [], readout: [], start: null }));
   if (early.length && leanFrom > premise) shots.push(work(st, { start: F(premise), length: F(leanFrom) - F(premise) }, { steps: early, at: rhythm(leanFrom - premise, least).map((b) => F(premise + b)), readout: lines.readout, start: lines.start }));
   const typed = last.strokes.length ? Math.round(last.strokes.at(-1)! * 30) : 0, strike = F(turn) - Math.min(typed, F(turn) - F(leanFrom) - 8);
   let after = turn + hold;
   const revealFrom = end - out;
   if (revealFrom - after < 4 / beat) after = Math.max(turn + Math.ceil(1.5 / beat), Math.min(after, revealFrom - Math.ceil(4 / beat)));
   shots.push(lean(st, { start: F(leanFrom), length: F(after) - F(leanFrom) }, { step: last, before: m.steps.at(-2)?.settled ?? Math.max(0, last.t - 0.02), at: strike, done: F(turn), line: lines.turn }));
-  const apart = revealFrom > after ? separate(st, { start: F(after), length: F(revealFrom) - F(after) }, { line: lines.outcome, second: last.settled + 0.05, rest: 0.5 }) : null;
-  if (apart) shots.push(apart); else { const s = shots.at(-1)!; s.clip.duration = F(revealFrom) - s.clip.start; }
-  shots.push(ending(p, F(revealFrom), total, F(end), lines.close, last.settled + 0.05, !!apart));
-  return { shots, total, score, payoff: F(turn) + 6 };
+  const apart = separate(st, { start: F(after), length: F(revealFrom) - F(after) }, { line: lines.outcome, second: last.settled + 0.05, rest: 0.5 });
+  shots.push(apart, ending(p, F(revealFrom), total, F(end), lines.close, last.settled + 0.05, true));
+  return { shots, total, score, payoff: F(turn) + 6, ...(spoken ? { said: spoken } : {}) };
 }
 
 /** From the panel lying flat, the rest of the page fades in around it while not a pixel of the panel moves; then the camera pulls back. */
@@ -96,7 +99,7 @@ function portrait(p: Prepared, score: Score): Laid {
   cut[count] = turn;
   for (let i = 0; i < count; i++) shots.push(glide(st, { start: F(cut[i]), length: F(cut[i + 1]) - F(cut[i]) }, { area: areas[i % areas.length], side: i % 2 ? 1 : -1, close: i % 2 === 1 || i >= areas.length }));
   const apart = parts ? separate(st, { start: F(turn), length: F(end - out) - F(turn) }, { line: lines.outcome, second: 0, rest: 0.5, gentle: true }) : null;
-  if (apart) shots.push(apart); else if (parts) shots.at(-1)!.clip.duration = F(end - out) - shots.at(-1)!.clip.start;
+  if (apart) shots.push(apart);
   shots.push(ending(p, F(end - out), total, F(end), lines.close, 0, !!apart));
   return { shots, total, score, payoff: F(turn) + 10 };
 }
@@ -136,22 +139,29 @@ export async function plan(ctx: StudioContext, o: FilmOptions): Promise<CutPlan>
     laid = { shots: [sway(st, { start: 0, length: frames }, { second: (m.steps.at(-1)?.settled ?? 0) + 0.05 })], total: frames, payoff: Math.round(frames / 2), score: { params, seed, beat: bar / 4, bar, bars, drop: 0, seconds: frames / 30, lift: 0 } };
   } else {
     const score = pickBed(look.beds, { targetSec: target, seed, energy: 0.64, ring: o.kind === 'teaser' ? 2.2 : 2.8, least: o.kind === 'teaser' ? 4 : 6 });
-    laid = m.steps.length ? launch(p, score, o.kind === 'teaser') : portrait(p, score);
+    laid = m.steps.length ? launch(p, score, o.kind === 'teaser', spokenOf(ctx.project)) : portrait(p, score);
   }
   const { shots, total, score } = laid, fps = fpsNumber(st.fps), none = m.facts?.outcome.type === 'none';
   const audio = (id: string, x: Sound) => Clip.parse({ id, name: x.gen, kind: 'synth', start: x.f, duration: Math.max(3, Math.min(total - x.f, Math.round(x.sec * fps))), generator: x.gen, params: x.params ?? {}, seed: seed + x.f, gain: x.gain, bus: 'sfx', fadeOut: x.f + x.sec * fps > total ? 6 : 0 });
   const sounds = soundsFor(shots.flatMap((s) => s.cues), m.steps, look, none).filter((x) => x.f < total - 4).sort((a, b) => a.f - b.f), lanes: ReturnType<typeof audio>[][] = [];
   for (const x of sounds) { const c = audio(st.id('snd'), x), lane = lanes.find((l) => l[l.length - 1].start + l[l.length - 1].duration <= c.start); if (lane) lane.push(c); else lanes.push([c]); }
   const bed = Clip.parse({ id: st.id('bed'), name: 'Music', kind: 'synth', start: 0, duration: total, generator: 'bed', params: score.params, seed: score.seed, gain: look.bedGain, bus: 'music' });
+  // A person's own sound plays as recorded and the music steps back for it.
+  const voice = laid.said ? [Clip.parse({ id: st.id('voice'), name: laid.said.asset.name, kind: 'audio', start: 0, duration: Math.min(shots[1].clip.start, Math.round((laid.said.t1 - laid.said.t0) * fps) + 4), assetId: laid.said.asset.id, sourceIn: laid.said.t0, bus: 'voice', fadeIn: 2, fadeOut: 4, evidenceId: laid.said.evidence.id })] : [];
+  // The words stand in the scene already; this track carries them into the subtitle files.
+  const words = laid.said?.quote ? Clip.parse({ id: st.id('cue'), kind: 'caption', start: voice[0].start, duration: voice[0].duration, text: laid.said.quote }) : null;
+  const spoken = [...(words ? [makeTrack('caption', 'Subtitles', [words], { id: st.id('trk'), burnIn: false, lang: ctx.project.brief.language })] : []), ...(voice.length && laid.said!.asset.audio ? [makeTrack('audio', 'Voice', voice, { id: st.id('trk') })] : [])];
   const under: Scene3DClip[] = [], over: Scene3DClip[] = [];
   for (const { clip } of shots) (under.length && clipEnd(under.at(-1)!) > clip.start ? over : under).push(clip);
   const names = { launch: 'Launch film', 'hero-loop': 'Hero loop', teaser: 'Teaser' }[o.kind], grid = bedGrid(score.params, score.seconds);
   const main = makeSequence({
     id: st.id('film'), name: `${m.product}: ${names.toLowerCase()}`, width: size.width, height: size.height, fps: st.fps, duration: total, role: 'film', background: look.background,
-    tracks: [makeTrack('visual', 'Scenes', under, { id: st.id('trk') }), ...(over.length ? [makeTrack('visual', 'Scenes above', over, { id: st.id('trk') })] : []), makeTrack('audio', 'Music', [bed], { id: st.id('trk') }), ...lanes.map((l, i) => makeTrack('audio', `Effects ${i + 1}`, l, { id: st.id('trk') }))],
+    tracks: [makeTrack('visual', 'Scenes', under, { id: st.id('trk') }), ...(over.length ? [makeTrack('visual', 'Scenes above', over, { id: st.id('trk') })] : []), ...spoken,  makeTrack('audio', 'Music', [bed], { id: st.id('trk') }), ...lanes.map((l, i) => makeTrack('audio', `Effects ${i + 1}`, l, { id: st.id('trk') }))],
   });
   main.markers = [...shots.map((s) => ({ id: st.id('mk'), frame: s.clip.start, label: s.clip.name, kind: 'note' as const })), ...grid.downbeats.filter((t) => t * fps < total).map((t) => ({ id: st.id('mk'), frame: Math.round(t * fps), label: 'Bar', kind: 'beat' as const })), ...(m.proof ? [{ id: st.id('mk'), frame: laid.payoff, label: lines.outcome || 'Result', kind: 'payoff' as const }] : [])];
-  const sequences = [Sequence.parse(main), ...st.sequences.map((s) => Sequence.parse(s))], assets: Asset[] = [...st.assets.values()], cut = cutFor(ctx, p, o.kind, main.id, scope, laid, warnings);
+  const sequences = [Sequence.parse(main), ...st.sequences.map((s) => Sequence.parse(s))], assets: Asset[] = [...st.assets.values()].filter((a) => !ctx.project.assets[a.id]), cut = cutFor(ctx, p, o.kind, main.id, scope, laid, warnings);
+  const byId = <T extends { id: string }>(list: T[]): Record<string, T> => Object.fromEntries(list.map((x) => [x.id, x]));
+  cut.warnings = [...new Set([...cut.warnings, ...checkCut({ ...ctx.project, sequences: byId(sequences), assets: { ...ctx.project.assets, ...byId(assets) } }, cut)])];
   ctx.onProgress({ stage: 'film', label: 'Film laid out', progress: 1, detail: `${(total / fps).toFixed(1)} s, ${shots.length} shots` });
   return { cut, sequences, assets };
 }
@@ -162,13 +172,13 @@ function cutFor(ctx: StudioContext, p: Prepared, kind: FilmKind, sequenceId: str
   return {
     id: `cut_${scope}`, ideaId: `film:${kind}`, destination: 'web', sequenceId, name: `${m.product}: ${{ launch: 'launch film', 'hero-loop': 'hero loop', teaser: 'teaser' }[kind]}`, look: LOOKS[look.id] ? look.id : look.base.id,
     direction: {
-      opening: kind === 'hero-loop' ? 'Starts and ends on the same frame, so it plays without a seam.' : `Opens on the page itself with “${lines.premise[0]}” standing beside what it names.`,
+      opening: kind === 'hero-loop' ? 'Starts and ends on the same frame, so it plays without a seam.' : laid.said ? `Opens on ${laid.said.asset.name}, with its own sound, in the same room as the product.` : `Opens on the page itself with “${lines.premise[0]}” standing beside what it names.`,
       shots: laid.shots.map((s) => s.name).join(', '), sound: kind === 'hero-loop' ? 'A quiet bed that loops in whole bars.' : 'Composed for this film. The deciding action lands where the music returns, and it ends on its own last chord.',
-      text: 'Type stands in the scene and only says what was seen on the page or written there.', ending: kind === 'hero-loop' ? 'Loops.' : 'Pulls back from the working screen to the device and the name.', voice: 'captions',
+      text: 'Type stands in the scene and only says what was seen on the page or written there.', ending: kind === 'hero-loop' ? 'Loops.' : 'Pulls back from the working screen to the device and the name.', voice: laid.said ? 'source' : 'captions',
     },
     post: { caption: [lines.outcome, lines.close].filter(Boolean).join(' '), title: m.product, searchPhrases: [], hashtags: [] }, covers,
     testPlan: ['Watch it once with the sound off. Every step should still make sense.', 'Use the still “The page apart” or “The device” as the cover, and check that the name can be read at the size it will be shown.'],
-    ...(m.proof && kind !== 'hero-loop' ? { promise: { text: kind === 'teaser' && lines.turn ? lines.turn : lines.premise.join(' '), paidAtFrame: laid.payoff, evidenceId: m.proof.id } } : {}), warnings: [...new Set(warnings)], approved: false, createdAt: new Date().toISOString(),
+    ...(m.proof ? { promise: { text: (kind === 'launch' ? lines.premise.join(' ') : kind === 'teaser' ? lines.turn : lines.outcome) || m.product, paidAtFrame: laid.payoff, evidenceId: m.proof.id } } : {}), warnings: [...new Set(warnings)], approved: false, createdAt: new Date().toISOString(),
   };
 }
 

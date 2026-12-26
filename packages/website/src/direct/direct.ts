@@ -32,7 +32,7 @@ export async function direct(ctx: StudioContext, idea: StoryIdea, o: DirectOptio
   const j: Job = { ctx, idea, shape, o, recipe, b, cam, second, f: new Framer(b, recipe, cam), voice, shown, site: siteName(p), length, more, quiet: [], beat: beat ? 60 / beat.bpm : 0.6, evidence: [], covers: [] };
   voice.attach(b);
   const laid = await (narrow ? directNarrow(j) : directAnswers(j)), built: CutBuilder[] = [b];
-  breath(j);
+  breath(j, laid.loops);
   j.f.paint(b, b.now);
   b.room();
   const asked = o.targetSec?.[0] ?? 0, runs = Math.round(b.now), warnings = length === 'long' && runs < asked - 1 ? [`The filmed material carries about ${runs} seconds. CUT did not stretch it to ${asked}.`] : [];

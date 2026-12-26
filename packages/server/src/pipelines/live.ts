@@ -25,16 +25,17 @@ export async function planCheckpoints(p: Project, dir: string, sequenceId: strin
     : existing.length ? existing.map((m) => ({ id: m.id }))
     : kit.suggestCheckpoints(p, sequenceId).slice(0, 1).map((s) => ({ frame: s.frame, label: s.label, clipId: s.data.clipId }));
   if (!wanted.length) throw new UserError('This film never shows somebody using a page, so CUT has no moment to suggest.', { status: 409, hint: 'Add a checkpoint yourself at a moment that shows your website.', retryable: false });
-  const out: PlannedCheckpoint[] = [];
+  // One moment holds one checkpoint: asking for a frame that already has one changes that one.
+  const out = new Map<number, PlannedCheckpoint>(), named = new Set(wanted.map((w) => w.id));
   for (const [i, w] of wanted.entries()) {
-    const { id, frame, label, ...choices } = w, marker = id ? existing.find((m) => m.id === id) : undefined;
+    const { id, frame, label, ...choices } = w, marker = existing.findLast((m) => (id ? m.id === id : m.frame === frame && !named.has(m.id)));
     if (id && !marker && frame === undefined) throw notFound('One of those checkpoints');
     const f = frame ?? marker!.frame, o = { ...(marker && kit.choicesOf(marker.data)), ...choices };
     const first = kit.describeCheckpoint(p, sequenceId, f, o);
     const prelude = await preludeOf(dir, first.captureId), data = prelude.length ? kit.describeCheckpoint(p, sequenceId, f, { ...o, prelude }) : first;
-    out.push({ id: marker?.id ?? id ?? `cp_${sequenceId.slice(-6)}_${f}_${i}`, frame: f, label: label?.trim() || marker?.label || `Your turn at ${Math.round((f * seq.fps.den) / seq.fps.num)} s`, data });
+    out.set(f, { id: marker?.id ?? id ?? `cp_${sequenceId.slice(-6)}_${f}_${i}`, frame: f, label: label?.trim() || marker?.label || `Your turn at ${Math.round((f * seq.fps.den) / seq.fps.num)} s`, data });
   }
-  return out.sort((a, b) => a.frame - b.frame);
+  return [...out.values()].sort((a, b) => a.frame - b.frame);
 }
 
 /** The finished file to build on: the one asked for, the newest that still fits the timeline, or a new one. */
@@ -59,8 +60,8 @@ export const liveTask = (kit: Kit): TaskSpec => ({
     if (!seq) throw new UserError('This timeline was removed before the live version was made.', { retryable: false });
     const checkpoints = await planCheckpoints(project, dir, input.sequenceId, input.checkpoints);
     const saved = await kit.store.change(t.projectId, `Place ${plural(checkpoints.length, 'live checkpoint')}`, (d) => {
-      const s = d.sequences[input.sequenceId], ids = new Set(checkpoints.map((c) => c.id));
-      s.markers = [...s.markers.filter((m) => !ids.has(m.id)), ...checkpoints.map((c) => ({ id: c.id, frame: c.frame, label: c.label, kind: 'checkpoint' as const, data: { ...c.data } }))].sort((a, b) => a.frame - b.frame);
+      const s = d.sequences[input.sequenceId], ids = new Set(checkpoints.map((c) => c.id)), frames = new Set(checkpoints.map((c) => c.frame));
+      s.markers = [...s.markers.filter((m) => !ids.has(m.id) && !(m.kind === 'checkpoint' && frames.has(m.frame))), ...checkpoints.map((c) => ({ id: c.id, frame: c.frame, label: c.label, kind: 'checkpoint' as const, data: { ...c.data } }))].sort((a, b) => a.frame - b.frame);
     }, { origin: 'user' });
 
     const film = await t.step('film', async () => {

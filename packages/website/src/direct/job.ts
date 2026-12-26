@@ -30,6 +30,8 @@ export interface Laid {
   handoff: number; openings: OpeningSpec[];
   /** What was really done, for the card. */
   shots: string; sound?: string; text: string; ending: string;
+  /** The last picture is the first one again, so the music should not end either. */
+  loops?: boolean;
 }
 /** Research may move one opening to the front, when this story has one of that kind. The idea's own line leads otherwise. */
 export function leading<T extends string>(j: Job, ids: T[], kinds: Partial<Record<Recipe['opening'], T[]>>): T[] {
@@ -48,7 +50,7 @@ export const nextBeat = (j: Job, sec: number, step = 1): number => { const g = j
 const arrival = (j: Job): TextAnim => { const a = j.recipe.look.motion.hookIn; return { ...a, frames: Math.min(a.frames, 10), stagger: Math.min(a.stagger, 2) }; };
 /** Seconds a line set as a headline has to be up: read once, with its arrival on top. */
 export function readable(j: Job, text: string, /** The first line of a cut is there from the first frame. */ first = false): number {
-  return text.trim() ? readingSec(text) * 0.86 + (first ? 0 : Math.max(arrival(j).frames, j.recipe.look.motion.labelIn.frames) / 60) : 0;
+  return text.trim() ? readingSec(text) * 0.86 + 0.05 + (first ? 0 : Math.max(arrival(j).frames, j.recipe.look.motion.labelIn.frames) / 60) : 0;
 }
 const NONE: TextAnim = { type: 'none', frames: 0, stagger: 0, by: 'block' };
 /** The headline of a moment, set in the look's own type and filling the words area. */
@@ -101,12 +103,14 @@ export function tapSound(j: Job, b: CutBuilder, at: number, i: number, o: { last
   const h = j.recipe.look.sound.tap, scale = [0, 2, 4, 7, 9, 12, 14, 16, 19, 21], pitch = Number(h.params?.pitch ?? 0) + (o.last ? -5 : scale[Math.min(i, scale.length - 1)]);
   b.sfx(h.gen, { at, gain: h.gain + (o.last ? 3 : 0), params: { ...h.params, pitch }, pan: o.x === undefined ? 0 : Math.round((o.x - 0.5) * 40) / 100, name: `${h.gen}: tap ${i + 1}` });
 }
-/** Lays the music, down before each turn and back on the beat that answers it. */
-export function breath(j: Job): void {
-  const bed = j.b.bed();
+/** Lays the music, down before each turn and back on the beat that answers it. It runs on in a loop, and otherwise lands its last chord under the ending. */
+export function breath(j: Job, loops = false): void {
+  // The last chord falls on a bar line. When that would leave seconds of fading sound under the ending, the music plays on and is faded instead.
+  const end = j.b.now, bar = j.beat * 4, tail = ((end - 1.2) % bar) + 1.2, fades = !loops && tail > 2.6, bed = j.b.bed(loops || fades ? { params: { loop: 1 } } : {});
   if (!bed) return;
   const base = typeof bed.gain === 'number' ? bed.gain : 0, keys: { f: number; v: number; ease?: 'linear' }[] = [{ f: 0, v: base, ease: 'linear' }];
   for (const s of j.quiet.filter((x) => x.to - x.from > 0.25).sort((a, z) => a.from - z.from)) keys.push({ f: j.b.frame(s.from), v: base, ease: 'linear' }, { f: j.b.frame(s.from + 0.16), v: base - 26, ease: 'linear' }, { f: j.b.frame(s.to) - 1, v: base - 26, ease: 'linear' }, { f: j.b.frame(s.to) + 1, v: base, ease: 'linear' });
+  if (fades) keys.push({ f: j.b.frame(end - 1.1), v: base, ease: 'linear' }, { f: j.b.frame(end) - 1, v: base - 30, ease: 'linear' });
   if (keys.length > 1) bed.gain = { keys: keys.filter((k, i) => !i || k.f > keys[i - 1].f) };
 }
 /** The look's own flourish for a reveal, but only inside one picture area: across two different ones a transition shows its seams. */

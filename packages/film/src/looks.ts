@@ -39,6 +39,14 @@ function accentOf(colors: string[]): string | null {
 }
 
 export function filmLook(p: Project, wanted?: string): FilmLook {
+  const look = choose(p, wanted), brand = p.brand.colors.find((c) => parseHex(c) && saturation(c) > 0.3);
+  if (!brand) return look;
+  // A brand colour lights the set from behind and marks the small type, where it can still be read.
+  look.lights = look.lights.map((l) => (l.type === 'rim' ? { ...l, color: blend(at(brand, 235), '#ffffff', look.day ? 0.4 : 0.1) } : l));
+  if (contrast(brand, look.background) >= 4.5) look.label2 = { ...look.label2, color: brand };
+  return look;
+}
+function choose(p: Project, wanted?: string): FilmLook {
   const site = p.sites[0], colors = [...p.brand.colors, ...(site?.colors ?? [])].filter((c) => parseHex(c)), asked = wanted ?? (p.brief.look !== 'auto' ? p.brief.look : ''), notes: string[] = [];
   const serif = site?.fonts.length ? SERIF.test(site.fonts[0]) && !/sans/i.test(site.fonts[0]) : false;
   const id = asked && (LOOKS[asked] || p.looks[asked]) ? asked : serif ? 'editorial' : 'premium-minimal';

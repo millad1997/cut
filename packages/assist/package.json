@@ -9,6 +9,7 @@
   },
   "dependencies": {
     "@cut/core": "*",
-    "@cut/director": "*"
+    "@cut/director": "*",
+    "@cut/renderer": "*"
   }
 }

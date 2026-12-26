@@ -4,6 +4,7 @@
  * used for any site, reordered, or used alone.
  *
  *   signpost   type stands beside the part of the interface it names, and the camera walks from one to the next
+ *   aside      a person on film, standing in the same room as the product and seen before it
  *   work       the interaction, large and square enough to follow, with what it changes written next to it
  *   glide      a slow pass over one section of a page, close enough to read
  *   lean       close on the deciding control; the answer arrives and the camera goes to it
@@ -15,7 +16,7 @@ import { keys, type Anim, type Ease, type Rect, type Scene3DClip, type TimeMap, 
 import { clamp } from '@cut/renderer/geometry.ts';
 import { planeFrame, at3 } from '@cut/renderer/scene3d/math.ts';
 import { holdAll, shoot, type Pose } from './camera.ts';
-import type { Lines, Step } from './material.ts';
+import type { Lines, Spoken, Step } from './material.ts';
 import type { Plane, Stage } from './stage.ts';
 
 export interface Cue { /** Frame of the film. */ f: number; what: 'tap' | 'key' | 'answer' | 'open' | 'close' | 'type' | 'move' | 'name'; n?: number }
@@ -35,6 +36,7 @@ export function playSteps(steps: Step[], at: number[], length: number, fps: numb
     const next = at[i + 1] ?? length + 1e6, room = next - at[i] - 1;
     put(at[i], s.t);
     put(at[i] + Math.min(room, (s.settled - s.t) * fps), s.settled);
+    if (at[i + 1] !== undefined) put(at[i + 1] - 1, s.settled);
   });
   const end = map[map.length - 1];
   if (end.f < length) map.push({ f: length, s: steps.length ? end.s : after });
@@ -73,6 +75,20 @@ export function signpost(st: Stage, span: Span, o: { lines: Lines['premise']; fi
     if (!st.tall) poses.push({ f: half + Math.round(n * 0.16), at: [left + other.w * 0.44, hh - 6, 0], see: Math.max(other.w * 1.42, pw * 0.86), yaw: 13, pitch: 3, lens: st.look.lens * 0.8, focus: [left + other.w * 0.5, hh, 0] }, { f: n, at: [left + other.w * 0.46, hh - 30, 0], see: Math.max(other.w * 1.34, pw * 0.82), yaw: 21, pitch: 5, lens: st.look.lens * 0.8, focus: [left + other.w * 0.5, hh - 10, 0] });
   }
   return { name: 'signpost', clip: st.scene(span.start, n, 'Signpost', planes, shoot(poses, n, st.aspect)), cues };
+}
+
+export function aside(st: Stage, span: Span, o: { said: Spoken }): Shot {
+  const n = span.length, { asset, t0, quote } = o.said, { w: pw, h: ph } = st.panel, v = asset.video!, ratio = v.width / v.height, h = ratio > 1 ? Math.min(ph, (pw * 0.86) / ratio) : ph * 1.05, w = h * ratio;
+  st.assets.set(asset.id, asset);
+  const card: Plane = { id: 'person', source: { type: 'asset', assetId: asset.id, sourceIn: t0 }, size: [w, h], pos: [0, (h - ph) / 2, 0], rot: [0, 0, 0], opacity: 1, radius: Math.min(w, h) * 0.05, device: 'none', castShadow: true, lit: true };
+  const c = (h - ph) / 2, all: Vec3[] = [[-w / 2, c + h / 2, 0], [w / 2, c + h / 2, 0], [w / 2, c - h / 2, 0], [-w / 2, c - h / 2, 0]], planes: Plane[] = [st.live(n, [{ f: 0, s: 0 }, { f: n, s: 0.01 }], { pointer: false, pos: st.tall ? [pw * 0.5, ph * 0.3, -ph * 1.3] : [w * 0.5 + pw * 0.62, 0, -ph * 1.1] }), card];
+  // The words are written out beside the picture, because many people will watch without sound.
+  if (quote.length > 2 && quote.length < 90) {
+    const size = st.tall ? w * 0.085 : h * 0.115, s = st.sign(quote, n, { size, from: 6, ...(st.tall ? { at: [-w / 2, c + h / 2 + size * 0.7, 0], anchor: [0, 1], maxWidth: w } : { at: [-w / 2 - h * 0.09, c, 0], anchor: [1, 0.5], maxWidth: h * 0.9 }), enter: { type: 'mask', frames: 16, by: 'line', stagger: 8, ease: 'outExpo' } });
+    planes.push(s.plane); all.push(...s.corners);
+  }
+  const poses: Pose[] = [{ f: 0, ...holdAll(all, { yaw: -17, pitch: 6 }, st.aspect, 0.1), lens: st.look.lens, focus: [-w * 0.4, c, 0] }, { f: n, ...holdAll(all, { yaw: -7, pitch: 4 }, st.aspect, 0.06), lens: st.look.lens, focus: [-w * 0.4, c, 0] }];
+  return { name: 'aside', clip: { ...st.scene(span.start, n, 'Aside', planes, shoot(poses, n, st.aspect)), evidenceId: o.said.evidence.id }, cues: [] };
 }
 
 export function work(st: Stage, span: Span, o: { steps: Step[]; /** Frames of the film. */ at: number[]; readout: Lines['readout']; start: Lines['start'] }): Shot {
@@ -117,11 +133,12 @@ export function lean(st: Stage, span: Span, o: { step: Step; before: number; /**
   // Type and the near half of the control's row share the frame.
   const left = -pw / 2, reach = Math.min(pw * 0.62, Math.max(pw * 0.42, c[0] - left)), row = Math.max(o.step.rect[3], ph * 0.16), scene: Vec3[] = [...(sign?.corners ?? []), [wide ? left + reach : pw / 2, c[1] + row, 0], [wide ? left + reach : pw / 2, c[1] - row, 0], [left, c[1] - row, 0]];
   const after = Math.min(n, hit + Math.round((n - hit) * 0.42)), full = st.see(rw, st.m.result?.[3] ?? ph * 0.3, wide ? 0.06 : 0.02), end: Vec3 = [res[0] - (wide ? rw * 0.03 : 0), res[1] + (wide ? ph * 0.06 : 0), 0];
+  // The result fills a wide frame edge to edge; a tall one keeps all of it.
+  const close = (yaw: number, pitch: number, k: number): Omit<Pose, 'f'> => (wide ? { at: vec(end, k < 1 ? 10 : 0), see: Math.max(full, pw * 0.62) * k, yaw, pitch } : holdAll(st.corners(st.m.result ?? o.step.rect), { yaw, pitch }, st.aspect, 0.035 * k));
   const poses: Pose[] = [
-    { f: 0, ...holdAll(scene, { yaw: -26, pitch: 11 }, st.aspect, 0.075), lens: st.look.lens * 0.5, focus: [left - (wide ? (sign?.w ?? 0) * 0.25 : 0), c[1], 0] },
+    { f: 0, ...holdAll(scene, { yaw: -26, pitch: 11 }, st.aspect, 0.075), lens: st.look.lens * 0.4, focus: [left - (wide ? (sign?.w ?? 0) * 0.25 : 0), c[1], 0] },
     { f: hit, ...holdAll(scene, { yaw: -17, pitch: 8 }, st.aspect, 0.045), lens: st.look.lens * 0.55, focus: [left + reach * 0.15, c[1], 0] },
-    { f: after, at: end, see: Math.max(full, pw * 0.62), yaw: -11, pitch: 5, lens: st.look.lens * 0.6, focus: res },
-    { f: n, at: vec(end, 10), see: Math.max(full, pw * 0.62) * 0.95, yaw: -5, pitch: 3, lens: st.look.lens * 0.5, focus: res },
+    { f: after, ...close(-11, 5, 1), lens: st.look.lens * 0.6, focus: res }, { f: n, ...close(-5, 3, 0.95), lens: st.look.lens * 0.5, focus: res },
   ];
   return { name: 'lean', clip: st.scene(span.start, n, 'Lean in', planes, shoot(poses, n, st.aspect)), cues };
 }
@@ -133,20 +150,20 @@ const depth = (st: Stage): number => Math.min(st.panel.h, st.panel.w * 0.66);
 
 const clipTo = (r: Rect, p: Rect): Rect => { const x = Math.max(r[0], p[0]), y = Math.max(r[1], p[1]); return [x, y, Math.min(r[0] + r[2], p[0] + p[2]) - x, Math.min(r[1] + r[3], p[1] + p[3]) - y]; };
 
-export function separate(st: Stage, span: Span, o: { line: string; /** Capture second everything is shown at. */ second: number; /** Seconds the flat screen stands still at the end. */ rest: number; /** For pages of plain text: opens only a little. */ gentle?: boolean }): Shot | null {
-  const { parts } = st, n = span.length, { w: pw, h: ph } = st.panel, deep = depth(st) * (o.gentle ? 0.55 : 1);
-  if (!parts?.list.length) return null;
-  const rest = Math.round(o.rest * 30), shut = n - rest, open = Math.round(shut * 0.36), close = Math.round(shut * 0.62), cues: Cue[] = [{ f: span.start + 3, what: 'open' }, { f: span.start + shut - 4, what: 'close' }];
-  const order = { board: 0, answer: 1, detail: 2, result: 3 }, list = [...parts.list], ranks = new Map(list.filter((p) => p.role === 'answer').sort((a, b) => a.rect[1] - b.rect[1] || a.rect[0] - b.rect[0]).map((p, i) => [p, i]));
+export function separate(st: Stage, span: Span, o: { line: string; /** Capture second everything is shown at. */ second: number; /** Seconds the flat screen stands still at the end. */ rest: number; /** For pages of plain text: opens only a little. */ gentle?: boolean }): Shot {
+  const { parts } = st, n = span.length, { w: pw, h: ph } = st.panel, deep = depth(st) * (o.gentle ? 0.55 : 1), whole = !parts?.list.length;
+  const rest = Math.round(o.rest * 30), shut = n - rest, open = Math.round(shut * 0.36), close = Math.round(shut * 0.62), cues: Cue[] = whole ? [] : [{ f: span.start + 3, what: 'open' }, { f: span.start + shut - 4, what: 'close' }];
+  const order = { board: 0, answer: 1, detail: 2, result: 3 }, list = [...(parts?.list ?? [])], ranks = new Map(list.filter((p) => p.role === 'answer').sort((a, b) => a.rect[1] - b.rect[1] || a.rect[0] - b.rect[0]).map((p, i) => [p, i]));
   const boards = list.filter((p) => p.role === 'board');
   const planes: Plane[] = [];
   // While the parts are apart the filmed picture is swapped for them; both lie exactly on each other when that happens.
   const here: Anim<number> = keys([0, 0, 'hold'], [1, 1, 'hold'], [shut, 0]), away: Anim<number> = keys([0, 1, 'hold'], [1, 0, 'hold'], [shut, 1]);
-  const live = st.live(n, [{ f: 0, s: o.second }, { f: n, s: o.second + 0.001 }], { pointer: false, opacity: away });
-  planes.push(live, { ...st.part(parts.ground, st.m.panel, 0, { opacity: here, radius: st.radius }), id: 'ground' });
+  const live = st.live(n, [{ f: 0, s: o.second }, { f: n, s: o.second + 0.001 }], { pointer: false, ...(whole ? {} : { opacity: away }) });
+  planes.push(live);
+  if (!whole) planes.push({ ...st.part(parts!.ground, st.m.panel, 0, { opacity: here, radius: st.radius }), id: 'ground' });
   for (const p of list) {
     const rank = p.role === 'answer' ? ranks.get(p)! : 0, delay = order[p.role] * 3 + rank * 1.5, high = deep * LIFT[p.role] * (p.role === 'board' && boards.length > 1 ? 0.7 + 0.5 * boards.indexOf(p) : 1);
-    planes.push(st.part(p.asset, p.rect, keys([1, 0, 'hold'], [2 + delay, 0, GLIDE], [open + delay, high, { bezier: [0.4, 0, 0.6, 1] }], [close + delay * 0.6, high * 0.94, { bezier: [0.6, 0, 0.12, 1] }], [shut - 1, 0]), { opacity: here }));
+    planes.push(st.part(p.asset, p.rect, keys([1, 0, 'hold'], [2 + delay, 0, GLIDE], [open + delay, high, { bezier: [0.4, 0, 0.6, 1] }], [close + delay * 0.6, high * 0.94, { bezier: [0.6, 0, 0.12, 1] }], [shut - 1, 0]), { opacity: here, radius: p.radius }));
   }
   const spread = list.flatMap((p) => st.corners(clipTo(p.rect, st.m.panel), deep * LIFT[p.role])), apart: Vec3[] = [...st.corners(st.m.panel), ...spread];
   if (o.line) {
@@ -159,8 +176,8 @@ export function separate(st: Stage, span: Span, o: { line: string; /** Capture s
   ];
   return { name: 'separate', clip: st.scene(span.start, n, 'Separate', planes, shoot(poses, n, st.aspect)), cues };
 }
-/** The flat view of the working screen that `separate` ends on and `reveal` starts from. */
-export const restSee = (st: Stage): number => st.see(st.panel.w, st.panel.h, 0.2);
+/** The flat view of the working screen that `separate` ends on and `reveal` starts from. In steps of 16 so that whole page pixels can meet whole film pixels. */
+export const restSee = (st: Stage): number => Math.ceil(st.see(st.panel.w, st.panel.h, 0.2) / 16) * 16;
 
 export function reveal(st: Stage, span: Span, o: { name: string; line: string; second: number; /** Frame of the film on which the name lands. */ land: number; /** Start square on the working screen, where `separate` ended, and stand still for some frames. */ match: boolean; still?: number }): Shot {
   const n = span.length, c = st.m.capture, phone = c.viewport.mobile, vh = Math.min(c.viewport.height, phone ? c.viewport.width * 2.17 : c.viewport.height), w = c.viewport.width, h = vh, page: Rect = [0, 0, w, h], tilt = phone ? 0 : -15;
@@ -169,7 +186,7 @@ export function reveal(st: Stage, span: Span, o: { name: string; line: string; s
   // A picture of the whole page is taller than the device: only its first screen belongs there.
   const device: Plane = { id: 'device', source: c.viewport.height > vh + 1 ? st.live(n, still, { pointer: false, area: page }).source : { type: 'capture', captureId: c.id, timeMap: still }, size: [w, h], pos, rot: [tilt, 0, 0], opacity: 1, radius: 0, device: phone ? 'phone' : 'laptop', castShadow: true, lit: true };
   const foot = at3(frame, w / 2, h)[1] - (phone ? m * 0.034 + 26 : m * 0.028 + w * 0.0235), body = phone ? w * 1.07 : w * 1.035, name = o.land - span.start, wide = !st.tall;
-  const size = wide ? (phone ? w * 0.36 : w * 0.15) : w * (phone ? 0.2 : 0.12), gap = wide ? (phone ? w * 0.4 : w * 0.09) : h * 0.1, top = wide ? pos[1] + (phone ? size * 0.6 : h * 0.2) : pos[1] + h / 2 + gap + (o.line ? size * 0.75 : 0);
+  const size = wide ? (phone ? w * 0.36 : w * 0.15) : w * (phone ? 0.2 : 0.12), gap = wide ? (phone ? w * 0.4 : w * 0.09) : h * (phone ? 0.08 : 0.15), top = wide ? pos[1] + (phone ? size * 0.6 : h * 0.2) : pos[1] + h / 2 + gap + (o.line ? size * 0.75 : 0);
   const planes: Plane[] = [device], cues: Cue[] = [{ f: span.start, what: 'move' }, { f: o.land, what: 'name' }], from = Math.max(4, name - 8);
   // Type stands to the left of the device in wide films and over it in tall ones, a little nearer to the camera.
   const at: Vec3 = wide ? [pos[0] - body / 2 - gap, top, 30] : [pos[0] - body / 2, top, 0], title = st.sign(o.name, n, { size, at, anchor: wide ? [1, 0] : [0, 1], from, style: { align: wide ? 'right' : 'left' } }), all: Vec3[] = [...title.corners];
@@ -195,7 +212,7 @@ export function sway(st: Stage, span: Span, o: { second: number }): Shot {
   if (parts?.list.length) {
     planes.push({ ...st.part(parts.ground, st.m.panel, 0, { radius: st.radius }), id: 'ground' });
     const answers = parts.list.filter((p) => p.role === 'answer');
-    for (const p of parts.list) { const i = answers.indexOf(p); planes.push(st.part(p.asset, p.rect, wave((t) => depth(st) * LIFT[p.role] * (0.16 + 0.84 * lift(t, i < 0 ? 0 : 0.012 * i))))); }
+    for (const p of parts.list) { const i = answers.indexOf(p); planes.push(st.part(p.asset, p.rect, wave((t) => depth(st) * LIFT[p.role] * (0.16 + 0.84 * lift(t, i < 0 ? 0 : 0.012 * i))), { radius: p.radius })); }
   } else planes.push(st.live(n, [{ f: 0, s: o.second }, { f: n, s: o.second + 0.001 }], { pointer: false }));
   // One distance for the whole pass, taken from its widest moments.
   const ends = [-22, 22].map((yaw) => holdAll(all, { yaw, pitch: 13 }, st.aspect, 0.07)), see = Math.max(...ends.map((e) => e.see)), mid = [0, 1, 2].map((i) => (ends[0].at[i] + ends[1].at[i]) / 2) as Vec3;

@@ -4,6 +4,7 @@ import { ChevronDown } from 'lucide-react';
 import { useRef, useState } from 'react';
 import { api } from '../api.ts';
 import { plural } from '../lib/format.ts';
+import { LooksHost } from '../looks/index.tsx';
 import { useJobs } from '../state/jobs.ts';
 import { useProject } from '../state/project.ts';
 import { toastError } from '../state/ui.ts';
@@ -70,6 +71,7 @@ export function MakeBar({ project, jobs, picks, onClear }: { project: Project; j
       </div>
       <Chips project={project} open={refining} onOpen={() => setRefining((o) => !o)} />
       {refining && <Refinements project={project} />}
+      <LooksHost project={project} />
     </section>
   );
 }

@@ -23,9 +23,9 @@ const DOMAIN: [Domain, RegExp][] = [
   ['place', /^(place|city|town|destination|hotel|route|walk|hike|trail|venue|flight|campsite|beach|park|cafe|bar|room)$/],
   ['watch', /^(movie|film|show|game|book|album|song|podcast|episode)$/],
 ];
-export const domainOf = (s: CountedSet | null): Domain => (s?.sure ? DOMAIN.find(([, re]) => re.test(s.one))?.[0] ?? 'other' : 'other');
+const domainOf = (s: CountedSet | null): Domain => (s?.sure ? DOMAIN.find(([, re]) => re.test(s.one))?.[0] ?? 'other' : 'other');
 
-/** "Feb 6–7", "Ramen", "Falafel and Tacos". Long names are left on screen instead of being said. */
+/** "Ramen", "Falafel and Tacos". Long names are left on screen instead of being said. */
 export function namesOf(names: string[], max = 3): string | null {
   if (!names.length || names.length > max || names.some((n) => n.length > 28)) return null;
   return names.length === 1 ? names[0] : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;

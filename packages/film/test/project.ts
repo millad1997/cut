@@ -3,13 +3,13 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createCanvas } from '@napi-rs/canvas';
+import { createCanvas, type Canvas, type SKRSContext2D } from '@napi-rs/canvas';
 import { createProject, type Capture, type DomLayer, type Evidence, type Project, type Rect, type StudioContext } from '@cut/core';
 
 export const GUESTS = ['Ada', 'Ben', 'Cleo', 'Dina'], DISHES = ['Soup', 'Pasta', 'Curry', 'Tacos', 'Salad'];
 const VIEW = { width: 640, height: 480, dpr: 2, mobile: false }, BOARD: Rect = [120, 70, 400, 220], RESULT: Rect = [120, 306, 400, 80];
 const row = (i: number): Rect => [136, 110 + i * 42, 368, 34], head = (i: number): Rect => [250 + i * 50, 82, 44, 20], cell = (g: number, d: number): Rect => [250 + d * 50, 113 + g * 42, 44, 28];
-type Pen = ReturnType<ReturnType<typeof createCanvas>['getContext']>;
+type Pen = SKRSContext2D;
 const box = (x: Pen, r: Rect, c: string, radius = 6) => { x.fillStyle = c; x.beginPath(); x.roundRect(r[0], r[1], r[2], r[3], radius); x.fill(); };
 
 export interface Made { project: Project; dir: string; ctx: StudioContext }
@@ -26,7 +26,7 @@ export async function makeProject(o: { left?: number[]; dark?: boolean } = {}): 
   const paper = o.dark ? '#0d1420' : '#eef1f4', canvas = (w: number, h: number) => { const c = createCanvas(w * VIEW.dpr, h * VIEW.dpr), x = c.getContext('2d'); x.scale(VIEW.dpr, VIEW.dpr); return { c, x }; };
   const base = (x: Pen) => { x.fillStyle = paper; x.fillRect(0, 0, VIEW.width, VIEW.height); x.fillStyle = o.dark ? '#e8edf2' : '#14212e'; x.font = '700 30px Inter'; x.fillText('What can we all eat?', 120, 44); };
   mkdirSync(join(dir, 'captures/cap'), { recursive: true });
-  const save = (c: ReturnType<typeof createCanvas>, name: string) => { writeFileSync(join(dir, 'captures/cap', name), c.encodeSync('png')); return `captures/cap/${name}`; };
+  const save = (c: Canvas, name: string) => { writeFileSync(join(dir, 'captures/cap', name), c.toBuffer('image/png')); return `captures/cap/${name}`; };
   const states = Array.from({ length: n + 1 }, (_, k) => { const { c, x } = canvas(VIEW.width, VIEW.height); base(x); for (const p of parts) p.paint(x, k); return save(c, `s${k}.png`); });
   const DUR = 1 + n * 0.7 + 2, ground = canvas(VIEW.width, VIEW.height);
   base(ground.x);

@@ -45,6 +45,9 @@ export const newNonce = (): string => Array.from(globalThis.crypto.getRandomValu
 /** Carries messages one way or the other. The player's checks window and origin; the build-time check runs in its own browser. */
 export interface Wire { send(message: object): void; /** Calls back with data that provably came from the demo's window. */ listen(fn: (data: unknown) => void): () => void }
 
+/** The page answered, and could not do what was asked. */
+export class StepRefused extends Error { constructor(message: string) { super(message); this.name = 'StepRefused'; } }
+/** No answer. That says nothing about the page itself: it may be slow, or stopped. */
 export class DemoGone extends Error { constructor(message: string) { super(message); this.name = 'DemoGone'; } }
 
 /** The player's end of the conversation. Survives the demo loading another of its own pages. */
@@ -75,7 +78,7 @@ export class FrameTalk {
     const o = this.#open.get(m.id);
     if (!o) return;
     this.#open.delete(m.id);
-    if (m.type === 'answer') o.ok(m.value); else o.no(new Error(m.error));
+    if (m.type === 'answer') o.ok(m.value); else o.no(new StepRefused(m.error));
   }
   async #greet(): Promise<void> {
     // A new page: what was being done on the old one is over, what was being waited for continues here.
@@ -127,8 +130,8 @@ export function compareMarks(marks: Mark[], now: Measured[]): Reached {
 }
 
 /** Brings a freshly opened demo to the filmed state. Used by the player and by the check made when a live version is built. */
-export async function reachState(talk: FrameTalk, link: Pick<LiveLink, 'steps' | 'marks'>, onStep: (done: number, total: number) => void = () => {}): Promise<Reached> {
-  await talk.connected(12_000);
+export async function reachState(talk: FrameTalk, link: Pick<LiveLink, 'steps' | 'marks'>, onStep: (done: number, total: number) => void = () => {}, patienceMs = 12_000): Promise<Reached> {
+  await talk.connected(patienceMs);
   await talk.ask('until', { stableMs: 150, timeoutMs: 6000, label: 'Opening the page' });
   for (const [i, step] of link.steps.entries()) {
     onStep(i, link.steps.length);

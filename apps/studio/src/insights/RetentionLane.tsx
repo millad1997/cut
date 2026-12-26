@@ -46,7 +46,8 @@ export function RetentionLane({ sequenceId, pxPerFrame, scrollLeft, width, onSee
   const pickGuess = (i: PredictedIssue) => { setItem(i.id); onSeek(i.fromFrame); };
   const guessH = view.guesses ? guessHeight(issues) : 0, changed = shown && watched && !watched.current, parent = cut.derivedFrom && project!.cuts.find((c) => c.id === cut.derivedFrom!.cutId);
   const frameAt = (clientX: number) => (clientX - lane.current!.querySelector('.ap-lane-plot')!.getBoundingClientRect().left + scrollLeft) / pxPerFrame;
-  const problem = changed ? 'The cut has been edited since it was posted, so moments may have moved.' : edit && 'why' in edit ? edit.why : report && !report.aligned ? report.warnings[0] : null;
+  // Said in a few words here, because the row is narrow; the whole sentence is one hover away.
+  const problem: [string, string] | null = changed ? ['Edited since it was posted', 'The cut has been edited since it was posted, so what is under the graph may have moved. Open a drop to see the edit people watched.'] : edit && 'why' in edit ? ['Posted edit not found', edit.why] : report && !report.aligned ? ['Different lengths', report.warnings[0]] : null;
 
   return (
     <section className={cx('ap-lane', !view.open && 'folded')} ref={lane} aria-label="Audience retention" style={{ width }}>
@@ -54,7 +55,7 @@ export function RetentionLane({ sequenceId, pxPerFrame, scrollLeft, width, onSee
         <button type="button" className="ap-lane-title" aria-expanded={view.open} onClick={() => change({ open: !view.open })}><ChevronDown size={13} aria-hidden />Retention</button>
         {graphs.length > 1 && <select className="select sm" aria-label="Which graph" value={shown!.curve.id} onChange={(e) => setPicked(e.target.value)}>{graphs.map((g) => <option key={g.curve.id} value={g.curve.id}>{platformName(g.record.post.platform)}, {curveName(g.curve)}</option>)}</select>}
         {graphs.length === 1 && <span className="ap-lane-source clamp-1">{platformName(shown!.record.post.platform)}, {curveName(shown!.curve)}</span>}
-        {problem && <span className="ap-lane-warn clamp-1" title={problem}><AlertTriangle size={12} aria-hidden />{problem}</span>}
+        {problem && <span className="ap-lane-warn" title={problem[1]}><AlertTriangle size={12} aria-hidden />{problem[0]}</span>}
         <span className="spacer" />
         {view.open && <Legend measured={!!shown} guesses={view.guesses} onGuesses={issues.length ? (guesses) => change({ guesses }) : undefined} />}
         <Button size="sm" tone="plain" onClick={() => open({ kind: 'curve', projectId: project!.id, cutId: cut.id, ...(mine.length === 1 && { postId: mine[0].post.id }) })}><Plus size={12} />Graph</Button>
@@ -74,7 +75,7 @@ export function RetentionLane({ sequenceId, pxPerFrame, scrollLeft, width, onSee
           {hover !== null && hover >= 0 && hover < seq.duration && shown && <><i className="ap-chart-cross" style={{ left: hover * pxPerFrame - scrollLeft }} /><span className="ap-chart-tip mono" style={{ left: Math.max(2, Math.min(hover * pxPerFrame - scrollLeft + 8, width - 180)) }}>{readingAt(shown.curve, framesToSec(hover, fps))}</span></>}
         </div>
       )}
-      {(drop || guess) && <Aside lane={lane}>{drop && report ? <DropDetail key={drop.id} seen={{ drop, report, curve: shown!.curve, record: shown!.record }} edit={(watched ?? live)!} exact={!!watched} onReplay={onReplay} onPick={pick} onClose={() => setItem(null)} /> : guess && <GuessDetail issue={guess} onClose={() => setItem(null)} />}</Aside>}
+      {(drop || guess) && <Aside lane={lane} onClose={() => setItem(null)}>{drop && report ? <DropDetail key={drop.id} seen={{ drop, report, curve: shown!.curve, record: shown!.record }} edit={(watched ?? live)!} exact={!!watched} onReplay={onReplay} onPick={pick} onClose={() => setItem(null)} /> : guess && <GuessDetail issue={guess} onClose={() => setItem(null)} />}</Aside>}
       <Sheets />
     </section>
   );
@@ -83,7 +84,7 @@ export function RetentionLane({ sequenceId, pxPerFrame, scrollLeft, width, onSee
 const exactFrame = (sec: number, fps: { num: number; den: number }) => (sec * fps.num) / fps.den;
 
 /** Beside the picture and above the timeline, so the replay it is about stays in view. */
-function Aside({ lane, children }: { lane: React.RefObject<HTMLElement | null>; children: React.ReactNode }) {
+function Aside({ lane, onClose, children }: { lane: React.RefObject<HTMLElement | null>; onClose(): void; children: React.ReactNode }) {
   const [bottom, setBottom] = useState(0);
   useLayoutEffect(() => {
     const anchor = lane.current?.closest<HTMLElement>('.ed-timeline') ?? lane.current;
@@ -94,5 +95,12 @@ function Aside({ lane, children }: { lane: React.RefObject<HTMLElement | null>; 
     size.observe(anchor); addEventListener('resize', place);
     return () => { size.disconnect(); removeEventListener('resize', place); };
   }, [lane]);
+  const close = useRef(onClose);
+  close.current = onClose;
+  useEffect(() => { // Escape closes what is on top first: a dialog or menu, then this, then whatever the editor does with it.
+    const key = (e: KeyboardEvent) => { if (e.key !== 'Escape' || document.querySelector('dialog[open], .pop:popover-open')) return; e.preventDefault(); e.stopImmediatePropagation(); close.current(); };
+    addEventListener('keydown', key, true);
+    return () => removeEventListener('keydown', key, true);
+  }, []);
   return createPortal(<aside className="ap-lane-aside" style={{ bottom }} aria-label="What happened at this moment">{children}</aside>, document.body);
 }

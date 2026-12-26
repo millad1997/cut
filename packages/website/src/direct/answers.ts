@@ -164,6 +164,7 @@ export async function directAnswers(j: Job): Promise<Laid> {
     shots: take ? 'One camera that walks from the field to the answer and back.' : `Cuts between what goes in and what comes out, ${n > 1 ? `${n} times with one change each` : 'once'}. Every answer fills the frame.`,
     sound: pauses.length ? 'Real keystrokes, then three beats of ticking while the viewer guesses.' : 'Real keystrokes and taps, with the music down just before the last answer.',
     text: 'What goes in is spelled out next to the field. The answer is left to the page itself.',
+    loops: take,
     ending: take ? 'The page runs back to its empty state, which is the first picture again.' : `“${voice.text('button')}” with the question and its answer in one picture.`,
   };
 }

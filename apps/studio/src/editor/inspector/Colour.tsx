@@ -61,7 +61,7 @@ function Console({ at }: { at: string }) {
           onKeyDown={(e) => { const by = { ArrowLeft: [-0.02, 0], ArrowRight: [0.02, 0], ArrowUp: [0, 0.02], ArrowDown: [0, -0.02] }[e.key]; if (!by || blocked) return; e.preventDefault(); e.stopPropagation(); commit('Balance colour', put({ temperature: cap(t + by[0]), tint: cap(m + by[1]) })); }}><i style={{ left: `${(t + 1) * 50}%`, top: `${(1 - m) * 50}%` }} /></div>
         <button type="button" className="mini-text" aria-pressed={!!pipette} disabled={!!blocked} title="Then click something in the picture that should be grey or white" onClick={neutral}><Pipette size={12} aria-hidden />{pipette ? 'Click it in the picture' : 'Pick a neutral'}</button>
       </div>
-      {([['lift', 'Shadows', 'dark'], ['gamma', 'Midtones', 'mid'], ['gain', 'Highlights', 'light']] as const).map(([k, label, tone]) => <Level key={k} label={label} k={k} tone={tone} value={now(k)} blocked={blocked} on={{ show: (v) => { preview(put({ [k]: v })); }, save: () => { finishPreview(`Change ${label.toLowerCase()}`); }, set: (v) => { commit(`Change ${label.toLowerCase()}`, put({ [k]: v })); } }} />)}
+      {([['lift', 'Darks', 'dark'], ['gamma', 'Mids', 'mid'], ['gain', 'Lights', 'light']] as const).map(([k, label, tone]) => <Level key={k} label={label} k={k} tone={tone} value={now(k)} blocked={blocked} on={{ show: (v) => { preview(put({ [k]: v })); }, save: () => { finishPreview(`Change ${label.toLowerCase()}`); }, set: (v) => { commit(`Change ${label.toLowerCase()}`, put({ [k]: v })); } }} />)}
     </div>
   );
 }

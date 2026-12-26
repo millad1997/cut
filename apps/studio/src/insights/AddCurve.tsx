@@ -48,7 +48,7 @@ export function AddCurve({ sheet, onClose }: { sheet: Extract<Sheet, { kind: 'cu
         <Segmented label="Where the graph is" value={mode} options={[{ value: 'file', label: 'File' }, { value: 'paste', label: 'Paste or type' }]} onChange={setMode} />
         {mode === 'file' ? <FileDrop name={name} what="a CSV or JSON export of one graph" accept=".csv,.tsv,.txt,.json,text/csv,text/plain,application/json" onText={(t, f) => { setText(t); setName(f.name); setRead({ value: localInput(new Date(f.lastModified)), precision: 'day' }); setXUnit(undefined); }} />
           : <textarea className="textarea mono ap-paste" aria-label="Points of the graph" placeholder={EXAMPLE} rows={7} value={text} onChange={(e) => { setText(e.target.value); setName(null); setXUnit(undefined); }} />}
-        {result && !result.ok && <Note tone="error">{result.reason}</Note>}
+        {result && !result.ok && <Note tone={result.code.startsWith('needs') ? undefined : 'error'}>{result.reason}</Note>}
         {result && !result.ok && result.code === 'needs-unit' && <Field label="The first column is">{() => <Segmented label="Unit of the first column" value={xUnit ?? ''} options={[{ value: 'seconds', label: 'Seconds' }, { value: 'percent', label: 'Percent of the video' }]} onChange={(v) => setXUnit(v as XUnit)} />}</Field>}
         {result && <Problems list={result.problems} />}
         <div className="ap-answers">

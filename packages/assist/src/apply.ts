@@ -1,9 +1,12 @@
 import {
-  activateOpening, assertUnlocked, clearRange, clipEnd, edit, framesToSec, getSequence, isAnimated, lockAt, LockedError, newId, rippleDelete, secToFrames, setCaptionText, sourceTimeAt, unmapTime,
-  type AudioClip, type Change, type Clip, type Project, type Sequence, type TextStyle, type Track, type VisualClip,
+  activateOpening, assertUnlocked, clipEnd, edit, framesToSec, getSequence, insertTime, lockAt, LockedError, mapTime, newId, rippleDelete, secToFrames, setCaptionText, sourceTimeAt, unmapTime,
+  type AudioClip, type Change, type Clip, type Project, type Sequence, type Track, type VisualClip,
 } from '@cut/core';
-import { LOOKS, type Look } from '@cut/director';
+import { checkCut, LOOKS } from '@cut/director';
+import { cleanStart, excerpt } from './excerpt.ts';
 import type { Constraints, Intent } from './intents.ts';
+import { restyle, type Restyled } from './restyle.ts';
+import { pausesOf, punchPauses, spoken } from './speech.ts';
 
 export interface AssistEnv {
   /** Stretches of a source with no speech and no other meaningful sound, in source seconds; null when CUT cannot tell. */
@@ -14,6 +17,7 @@ export interface Applied { summary: string; detail?: string; sequenceId: string;
 export class CannotDo extends Error {}
 
 const sec = (s: number) => `${s.toFixed(1).replace(/\.0$/, '')} s`;
+const narration = (p: Project, seq: Sequence, id: string): boolean => { const c = seq.tracks.flatMap((t) => t.clips).find((x) => x.id === id); return c?.kind === 'audio' && p.assets[c.assetId]?.origin === 'narration'; };
 const isMusic = (t: Track, c: Clip) => t.kind === 'audio' && 'bus' in c && c.bus === 'music';
 const paidAt = (p: Project, seq: Sequence): number | null => p.cuts.find((c) => c.sequenceId === seq.id)?.promise?.paidAtFrame ?? seq.markers.find((m) => m.kind === 'payoff')?.frame ?? null;
 const family = (p: Project, id: string): Sequence[] => { const s = getSequence(p, id); return [s, ...(s.openings?.variants.map((v) => p.sequences[v.sequenceId]).filter(Boolean) ?? [])]; };
@@ -27,64 +31,28 @@ function tighten(seq: Sequence, from: number, to: number): void {
   }
 }
 
-/** Copies `len` frames starting at `from` into a standalone sequence, without music (the main bed keeps playing underneath). */
-function excerpt(seq: Sequence, from: number, len: number, name: string): Sequence {
-  const s = JSON.parse(JSON.stringify(seq)) as Sequence;
-  s.id = newId('seq'); s.name = name; s.role = 'opening'; s.locks = []; s.markers = []; delete s.openings; delete s.parent;
-  for (const t of s.tracks) {
-    t.id = newId('trk'); t.locked = false;
-    for (const c of t.clips) c.locked = false;
-    t.clips = t.clips.filter((c) => !isMusic(t, c));
-    clearRange(s, t, 0, from); clearRange(s, t, from + len, Math.max(s.duration, from + len) + 1);
-    for (const c of t.clips) { c.start -= from; c.id = newId('clip'); if ('in' in c) delete c.in; }
-  }
-  s.tracks = s.tracks.filter((t) => t.clips.length);
-  s.duration = len;
-  return s;
-}
+const short = (t: string): string => { const v = t.replace(/[.\s]+$/, ''); return v.length > 52 ? `${v.slice(0, 50).trimEnd()}…` : v; };
 
-interface Pause { from: number; to: number; before: string }
-/** Silent gaps between spoken words as they fall on the timeline. */
-async function pauses(p: Project, seq: Sequence, env: AssistEnv, min: number): Promise<{ found: Pause[]; unknown: boolean }> {
-  const found: Pause[] = [], fps = seq.fps;
-  let unknown = false;
-  for (const t of seq.tracks) for (const c of t.clips) {
-    if (c.kind !== 'audio' || c.bus === 'music' || c.timeMap) continue;
-    const tr = Object.values(p.transcripts).find((x) => x.assetId === c.assetId), quiet = await env.quietSpans(c.assetId);
-    if (!quiet) { unknown = true; continue; }
-    const a = c.sourceIn, b = sourceTimeAt(c, c.duration, fps), at = (s: number) => c.start + Math.round(((s - a) / c.speed) * (fps.num / fps.den));
-    for (const [q0, q1] of quiet) {
-      const x = Math.max(a, q0), y = Math.min(b, q1);
-      if (y - x < min) continue;
-      const next = tr?.sentences.find((s) => s.t1 > y - 0.05 && s.t0 < y + 1.5) ?? tr?.sentences.find((s) => s.t0 >= y - 0.05);
-      found.push({ from: at(x), to: at(y), before: next?.text ?? '' });
-    }
+/** Keeps the shot with the payoff up for longer: a page simply stays, a recording plays on where there is quiet material left. */
+function holdShot(p: Project, seq: Sequence, at: number, add: number, run: (summary: string, recipe: (d: Project) => void, extra?: Partial<Applied>) => Applied): Applied {
+  const shot = seq.tracks.filter((t) => t.kind === 'visual').flatMap((t) => t.clips).findLast((c) => (c.kind === 'capture' || c.kind === 'video') && at >= c.start && at < clipEnd(c));
+  if (!shot || (shot.kind !== 'capture' && shot.kind !== 'video')) throw new CannotDo('The payoff is not on a shot that can be held.');
+  const end = clipEnd(shot), group = [shot.id, ...seq.tracks.flatMap((t) => t.clips.filter((c) => c.id !== shot.id && shot.linkId && c.linkId === shot.linkId).map((c) => c.id))], seconds = framesToSec(add, seq.fps);
+  if (shot.kind === 'video') {
+    const from = sourceTimeAt(shot, shot.duration, seq.fps), to = from + seconds * shot.speed, asset = p.assets[shot.assetId];
+    if (shot.timeMap || to > (asset?.video?.durationSec ?? 0) - 0.05 || Object.values(p.transcripts).some((t) => t.assetId === shot.assetId && t.words.some((w) => w.t1 > from + 0.05 && w.t0 < to))) throw new CannotDo(`The recording has nothing quiet left after this moment to hold on. Select the clip and choose Freeze under Curves, Speed.`);
   }
-  return { found: found.sort((x, y) => x.from - y.from), unknown };
-}
-
-const luma = (hex: string) => { const m = /^#([0-9a-f]{6})/i.exec(hex); if (!m) return 1; const v = parseInt(m[1], 16); return (0.299 * (v >> 16) + 0.587 * ((v >> 8) & 255) + 0.114 * (v & 255)) / 255; };
-function restyleText(old: TextStyle, next: TextStyle, look: Look, onGround: boolean, k: number): TextStyle {
-  const size = Math.min(next.size * k, old.size * 1.15);
-  const color = old.box ? old.color : onGround ? look.palette.ink : luma(old.color) > 0.5 ? look.palette.onPicture : look.palette.ink;
-  return { ...next, size, align: old.align, color, box: old.box ? { ...old.box, color: look.palette.panel, radius: next.box?.radius ?? old.box.radius } : undefined, ...(old.box ? { color: look.palette.panelInk } : {}) };
-}
-function restyle(p: Project, seqId: string, look: Look): void {
-  for (const s of family(p, seqId)) {
-    const k = Math.min(s.width, s.height) / 1080, oldGround = s.background;
-    s.background = look.palette.ground;
-    for (const t of s.tracks) {
-      if (t.captionStyle) { assertUnlocked(s, t, null, 0, s.duration, 'captions'); t.captionStyle = restyleText(t.captionStyle, look.type.caption, look, false, k); }
-      for (const c of t.clips) {
-        if (c.locked || t.locked || lockAt(s, t, c.start, clipEnd(c), 'framing')) continue;
-        if (c.kind === 'text') { const next = c.role === 'hook' || c.role === 'title' ? look.type.hook : c.role === 'callout' ? look.type.callout : look.type.label; c.style = restyleText(c.style, next, look, !c.style.box && Math.abs(luma(oldGround) - luma(c.style.color)) > 0.4, k); if (c.animIn) c.animIn = { ...look.motion.labelIn, ...(c.role === 'hook' ? look.motion.hookIn : {}), frames: Math.min(c.animIn.frames, look.motion.hookIn.frames) }; }
-        if (c.kind === 'texture' && c.box[0] >= s.width * 0.98) c.colors = c.colors.map((_, i) => (i ? look.framing.texture?.colors[i] ?? look.palette.ground : look.palette.ground));
-        if (c.kind === 'capture') { c.radius = look.framing.radius * k; if (isAnimated(c.view)) for (const key of (c.view as { keys: { ease?: unknown }[] }).keys) key.ease = look.motion.ease as never; }
-        if (c.kind === 'synth' && c.bus === 'music' && look.sound.beds[0]) c.params = { ...c.params, style: look.sound.beds[0] };
-        if (c.kind === 'synth' && c.bus === 'sfx' && typeof c.gain === 'number') c.gain -= 2;
-      }
+  return run(`Hold the payoff ${sec(seconds)} longer`, (d) => {
+    const s = d.sequences[seq.id], held: { t: Track; c: Clip }[] = [];
+    for (const t of s.tracks) for (const c of [...t.clips]) if (isMusic(t, c) && clipEnd(c) > end) { assertUnlocked(s, t, c, c.start, clipEnd(c), 'music'); held.push({ t, c }); t.clips.splice(t.clips.indexOf(c), 1); }
+    insertTime(s, end, add);
+    for (const t of s.tracks) for (const c of t.clips) if (group.includes(c.id) || (t.kind === 'visual' && c.kind === 'text' && clipEnd(c) === end)) {
+      assertUnlocked(s, t, c, c.start, clipEnd(c));
+      if (c.kind === 'capture') { const z = c.timeMap.at(-1)!; c.timeMap.push({ f: Math.max(z.f, c.duration) + add, s: mapTime(c.timeMap, c.duration) }); }
+      c.duration += add;
     }
-  }
+    for (const { t, c } of held) { if (c.start >= end) c.start += add; else c.duration += add; t.clips.push(c); t.clips.sort((a, b) => a.start - b.start); }
+  }, { range: [end, end + add], detail: 'Everything after it moves back by the same time.' });
 }
 
 const norm = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N} ]/gu, '').replace(/\s+/g, ' ').trim();
@@ -104,7 +72,7 @@ export async function applyIntent(p: Project, seqId: string, intent: Intent, lim
         const len = Math.min(f(2), seq.duration - at);
         if (shield) throw new CannotDo('This timeline has no separate opening, so putting the payoff first would push back the part you asked to leave alone.');
         return run('Open on the payoff', (d) => {
-          const s = d.sequences[seqId], ex = excerpt(seq, at, len, 'Payoff first');
+          const s = d.sequences[seqId], ex = excerpt(p, seq, at, len, 'Payoff first');
           for (const t of s.tracks) for (const c of t.clips) { assertUnlocked(s, t, c, c.start, clipEnd(c)); c.start += len; }
           for (const m of s.markers) m.frame += len;
           s.duration += len;
@@ -112,9 +80,9 @@ export async function applyIntent(p: Project, seqId: string, intent: Intent, lim
           s.tracks.push({ id: newId('trk'), kind: 'visual', name: 'Payoff first', locked: false, hidden: false, muted: false, solo: false, height: 64, burnIn: true, clips: [{ id: newId('clip'), kind: 'sequence', name: 'Payoff first', sequenceId: ex.id, sourceIn: 0, start: 0, duration: len, box: [s.width, s.height], locked: false, enabled: true, transform: { x: s.width / 2, y: s.height / 2, scale: 1, rotation: 0, anchor: [0.5, 0.5], opacity: 1 }, blend: 'normal', effects: [] }] });
         }, { range: [0, len], detail: `Repeats the payoff for ${sec(framesToSec(len, fps))} at the start.` });
       }
-      const from = Math.max(body, Math.min(at - f(0.3), seq.duration - o.handoff));
+      const from = Math.max(body, Math.min(cleanStart(seq, at, fps.num / fps.den), seq.duration - o.handoff));
       return run('Open on the payoff', (d) => {
-        const ex = excerpt(seq, from, o.handoff, 'Payoff first'), s = d.sequences[seqId];
+        const ex = excerpt(p, seq, from, o.handoff, 'Payoff first'), s = d.sequences[seqId];
         d.sequences[ex.id] = ex;
         s.openings!.variants.push({ id: ex.id, label: 'Payoff first', hypothesis: 'Seeing the outcome at once gives people a reason to watch how it happened.', sequenceId: ex.id });
         activateOpening(d, seqId, ex.id);
@@ -129,28 +97,42 @@ export async function applyIntent(p: Project, seqId: string, intent: Intent, lim
     case 'look': {
       const look = LOOKS[intent.look];
       if (!look) throw new CannotDo(`There is no look called “${intent.look}”.`);
-      const r = run(`Restyle as ${look.label}`, (d) => restyle(d, seqId, look), { detail: 'Changes type, colours, corners, easing and sound character. Every cut stays on the same frame.' });
+      const cut = p.cuts.find((c) => c.sequenceId === seqId), was = cut?.look;
+      if (was === look.id) throw new CannotDo(`This cut already has the ${look.label.toLowerCase()} look. Name what should change, such as the captions, the music or the text.`);
+      let done: Restyled = { kept: 0, changed: 0 };
+      const r = run(`Restyle as ${look.label}`, (d) => { done = restyle(d, p, family(d, seqId), look, was); if (!done.changed) throw new LockedError('Everything this would change'); const c = d.cuts.find((x) => x.id === cut?.id); if (c) c.look = look.id; });
       if (r.project.sequences[seqId].duration !== seq.duration) throw new Error('Restyling must not change timing.');
-      return r;
+      // The same check a new cut goes through, so a restyle never quietly makes text hard to read.
+      const before = cut ? checkCut(p, cut) : [], fresh = cut ? checkCut(r.project, r.project.cuts.find((c) => c.id === cut.id)!).filter((w) => !before.includes(w)) : [];
+      return { ...r, detail: `Type, colours, corners, transitions and sound character. Every cut stays on the same frame.${done.kept ? ` ${done.kept === 1 ? 'One locked clip keeps' : `${done.kept} locked clips keep`} the old look.` : ''}${fresh.length ? ` Worth a look: ${fresh[0]}` : ''}` };
     }
     case 'dead-air': {
-      const { found, unknown } = await pauses(p, seq, env, intent.longerThan ?? 0.6);
-      if (!found.length) throw new CannotDo(unknown ? 'CUT cannot tell silence from quiet sound in this material yet. Let the footage analysis finish and ask again.' : 'There are no pauses longer than about half a second to remove.');
-      const target = intent.keepPauseBefore === undefined ? null : intent.keepPauseBefore === 'last' ? found.filter((x) => x.before).at(-1) ?? found.at(-1)! : found.find((x) => norm(x.before).includes(norm(intent.keepPauseBefore!))) ?? null;
-      if (intent.keepPauseBefore && !target) throw new CannotDo(`There is no pause before “${intent.keepPauseBefore}” on this timeline, so nothing was removed.`);
-      const breath = f(0.18), cuts = found.filter((x) => x !== target && !shielded(x.from, x.to)).map((x) => [x.from + breath, x.to - breath] as const).filter(([a, b]) => b > a);
-      if (!cuts.length) throw new CannotDo('The only pauses here are ones you asked to keep.');
+      const { found, unknown, narrated } = await pausesOf(p, seq, env.quietSpans, intent.longerThan ?? 0.5), hz = fps.num / fps.den, breath = f(0.18);
+      if (!found.length) throw new CannotDo(narrated ? 'The gaps between the narrated lines are where something happens on the page, so there is no dead air to remove.' : unknown ? 'CUT cannot tell silence from quiet sound in this material yet. Let the footage analysis finish and ask again.' : 'There are no pauses longer than about half a second to remove.');
+      const wish = intent.keepPauseBefore, named = wish !== undefined && wish !== 'last' && wish !== 'payoff';
+      const targets = wish === undefined ? [] : named ? found.filter((x) => norm(x.before).includes(norm(wish))).slice(0, 1).map((pause) => ({ pause, what: '' })) : punchPauses(found, spoken(p, seq), paidAt(p, seq), hz, wish);
+      if (named && !targets.length) throw new CannotDo(`There is no pause before “${wish}” on this timeline, so nothing was removed.`);
+      const split = () => { const stay = new Set(targets.map((x) => x.pause)), free = found.filter((x) => !stay.has(x) && !shielded(x.from, x.to)); return { busy: free.filter((x) => x.job && x.job !== 'the ending'), cuts: free.filter((x) => !x.job).map((x) => [x.from + breath, x.to - breath] as const).filter(([a, b]) => b - a >= 0.15 * hz) }; };
+      let { busy, cuts } = split();
+      // With two candidates for the punchline and nothing else to remove, the last thing said is the one people mean.
+      if (!cuts.length && targets.length > 1) { targets.shift(); ({ busy, cuts } = split()); }
+      const said = (x: { from: number; to: number; before: string }, what = '') => `the ${sec(framesToSec(x.to - x.from, fps))} pause at ${sec(framesToSec(x.from, fps))}${what === 'the payoff' ? ', which leads up to the payoff' : what && x.before ? ` before ${what}, “${short(x.before)}”` : x.before ? ` before “${short(x.before)}”` : ''}`;
+      const stays = [targets.length ? `Keeps ${targets.map((x) => said(x.pause, x.what)).join(' and ')}.` : '', busy.length ? `Also keeps ${said(busy[0])}, because there is ${busy[0].job} in it${busy.length > 1 ? `, and ${busy.length - 1} more like it` : ''}.` : ''].filter(Boolean).join(' ');
+      if (!cuts.length) throw new CannotDo(`There is no other dead air in this cut. ${stays}`.trim());
       const total = framesToSec(cuts.reduce((s, [a, b]) => s + b - a, 0), fps);
-      return run(`Remove ${cuts.length} pause${cuts.length === 1 ? '' : 's'}`, (d) => { for (const [a, b] of [...cuts].reverse()) tighten(d.sequences[seqId], a, b); }, { detail: `Takes out ${sec(total)} and leaves a natural breath at each join.${target ? ` Keeps the ${sec(framesToSec(target.to - target.from, fps))} pause before “${target.before.slice(0, 60)}”.` : ''}` });
+      return run(`Remove ${cuts.length} pause${cuts.length === 1 ? '' : 's'}`, (d) => { for (const [a, b] of [...cuts].reverse()) tighten(d.sequences[seqId], a, b); }, { detail: `Takes out ${sec(total)} and leaves a natural breath at each join. ${stays}`.trim() });
     }
     case 'length': {
       const goal = f(intent.seconds);
       if (goal >= seq.duration) throw new CannotDo(`This is already ${sec(framesToSec(seq.duration, fps))}. CUT will not pad it.`);
-      const { found } = await pauses(p, seq, env, 0.45);
+      const found = (await pausesOf(p, seq, env.quietSpans, 0.45)).found.filter((x) => !x.job);
       let need = seq.duration - goal;
       const cuts: [number, number][] = [];
-      for (const x of [...found].filter((y) => !shielded(y.from, y.to)).sort((a, b) => b.to - b.from - (a.to - a.from))) { if (need <= 0) break; const a = x.from + f(0.15), b = Math.min(x.to - f(0.15), a + need); if (b > a) { cuts.push([a, b]); need -= b - a; } }
-      if (need > f(0.2)) throw new CannotDo(`Removing every pause only gets this to ${sec(framesToSec(goal + need, fps))}. Going to ${sec(intent.seconds)} would mean cutting something that is said or shown. Tell me which part can go.`);
+      for (const x of found.filter((y) => !shielded(y.from, y.to)).sort((a, b) => b.to - b.from - (a.to - a.from))) { if (need <= 0) break; const a = x.from + f(0.15), b = Math.min(x.to - f(0.15), a + need); if (b > a) { cuts.push([a, b]); need -= b - a; } }
+      if (need > f(0.2)) {
+        const pay = paidAt(p, seq), spare = spoken(p, seq).filter((x) => !narration(p, seq, x.clipId) && x.from >= body && !shielded(x.from, x.to) && !(pay !== null && pay >= x.from - 6 && pay < x.to + 6)).sort((a, b) => b.to - b.from - (a.to - a.from)).slice(0, 2);
+        throw new CannotDo(`Removing every pause only gets this to ${sec(framesToSec(goal + need, fps))}. Going to ${sec(intent.seconds)} would mean cutting something that is said or shown.${spare.length ? ` You could ask to cut ${spare.map((x) => `“${short(x.text)}” (${sec(framesToSec(x.to - x.from, fps))})`).join(' or ')}.` : ' Tell me which part can go.'}`);
+      }
       return run(`Shorten to ${sec(intent.seconds)}`, (d) => { for (const [a, b] of cuts.sort((x, y) => y[0] - x[0])) tighten(d.sequences[seqId], a, b); }, { detail: `Only pauses were removed (${cuts.length}).` });
     }
     case 'captions': return run(intent.show !== undefined ? `Turn captions ${intent.show ? 'on' : 'off'}` : intent.move ? `Move captions ${intent.move}` : `Make captions ${intent.size! > 1 ? 'larger' : 'smaller'}`, (d) => {
@@ -192,7 +174,7 @@ export async function applyIntent(p: Project, seqId: string, intent: Intent, lim
     case 'hold': {
       const add = f(intent.seconds), at = intent.where === 'end' ? seq.duration : paidAt(p, seq);
       if (at === null) throw new CannotDo('CUT does not know which moment is the payoff here. Add a payoff marker to it and ask again.');
-      if (intent.where === 'payoff') throw new CannotDo('Holding a moment in the middle of a cut needs a freeze or a longer take. Select the clip and drag its right edge with ripple on.');
+      if (intent.where === 'payoff') return holdShot(p, seq, at, add, run);
       return run(`Hold the ending ${sec(intent.seconds)} longer`, (d) => {
         const s = d.sequences[seqId], old = s.duration;
         for (const t of s.tracks) for (const c of t.clips) if (clipEnd(c) === old && c.kind !== 'audio' && (t.kind !== 'audio' || isMusic(t, c))) { assertUnlocked(s, t, c, c.start, clipEnd(c)); if ('timeMap' in c && c.timeMap) { const last = c.timeMap.at(-1)!; c.timeMap.push({ f: Math.max(last.f, c.duration) + add, s: last.s }); } c.duration += add; }
@@ -208,6 +190,12 @@ export async function applyIntent(p: Project, seqId: string, intent: Intent, lim
         const words = tr.words.map((w) => norm(w.text)), parts = want.split(' ');
         for (let i = 0; i + parts.length <= words.length; i++) if (parts.every((w, j) => words[i + j] === w)) { const map = [{ f: 0, s: c.sourceIn }, { f: c.duration, s: sourceTimeAt(c as AudioClip, c.duration, fps) }], a = unmapTime(map, tr.words[i].t0), b = unmapTime(map, tr.words[i + parts.length - 1].t1); if (a !== null && b !== null) hits.push([c.start + Math.max(0, Math.round(a) - 1), c.start + Math.min(c.duration, Math.round(b) + 2)]); }
       }
+      // A narrated line was laid over the picture, so taking it out leaves the picture alone.
+      const voiced = hits.length ? [] : seq.tracks.flatMap((t) => t.clips.filter((c) => narration(p, seq, c.id) && norm(c.name).includes(want)));
+      if (voiced.length) return run(`Take out “${intent.quote}”`, (d) => {
+        const s = d.sequences[seqId];
+        for (const v of voiced) for (const t of s.tracks) for (const c of [...t.clips]) if (c.id === v.id || (c.kind === 'caption' && norm(c.text) === norm(v.name) && c.start < clipEnd(v) && clipEnd(c) > v.start)) { assertUnlocked(s, t, c, c.start, clipEnd(c)); t.clips.splice(t.clips.indexOf(c), 1); }
+      }, { range: [voiced[0].start, clipEnd(voiced[0])], detail: 'Only the voice goes. The picture stays as it was.' });
       if (!hits.length) throw new CannotDo(`Nobody says “${intent.quote}” on this timeline.`);
       if (hits.some(([a, b]) => shielded(a, b))) throw new CannotDo('That line is inside the part you asked to leave alone.');
       return run(`Cut “${intent.quote}”`, (d) => { for (const [a, b] of [...hits].reverse()) tighten(d.sequences[seqId], a, b); }, { range: hits[0], detail: 'Check that what remains still means what was said.' });

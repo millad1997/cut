@@ -99,3 +99,18 @@ describe('trimming next to a lock', () => {
     expect(clip<'synth'>(run(project(), (q, d) => trim(q, d, 'bed', 'in', 30)).s, 'bed').params).toMatchObject({ offset: 1, length: 3 });
   });
 });
+
+describe('comments on the timeline', () => {
+  const note = (p: Project, frame: number) => { p.comments.push({ id: `n${frame}`, sequenceId: 's', frame, text: 'x', createdAt: '', resolved: false }); return p; };
+  it('stay with their moment when time is taken out before them', () => {
+    const p = note(note(project(), 70), 10);
+    expect(run(p, (q) => remove(q, ['y'], true), true).p.comments.map((c) => c.frame)).toEqual([40, 10]);
+    // The moment itself moved into the second half of a cut shot.
+    const q = note(project(), 50);
+    expect(run(q, (s) => { split(s, ['y'], 40); const right = split(s, ['y'], 34)[0]; remove(s, [right], true); }, true).p.comments[0].frame).toBe(44);
+  });
+  it('stay where they are when nothing ripples, and inside the cut when their shot is gone', () => {
+    expect(run(note(project(), 70), (q) => moveClips(q, ['z'], { delta: 20 })).p.comments[0].frame).toBe(70);
+    expect(run(note(project(), 89), (q) => remove(q, ['z'], true), true).p.comments[0].frame).toBe(59);
+  });
+});

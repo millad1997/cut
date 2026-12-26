@@ -19,7 +19,7 @@ export function directTries(d: Directing): OpeningSpec[] {
 
   if (!first) return montage(d);
   const openers: Opener[] = [], done = motionOf(first), change = changes[0], stays = paid.need === 1 && s.strength >= 0.75;
-  openers.push({ kind: 'problem', label: 'The first try, as it stops', hypothesis: 'Watching it stop short should make more people stay for the second try than the finished run does.', min: 1.6, max: Math.max(1.8, first.t1 - first.t0 - 0.5), build: (o, sec) => { o.shoot(first.assetId, Math.max(first.t0 + 0.3, Math.min(first.t1, done.to + 0.2) - sec), sec, whole(first), { at: 0, beat: 'First try', evidenceId: first.evidenceId }); hookOn(o, d, s.premise, sec); } });
+  openers.push({ kind: 'problem', label: 'The first try, as it stops', hypothesis: 'Watching it stop short should make more people stay for the second try than the finished run does.', min: 1.6, max: Math.max(1.8, first.t1 - first.t0 - 0.5), build: (o, sec) => { o.shoot(first.assetId, Math.max(first.t0 + 0.3, Math.min(first.t1, done.to + 0.2) - sec), sec, follow, { at: 0, beat: 'First try', evidenceId: first.evidenceId }); hookOn(o, d, s.premise, sec); } });
   openers.push({ kind: 'result', label: 'The last moment first', hypothesis: 'Showing where it ends up should raise watch time if people want to see how it got there.', min: 1.4, max: paid.t1 - paid.t0 + 0.4, build: (o, sec) => { const from = Math.max(0, paid.t0 - 0.4); o.shoot(paid.assetId, from, sec, at(paid.box), { at: 0, beat: 'The result', evidenceId: paid.evidenceId }); hookOn(o, d, attempts.length === 2 ? 'This is the second try.' : 'This is the last try.', sec); } });
   if (change) openers.push({ kind: 'line', label: 'The one change first', hypothesis: 'Starting on hands at work should earn more saves, because it shows the part people can copy.', min: 1.4, max: change.t1 - change.t0, build: (o, sec) => { o.shoot(change.assetId, change.t0, sec, at(change.box), { at: 0, beat: 'The change', evidenceId: change.evidenceId }); hookOn(o, d, 'One thing changed.', sec); } });
   const lead: Opener['kind'] = dest === 'reels' ? 'result' : dest === 'shorts' ? 'line' : 'problem';
@@ -34,7 +34,7 @@ export function directTries(d: Directing): OpeningSpec[] {
     c.shoot(x.assetId, from, close, follow, { beat: `${ORDINAL[x.attempt! - 1]} try`, evidenceId: x.evidenceId });
     c.shoot(x.assetId, Math.max(from + close, end - 1.6), n - close, whole(x), { beat: 'Where it ends', evidenceId: x.evidenceId });
     line(`${ORDINAL[x.attempt! - 1]} try.`, t0 + 0.1, t0 + 1.6, x.evidenceId);
-    line('It ends here.', b.now - (n - close) + 0.15, b.now - 0.05, x.evidenceId);
+    line('It ends here.', b.now - Math.min(1.1, n - close), b.now - 0.05, x.evidenceId);
   } });
   const adjust = (x: Beat) => add({ name: 'change', need: 1, sec: 2.2, least: 1.4, lay: (n) => { const t0 = b.now, dur = beats(2.2, x.t1 - x.t0)(n), span = Math.max(dur, Math.min(x.t1 - x.t0, dur * 1.5)), shot = b.videoClip(x.assetId, { from: x.t0, to: x.t0 + span, speed: span / dur, sound: 'none', transition: null, beat: 'The change', evidenceId: x.evidenceId, crop: x.box ? cropFor(d, x) : undefined }).picture; if (x.box) c.keepSeen(x.box, shot, t0, b.now); line('Then one thing is moved.', t0 + 0.1, b.now - 0.05, x.evidenceId); } });
   const finale = (sec: number, brief = false) => {

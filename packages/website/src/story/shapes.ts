@@ -4,7 +4,7 @@
  */
 import type { Evidence, StoryIdea } from '@cut/core';
 import type { CountedSet, FactStep } from '../evidence.ts';
-import { cap, looksPlural } from '../words.ts';
+import { cap } from '../words.ts';
 import { arePeople, mainSteps, trialsOf, type Shown, type Trial } from './demo.ts';
 import { Many, aOr, allOf, bare, many, namesOf, oneOf, quoted, say, sentence, signOff } from './say.ts';
 
@@ -34,7 +34,7 @@ export function narrowingOf(s: Shown): Narrowing | null {
   if (!s.narrows || !f.inputs || !f.options || !last) return null;
   return { inputs: f.inputs, options: f.options, steps, last, people: arePeople(f.inputs), prev: steps.at(-2)?.left ?? f.options.count, left: last.left!, of: f.options.count, names: namesOf(f.outcome.names) };
 }
-/** "One. Feb 6–7." / "None." / "Two. Feb 6–7 and Feb 13–14." */
+/** "One. Ramen." / "None." / "Two. Ramen and Paella." */
 export const resultLine = (n: Narrowing): string => (n.left === 0 ? 'None.' : `${cap(say(n.left))}.${n.names ? ` ${sentence(n.names)}` : ''}`);
 const FALLBACK: [string, string] = ['choice', 'choices'];
 
@@ -83,7 +83,7 @@ export function narrowingStories(s: Shown): Draft[] {
   const how = left === 0 ? `What to do when no ${one} works` : people ? `How to find ${aOr(one)} that works for ${who}` : `How to find ${aOr(one)} that meets ${who}`;
   out.push({ ...base, shape: 'howto', archetype: 'tutorial', title: how, hook: `${how}.`, firstFrame: `The question as a title over the open page`,
     shareLine: `Do this before you ask everyone`, whyWatch: `Three steps anyone can repeat with their own ${allOf(I, 'choices')}.`,
-    beats: [beat('hook', s.setup, `${how}.`), beat('step', s.setup, `Tap each ${oneOf(I, 'choice')}.`), beat('step', s.turn ?? s.main, `Watch the ${all} drop out.`), beat('step', s.main, `Read what's left.`), beat('payoff', s.main, left === 0 ? 'Here, not one is left.' : `Here, that's ${n.names ?? many(left, O)}.`), ...(left === 0 && back ? [beat('why', s.contrast, `Without ${last} there ${back === 1 ? 'is' : 'are'} ${say(back)}.`)] : []), beat('button', undefined, left === 0 ? sign : people ? 'Now try it with your own group.' : 'Now try it with your own list.')],
+    beats: [beat('hook', s.setup, `${how}.`), beat('step', s.setup, `Tap each ${oneOf(I, 'choice')}.`), beat('step', s.turn ?? s.main, `Watch the ${all} drop out.`), beat('step', s.main, left === 0 ? 'Read the answer.' : `Read what's left.`), beat('payoff', s.main, left === 0 ? 'Here, not one is left.' : `Here, that's ${n.names ?? many(left, O)}.`), ...(left === 0 && back ? [beat('why', s.contrast, `Without ${last} there ${back === 1 ? 'is' : 'are'} ${say(back)}.`)] : []), beat('button', undefined, left === 0 ? sign : people ? 'Now try it with your own group.' : 'Now try it with your own list.')],
     evidence: ids(s.setup, s.main, s.turn, left === 0 ? s.contrast : null), bonus: 0.03 });
   return out;
 }

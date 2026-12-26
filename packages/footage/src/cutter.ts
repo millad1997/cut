@@ -69,7 +69,7 @@ export class Cutter {
       b.add('picture', { kind: 'texture', at, dur, name: 'No picture recorded', texture: 'mesh', colors: [p.ground, p.panel, p.accent], box: [w, h], transform: { x: x + w / 2, y: y + h / 2 }, beat: o.beat, evidenceId: o.evidenceId });
       return [];
     }
-    const out: VideoClip[] = [], own = (c: VideoClip) => { if (o.linkId) c.linkId = o.linkId; out.push(c); return c; };
+    const out: VideoClip[] = [], own = (c: VideoClip) => { if (o.linkId) c.linkId = o.linkId; out.push(c); this.shown.push(c); return c; };
     const put = (id: string, a: number, span: number, box: Rect, crop: Vec4 | { t: number; crop: Vec4; ease?: Ease }[] | undefined, role: 'picture' | 'detail', speed = 1, name?: string, transition: typeof base.transition = base.transition) => {
       const len = this.reel(id).asset.video!.durationSec, start = Math.max(0, Math.min(a, len - 0.05)), end = Math.min(len, start + span * speed), hold = Math.max(0, span - (end - start) / speed);
       return own(b.videoClip(id, { ...base, transition: role === 'detail' ? null : transition, from: start, to: end, speed, hold: hold > 0.02 ? hold : 0, box, role, crop, name, radius: this.sameBox(box) ? undefined : this.b.look.framing.radius ? 18 : 0 }).picture);
@@ -125,6 +125,16 @@ export class Cutter {
     if (!clip || !crop) return;
     const x0 = (clip.transform.x as number) - clip.box[0] / 2, y0 = (clip.transform.y as number) - clip.box[1] / 2, sx = clip.box[0] / crop[2], sy = clip.box[1] / crop[3];
     this.b.keepClear([x0 + (area[0] - crop[0]) * sx, y0 + (area[1] - crop[1]) * sy, area[2] * sx, area[3] * sy], at, to);
+  }
+  private shown: VideoClip[] = [];
+  /** Holds everything that is on screen at `from` until `to`, both halves of a shared frame included. */
+  holdTo(from: number, to: number): void {
+    const { b } = this, end = b.frame(from), n = b.frame(to) - end;
+    if (n > 0) for (const c of this.shown) if (c.start + c.duration === end) {
+      const last = c.timeMap?.at(-1) ?? { f: c.duration, s: c.sourceIn + b.sec(c.duration) * c.speed };
+      c.timeMap = [...(c.timeMap ?? [{ f: 0, s: c.sourceIn }, last]), { f: c.duration + n, s: last.s }];
+      c.duration += n;
+    }
   }
   /** Two recordings at once, one above the other, each showing the same part of its picture. */
   compare(a: { assetId: string; from: number }, z: { assetId: string; from: number }, dur: number, area: Box, o: { beat?: string; evidenceId?: string } = {}): void {

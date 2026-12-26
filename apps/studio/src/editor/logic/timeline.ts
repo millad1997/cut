@@ -32,7 +32,9 @@ export function onTimeline(seqId: string, recipe: (seq: Sequence, p: Project) =>
     const fixed = openingOf(p, seqId)?.handoff, fitted = contentEnd(seq) === seq.duration;
     const opening = seq.openings && findClip(seq, seq.openings.clipId)?.clip, place = opening && [opening.start, opening.duration];
     for (const t of seq.tracks) for (const c of t.clips) if (o.ripple && isElastic(c)) (c as Tagged).__piece = { id: c.id, ...(c.kind === 'synth' && { params: { ...c.params } }) };
+    const notes = o.ripple ? holdNotes(seq, p) : null;
     recipe(seq, p);
+    notes?.();
     if (seq.openings && place) {
       const c = findClip(seq, seq.openings.clipId)?.clip;
       if (!c || c.start !== place[0] || c.duration !== place[1]) throw new Error(OPENING_FIXED);
@@ -40,6 +42,24 @@ export function onTimeline(seqId: string, recipe: (seq: Sequence, p: Project) =>
     if (o.ripple) { joinPieces(seq); dropRemovedWords(seq); }
     stretchSounds(seq);
     if (fixed !== undefined) seq.duration = fixed; else if (fitted) refreshDuration(seq);
+  };
+}
+
+/** A comment belongs to a moment of a shot, not to a time on the clock, so it follows that moment when time is added or taken out. */
+function holdNotes(seq: Sequence, p: Project): (() => void) | null {
+  const mine = p.comments.filter((c) => c.sequenceId === seq.id).flatMap((note) => {
+    const under = seq.tracks.flatMap((t) => t.clips.filter((c) => note.frame >= c.start && note.frame < clipEnd(c))), lead = under.find((c) => c.kind === 'video' || c.kind === 'capture') ?? under.find((c) => c.kind === 'audio') ?? under.find((c) => 'transform' in c);
+    return lead ? [{ note, id: lead.id, at: note.frame - lead.start, sec: lead.kind === 'video' || lead.kind === 'audio' ? sourceTimeAt(lead, note.frame - lead.start, seq.fps) : null, asset: 'assetId' in lead ? lead.assetId : null, kind: lead.kind }] : [];
+  });
+  if (!mine.length) return null;
+  return () => {
+    for (const { note, id, at, sec, asset, kind } of mine) {
+      const all = seq.tracks.flatMap((t) => t.clips);
+      if (sec === null) { const c = all.find((x) => x.id === id); if (c) note.frame = c.start + Math.min(at, c.duration - 1); }
+      // After a cut the moment may be in the other half, which is a clip with a new name.
+      else for (const c of all) if (c.kind === kind && (c.kind === 'video' || c.kind === 'audio') && c.assetId === asset) { const a = sourceTimeAt(c, 0, seq.fps), b = sourceTimeAt(c, c.duration, seq.fps); if (sec >= a - 1e-6 && sec < b) { note.frame = c.start + Math.min(c.duration - 1, Math.round(((sec - a) / (b - a)) * c.duration)); break; } }
+      if (note.frame >= seq.duration) note.frame = Math.max(0, seq.duration - 1);
+    }
   };
 }
 

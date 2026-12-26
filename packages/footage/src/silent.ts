@@ -99,7 +99,7 @@ function oneTake(r: Reel, keep: Keep): Story {
   const spans = r.analysis.motion, top = [...spans].sort((a, b) => b.strength - a.strength)[0], len = r.analysis.durationSec, a = Math.max(0, spans[0].from - 0.6), z = Math.min(len, spans.at(-1)!.to + 0.6), p0 = Math.max(a, top.peak - 1), p1 = Math.min(z, top.peak + 1.6);
   const beats: Beat[] = [];
   if (p0 - a > 0.8) beats.push(see(r, 'setup', a, p0, 'Movement begins.', 1, keep, { strength: 0.5 }));
-  beats.push(see(r, 'payoff', p0, p1, `The movement is liveliest in ${side(top.box)}.`, 1, keep, { box: top.box, strength: 0.6 }));
+  beats.push(see(r, 'payoff', p0, p1, `One take. The movement is liveliest in ${side(top.box)}.`, 1, keep, { box: top.box, strength: 0.6 }));
   if (z - p1 > 0.8) beats.push(see(r, 'button', p1, z, 'The movement settles.', 2, keep, { strength: 0.5 }));
   const topic = folderName([r]);
   return { key: `take:${r.asset.file.hash?.slice(0, 12) ?? r.asset.id}`, shape: 'tries', archetype: 'moment', assetIds: [r.asset.id], title: topic ? `${topic}, one take` : 'One take', beats, premise: 'One take.', suspects: [], inserts: [], payoffId: beats.find((b) => b.role === 'payoff')!.evidenceId, strength: 0.45, weak: z - a < 2.5 ? 'There is too little movement in this clip for a cut.' : undefined };

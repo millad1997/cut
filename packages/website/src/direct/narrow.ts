@@ -64,7 +64,7 @@ const across = (s: Scene, t: Tap) => t.point[0] / s.cam.capture.viewport.width;
 
 // ───────────────────────────── lines ─────────────────────────────
 
-/** Splits "One. Feb 6–7." so the count lands on the change and the names on the close-up. */
+/** Splits "One. Ramen." so the count lands on the change and the names on the close-up. */
 const parts = (payoff: string): [string, string] => { const m = /^([\p{L}\d-]+[.])\s+(.+)$/su.exec(payoff); return m ? [m[1], m[2]] : [payoff, '']; };
 type OpeningId = 'how' | 'dare' | 'plan' | 'answer' | 'last' | 'everyone';
 /** Three ways in. The first one carries the idea's own line. */
@@ -132,6 +132,7 @@ export async function directNarrow(j: Job): Promise<Laid> {
     shots: loop ? `One tap in a single shot: close on it, back for what it changes, then taken back.` : take ? `One unbroken camera move${late ? '' : ` that walks down the ${n} choices with the finger`}, pulls back on the last tap and pushes in on the answer.` : shape === 'howto' ? `Three numbered steps, each with its own crop, then the answer as large as it stays sharp.` : shape === 'sides' ? `Two results next to each other. The second one changes live.` : `${late ? 'Starts one tap before the end' : `${n - 1} taps on the beat with a running count`}, the last one close up${second ? ' from the desktop angle' : ''}, then the whole board and the answer full screen.`,
     sound: `The taps climb in pitch, the last one drops, and the music holds its breath just before it.`,
     text: shape === 'howto' ? 'The steps are the headlines. Nothing covers the page.' : 'Words sit in their own area, and a count shows what is left after every tap. Nothing covers the page.',
+    loops: loop || (take && !!s.off && voice.has('why')),
     ending: take && s.off && (loop || voice.has('why')) ? 'The last tap is taken back, which is the first picture again, so a replay runs on.' : `“${voice.text('button')}” over the whole outcome, with the name under it.`,
   };
 }

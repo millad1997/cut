@@ -11,6 +11,7 @@
     "@cut/audio": "*",
     "@cut/core": "*",
     "@cut/director": "*",
+    "@cut/reference": "*",
     "@cut/renderer": "*",
     "@cut/research": "*",
     "immer": "^11.2.26",

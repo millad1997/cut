@@ -69,7 +69,8 @@ export function restState(p: Project, id: string, frame: number, depth = 0): str
   return JSON.stringify(out);
 }
 
-const sharpness = (perUnit: number): number => Math.min(4, Math.max(0.5, 2 ** (Math.ceil(Math.log2(Math.max(0.1, perUnit) * 1.15) * 2) / 2)));
+/** How finely to draw a sequence that is seen at this size. Steps of √2 keep it from being redrawn on every frame of a move, and whole densities are met exactly. */
+const sharpness = (perUnit: number): number => Math.min(4, Math.max(0.5, 2 ** (Math.ceil(Math.log2(Math.max(0.1, perUnit)) * 2 - 0.02) / 2)));
 
 /** `perUnit` is how many output pixels one plane unit covers at its largest. */
 export function resolve(env: Env, pl: Plane, f: number, perUnit: number, local: Map<string, Texture>): Content | null {

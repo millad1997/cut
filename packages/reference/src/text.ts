@@ -65,22 +65,27 @@ export async function measureText(file: string, o: TextOptions): Promise<Group<W
   try {
     const seconds = o.windows.reduce((n, w) => n + w.to - w.from, 0);
     // ── 1. where words live ──
-    const every = clamp(seconds / 60, 0.7, 3), looks = [...new Set([...o.windows.flatMap((w) => Array.from({ length: Math.max(1, Math.floor((w.to - w.from) / every)) }, (_, i) => w.from + (i + 0.5) * every)), ...o.moments.slice(0, 40)].map((t) => Math.round(t * 20) / 20))].sort((a, b) => a - b);
+    const every = clamp(seconds / 60, 0.7, 3), times = [...o.windows.flatMap((w) => Array.from({ length: Math.max(1, Math.floor((w.to - w.from) / every)) }, (_, i) => w.from + (i + 0.5) * every)), ...o.moments.slice(0, 40)].sort((a, b) => a - b).filter((t, i, all) => !i || t - all[i - 1] > 0.3);
+    // From all over the film from the start, so that looking can stop once nothing new turns up.
+    const looks = times.map((t, i) => ({ t, key: (i * 0.618034) % 1 })).sort((a, b) => a.key - b.key).map((x) => x.t);
     const zones: Zone[] = [], half = { w: Math.round(W * 0.75), h: Math.round(H * 0.75) };
+    let fresh = 0, asked = 0;
     for (const [i, t] of looks.entries()) {
       o.signal?.throwIfAborted();
+      if (i >= 16 && i - fresh >= 12) break;
+      asked++;
       const f = await frames.frameAt(t), g = shrink(grayOf(f.data, W, H), W, H, half.w, half.h);
       for (const b of blocks(await reader.read(g, half.w, half.h))) {
         const y0 = b[0].box[1] / half.h, y1 = b[b.length - 1].box[3] / half.h, em = median(b.map(heightOf)) / half.h;
         let z = zones.find((q) => Math.max(q.em, em) / Math.min(q.em, em) < 1.5 && Math.min(q.y1, y1) - Math.max(q.y0, y0) > -0.5 * em);
-        if (z) { z.y0 = Math.min(z.y0, y0); z.y1 = Math.max(z.y1, y1); z.em = (z.em * z.seen + em) / (z.seen + 1); z.seen++; } else zones.push((z = { y0, y1, em, seen: 1, colors: [] }));
+        if (z) { z.y0 = Math.min(z.y0, y0); z.y1 = Math.max(z.y1, y1); z.em = (z.em * z.seen + em) / (z.seen + 1); z.seen++; } else { fresh = i; zones.push((z = { y0, y1, em, seen: 1, colors: [] })); }
         // Knowing the colour of the letters makes the rest of them readable on any background.
         const long = b.flatMap((l) => l.words).sort((p, q) => q.text.length - p.text.length)[0], k43 = 1 / 0.75, look = lookOf({ data: f.data, width: W, height: H }, [Math.floor(long.box[0] * k43) - 1, Math.floor(long.box[1] * k43) - 1, Math.ceil(long.box[2] * k43) + 1, Math.ceil(long.box[3] * k43) + 1], em * H);
         if (look && z.colors.length < 4 && !z.colors.some((c) => c.reduce((n, v, k) => n + Math.abs(v - look.color[k]), 0) < 90)) z.colors.push(look.color);
       }
       o.onProgress?.((0.45 * (i + 1)) / looks.length);
     }
-    if (!zones.length) return { certainty: looks.length >= 8 ? 'good' : 'fair', data: null, notes: ['CUT found no words on screen, so there is nothing to learn from this reference here.'] };
+    if (!zones.length) return { certainty: asked >= 8 ? 'good' : 'fair', data: null, notes: ['CUT found no words on screen, so there is nothing to learn from this reference here.'] };
 
     // ── 2. when they change ──
     const tk = TRACK / Math.min(o.size.width, o.size.height), tw = Math.round((o.size.width * tk) / 2) * 2, th = Math.round((o.size.height * tk) / 2) * 2, rate = 12, spans: { zone: Zone; from: number; to: number; win: Window }[] = [];

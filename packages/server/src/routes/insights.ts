@@ -1,7 +1,7 @@
 /** Posts and what was learned from them. Everything is kept in one file beside the projects and never leaves this computer. */
 import { join } from 'node:path';
 import { Brief, Platform, type Project } from '@cut/core';
-import type { CutLink, ImportOptions, InsightsState, InsightsStore, Place, Post } from '@cut/insights';
+import type { CutLink, ImportOptions, InsightsState, InsightsStore, Outcome, Place, Post } from '@cut/insights';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { read, type App, type Params } from '../app.ts';
@@ -47,14 +47,15 @@ export function insightsRoutes(app: App): void {
 
   // ── everything at once: it is a small file, and every view needs most of it ──
   http.get('/api/insights', async (): Promise<InsightsState> => {
-    const b = await book(), records = b.records(), projects = new Map<string, Project | null>(), links: Record<string, CutLink> = {};
+    const b = await book(), records = b.records(), outcomes = b.outcomes(), notes = b.notes(), projects = new Map<string, Project | null>(), links: Record<string, CutLink> = {};
+    for (const id of new Set([...records.map((r) => r.post.projectId), ...outcomes.map((o) => o.projectId), ...notes.map((n) => n.projectId)])) if (id) projects.set(id, await store.read(id).then((r) => r.project, () => null));
     for (const { post } of records) {
       if (!post.projectId || !post.cutId) continue;
-      if (!projects.has(post.projectId)) projects.set(post.projectId, await store.read(post.projectId).then((r) => r.project, () => null));
       const p = projects.get(post.projectId), cut = p?.cuts.find((c) => c.id === post.cutId);
       links[post.id] = { projectId: post.projectId, projectName: p?.name ?? '', brand: p?.brand.name ?? '', cutId: post.cutId, cutName: cut?.name ?? post.title ?? '', sequenceId: cut?.sequenceId ?? post.creative?.sequenceId ?? '', ...(!p ? { gone: 'Its project was deleted.' } : !cut ? { gone: 'This cut is no longer in the project.' } : {}) };
     }
-    return { records, links, outcomes: b.outcomes(), notes: b.notes(), consents: b.consents(), imports: b.imports(), goal: prefs.get('insights.goal', 'reach'), file };
+    const undone = (o: Outcome) => o.result === 'pending' && !!o.projectId && !projects.get(o.projectId)?.cuts.some((c) => c.id === o.cutId);
+    return { records, links, projects: Object.fromEntries([...projects].flatMap(([id, p]) => (p ? [[id, p.name]] : []))), outcomes: outcomes.filter((o) => !undone(o)), notes, consents: b.consents(), imports: b.imports(), goal: prefs.get('insights.goal', 'reach'), file };
   });
   http.post('/api/insights/goal', async (req) => { const { goal } = read(z.object({ goal: Goal }), req.body); prefs.set('insights.goal', goal); return { goal }; });
 

@@ -28,7 +28,7 @@ export function parseRequest(text: string): Parsed {
 
   // A pause to protect travels with the instruction to remove the others.
   const keep = take(/\b(?:keep|leave|hold on to|protect) (?:her|his|their|the|my|that) (?:pause|silence|beat|breath) before (?:the |her |his |their |my )?(["“][^"”]+["”]|punch ?line|payoff|last line|final line|answer|reveal)\b["”]?/i);
-  if (take(/\b(?:lose|remove|cut|trim|delete|tighten|take out|drop|get rid of) (?:all |out )?(?:the |any )?(?:other |remaining |rest of the )?(?:dead air|silences?|gaps?|long pauses?|pauses|empty (?:bits|space))\b/i) || (keep && /dead air|silence|gaps|pauses/i.test(src))) intents.push({ do: 'dead-air', keepPauseBefore: keep ? quoted(keep[1]) ?? 'last' : undefined });
+  if (take(/\b(?:lose|remove|cut|trim|delete|tighten|take out|drop|get rid of) (?:all |out )?(?:the |any )?(?:other |remaining |rest of the )?(?:dead air|silences?|gaps?|long pauses?|pauses|empty (?:bits|space))\b/i) || (keep && /dead air|silence|gaps|pauses/i.test(src))) intents.push({ do: 'dead-air', keepPauseBefore: keep ? quoted(keep[1]) ?? (/payoff|answer|reveal/i.test(keep[1]) ? 'payoff' : 'last') : undefined });
   else if (keep) leftover.push(keep[0].trim());
 
   if ((m = take(new RegExp(String.raw`\b(?:make it|cut it (?:down )?to|get it (?:down )?to|trim it to|shorten it to|bring it to|keep it under|no longer than)(?: about| around| roughly| under)? ${NUM} ?s(?:ec(?:ond)?s?)?\b(?: long)?`, 'i')))) intents.push({ do: 'length', seconds: n(m[1]) });

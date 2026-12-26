@@ -12,7 +12,7 @@ const ideas = await studio.propose(ctx);
 b.project.ideas = ideas; b.save(b.project);
 if (!which) { for (const i of ideas) console.log(i.status, i.score.total, i.archetype, '|', i.title, '|', i.hook, '|', i.payoff, '|', i.shareLine, '|', i.rejectedReason??''); console.log(studio.pick(ctx, ideas).map(p=>p.destination+': '+ideas.find(i=>i.id===p.ideaId).title+' — '+p.why).join('\n')); process.exit(0); }
 const idea = ideas.find(i=>i.archetype===which && i.status!=='rejected') ?? ideas[Number(which)];
-const plan = await studio.direct(ctx, idea, { destination: dest });
+const plan = await studio.direct(ctx, idea, { destination: dest, ...(process.env.OPT ? JSON.parse(process.env.OPT) : {}) });
 const q = { ...b.project, sequences: Object.fromEntries(plan.sequences.map(s=>[s.id,s])), cuts:[plan.cut], evidence:{...b.project.evidence, ...Object.fromEntries((plan.evidence??[]).map(e=>[e.id,e]))} };
 openProject(JSON.parse(JSON.stringify(q)));
 writeFileSync(S+`${name}-${which}-${dest}.json`, JSON.stringify(q));

@@ -93,7 +93,7 @@ const ROWS: Record<Platform, Row[]> = {
 };
 
 export const METRICS: Record<Platform, MetricDef[]> = Object.fromEntries((Object.keys(ROWS) as Platform[]).map((p) => [p, ROWS[p].map((r) => ({
-  label: (r.name[0].toUpperCase() + r.name.slice(1)).replace(/_/g, ' ').replace('Avg', 'Average'),
+  label: (r.name[0].toUpperCase() + r.name.slice(1)).replace(/_/g, ' ').replace('Avg', 'Average').replace('Non follower', 'Non-follower'),
   denominator: null, basis: 'plain', source: SOURCES[p], ...r,
   per: r.per ?? (r.unit === 'count' && r.role !== 'volume' ? PER[p] : []),
   aliases: [r.name.replace(/_/g, ' '), ...(r.aliases ?? [])],

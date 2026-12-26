@@ -4,11 +4,11 @@
  * shown: extra punch-ins, joins, pushes, colour, the look of the words, and CUT's own music and effects.
  */
 import {
-  clipEnd, collectDeps, CUE_PRESETS, framesToSec, hashString, isAnimated, lockAt, mapTime, newId, rng, secToFrames, shiftLocalTimes,
-  type Anim, type CaptionClip, type CaptureClip, type Clip, type CueOptions, type Cut, type Effect, type ImageClip, type Key, type Project, type Rect, type Sequence, type SynthClip, type TextClip, type TextStyle, type Track, type Transition, type Vec3, type Vec4, type VideoClip,
+  clipEnd, collectDeps, CUE_PRESETS, framesToSec, hashString, isAnimated, lockAt, mapTime, newId, rng, secToFrames, shiftLocalTimes, stableStringify,
+  type Anim, type CaptionClip, type CaptureClip, type Clip, type CueOptions, type Cut, type CutPlan, type Effect, type ImageClip, type Key, type Project, type Rect, type Sequence, type SynthClip, type TextClip, type TextStyle, type Track, type Transition, type Vec3, type Vec4, type VideoClip,
 } from '@cut/core';
 import { bedGrid } from '@cut/audio';
-import { breakText, captureRect, charsPerLine, coverCrop, getLook, groupWords, layoutFor, LOOKS, measureText, scaleStyle, type Look } from '@cut/director';
+import { breakText, captureRect, charsPerLine, checkCut, contrast, coverCrop, getLook, groupWords, layoutFor, LOOKS, measureText, scaleStyle, type Look } from '@cut/director';
 import { gradeTowards, isNeutral } from './colour.ts';
 import { resolveLook, SHAKE_PX, transitionOf, type LearnedLook } from './look.ts';
 import { clamp, mix, quantile, round } from './stats.ts';
@@ -55,9 +55,26 @@ export function applyLook(p: Project, cutId: string, look: LearnedLook, o: Apply
     },
   };
   delete made.derivedFrom;
+  // The same checks every cut gets, minus what was already true of the original.
+  const before = new Set(checkCut(p, cut)), whole: Project = { ...p, looks: { ...p.looks, [look.id]: look }, sequences: { ...p.sequences, ...Object.fromEntries(sequences.map((s) => [s.id, s])) } };
+  made.warnings = [...cut.warnings, ...checkCut(whole, made).filter((x) => !before.has(x))];
   return { cut: made, sequences, changes, skipped };
 }
 const textOf = (c: Note[], g: GroupId[]) => c.filter((x) => g.includes(x.group)).map((x) => x.text).join(' ');
+
+/**
+ * The last touches on a new cut that was directed in a learned look. The recipe and the builder already gave it the words, the
+ * grade, the shot length and the music; this adds what depends on the finished shots: extra steps closer, the right share of
+ * joins and moving shots, and colour matched to the real footage.
+ */
+export function finishPlan(p: Project, plan: CutPlan, look: LearnedLook, facts: Facts = {}): Note[] {
+  const trial: Project = { ...p, assets: { ...Object.fromEntries(plan.assets.map((a) => [a.id, a])), ...p.assets }, evidence: { ...Object.fromEntries((plan.evidence ?? []).map((e) => [e.id, e])), ...p.evidence }, sequences: { ...p.sequences, ...Object.fromEntries(plan.sequences.map((q) => [q.id, q])) } };
+  const l = look.learned, notes: Note[] = [], late = new Set<GroupId>(['rhythm', 'camera', 'transitions', 'colour', 'framing']), on = (g: GroupId) => (late.has(g) && l.mix[g].on && l.targets[g] ? l.mix[g].amount / 100 : 0);
+  const work = new Styler(trial, plan.cut, look, look, l, facts, on, (group, text) => { notes.push({ group, text }); }, () => undefined, true);
+  for (const s of plan.sequences) work.style(s, s.id === plan.cut.sequenceId);
+  work.report();
+  return notes;
+}
 
 /** Adds a styled copy to a project draft. With `replace`, an earlier copy of the same cut makes room for it. */
 export function addStyled(d: Project, s: Styled, from: string, lookId: string, replace?: string): void {
@@ -82,8 +99,10 @@ class Styler {
   private n = { punched: 0, merged: 0, joins: 0, blended: 0, plain: 0, pushed: 0, still: 0, shaken: 0, graded: 0, reframed: 0, cues: 0, before: 0, words: 0, locked: 0, shots: 0, captured: 0, films: 0 };
   private grades = new Map<string, ReturnType<typeof gradeTowards>>();
   private rand: () => number;
-  constructor(p: Project, cut: Cut, own: Look, to: LearnedLook, l: Learned, facts: Facts, on: Styler['on'], say: Styler['say'], no: Styler['no']) {
-    this.p = p; this.cut = cut; this.own = own; this.to = to; this.l = l; this.facts = facts; this.on = on; this.say = say; this.no = no;
+  /** A new cut in this look, which already has the joins its builder gave it. */
+  private fresh: boolean;
+  constructor(p: Project, cut: Cut, own: Look, to: LearnedLook, l: Learned, facts: Facts, on: Styler['on'], say: Styler['say'], no: Styler['no'], fresh = false) {
+    this.fresh = fresh; this.p = p; this.cut = cut; this.own = own; this.to = to; this.l = l; this.facts = facts; this.on = on; this.say = say; this.no = no;
     this.rand = rng(parseInt(hashString(`${p.seed}${cut.id}`).slice(0, 6), 36));
   }
 
@@ -119,7 +138,7 @@ class Styler {
   /** Takes the original look's ordinary joins back to straight cuts. Joins it kept for a turn in the story stay. */
   private straighten(s: Sequence, t: Track): true {
     const usual = this.own.motion.cut?.type;
-    if (!usual || usual === this.own.motion.accent.type) return true;
+    if (this.fresh || !usual || usual === this.own.motion.accent.type) return true;
     for (const [i, c] of t.clips.entries()) {
       const prev = t.clips[i - 1];
       if (!prev || !isPicture(c) || !isPicture(prev) || c.in?.type !== usual || clipEnd(prev) <= c.start || !this.free(s, t, c) || !this.free(s, t, prev)) continue;
@@ -131,10 +150,10 @@ class Styler {
     return true;
   }
   private blend(s: Sequence, t: Track, extra: Set<string>): void {
-    const a = this.on('transitions'), want = this.l.targets.transitions!, had = this.own.motion.cut ? 1 : 0, kind = a >= 0.5 || !this.own.motion.cut ? transitionOf(want, s.fps.num / s.fps.den) : this.own.motion.cut, share = mix(had, want.share, a);
+    const a = this.on('transitions'), want = this.l.targets.transitions!, had = !this.fresh && this.own.motion.cut ? 1 : 0, kind = a >= 0.5 || !this.own.motion.cut ? transitionOf(want, s.fps.num / s.fps.den) : this.own.motion.cut, share = mix(had, want.share, a);
     const joins = t.clips.flatMap((c, i) => { const prev = t.clips[i - 1]; return prev && isPicture(c) && isPicture(prev) && clipEnd(prev) === c.start && !c.in && !extra.has(c.id) ? [{ c, prev, turn: c.beat !== prev.beat || this.source(c) !== this.source(prev) }] : []; });
     this.n.joins += joins.length;
-    let n = Math.round(joins.length * share);
+    const there = this.fresh ? t.clips.filter((c) => isPicture(c) && c.in?.type === kind?.type).length : 0, n = Math.max(0, Math.round((joins.length + there) * share) - there);
     if (!kind || !n) return;
     // Where the story moves on is the natural place for a softer or louder join.
     const order = [...joins.filter((j) => j.turn), ...joins.filter((j) => !j.turn)], picked = n >= joins.length ? joins : spaced(order.slice(0, Math.max(n, joins.filter((j) => j.turn).length)), n);
@@ -342,7 +361,7 @@ class Styler {
         if (bleed) { t.captionY = layout.caption.y; t.captionMaxWidth = layout.caption.maxWidth; }
         const wrap = bleed ? layout.caption.wrap : Math.min(layout.caption.wrap, t.captionMaxWidth ?? layout.caption.wrap);
         this.recue(s, t, wrap, a >= 0.5);
-        for (const c of t.clips) if (c.kind === 'caption') this.dressCue(c, t.captionStyle, wrap, t.captionMaxWidth ?? wrap);
+        for (const c of t.clips) if (c.kind === 'caption') this.dressCue(c, t.captionStyle, old, wrap, t.captionMaxWidth ?? wrap);
       }
       for (const c of t.clips) if (c.kind === 'text' && this.free(s, t, c, 'captions')) this.dressText(c, k);
     }
@@ -372,12 +391,16 @@ class Styler {
     t.clips = out.sort((x, y) => x.start - y.start);
     this.n.cues += t.clips.length;
   }
-  private dressCue(c: CaptionClip, now: TextStyle, wrap: number, max: number): void {
-    const own = c.style;
-    if (own) { // a cue that had been moved onto the picture needs a panel there, unless the new letters bring their own ground
-      const { color, box } = own as TextStyle, base = { ...now, align: own.align ?? now.align };
-      c.style = now.box || now.stroke || now.shadow ? (base.align === now.align ? undefined : base) : box ? { ...base, color, box } : base;
-      if (!c.style) delete c.style;
+  private dressCue(c: CaptionClip, now: TextStyle, old: TextStyle | undefined, wrap: number, max: number): void {
+    const own = c.style as TextStyle | undefined;
+    if (own) {
+      const base: TextStyle = { ...now, align: own.align ?? now.align }, ground = now.box?.color, seen = (x?: string) => !!x && (!ground || contrast(x, ground) >= 3);
+      // Each speaker keeps their colour.
+      if (old && own.highlight?.color && own.highlight.color !== old.highlight?.color && now.highlight && now.highlight.mode !== 'none' && seen(own.highlight.color)) base.highlight = { ...now.highlight, color: own.highlight.color };
+      if (old && !own.box && own.color !== old.color && seen(own.color)) base.color = own.color;
+      // A cue that had been moved onto the picture needs a panel there, unless the new letters bring their own ground.
+      if (own.box && !old?.box && !now.box && !now.stroke && !now.shadow) { base.color = own.color; base.box = own.box; }
+      if (stableStringify(base) === stableStringify(now)) delete c.style; else c.style = base;
     }
     const st = { ...now, ...c.style } as TextStyle, plain = c.text.replace(/\s+/g, ' ');
     c.text = st.align === 'left' && wrap < max ? breakText(plain, st, wrap) : plain;

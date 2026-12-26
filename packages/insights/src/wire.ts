@@ -10,6 +10,9 @@ import type { Backup } from './store.ts';
 export interface CutLink { projectId: string; projectName: string; brand: string; cutId: string; cutName: string; sequenceId: string; gone?: string }
 export interface InsightsState {
   records: PostRecord[]; links: Record<string, CutLink>;
+  /** Names of the projects that posts, experiments and lessons came from. Deleted ones are left out. */
+  projects: Record<string, string>;
+  /** Without those whose alternate was undone before anything came of it. */
   outcomes: Outcome[]; notes: Note[]; consents: Consent[]; imports: Backup['imports'];
   /** Used wherever no project sets one. */
   goal: Goal;

@@ -1,7 +1,8 @@
 /**
  * The page's own components as separate pictures: the ground they lie on, the boards, the answer and the result. They are
  * the layers the website studio verified against the real screenshot, grouped so that few surfaces move, and compared once
- * more with the filmed frame before anything is lifted. Without layers a film simply does not take the page apart.
+ * more with the filmed frame before anything is lifted. Without layers, whatever stands on plain ground can still be cut
+ * out of the filmed frame itself; the ground under it is then the colour that surrounds it.
  */
 import { existsSync } from 'node:fs';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
@@ -13,7 +14,7 @@ import { extractLayers, layerTime, readShot, SiteSession } from '@cut/website';
 import { elementRect, unionOf, type Material } from './material.ts';
 
 export type PartRole = 'board' | 'answer' | 'result' | 'detail';
-export interface Part { role: PartRole; label: string; asset: Asset; /** CSS px of the page. */ rect: Rect }
+export interface Part { role: PartRole; label: string; asset: Asset; /** CSS px of the page. */ rect: Rect; /** Rounded corners the picture does not have itself, CSS px. */ radius?: number }
 export interface Parts { ground: Asset; list: Part[]; /** Share of pixels that differ from the filmed frame when everything lies flat. */ diff: number }
 
 const MAX = 90, LIMIT = 0.004;
@@ -44,6 +45,44 @@ async function open(dir: string, file: string): Promise<Canvas> {
 }
 
 export async function takeApart(ctx: StudioContext, m: Material): Promise<Parts | null> {
+  return (await fromLayers(ctx, m)) ?? (m.steps.length ? await cutOut(ctx, m) : null);
+}
+
+async function keep(ctx: StudioContext, m: Material, s: Canvas, name: string, alpha: boolean, second: number): Promise<Asset> {
+  const c = m.capture, folder = 'media/film', png = await s.encode('png'), hash = hashJson([c.id, name, png.length, hashString(png.toString('latin1'))]).slice(0, 16), path = `${folder}/${hash}.png`;
+  await mkdir(join(ctx.projectDir, folder), { recursive: true });
+  if (!existsSync(join(ctx.projectDir, path))) await writeFile(join(ctx.projectDir, path), png);
+  return {
+    id: `ast_part${hash}`, kind: 'image', name: `${c.name}: ${name}`.slice(0, 80), origin: 'capture', file: { path, scope: 'project', size: png.length, hash }, image: { width: s.width, height: s.height, alpha }, derived: {}, offline: false,
+    rights: { provenance: `Part of the website shot “${c.name}”, filmed from ${c.finalUrl}`, allowed: {} }, tags: ['film-part'], testAsset: false, meta: { captureId: c.id, second },
+  };
+}
+
+/** The result, and the answer inside the options, as pieces of the filmed frame. Only what is surrounded by one colour on all sides. */
+async function cutOut(ctx: StudioContext, m: Material): Promise<Parts | null> {
+  const c = m.capture, k = c.viewport.dpr, second = m.steps.at(-1)!.settled, frame = await open(ctx.projectDir, c.frames[captureFrameAt(c, second)].file), [px, py, pw, ph] = m.panel.map((v) => Math.round(v * k));
+  const ground = createCanvas(pw, ph), pen = ground.getContext('2d'), page = frame.getContext('2d').getImageData(px, py, pw, ph).data, list: Part[] = [];
+  pen.drawImage(frame, -px, -py);
+  const at = (x: number, y: number) => (Math.min(ph - 1, Math.max(0, y)) * pw + Math.min(pw - 1, Math.max(0, x))) * 4, near = (a: number, b: number) => Math.abs(page[a] - page[b]) + Math.abs(page[a + 1] - page[b + 1]) + Math.abs(page[a + 2] - page[b + 2]) <= 18;
+  const wanted: { role: PartRole; label: string; r: Rect }[] = [...(m.result ? [{ role: 'result' as const, label: 'Result', r: m.result }] : []), ...(m.answers.length <= 2 ? m.answers.map((r) => ({ role: 'answer' as const, label: 'Answer', r })) : [])];
+  for (const { role, label, r } of wanted) {
+    const x0 = Math.floor(r[0] * k) - px, y0 = Math.floor(r[1] * k) - py, x1 = Math.ceil((r[0] + r[2]) * k) - px, y1 = Math.ceil((r[1] + r[3]) * k) - py, gap = Math.round(3 * k), ring: number[] = [];
+    if (x0 < gap || y0 < gap || x1 > pw - gap || y1 > ph - gap || list.some((p) => overlap(p.rect, r) > 0)) continue;
+    for (let x = x0 - gap; x <= x1 + gap; x += 2) ring.push(at(x, y0 - gap), at(x, y1 + gap));
+    for (let y = y0 - gap; y <= y1 + gap; y += 2) ring.push(at(x0 - gap, y), at(x1 + gap, y));
+    if (ring.some((o) => !near(o, ring[0]))) continue;
+    // How far the surrounding colour reaches in along the diagonal gives the corner radius away.
+    let deep = 0;
+    while (deep < Math.min(x1 - x0, y1 - y0) / 3 && near(at(x0 + deep, y0 + deep), ring[0])) deep++;
+    const s = createCanvas(x1 - x0, y1 - y0), rounded = deep > 1 && !near(at(Math.round((x0 + x1) / 2), y0 + Math.round(2 * k)), ring[0]);
+    s.getContext('2d').drawImage(frame, -(x0 + px), -(y0 + py));
+    pen.fillStyle = `rgb(${page[ring[0]]}, ${page[ring[0] + 1]}, ${page[ring[0] + 2]})`; pen.fillRect(x0 - 1, y0 - 1, x1 - x0 + 2, y1 - y0 + 2);
+    list.push({ role, label, asset: await keep(ctx, m, s, label, false, second), rect: [(x0 + px) / k, (y0 + py) / k, (x1 - x0) / k, (y1 - y0) / k], ...(rounded ? { radius: deep / k / (1 - Math.SQRT1_2) } : {}) });
+  }
+  return list.length ? { ground: await keep(ctx, m, ground, 'page behind the parts', false, second), list, diff: 0 } : null;
+}
+
+async function fromLayers(ctx: StudioContext, m: Material): Promise<Parts | null> {
   const c = m.capture, dir = ctx.projectDir, all = await layersOf(ctx, c), page = all.find((l) => l.id.startsWith('page@'));
   if (!page || all.length < 2) return null;
   const dpr = c.viewport.dpr, [px, py, pw, ph] = m.panel, W = Math.round(pw * dpr), H = Math.round(ph * dpr), at = layerTime(page);
@@ -84,19 +123,9 @@ export async function takeApart(ctx: StudioContext, m: Material): Promise<Parts 
 
   const filmed = await open(dir, c.frames[captureFrameAt(c, at)].file), diff = difference(again, filmed, Math.round(px * dpr), Math.round(py * dpr));
   if (diff > LIMIT) return null;
-  const folder = 'media/film';
-  await mkdir(join(dir, folder), { recursive: true });
-  const save = async (s: Canvas, name: string, alpha: boolean): Promise<Asset> => {
-    const png = await s.encode('png'), hash = hashJson([c.id, name, png.length, hashString(png.toString('latin1'))]).slice(0, 16), path = `${folder}/${hash}.png`;
-    if (!existsSync(join(dir, path))) await writeFile(join(dir, path), png);
-    return {
-      id: `ast_part${hash}`, kind: 'image', name: `${c.name}: ${name}`.slice(0, 80), origin: 'capture', file: { path, scope: 'project', size: png.length, hash }, image: { width: s.width, height: s.height, alpha }, derived: {}, offline: false,
-      rights: { provenance: `Part of the website shot “${c.name}”, filmed from ${c.finalUrl}`, allowed: {} }, tags: ['film-part'], testAsset: false, meta: { captureId: c.id, second: at },
-    };
-  };
   const list: Part[] = [];
-  for (const { g, s, rect } of cut) list.push({ role: g.role, label: g.label, asset: await save(s, g.label || g.role, true), rect });
-  return { ground: await save(ground, 'page behind the parts', false), list, diff };
+  for (const { g, s, rect } of cut) list.push({ role: g.role, label: g.label, asset: await keep(ctx, m, s, g.label || g.role, true, at), rect });
+  return { ground: await keep(ctx, m, ground, 'page behind the parts', false, at), list, diff };
 }
 
 function difference(a: Canvas, b: Canvas, x: number, y: number): number {

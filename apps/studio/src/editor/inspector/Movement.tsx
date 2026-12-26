@@ -65,15 +65,17 @@ function Thumb({ m }: { m: Motion }) {
   }, [m]);
   useEffect(() => {
     const el = ref.current!, x = el.getContext('2d')!, host = el.closest('button')!, ink = getComputedStyle(el).color;
-    const draw = (f: number) => {
+    const card = (f: number, alpha: number) => {
       const t = demo.c.transform, v = (a: unknown, d: number) => valueAt(a, f, demo.ctx, d);
-      x.setTransform(1, 0, 0, 1, 0, 0); x.clearRect(0, 0, 96, 60);
-      x.globalAlpha = Math.max(0, Math.min(1, v(t.opacity, 1)));
+      x.setTransform(1, 0, 0, 1, 0, 0);
+      x.globalAlpha = alpha * Math.max(0.15, Math.min(1, v(t.opacity, 1)));
       x.translate(v(t.x, 48), v(t.y, 30)); x.rotate((v(t.rotation, 0) * Math.PI) / 180); x.scale(v(t.scale, 1), v(t.scale, 1));
       x.fillStyle = ink; x.beginPath(); x.roundRect(-22, -13, 44, 26, 3); x.fill();
     };
+    const clear = () => { x.setTransform(1, 0, 0, 1, 0, 0); x.clearRect(0, 0, 96, 60); }, draw = (f: number) => { clear(); card(f, 1); };
     let raf = 0, began = 0;
-    const still = () => { cancelAnimationFrame(raf); draw(16); };
+    // At rest the whole movement is on the card at once, from faint to solid.
+    const still = () => { cancelAnimationFrame(raf); clear(); [0, 3, 7, 13, 47].forEach((f, i) => card(f, 0.16 + i * 0.13)); };
     const play = () => { began = performance.now(); const tick = (n: number) => { draw((((n - began) / 1000) * 30) % 60 > 48 ? 47 : (((n - began) / 1000) * 30) % 60); raf = requestAnimationFrame(tick); }; raf = requestAnimationFrame(tick); };
     still();
     host.addEventListener('pointerenter', play); host.addEventListener('pointerleave', still);

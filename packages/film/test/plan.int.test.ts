@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { createCanvas, loadImage } from '@napi-rs/canvas';
 import { clipEnd, openProject, type CutPlan, type Project, type Scene3DClip } from '@cut/core';
 import { renderStill } from '@cut/export';
+import { ffmpeg, importAsset } from '@cut/media';
 import { film } from '../src/index.ts';
 import { makeProject, type Made } from './project.ts';
 
@@ -31,28 +32,40 @@ describe('a launch film', () => {
 
   it('returns from the parts to the working screen, pixel for pixel', async () => {
     const m = await makeProject(), p = await film.plan(m.ctx, { kind: 'launch' }), project = merged(m, p), apart = scenes(p).find((s) => s.name === 'Separate')!, rest = clipEnd(apart) - 13;
+    const end = <T,>(v: unknown): T => (typeof v === 'object' && v !== null && !Array.isArray(v) && 'keys' in v ? (v as { keys: { v: T }[] }).keys.at(-1)!.v : (v as T)), cam = apart.camera, pos = end<number[]>(cam.pos);
     // Drawn so that one picture pixel is one output pixel, the panel must be the filmed frame itself.
-    const shot = await pixels(m, project, p.sequences[0].id, rest, 1920), cam = apart.camera, end = <T,>(v: unknown): T => (typeof v === 'object' && v !== null && 'keys' in v ? (v as { keys: { v: T }[] }).keys.at(-1)!.v : (v as T));
-    const pos = end<number[]>(cam.pos), unitsPerPixel = (2 * pos[2] * Math.tan((end<number>(cam.fov) * Math.PI) / 360)) / 1080, panel = apart.planes.find((q) => q.id === 'panel')!, width = Math.round((1920 * unitsPerPixel) * m.project.captures.cap.viewport.dpr);
-    const sharp = await pixels(m, project, p.sequences[0].id, rest, width), frame = await loadImage(`${m.dir}/${m.project.captures.cap.frames.at(-1)!.file}`), c = createCanvas(frame.width, frame.height).getContext('2d');
+    const seen = 2 * pos[2] * Math.tan((end<number>(cam.fov) * Math.PI) / 360) * (16 / 9), width = Math.round(seen) * 2, panel = apart.planes.find((q) => q.id === 'panel')!, sharp = await pixels(m, project, p.sequences[0].id, rest, width);
+    expect(seen).toBeCloseTo(Math.round(seen), 3);
+    const frame = await loadImage(`${m.dir}/${m.project.captures.cap.frames.at(-1)!.file}`), c = createCanvas(frame.width, frame.height).getContext('2d');
     c.drawImage(frame, 0, 0);
-    const [pw, ph] = [panel.size[0] * 2, panel.size[1] * 2], source = c.getImageData(0, 0, frame.width, frame.height), x0 = (sharp.width - pw) / 2, y0 = (sharp.height - ph) / 2, at = (d: Uint8ClampedArray, w: number, x: number, y: number) => [0, 1, 2].map((k) => d[(y * w + x) * 4 + k]);
-    // Where the panel was cut from the page.
-    const view = (project.sequences[(panel.source as { sequenceId: string }).sequenceId].tracks[0].clips[0] as unknown as { view: number[] }).view, ox = view[0] * 2 - pw / 2, oy = view[1] * 2 - ph / 2;
-    let worst = 0, seen = 0;
-    for (let y = 60; y < ph - 60; y += 3) for (let x = 60; x < pw - 60; x += 3) { const a = at(sharp.data, sharp.width, Math.round(x0) + x, Math.round(y0) + y), b = at(source.data, frame.width, Math.round(ox) + x, Math.round(oy) + y); worst = Math.max(worst, ...a.map((v, i) => Math.abs(v - b[i]))); seen++; }
-    expect(seen).toBeGreaterThan(20_000);
-    expect(Math.abs(width - Math.round(width))).toBeLessThan(1);
-    // The width is rounded to whole pixels, which can shift a sample by a hair; flat areas and edges alike stay within a few levels.
-    expect(worst).toBeLessThanOrEqual(6);
-    expect(shot.width).toBe(1920);
+    // Where on the page the panel was cut out.
+    const { view } = project.sequences[(panel.source as { sequenceId: string }).sequenceId].tracks[0].clips[0] as unknown as { view: number[] }, [pw, ph] = [panel.size[0] * 2, panel.size[1] * 2], source = c.getImageData(view[0] * 2 - pw / 2, view[1] * 2 - ph / 2, pw, ph).data, x0 = (sharp.width - pw) / 2, y0 = (sharp.height - ph) / 2;
+    let differ = 0;
+    for (let y = 40; y < ph - 40; y++) for (let x = 0; x < pw; x++) for (let k = 0; k < 3; k++) if (sharp.data[((y + y0) * sharp.width + x + x0) * 4 + k] !== source[(y * pw + x) * 4 + k]) differ++;
+    expect(differ).toBe(0);
   }, 120_000);
 });
+
+it('opens on the owner’s footage when somebody in it names the situation', async () => {
+  const m = await makeProject(), file = `${m.dir}/person.mp4`;
+  await ffmpeg(['-y', '-f', 'lavfi', '-i', 'testsrc2=size=640x360:rate=25:duration=6', '-f', 'lavfi', '-i', 'sine=frequency=300:duration=6', '-pix_fmt', 'yuv420p', '-shortest', file]);
+  const asset = await importAsset(file);
+  m.project.assets[asset.id] = asset;
+  m.project.evidence.said = { id: 'said', studio: 'footage', kind: 'speech', roles: ['problem'], claim: 'Somebody says dinner is hard to agree on.', basis: 'quoted', source: { assetId: asset.id, t0: 1, t1: 4.2, quote: 'We can never agree on dinner.' }, strength: 0.9, context: [], data: {} };
+  const p = await film.plan(m.ctx, { kind: 'launch' }), shots = scenes(p), voice = p.sequences[0].tracks.flatMap((t) => t.clips).find((c) => c.kind === 'audio');
+  expect(shots[0].name).toBe('Aside');
+  expect(shots[0].duration / 30).toBeGreaterThanOrEqual(3.2);
+  expect(voice).toMatchObject({ assetId: asset.id, sourceIn: 1, bus: 'voice' });
+  expect(p.assets.some((a) => a.id === asset.id)).toBe(false); // Already in the project.
+  expect(p.cut.warnings).toEqual([]);
+  const px = await pixels(m, openProject({ ...merged(m, p), assets: { ...m.project.assets, ...Object.fromEntries(p.assets.map((a) => [a.id, a])) } }), p.sequences[0].id, 60, 480);
+  expect(new Set(Array.from({ length: 600 }, (_, i) => px.data[i * 211 * 4])).size).toBeGreaterThan(20);
+}, 120_000);
 
 it('makes a loop whose end is its beginning', async () => {
   const m = await makeProject(), p = await film.plan(m.ctx, { kind: 'hero-loop' }), s = scenes(p)[0], sec = p.sequences[0].duration / 30;
   expect(sec).toBeGreaterThanOrEqual(6); expect(sec).toBeLessThanOrEqual(10);
-  const animated = [s.camera.pos, s.camera.target, ...s.planes.map((q) => q.pos)].filter((v): v is { keys: { f: number; v: [number, number, number] }[] } => typeof v === 'object' && 'keys' in v);
+  const animated = [s.camera.pos, s.camera.target, ...s.planes.map((q) => q.pos)].filter((v): v is { keys: { f: number; v: [number, number, number] }[] } => !Array.isArray(v) && typeof v === 'object' && 'keys' in v);
   expect(animated.length).toBeGreaterThan(3);
   for (const a of animated) { expect(a.keys[0].f).toBe(0); expect(a.keys.at(-1)!.f).toBe(p.sequences[0].duration); a.keys[0].v.forEach((v, i) => expect(a.keys.at(-1)!.v[i]).toBeCloseTo(v, 1)); }
   const bed = p.sequences[0].tracks.flatMap((t) => t.clips).find((c) => c.kind === 'synth' && c.generator === 'bed')!;

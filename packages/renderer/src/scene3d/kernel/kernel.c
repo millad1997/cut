@@ -283,11 +283,13 @@ API(fill) void fill(const double *p) {
         i32 k = full ? whole : (cov[i] * whole) >> 8;
         if (faded) k = (i32)(k * fmax2(0, near.a + da * i));
         if (k <= 0) continue;
-        if (k < 256) c = scale(c, wasm_i16x8_splat(k));
+        /* Rounding up or down by the noise pattern keeps faint, wide gradients from showing steps. */
+        const v128_t up = wasm_i16x8_splat(noise[(run + i) & 63]);
+        if (k < 256) c = wasm_u16x8_shr(wasm_i16x8_add(wasm_i16x8_mul(c, wasm_i16x8_splat(k)), up), 8);
         const i32 al = wasm_u16x8_extract_lane(c, 3);
         if (!al) continue;
         u32 *o = line + run + i;
-        if (al < 255) c = wasm_i16x8_add(c, scale(wasm_u16x8_extend_low_u8x16(wasm_v128_load32_zero(o)), wasm_i16x8_splat(256 - (al + (al >> 7)))));
+        if (al < 255) c = wasm_i16x8_add(c, wasm_u16x8_shr(wasm_i16x8_add(wasm_i16x8_mul(wasm_u16x8_extend_low_u8x16(wasm_v128_load32_zero(o)), wasm_i16x8_splat(256 - (al + (al >> 7)))), up), 8));
         wasm_v128_store32_lane(o, wasm_u8x16_narrow_i16x8(c, c), 0);
       }
     }

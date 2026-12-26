@@ -90,6 +90,7 @@ function Read({ preview: p, a, change, made, record, records, onCurve }: { previ
 
 function Columns({ p, platform, mapping, onMap }: { p: ImportPreview; platform: Platform | null; mapping: Record<string, string>; onMap(header: string, target: string): void }) {
   const shown = (c: Column): string[] => {
+    if (!p.rows.length) return c.samples; // nothing could be read yet, so this is the file's own text
     if (c.target.startsWith('metric.')) return p.rows.slice(0, 3).map((r) => { const m = r.metrics.find((x) => x.asReportedName === c.header); return !m || m.value === null ? NOT_REPORTED : amount(m.value, m.unit); });
     if (c.target === 'ignore') return c.samples;
     return p.rows.slice(0, 3).map((r) => fieldValue(r, c.target));
@@ -98,7 +99,7 @@ function Columns({ p, platform, mapping, onMap }: { p: ImportPreview; platform: 
     <section>
       <h3>How each {p.format === 'pairs' ? 'line' : 'column'} was read</h3>
       <table className="ap-columns">
-        <thead><tr><th>In your {p.format === 'pairs' ? 'text' : 'file'}</th><th>What it is</th><th>Values as CUT read them</th></tr></thead>
+        <thead><tr><th>In your {p.format === 'pairs' ? 'text' : 'file'}</th><th>What it is</th><th>{p.rows.length ? 'Values as CUT read them' : 'What the file says'}</th></tr></thead>
         <tbody>{p.columns.map((c) => {
           const own = `metric.${OTHER}${c.header.toLowerCase().slice(0, 60)}`, def = c.target.startsWith('metric.') ? (platform && metricDef(platform, c.target.slice(7))) || null : null, over = def && takenOver(platform!, def.denominator);
           return (

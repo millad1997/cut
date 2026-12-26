@@ -56,7 +56,7 @@ export function DropDetail({ seen, edit, exact, onReplay, onPick, onClose }: { s
       const made = await insightsApi.alternate(edit.project.id, { cutId: edit.cut.id, kind, postId: record.post.id, curveId: curve.id, dropId: drop.id, ...(kind === 'swap-opening' && variant && { variantId: variant }) });
       if (useProject.getState().payload?.project.id === edit.project.id) await useProject.getState().refresh();
       await useInsights.getState().load();
-      useInsights.getState().open({ kind: 'versions', projectId: edit.project.id, cutId: made.cut.id, made: true });
+      useInsights.getState().open({ kind: 'versions', projectId: edit.project.id, cutId: made.cut.id, made: made.verified });
     } catch (e) { toastError(e, 'The alternate was not made.'); } finally { setMaking(null); }
   };
   const test = (kind: AlternateKind | undefined, tests: AlternateKind[]) => {

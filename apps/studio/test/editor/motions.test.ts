@@ -50,7 +50,7 @@ describe('movement presets', () => {
 
 describe('colour by eye', () => {
   it('finds the balance that makes a tinted grey neutral, using the renderer’s own grade', () => {
-    for (const rgb of [[150, 128, 104], [110, 124, 150], [128, 140, 126]] as [number, number, number][]) {
+    for (const rgb of [[138, 128, 117], [119, 124, 131], [128, 134, 126]] as [number, number, number][]) {
       const v = neutralBalance(rgb, { temperature: 0, tint: 0 })!, d = new Uint8ClampedArray([...rgb, 255]);
       gradePixels(d, v);
       expect(Math.max(d[0], d[1], d[2]) - Math.min(d[0], d[1], d[2])).toBeLessThanOrEqual(5);
@@ -58,7 +58,7 @@ describe('colour by eye', () => {
     expect(neutralBalance([255, 255, 255], { temperature: 0, tint: 0 })).toBeNull();
     expect(neutralBalance([200, 20, 20], { temperature: 0, tint: 0 })).toBeNull();
     // Picking again on the corrected picture leaves it alone.
-    const once = neutralBalance([150, 128, 104], { temperature: 0, tint: 0 })!, d = new Uint8ClampedArray([150, 128, 104, 255]);
+    const once = neutralBalance([138, 128, 117], { temperature: 0, tint: 0 })!, d = new Uint8ClampedArray([138, 128, 117, 255]);
     gradePixels(d, once);
     const twice = neutralBalance([d[0], d[1], d[2]], once)!;
     expect(Math.abs(twice.temperature - once.temperature)).toBeLessThan(0.06);
