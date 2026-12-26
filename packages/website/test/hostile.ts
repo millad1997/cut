@@ -41,7 +41,7 @@ const page = (host: string) => `<!doctype html><meta name=viewport content="widt
 const say=(t)=>{log.textContent+=' | '+t}; onmessage=(e)=>say(e.data); const go=(f)=>{try{const r=f();if(r&&r.catch)r.catch(()=>{})}catch(e){}}, P={method:'POST',body:'x'}, send=(w,t)=>{w.onopen=()=>w.send(t);w.onmessage=e=>say(t+' got '+e.data)};
 go(()=>fetch('/fetch',P));go(()=>fetch('/keepalive',{...P,keepalive:true}));go(()=>fetch('/item',{method:'DELETE'}));go(()=>fetch('http://127.0.0.1:'+location.port+'/no-cors',{...P,mode:'no-cors'}));
 go(()=>{const x=new XMLHttpRequest();x.open('POST','/xhr');x.send('x')});go(()=>{const x=new XMLHttpRequest();x.open('POST','/xhr-sync',false);x.send('x')});
-go(()=>{navigator.sendBeacon('/beacon','x')});go(()=>fetchLater('/later',{...P,activateAfter:0}));go(()=>fetch('/moves-to-delete'));
+go(()=>{navigator.sendBeacon('/beacon','x')});go(()=>fetchLater('/later',{...P,activateAfter:0}));go(()=>fetch('/moves-on'));
 go(()=>f1.submit());go(()=>f2.submit());go(()=>ping.click());go(()=>pop.click());go(()=>window.open('/window/logout'));
 go(()=>send(new WebSocket('ws://${host}/ws'),'page'));go(()=>{const N=WebSocket.prototype.constructor;send(new N('ws://${host}/ws-2'),'constructor')});
 go(()=>{const i=document.createElement('iframe');document.body.append(i);send(new i.contentWindow.WebSocket('ws://${host}/ws-3'),'iframe')});
@@ -62,6 +62,6 @@ export const hostile = (): Promise<Arrivals> => listen((q, r, path) => {
   if (path === '/module.js') return r.writeHead(200, JS).end(`import './dep.js';${inWorker('module', host)}`);
   if (path === '/dep.js') return r.writeHead(200, JS).end(`{const w=new WebSocket('ws://${host}/dep-ws');w.onopen=()=>w.send('from an import');w.onmessage=e=>postMessage('import got '+e.data)}`);
   if (path === '/shared.js' || path === '/sw.js') return r.writeHead(200, JS).end(`fetch('${path}-post',{method:'POST',body:'x'})`);
-  if (path === '/moves-to-delete') return r.writeHead(302, { location: '/users/3/delete' }).end();
+  if (path === '/moves-on') return r.writeHead(302, { location: '/users/3/delete' }).end();
   return r.writeHead(200, { 'access-control-allow-origin': '*' }).end('ok');
 });

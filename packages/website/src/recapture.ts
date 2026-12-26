@@ -9,7 +9,7 @@ import { isCrash, ShotError, throwIfAborted } from './errors.ts';
 import { demoEvidence } from './evidence.ts';
 import { layersFromPage } from './layers.ts';
 import { parseSiteUrl, type MayChange } from './policy.ts';
-import { allowed, stoppedBy, writesDuring, type Stopped } from './report.ts';
+import { allowed, stoppedBy, neededDuring, type Stopped } from './report.ts';
 
 export type ShotChange = { captureId: string; status: Capture['status']; detail: string };
 export interface RecaptureOptions {
@@ -122,7 +122,7 @@ export async function recapture(o: RecaptureOptions): Promise<RecaptureResult> {
        */
       const held = (): Stopped | null => {
         const acts = new Set(plan.script.filter((s) => isAct({ type: s.type } as FilmedStep)).map((s) => s.label || s.type));
-        return session.local && plan.readOnly !== true ? stoppedBy(writesDuring(session.blocked).filter((b) => acts.has(b.during)), session) : null;
+        return session.local && plan.readOnly !== true ? stoppedBy(neededDuring(session.blocked).filter((b) => acts.has(b.during)), session) : null;
       };
       const keep = (why: Stopped) => { out.stopped ??= why; report('failed', `${why.sentence} The earlier shot was kept.`, old); };
       const layers = old.layers.length ? { atEnd: async (sp: Parameters<typeof layersFromPage>[0], f: Film) => { f.capture.layers = await layersFromPage(sp, { projectDir: o.projectDir, captureId: old.id, at: plan.kind === 'page' ? 0 : f.capture.durationSec, named: f.capture.anchors.filter((a) => !a.id.startsWith('control-')).map((a) => ({ sel: a.target.selector, label: a.label })) }); } } : {};

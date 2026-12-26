@@ -10,7 +10,7 @@ import { copyEvidence, demoEvidence, factsOf, listEvidence, type DemoFacts } fro
 import { explore, openReady, type Demo, type Exploration } from './explore.ts';
 import { layersFromPage } from './layers.ts';
 import { parseSiteUrl, type MayChange } from './policy.ts';
-import { allowed, refusals, saysItFailed, stoppedBy, writesDuring, type Stopped } from './report.ts';
+import { allowed, neededDuring, refusals, saysItFailed, stoppedBy, withoutData, type Stopped } from './report.ts';
 import type { Snapshot } from './types.ts';
 import { pagesWorthVisiting, readStates, understand, visit, type CopyBlock, type SiteUnderstanding, type VisitedPage } from './understand.ts';
 import { slug } from './words.ts';
@@ -154,8 +154,9 @@ async function run(session: SiteSession, o: AnalyzeOptions, say: Progress): Prom
   }
   // A page that opens nearly empty, or with an apology, usually asked its server for the content in a way that could also change it.
   const bare = site.page.textLength < 200 || snapshot.texts.some((t) => t.t.length < 200 && saysItFailed(t.t));
-  const stopped = stoppedBy(exploration.held ?? [], session) ?? (bare ? stoppedBy(writesDuring(session.blocked, true), session) : null) ?? undefined;
-  for (const n of [refusals(session.blocked), allowed(session), stopped?.sentence]) if (n) session.note(n);
+  const held = exploration.held ?? [], atStart = bare ? neededDuring(session.blocked, true) : [];
+  const stopped = stoppedBy(held, session) ?? stoppedBy(atStart, session) ?? undefined;
+  for (const n of [refusals(session.blocked), allowed(session), stopped?.sentence, withoutData(held, session.site) ?? withoutData(atStart, session.site)]) if (n) session.note(n);
 
   // ── write down ──
   const full: SiteModel = {

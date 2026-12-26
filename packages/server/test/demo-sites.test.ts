@@ -5,7 +5,7 @@ import { capture, fakeStudio, harness, quiet, type Harness } from './helpers.ts'
 
 let h: Harness | undefined;
 afterEach(async () => { await h?.dispose(); h = undefined; });
-const DEMO = 'http://localhost:5173', stopped = { sentence: '“Add” did not work, because CUT only reads sites and refused POST /api; if localhost:5173 is only a demo, mark it as one CUT may change and read it again.', origin: DEMO, canAllow: true };
+const DEMO = 'http://localhost:5173', stopped = { sentence: '“Add” did not work, probably because CUT only reads sites and refused POST /api; if localhost:5173 is only a demo, mark it as one CUT may change and read it again.', origin: DEMO, canAllow: true };
 
 test('the marked origins reach both ways of opening a site, and what was refused comes back with the job', async () => {
   const seen: unknown[] = [];

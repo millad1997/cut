@@ -5,7 +5,7 @@ import { listWords } from './words.ts';
 
 /** Something on the site did not work, and refused writes are the likely reason. */
 export interface Stopped {
-  /** One sentence: what did not work, what was refused, and how to allow it. */
+  /** One sentence: what did not work, what was refused, and how to allow it. That one caused the other is likely, not known, and it says so. */
   sentence: string;
   /** The site it is about, in the form `project.settings.demoSites` holds. */
   origin: string;
@@ -14,25 +14,38 @@ export interface Stopped {
 }
 
 const OPENING = 'opening the page';
-/** Refused writes that answer to something CUT did, not to a page that reports for duty when it opens. */
-export const writesDuring = (blocked: Blocked[], opening = false): Blocked[] => blocked.filter((b) => b.kind === 'write' && (b.during === OPENING) === opening);
+/** Refused requests a page may have needed: with `opening`, those it made by itself while it opened, otherwise those that answer to something CUT did. */
+export const neededDuring = (blocked: Blocked[], opening = false): Blocked[] => blocked.filter((b) => (b.kind === 'write' || b.kind === 'elsewhere') && (b.during === OPENING) === opening);
 /** Words of a page that could not do what it was asked. */
 export const saysItFailed = (text: string): boolean => /\b(failed|failure|error|went wrong|could ?n[o'’]t|could not|cannot|unable to|try again|not saved|offline)\b/i.test(text);
 
 const some = (list: string[], max: number): string => { const all = [...new Set(list)]; return all.length <= max ? listWords(all) : `${all.slice(0, max).join(', ')} and ${all.length - max} more`; };
 
-export function stoppedBy(writes: Blocked[], session: Pick<SiteSession, 'site' | 'local' | 'demo'>): Stopped | null {
+const whatFailed = (needed: Blocked[], host: string): string => {
+  const did = needed.map((b) => b.during).filter((d) => d && d !== OPENING).map((d) => `“${d.replace(/^Tap (?=\S)/, '').slice(0, 60)}”`);
+  return did.length ? `${some(did, 2)} did not work` : `Part of ${host} did not load`;
+};
+
+/** For something that needed a refused write. */
+export function stoppedBy(needed: Blocked[], session: Pick<SiteSession, 'site' | 'local' | 'demo'>): Stopped | null {
+  const writes = needed.filter((b) => b.kind === 'write');
   if (!writes.length) return null;
   const { host, origin, hostname } = session.site;
   const at = (b: Blocked) => { try { const u = new URL(b.url); return { own: u.host === host, text: `${u.host === host ? '' : u.host}${u.pathname}` }; } catch { return { own: false, text: b.url }; } };
-  const did = writes.map((b) => b.during).filter((d) => d && d !== OPENING).map((d) => `“${d.replace(/^Tap (?=\S)/, '').slice(0, 60)}”`), own = writes.some((b) => at(b).own);
+  const own = writes.some((b) => at(b).own);
   const refused = some(writes.map((b) => (b.method === 'message' ? `a message to ${at(b).text}` : `${b.method} ${at(b).text}`)), 2);
   const canAllow = session.local && own && !session.demo;
   const way = !session.local ? 'to show it working, run a copy on this computer and mark that as a demo CUT may change.'
     : canAllow ? `if ${host} is only a demo, mark it as one CUT may change and read it again.`
     // Marking would not help: the page keeps its data at another address, usually another port.
     : `a demo may only change itself, so serve ${hostname} and its data from one address to show it working.`;
-  return { origin, canAllow, sentence: `${did.length ? `${some(did, 2)} did not work` : `Part of ${host} did not load`}, because CUT ${session.demo ? '' : 'only reads sites and '}refused ${refused}; ${way}` };
+  return { origin, canAllow, sentence: `${whatFailed(writes, host)}, probably because CUT ${session.demo ? '' : 'only reads sites and '}refused ${refused}; ${way}` };
+}
+
+/** For something that needed data from another host. There is no mark for that: the page has to get its data from its own site. */
+export function withoutData(needed: Blocked[], site: URL): string | null {
+  const asked = needed.filter((b) => b.kind === 'elsewhere');
+  return asked.length ? `${whatFailed(asked, site.host)}, probably because it takes data from ${some(asked.map((b) => { try { return new URL(b.url).host; } catch { return b.url; } }), 2)}, and CUT reads data only from the site’s own domain.` : null;
 }
 
 const count = (n: number, one: string, many = `${one}s`): string => `${n} ${n === 1 ? one : many}`;

@@ -69,7 +69,7 @@ describe('a product that saves on its server', () => {
     const a = await analyzeSite({ url: s.url, projectDir: await dir('tasks-read') });
     expect(s.changes()).toEqual([]);
     expect(a.model.exploration.demos).toEqual([]);
-    expect(a.stopped).toEqual({ origin: s.url, canAllow: true, sentence: `“Add task” did not work, because CUT only reads sites and refused POST /api/tasks; if localhost:${s.port} is only a demo, mark it as one CUT may change and read it again.` });
+    expect(a.stopped).toEqual({ origin: s.url, canAllow: true, sentence: `“Add task” did not work, probably because CUT only reads sites and refused POST /api/tasks; if localhost:${s.port} is only a demo, mark it as one CUT may change and read it again.` });
     expect(a.notes).toEqual(['CUT refused 3 requests that could have changed something.', a.stopped!.sentence]);
   });
 
@@ -90,7 +90,7 @@ describe('a product that saves on its server', () => {
     expect(shot.plan.readOnly).toBe(false);
     const r = await recapture({ project: p, projectDir, captureIds: [c.id] });
     expect(s.changes()).toHaveLength(before);
-    expect(r.changes).toEqual([{ captureId: c.id, status: 'failed', detail: expect.stringMatching(/^“Add task” did not work, because CUT only reads sites .* The earlier shot was kept\.$/) }]);
+    expect(r.changes).toEqual([{ captureId: c.id, status: 'failed', detail: expect.stringMatching(/^“Add task” did not work, probably because CUT only reads sites .* The earlier shot was kept\.$/) }]);
     expect(r.captures[0].frames).toEqual(c.frames);
     expect(r.withdrawn, 'a refused request disproves nothing').toEqual([]);
     expect(r).toMatchObject({ notes: [r.stopped!.sentence], stopped: { origin: s.url, canAllow: true } });
@@ -101,8 +101,15 @@ describe('a product that saves on its server', () => {
     const page = await keep(tasks(s.url)), before = s.changes().length;
     const a = await analyzeSite({ url: page.url, projectDir: await dir('tasks-split'), mayChange: [page.url] });
     expect(s.changes()).toHaveLength(before);
-    expect(a.stopped).toMatchObject({ canAllow: false, sentence: `“Add task” did not work, because CUT refused POST localhost:${s.port}/api/tasks; a demo may only change itself, so serve localhost and its data from one address to show it working.` });
+    expect(a.stopped).toMatchObject({ canAllow: false, sentence: `“Add task” did not work, probably because CUT refused POST localhost:${s.port}/api/tasks; a demo may only change itself, so serve localhost and its data from one address to show it working.` });
   });
+});
+
+it('says when a page stays empty because its data comes from another host', async () => {
+  const s = await keep(listen((_q, r) => r.writeHead(200, html).end('<!doctype html><title>Menu</title><h1>Menu</h1><p id=m>Loading</p><script>fetch("http://cms.other.example/menu").then(r=>r.text()).then(t=>{m.textContent=t},()=>{m.textContent="Could not load the menu"})</script>')));
+  const a = await analyzeSite({ url: s.url, projectDir: await dir('elsewhere') });
+  expect(a.notes.at(-1)).toBe(`Part of localhost:${s.port} did not load, probably because it takes data from cms.other.example, and CUT reads data only from the site’s own domain.`);
+  expect(a.stopped).toBeUndefined();
 });
 
 describe('the last look before every touch', () => {

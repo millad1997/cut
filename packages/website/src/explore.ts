@@ -8,7 +8,7 @@ import { DESKTOP, PHONE, type Blocked, type SitePage, type SiteSession, type Vie
 import { isCrash, ShotError, throwIfAborted } from './errors.ts';
 import { ambientKeys, answering, cornerLabel, judgeOutcome, normaliseGroups, outputChanges, remainingIn, type Outcome, type OutputChange, type Remaining } from './observe.ts';
 import { COMPUTES, harmlessKey, keyDoes, keyName, neverTouch } from './policy.ts';
-import { saysItFailed, writesDuring } from './report.ts';
+import { saysItFailed, neededDuring } from './report.ts';
 import type { Snapshot } from './types.ts';
 import type { SiteControl, SiteUnderstanding } from './understand.ts';
 import { dateFor, numbersFor, slidesFor, wantsNumber, wordsFor } from './values.ts';
@@ -54,7 +54,7 @@ export interface Demo {
   repeatable: boolean; varies: boolean;
   score: number; why: string[];
 }
-export interface Exploration { demos: Demo[]; tried: { title: string; result: string }[]; skipped: { name: string; reason: string }[]; ambient: string[]; /** Refused writes of ideas that then led to nothing: what CUT would need leave for. */ held?: Blocked[] }
+export interface Exploration { demos: Demo[]; tried: { title: string; result: string }[]; skipped: { name: string; reason: string }[]; ambient: string[]; /** Refused requests of ideas that then led to nothing. */ held?: Blocked[] }
 
 const quick = (sp: SitePage): Drive => ({ pass: async (ms) => (await sp.advance(ms)).moved, event: () => {}, touch: () => {}, glide: false, frameMs: 1000 / 30 });
 const REST = { stableMs: 700, timeoutMs: 2600 };
@@ -306,7 +306,7 @@ export async function explore(session: SiteSession, site: SiteUnderstanding, sta
     if (plan.unless && found.some((f) => f.plan.id === plan.unless)) continue;
     o.onProgress?.(i, plans.length, plan.title);
     let t: Trial;
-    const mark = session.blocked.length, refused = () => writesDuring(session.blocked.slice(mark));
+    const mark = session.blocked.length, refused = () => neededDuring(session.blocked.slice(mark));
     try { t = await session.withFreshPage(() => tryPlan(session, site, plan, 1)); }
     catch (e) {
       if (!(e instanceof ShotError)) throw e;

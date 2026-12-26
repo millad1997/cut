@@ -3,7 +3,7 @@ import type { Blocked } from '../src/browser.ts';
 import { explainNavigationError } from '../src/errors.ts';
 import { guardFor, guardScript, readReport } from '../src/guard.ts';
 import { accessProblem, actionInAddress, classifyControl, decideRequest, harmlessKey, isDemo, isGraphQlRead, isTracker, keyDoes, mayFollow, readsAsInstruction, isLocalHost, parseSiteUrl, registrableDomain, robotsAllows, sameName, sameOwner, sameSite, turnsNoticeDown, type ControlFacts, type RequestInfo } from '../src/policy.ts';
-import { allowed, refusals, stoppedBy } from '../src/report.ts';
+import { allowed, refusals, stoppedBy, withoutData } from '../src/report.ts';
 
 const site = new URL('https://shop.example.com/tool');
 const local = new URL('http://localhost:3000/');
@@ -131,11 +131,15 @@ describe('what CUT says about refused requests', () => {
     expect(allowed({ site: local, demo: true, written: 0 })).toBeNull();
   });
   it('names what did not work, what was refused and the way out, in one sentence', () => {
-    expect(stoppedBy([b({}), b({ during: 'Tap Save', method: 'PUT' })], at)).toEqual({ origin: 'http://localhost:3000', canAllow: true, sentence: '“Add task” and “Save” did not work, because CUT only reads sites and refused POST /api/tasks and PUT /api/tasks; if localhost:3000 is only a demo, mark it as one CUT may change and read it again.' });
-    expect(stoppedBy([b({ during: 'opening the page' })], at)!.sentence).toMatch(/^Part of localhost:3000 did not load, because/);
+    expect(stoppedBy([b({}), b({ during: 'Tap Save', method: 'PUT' })], at)).toEqual({ origin: 'http://localhost:3000', canAllow: true, sentence: '“Add task” and “Save” did not work, probably because CUT only reads sites and refused POST /api/tasks and PUT /api/tasks; if localhost:3000 is only a demo, mark it as one CUT may change and read it again.' });
+    expect(stoppedBy([b({ during: 'opening the page' })], at)!.sentence).toMatch(/^Part of localhost:3000 did not load, probably because/);
     expect(stoppedBy([b({ url: 'https://shop.example.com/api' })], { site, local: false, demo: false })).toMatchObject({ canAllow: false, sentence: expect.stringContaining('run a copy on this computer') });
     expect(stoppedBy([b({ url: 'http://localhost:8000/tasks' })], at), 'marking would not help').toMatchObject({ canAllow: false, sentence: expect.stringContaining('refused POST localhost:8000/tasks; a demo may only change itself') });
     expect(stoppedBy([], at)).toBeNull();
+    const far = [b({ kind: 'elsewhere', method: 'GET', url: 'https://cms.other.net/items', during: 'opening the page' })];
+    expect(stoppedBy(far, at)).toBeNull();
+    expect(withoutData(far, local)).toBe('Part of localhost:3000 did not load, probably because it takes data from cms.other.net, and CUT reads data only from the site’s own domain.');
+    expect(withoutData([b({})], local)).toBeNull();
     for (const s of [stoppedBy([b({})], at)!.sentence, refusals([b({})])!]) { expect(s).not.toMatch(/[—–]/); expect(s.match(/[.!?](\s|$)/g)).toHaveLength(1); }
   });
 });
