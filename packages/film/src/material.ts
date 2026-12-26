@@ -269,8 +269,8 @@ export interface Lines {
   warnings: string[];
 }
 /** Small counts are written out, unless the sentence also holds a measurement, a time or a large number: "One weekend works for all six", but "Gas 7, 425 °F". */
-const spell = (s: string): string => (/^0 \p{L}/u.test(s) ? s.replace(/^0/, 'No') : s).replace(/^[\s\S]*$/, digits).replace(/^\p{Ll}/u, (m) => m.toUpperCase());
 const digits = (s: string): string => (/\d{3,}|\d[.,:]\d|[°%$€£]|\d\s?(?:g|kg|mg|ml|l|cm|mm|m|km|px|pt|am|pm|min|sec|s|h)\b|\p{Lu}\p{Ll}* \d/u.test(s) ? s : s.replace(/(?<![\w–-])(\d{1,2})(?![\w–-])/g, (m, d) => (Number(d) <= 20 ? numberWord(Number(d)) : m)));
+const spell = (s: string): string => digits(/^0 \p{L}/u.test(s) ? s.replace(/^0/, 'No') : s).replace(/^\p{Ll}/u, (m) => m.toUpperCase());
 const stop = (s: string): string => (/[.?!…]$/.test(s) ? s : `${s}.`);
 /** Splits one sentence into two parts of about the same length, never after a small word. */
 export function halves(s: string): [string, string] | [string] {

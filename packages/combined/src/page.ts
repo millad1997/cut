@@ -4,7 +4,7 @@
  */
 import type { Capture, CaptureClip, Rect, StudioContext, Vec3 } from '@cut/core';
 import { unionRect, viewFor, type CameraStop, type CutBuilder, type Recipe, type SourceSpan } from '@cut/director';
-import { headlineOf, pageColour } from '@cut/website/direct/look.ts';
+import { headlineOf, pageColour, typeIn } from '@cut/website/direct/look.ts';
 import { playPins, type Pin } from '@cut/website/direct/time.ts';
 import { mainSteps, restUntil, stepTime, type Shown } from '@cut/website/story/demo.ts';
 import type { Place } from './stage.ts';
@@ -21,8 +21,9 @@ export class Film {
   /** Film seconds: untouched, and everything at rest. */
   readonly start: number; readonly done: number;
   readonly board: Rect; readonly options: Rect | null; readonly answer: Rect; readonly headline: Rect;
-  readonly ground: string | null;
-  private constructor(o: Pick<Film, 'c' | 'shown' | 'b' | 'taps' | 'start' | 'done' | 'board' | 'options' | 'answer' | 'headline' | 'ground'>) { this.c = o.c; this.shown = o.shown; this.b = o.b; this.taps = o.taps; this.start = o.start; this.done = o.done; this.board = o.board; this.options = o.options; this.answer = o.answer; this.headline = o.headline; this.ground = o.ground; }
+  /** The page's colour at its foot, just above the board, and just above the answer. */
+  readonly ground: string | null; readonly sky: string | null; readonly over: string | null;
+  private constructor(o: Pick<Film, 'c' | 'shown' | 'b' | 'taps' | 'start' | 'done' | 'board' | 'options' | 'answer' | 'headline' | 'ground' | 'sky' | 'over'>) { this.sky = o.sky; this.over = o.over; this.c = o.c; this.shown = o.shown; this.b = o.b; this.taps = o.taps; this.start = o.start; this.done = o.done; this.board = o.board; this.options = o.options; this.answer = o.answer; this.headline = o.headline; this.ground = o.ground; }
 
   static async read(ctx: Pick<StudioContext, 'projectDir'>, b: CutBuilder, shown: Shown, c: Capture): Promise<Film> {
     const at = (id: string, sec: number) => b.anchorRect(c.id, id, sec);
@@ -34,8 +35,8 @@ export class Film {
     const answer = stated ?? (answers.length ? unionRect(answers) : options ?? taps.at(-1)?.rect ?? [0, 0, c.viewport.width, c.viewport.height]);
     // The picture can say where the big type is; without it the whole area will do.
     const soft = async <T>(f: () => Promise<T>): Promise<T | null> => { try { return await f(); } catch { return null; } };
-    const headline = (await soft(() => headlineOf(ctx.projectDir, c, done, answer))) ?? answer, board = unionRect([...taps.map((t) => t.rect), ...(options ? [options] : [])]);
-    return new Film({ c, shown, b, taps, start: Math.max(0, (taps[0]?.t0 ?? 0) - 0.04), done, board, options, answer, headline, ground: await soft(() => pageColour(ctx.projectDir, c, 0, c.viewport.height - 6)) });
+    const big = await soft(() => headlineOf(ctx.projectDir, c, done, answer)), type = await soft(() => typeIn(ctx.projectDir, c, done, answer)), headline = (big && type && type[2] <= big[2] * 1.7 && type[3] <= big[3] * 4 ? type : big) ?? answer, board = unionRect([...taps.map((t) => t.rect), ...(options ? [options] : [])]);
+    return new Film({ c, shown, b, taps, start: Math.max(0, (taps[0]?.t0 ?? 0) - 0.04), done, board, options, answer, headline, ground: await soft(() => pageColour(ctx.projectDir, c, 0, c.viewport.height - 6)), sky: await soft(() => pageColour(ctx.projectDir, c, 0, Math.max(2, board[1] - 12))), over: await soft(() => pageColour(ctx.projectDir, c, done, Math.max(2, answer[1] - 9))) });
   }
   get last(): Tap { return this.taps[this.taps.length - 1]; }
   /** Rest before the deciding step: everything else is chosen. */
@@ -52,16 +53,22 @@ export class Film {
     const all = unionRect([this.board, this.answer]), pad = 7, w = Math.min(this.c.viewport.width, all[2] + pad * 2), scale = place.clear[2] / w;
     return { x: Math.max(0, all[0] - pad), w, h: place.clear[3] / scale };
   }
-  /** The control being used, with as much of the answer as fits under or above it. */
+  /** The control being used, with as much of the answer as fits under or above it. Begins on a whole row where it can. */
   private around(place: Place, control: Rect): Rect {
-    const { x, w, h } = this.room(place), pad = 9, below = this.answer[1] >= control[1], end = this.answer[1] + this.answer[3] + pad;
-    const least = Math.min(this.board[1], this.answer[1]) - pad, top = below ? Math.max(least, Math.min(control[1] - pad, end - h)) : Math.min(this.answer[1] - pad, control[1] + control[3] + pad - h);
-    return [x, Math.max(0, top), w, below && end - Math.max(least, top) < h ? end - Math.max(least, top) : h];
+    const { x, w, h } = this.room(place), pad = 7, below = this.answer[1] >= control[1], end = this.answer[1] + this.answer[3] + pad;
+    if (!below) return [x, Math.max(0, Math.min(this.answer[1] - pad, control[1] + control[3] + pad - h)), w, h];
+    const least = Math.min(this.board[1], this.answer[1]) - pad, wanted = Math.max(least, Math.min(control[1] - pad, end - h)), rows = [this.board[1], ...this.taps.map((t) => t.rect[1])].map((y) => y - pad + 1).filter((y) => y >= wanted - 2 && y <= control[1] - pad + 1), top = Math.max(0, rows.length ? Math.min(...rows) : wanted);
+    return [x, top, w, Math.min(h, end - top)];
   }
   view(scene: Scene, place: Place, tap = this.last): Vec3 {
-    const { h } = this.room(place);
-    if (scene === 'start') return this.look(place, [this.room(place).x, Math.max(0, this.board[1] - 9), this.room(place).w, Math.min(h, this.board[3] + 16)], 0);
-    if (scene === 'answer') return this.look(place, this.answer[3] + 20 <= h ? this.answer : this.headline, this.answer[2] < this.c.viewport.width * 0.7 ? 22 : 9);
+    const { x, w, h } = this.room(place), { box } = place;
+    if (scene === 'start') return this.look(place, [x, Math.max(0, this.board[1] - 9), w, place.own ? Math.min(h, this.board[3] + 16) : h], 0);
+    if (scene === 'answer') {
+      const v = this.look(place, this.headline, 24), high = (v[2] * box[3]) / box[2], top = this.answer[1] - 16;
+      // An answer in its own panel: the picture begins just above it instead of slicing whatever stands there.
+      if (!place.clear[1] && v[1] - high / 2 < top && this.headline[1] + this.headline[3] + 24 < top + (place.clear[3] * v[2]) / box[2]) v[1] = Math.round((top + high / 2) * 100) / 100;
+      return v;
+    }
     return this.look(place, this.around(place, tap.rect), 0);
   }
   /** The camera walks down with the finger. Steps too small to notice are not taken. */

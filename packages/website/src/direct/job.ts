@@ -22,6 +22,8 @@ export interface Job {
   covers: { at: number; label: string }[];
   /** Moments before a turn when the music holds its breath. */
   quiet: { from: number; to: number }[];
+  /** When two pictures stand on the look's own ground, away from the top of the frame. */
+  bare: { from: number; to: number }[];
 }
 export type Length = 'loop' | 'normal' | 'long';
 export const lengthOf = (sec?: [number, number]): Length => (sec && sec[1] <= 8 ? 'loop' : sec && sec[0] >= 35 ? 'long' : 'normal');

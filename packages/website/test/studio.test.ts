@@ -6,7 +6,11 @@ import { factsFrom, guardLine, styleProblems } from '@cut/director';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { studio } from '../src/studio.ts';
 import { playPins, tapBeats } from '../src/direct/time.ts';
+import { blocksOf } from '../src/story/pages.ts';
 import { shapeOf } from '../src/story/propose.ts';
+import { answerStories, type Asked } from '../src/story/shapes.ts';
+import type { Shown } from '../src/story/demo.ts';
+import type { FactStep } from '../src/evidence.ts';
 import { choosing, context, quietNarrator, VOLUNTEERS, withLast } from './studio-project.ts';
 
 const lines = (i: StoryIdea) => [i.title, i.hook, i.payoff, ...i.beats.map((b) => b.line)].filter(Boolean);
@@ -102,6 +106,18 @@ describe('directing', () => {
     expect(taps).toHaveLength(4);
     for (const t of taps) expect(Math.min(...shown.map((s) => Math.abs(s - t)))).toBeLessThanOrEqual(1);
   });
+  it('names what is left when the page only counts it', async () => {
+    const texts = (await make('predicament', 'tiktok')).sequences[0].tracks.flatMap((t) => t.clips).flatMap((c) => (c.kind === 'text' ? [c.text] : []));
+    expect(texts).toContain('Dusk.');
+  });
+  it('keeps the names of two compared results off the results', async () => {
+    for (const d of ['tiktok', 'reels', 'shorts'] as const) {
+      const main = (await make('sides', d)).sequences[0], clips = main.tracks.flatMap((t) => t.clips), at = main.openings!.handoff + 40;
+      const boxes = clips.flatMap((c) => (c.kind === 'capture' && c.box && c.start <= at && c.start + c.duration > at ? [[(c.transform.y as number) - c.box[1] / 2, (c.transform.y as number) + c.box[1] / 2]] : [])), labels = clips.flatMap((c) => (c.kind === 'text' && /^With(out)? Ollie$/.test(c.text) ? [c] : []));
+      expect(boxes).toHaveLength(2); boxes.forEach(([top, bottom]) => expect(bottom - top).toBeGreaterThan(200)); expect(labels).toHaveLength(2);
+      for (const l of labels) { const y = l.transform.y as number; expect(boxes.some(([top, bottom]) => y > top && y < bottom), `${d} ${l.text}`).toBe(false); }
+    }
+  });
   it('keeps spoken lines out of each other’s way and in the subtitle file', async () => {
     const p = await make('predicament', 'tiktok', {}, true), q = Project.parse({ ...project, assets: Object.fromEntries(p.assets.map((a) => [a.id, a])), sequences: Object.fromEntries(p.sequences.map((s) => [s.id, s])) });
     expect(p.cut.direction.voice).toBe('narration'); expect(p.cut.warnings).toEqual([]);
@@ -122,6 +138,25 @@ describe('directing', () => {
   });
 });
 
+describe('stories from asking a page something', () => {
+  const step = (id: string, name: string, value: string, said: string, action: FactStep['action'] = 'type'): FactStep => ({ id, label: `Type ${value}`, action, name, value, t0: 1, t1: 2, said });
+  const shown = (steps: FactStep[]) => ({
+    facts: { demoId: 'd', kind: 'form', title: 'Ask', angle: 'phone', repeatable: true, varies: false, inputs: null, options: null, steps, outcome: { type: 'changed', names: [], said: steps.at(-1)!.said, before: 'Fill it in.', t0: 2, t1: 3, anchor: 'result', consistent: true }, contrast: null, without: [] },
+    main: { id: 'm' }, trials: [{ id: 't' }], narrows: false,
+  }) as unknown as Shown;
+  const asked = { text: 'Which tin is better value?', asks: true, evidence: { id: 'q' } } as Asked;
+  it('never lets one of two different answers stand for the whole', () => {
+    const d = answerStories(shown([step('a', 'Price (Tall tin)', '3.10', 'The tall tin is better value.'), step('b', 'Price (Tall tin)', '4.90', 'The short tin is better value.')]), asked).filter((x) => !x.reject);
+    expect(d.length).toBeGreaterThanOrEqual(3);
+    for (const x of d) expect(x.payoff, x.shape).toBe('The tall tin is better value, until the price changes');
+    expect(d.find((x) => x.shape === 'outcome')).toMatchObject({ hook: "The tall tin is better value. Until it isn't.", title: "The tall tin is better value, until it isn't" });
+  });
+  it('says what was asked next to an answer that is only a number', () => {
+    const d = answerStories(shown([step('a', 'Guests', '30', '3 kg rice', 'slide'), step('b', 'Guests', '12', '1.2 kg rice', 'slide')]), asked);
+    expect(d.find((x) => x.shape === 'question')!.payoff).toBe('12 guests: 1.2 kg rice');
+  });
+});
+
 describe('retiming a film', () => {
   const cap = { frames: [0, 1, 1.03, 1.06, 1.1, 2].map((t) => ({ t })) } as Capture, total = (spans: { dur?: number }[]) => spans.reduce((s, x) => s + x.dur!, 0);
   it('plays every pin on its frame', () => {
@@ -137,10 +172,10 @@ describe('retiming a film', () => {
 
 describe('stories from a page with nothing to operate', () => {
   const page = () => {
-    const p = choosing(VOLUNTEERS), line = (id: string, role: string, text: string, y: number, section = '', h = 28) => ({ id, role, text, y, section, h });
-    const blocks = [line('h', 'headline', 'A boatyard that never hurries', 60, '', 90), line('l', 'lead', 'We mend wooden boats, one at a time.', 170), line('t1', 'heading', 'What it costs', 300), line('b1', 'body', 'Ask. We only charge once it floats.', 340, 'What it costs'), line('t2', 'heading', 'The tide rule', 440), line('b2', 'body', 'Nobody works against the tide. The tide always wins.', 480, 'The tide rule', 52), line('q2', 'quote', '“I waited nine weeks and would again.”', 560, 'The tide rule', 52), line('b3', 'body', 'Sundays, when nothing hurries but the gulls', 700, 'Hours')];
-    p.captures = { page: { ...p.captures.cap, id: 'page', name: 'The page', events: [], frames: [{ t: 0, file: 'x.png', hash: 'x' }], anchors: blocks.map((b) => ({ id: b.id, label: b.text, target: { selector: b.id }, track: [{ t: 0, rect: [24, b.y, 354, b.h] as [number, number, number, number] }], text: [] })) } };
-    p.evidence = Object.fromEntries(blocks.map((b) => [b.id, { id: b.id, studio: 'website' as const, kind: 'copy' as const, roles: ['context' as const], claim: `The page says: "${b.text}"`, basis: b.role === 'body' || b.role === 'lead' ? 'attributed' as const : 'quoted' as const, source: { captureId: 'page', t0: 0, t1: 6, rect: [24, b.y, 354, b.h] as [number, number, number, number], quote: b.text }, strength: 0.45, context: [], data: { role: b.role, section: b.section } }]));
+    const p = choosing(VOLUNTEERS), line = (id: string, role: string, text: string, y: number, section = '', h = 28, term?: string) => ({ id, role, text, y, section, h, term, x: term ? 120 : 24 });
+    const blocks = [line('h', 'headline', 'A boatyard that never hurries', 60, '', 90), line('l', 'lead', 'We mend wooden boats, one at a time.', 170), line('t1', 'heading', 'What it costs', 300), line('b1', 'body', 'Ask. We only charge once it floats.', 340, 'What it costs'), line('t2', 'heading', 'The tide rule', 440), line('b2', 'body', 'Nobody works against the tide. The tide always wins.', 480, 'The tide rule', 52), line('q2', 'quote', '“I waited nine weeks and would again.”', 560, 'The tide rule', 52), line('b3', 'detail', 'Sundays, when nothing hurries but the gulls', 700, 'Hours', 28, 'Closed')];
+    p.captures = { page: { ...p.captures.cap, id: 'page', name: 'The page', events: [], frames: [{ t: 0, file: 'x.png', hash: 'x' }], anchors: blocks.map((b) => ({ id: b.id, label: b.text, target: { selector: b.id }, track: [{ t: 0, rect: [b.x, b.y, 378 - b.x, b.h] as [number, number, number, number] }], text: [] })) } };
+    p.evidence = Object.fromEntries(blocks.map((b) => [b.id, { id: b.id, studio: 'website' as const, kind: 'copy' as const, roles: ['context' as const], claim: `The page says: "${b.text}"`, basis: b.role === 'body' || b.role === 'lead' ? 'attributed' as const : 'quoted' as const, source: { captureId: 'page', t0: 0, t1: 6, rect: [b.x, b.y, 378 - b.x, b.h] as [number, number, number, number], quote: b.text }, strength: 0.45, context: [], data: { role: b.role, section: b.section, ...(b.term && { term: b.term }) } }]));
     p.sites[0] = { ...p.sites[0], productName: 'Tern Yard', interactive: false };
     return p;
   };
@@ -149,6 +184,8 @@ describe('stories from a page with nothing to operate', () => {
     expect(good.length).toBeGreaterThanOrEqual(3);
     expect(good.map(shapeOf)).toEqual(expect.arrayContaining(['callback', 'question', 'rule']));
     expect(good.find((i) => shapeOf(i) === 'question')!.hook).toBe('Guess what it costs.');
+    expect(good.find((i) => shapeOf(i) === 'callback')!.evidence).toEqual(['h', 'l', 'b3']);
+    expect(blocksOf(p).find((b) => b.e.id === 'b3')).toMatchObject({ label: 'Closed', labelRect: [24, 700, 90, 28] });
     for (const i of good) { expect(lines(i).join(' ')).not.toMatch(/\b(tap|try it|type|we tested|works for)\b/i); const q = /^“(.+)”$/.exec(i.payoff)![1].replace(/…$/, ''); expect(all.replace(/[“”]/g, '')).toContain(q.replace(/[“”]/g, '')); }
   });
 });

@@ -36,7 +36,7 @@ export async function directPage(ctx: StudioContext, idea: StoryIdea, base: Reci
   const cam = { capture, ground: await pageColour(dir, capture, 0, Math.max(2, first[1] - 6)), foot: await pageColour(dir, capture, 0, capture.viewport.height - 6) }, f = new Framer(b, recipe, cam), button = idea.beats.find((x) => x.role === 'button')?.line || `${site}.`;
   // Only our own remarks are spoken. The page is quoted on screen, where people read it for themselves.
   const said: Said[] = [{ id: 'hook', text: idea.hook }, { id: 'button', text: button }], voice = await Voice.record(ctx, said, recipe.voice === 'narration', 1);
-  const beat = b.useBeat(), j: Job = { ctx, idea, shape: shapeOf(idea) ?? 'rule', o, recipe, b, cam, second: null, f, voice, shown: null, site, length: lengthOf(o.targetSec), more: [], quiet: [], beat: beat ? 60 / beat.bpm : 0.6, evidence: [], covers: [] };
+  const beat = b.useBeat(), j: Job = { ctx, idea, shape: shapeOf(idea) ?? 'rule', o, recipe, b, cam, second: null, f, voice, shown: null, site, length: lengthOf(o.targetSec), more: [], quiet: [], bare: [], beat: beat ? 60 / beat.bpm : 0.6, evidence: [], covers: [] };
   voice.attach(b);
 
   // The crop above a line may not cut into the line before it.

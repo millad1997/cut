@@ -19,6 +19,10 @@ describe('style', () => {
     expect(styleProblems('Six friends. Eight weekends. Can we even go?')).toEqual([]);
     expect(styleProblems('Doodle is slow', { avoid: ['doodle'] })[0]).toMatch(/asked to avoid/);
   });
+  it('leaves the dash of a range alone', () => {
+    expect(styleProblems('One weekend works: May 3–4.')).toEqual([]); expect(tidyLine('One weekend works: May 3–4')).toBe('One weekend works: May 3–4');
+    expect(styleProblems('One date – finally')).not.toEqual([]); expect(tidyLine('One date – finally')).toBe('One date, finally');
+  });
   it('repairs punctuation instead of losing the line', () => { expect(tidyLine('"One date — for six people!"')).toBe('One date, for six people.'); expect(tidyLine('1. Tap  the last person')).toBe('Tap the last person'); });
 });
 

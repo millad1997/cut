@@ -337,9 +337,9 @@ export class CutBuilder {
   }
 
   /** Subtitles from words timed in seconds of this cut. */
-  captionsFromWords(words: TimedWord[], o: { preset?: CaptionPreset; cues?: Partial<CueOptions>; style?: Partial<TextStyle>; y?: number; evidenceId?: string } = {}): CaptionClip[] {
+  captionsFromWords(words: TimedWord[], o: { preset?: CaptionPreset; cues?: Partial<CueOptions>; style?: Partial<TextStyle>; y?: number; evidenceId?: string; /** Seconds a subtitle never runs across. Defaults to every place where a piece of sound begins. */ cuts?: number[] } = {}): CaptionClip[] {
     const cues = { ...this.cueOptions(o.preset ?? this.recipe?.captionPreset ?? this.look.captions.preset), ...o.cues };
-    const groups = groupWords(words.filter((w) => w.text.trim()).map((w) => ({ ...w, text: typeset(w.text) })), cues, this.soundCuts());
+    const groups = groupWords(words.filter((w) => w.text.trim()).map((w) => ({ ...w, text: typeset(w.text) })), cues, o.cuts ?? this.soundCuts());
     return groups.map((g, i) => {
       const start = this.frame(g[0].t0), next = groups[i + 1] ? this.frame(groups[i + 1][0].t0) : Infinity, text = g.map((w) => w.text).join(' ');
       // Fast speech leaves short cues; the silence after them, if any, is used so they can be read.

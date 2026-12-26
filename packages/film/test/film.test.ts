@@ -82,7 +82,10 @@ it('takes the brand kit where it can be read, and the page’s own colours other
   expect(branded.label2.color).toBe('#ff8a5b');
   expect(branded.lights.find((l) => l.type === 'rim')!.color).not.toBe(plain.lights.find((l) => l.type === 'rim')!.color);
   // A brand colour that disappears on the set is not used for type.
-  expect(filmLook({ ...project, brand: { name: '', colors: ['#1a2a55'], fonts: [], avoid: [] } }).label2.color).not.toBe('#1a2a55');
+  const quiet = filmLook({ ...project, brand: { name: '', colors: ['#1a2a55'], fonts: [], avoid: [] } });
+  expect(quiet.label2.color).not.toBe('#1a2a55');
+  expect(quiet.notes.join()).toContain('#1a2a55');
+  expect(branded.notes).toEqual([]);
 });
 
 it('cuts the panel out where nothing is cut through', () => {

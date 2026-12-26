@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { clipEnd, flattenAudio, mapTime, Project, stableStringify, type Clip, type Cut, type VideoClip } from '@cut/core';
+import { clipEnd, flattenAudio, mapTime, Project, stableStringify, type CaptionClip, type Clip, type Cut, type Evidence, type VideoClip } from '@cut/core';
 import { alternateOptions, contentHash, creativeVersion, findDrops, proposeAlternate, type Alternate, type AlternateKind } from '../src/index.ts';
-import { curve, makeProject, text } from './helpers.ts';
+import { audio, cue, curve, makeProject, text } from './helpers.ts';
 
 const at = (p: Project, cut: Cut, s: number) => findDrops(curve([[s, s + 0.6, 0.3]]), p, 'main', { cut }).drops[0];
 function make(kind: AlternateKind, sec: number, tweak?: (p: Project) => void): { p: Project; cut: Cut; r: Alternate; root: Project['sequences'][string]; all: Project } {
@@ -32,6 +32,48 @@ describe('one-change alternates', () => {
     expect(r.prediction).toMatchObject({ metric: 'retention', direction: 'up' });
     expect(r.prediction.minimumDifference).toBeGreaterThanOrEqual(3);
     expect(r.prediction.text).toMatch(/Believe a gap of \d+ points or more, with about [\d,]+ views/);
+  });
+  it('trims the few wordless frames that a subtitle or a voice stays past a cut, and says those frames changed', () => {
+    const { r, root } = make('payoff-forward', 5.8, (p) => {
+      const [, , captions, sound] = p.sequences.main.tracks, c1 = captions.clips.find((c) => c.id === 'c1') as CaptionClip;
+      captions.clips[1] = { ...cue('c2', 160, 76, 'Then you wait for the last person.'), duration: 84 }; // last word ends at 236, the cut is at 240
+      c1.duration = 90; c1.words.forEach((w) => { w.f0 += 50; w.f1 += 50; });
+      sound.clips.unshift(audio('setupVoice', 100, 142, 5, { bus: 'voice', fadeOut: 2 })); (sound.clips[1] as { start: number }).start = 242; (sound.clips[1] as { duration: number }).duration = 88;
+    });
+    expect(named(root)).toMatchObject({ result: [150, 90], c2: [250, 80] });
+    // Nothing of the setup's voice is left beside the result.
+    expect(root.tracks[3].clips.filter((c) => 'bus' in c && c.bus === 'voice').every((c) => clipEnd(c) <= 150 || c.start >= 240)).toBe(true);
+    expect(r.verified.framesChanged).toBeGreaterThan(0);
+    expect(r.verified.framesCompared + r.verified.framesChanged).toBe(450);
+    expect(r.cut.warnings.join()).not.toMatch(/blend/);
+  });
+  it('never trims a word', () => {
+    expect(why('payoff-forward', 5.8, (p) => { p.sequences.main.tracks[2].clips[1] = cue('c2', 160, 85, 'Then you wait for the last person.'); })).toMatch(/runs across the edit/);
+  });
+  const story = (p: Project, id: string, roles: Evidence['roles']) => { p.evidence[`e_${id}`] = { id: `e_${id}`, studio: 'footage', kind: 'visual', roles, claim: id, basis: 'observed', source: { assetId: 'film', t0: 0, t1: 1 }, strength: 1, context: [], data: {} } as Evidence; (p.sequences.main.tracks[0].clips.find((c) => c.id === id) as Clip).evidenceId = `e_${id}`; };
+  it('never lets a failed attempt seem to have worked: with one in the story the result goes straight after the opening', () => {
+    const { r, root } = make('payoff-forward', 5.8, (p) => { story(p, 'pageStill', ['attempt', 'failure']); });
+    expect(named(root)).toMatchObject({ opening: [0, 60], result: [60, 90], pageStill: [150, 90], second: [240, 90], tail: [330, 120] });
+    expect(r.change.summary).toMatch(/moved to 2 s, straight after the opening/);
+    expect(r.cut.warnings.join(' ')).toMatch(/before the attempts that led to it/);
+  });
+  it('keeps a reaction next to the result that caused it', () => {
+    const { r, root } = make('payoff-forward', 5.8, (p) => { story(p, 'tail', ['reaction']); });
+    expect(named(root)).toMatchObject({ result: [150, 90], tail: [240, 120], second: [360, 90] });
+    expect(r.change.summary).toMatch(/its shot and the reaction to it moved/);
+    expect(r.cut.warnings.join(' ')).toMatch(/now ends on the setup/);
+  });
+  it('lets a whoosh travel with the shot it leads into, and a hit ring out after the one it ends', () => {
+    const sfx = (id: string, start: number, duration: number): Clip => ({ id, kind: 'synth', name: id, start, duration, locked: false, enabled: true, gain: 0, pan: 0, fadeIn: 0, fadeOut: 0, fx: [], bus: 'sfx', generator: 'whoosh', params: {}, seed: 1 });
+    const { r, root } = make('payoff-forward', 5.8, (p) => { p.sequences.main.tracks.push({ ...structuredClone(p.sequences.main.tracks[3]), id: 'FX', name: 'Effects', clips: [sfx('whoosh', 234, 18), sfx('hit', 320, 40)] }); });
+    // The result went from 240 to 150, and what followed it stayed at 330.
+    expect(named(root)).toMatchObject({ result: [150, 90], whoosh: [144, 18], hit: [320, 40] });
+    expect(r.verified.framesCompared + r.verified.framesChanged).toBe(450);
+    expect(r.verified.framesChanged).toBeGreaterThanOrEqual(6);
+  });
+  it('does not take a described sound for an unfinished sentence', () => {
+    const { r } = make('payoff-forward', 5.8, (p) => { const c = p.sequences.main.tracks[2].clips; c[2] = { ...cue('c3', 246, 83, 'x'), text: '[same sound, no hum]', words: [] }; c[3] = cue('c4', 332, 90, 'Oh wow.'); });
+    expect(r.change.kind).toBe('payoff-forward');
   });
   it('takes slack out of the setup without touching words, taps or the music', () => {
     const { r, root, all } = make('tighten-setup', 4);

@@ -74,7 +74,8 @@ export function readTimeline(p: Project, seqId: string, cut?: Cut | null): Timel
   // Only one language is on screen; translations would repeat every line.
   const all = flattenCaptions(p, seqId), lang = all[0]?.track.lang, cues = all.filter((c) => c.track.lang === lang);
   const captions = cues.map((c) => ({ from: c.from, to: c.to, text: c.clip.text }));
-  let words: Spoken[] = cues.flatMap((c) => (c.clip.words.length ? c.clip.words.map((w) => ({ from: c.origin + w.f0, to: c.origin + w.f1, text: w.text })) : [{ from: c.from, to: c.to, text: c.clip.text }]));
+  // A bracketed line describes a sound, as in “[door closes]”. Nobody says it.
+  let words: Spoken[] = cues.filter((c) => c.clip.words.length || !/^\s*[[(♪].*[\])♪]\s*$/s.test(c.clip.text)).flatMap((c) => (c.clip.words.length ? c.clip.words.map((w) => ({ from: c.origin + w.f0, to: c.origin + w.f1, text: w.text })) : [{ from: c.from, to: c.to, text: c.clip.text }]));
   if (!words.length) words = audio.flatMap((a) => {
     const c = a.clip;
     if (c.kind !== 'audio' || isBed(c)) return [];

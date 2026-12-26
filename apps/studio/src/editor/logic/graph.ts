@@ -73,7 +73,13 @@ export function disconnect(g: EffectGraph, to: string, port: string): void { con
  */
 export function addNode(g: EffectGraph, type: Node['type'], after: string | null): string {
   const loose = g.nodes.find((n) => n.id === after && n.type !== 'input' && !portsOf(n.type).length && !g.edges.some((e) => e.from === n.id)), second = portsOf(type)[1];
-  if (loose && second) { const id = addNode(g, type, null); g.edges.push({ from: loose.id, to: id, port: second }); return id; }
+  if (loose && second) {
+    const id = addNode(g, type, null);
+    g.edges.push({ from: loose.id, to: id, port: second });
+    // A source covers the whole frame. Laid on at full strength it would hide the clip and look like a fault.
+    if (type === 'merge') g.nodes.find((n) => n.id === id)!.params = loose.type === 'noise' ? { mode: 'overlay', mix: 0.35 } : { mix: 0.5 };
+    return id;
+  }
   const id = newId('nod'), out = g.nodes.find((n) => n.type === 'output')!, from = g.nodes.find((n) => n.id === after && hasOutput(n.type)), port = portsOf(type)[0];
   const next = g.edges.find((e) => (from ? e.from === from.id : e.to === out.id && e.port === 'in')), at = from ?? g.nodes.find((n) => n.id === next?.from);
   const node: Node = { id, type, params: {}, x: (at?.x ?? 0) + NODE_W + 52, y: at?.y ?? 0 };

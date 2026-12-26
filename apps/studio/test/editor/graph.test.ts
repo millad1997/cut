@@ -43,6 +43,7 @@ describe('effects as nodes', () => {
     const g = line(), s = addNode(g, 'noise', null), m = addNode(g, 'merge', s);
     expect(edges(g)).toEqual(['a>b', 'b>c', `c>${m}`, 'clip>a', `${m}>result`, `${s}>${m}.over`].sort());
     expect(problemsOf(g)).toEqual([]);
+    expect(g.nodes.find((n) => n.id === m)!.params.mix).toBeLessThan(1); // the clip stays visible
     const t = addNode(g, 'solid', null), k = addNode(g, 'mask', t);
     expect(edges(g)).toEqual(expect.arrayContaining([`${m}>${k}`, `${t}>${k}.mask`, `${k}>result`]));
   });

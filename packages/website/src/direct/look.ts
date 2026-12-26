@@ -8,11 +8,19 @@ const images = new Map<string, Promise<Image>>();
 function open(projectDir: string, file: string): Promise<Image> {
   const key = join(projectDir, file);
   let p = images.get(key);
-  if (!p) { p = loadImage(key); images.set(key, p); if (images.size > 12) images.delete(images.keys().next().value!); }
+  if (!p) { p = loadImage(key); images.set(key, p); if (images.size > 4) images.delete(images.keys().next().value!); }
   return p;
 }
 const frameAt = (c: Capture, sec: number): string => (c.frames.findLast((f) => f.t <= sec + 1e-4) ?? c.frames[0]).file;
 
+/** Frame files are named after their contents, so what was measured once stays true. Without this every cut would decode the same pictures again. */
+const measured = new Map<string, Promise<unknown>>();
+function once<T>(what: string, projectDir: string, c: Capture, sec: number, r: Rect, make: () => Promise<T>): Promise<T> {
+  const key = [what, join(projectDir, frameAt(c, sec)), c.viewport.width, ...r.map((v) => v.toFixed(2))].join('|');
+  let p = measured.get(key) as Promise<T> | undefined;
+  if (!p) { p = make(); p.catch(() => measured.delete(key)); measured.set(key, p); if (measured.size > 3000) measured.delete(measured.keys().next().value!); }
+  return p;
+}
 /** Pixels of a CSS rectangle, at the capture's own density. */
 async function pixels(projectDir: string, c: Capture, sec: number, r: Rect): Promise<{ d: Uint8ClampedArray; w: number; h: number; k: number }> {
   const img = await open(projectDir, frameAt(c, sec)), k = img.width / c.viewport.width;
@@ -31,7 +39,8 @@ function mode(d: Uint8ClampedArray): { rgb: [number, number, number]; share: num
 }
 
 /** Lines of type inside a rectangle, top to bottom, measured from the picture. */
-export async function inkLines(projectDir: string, c: Capture, sec: number, r: Rect): Promise<InkLine[]> {
+export const inkLines = (projectDir: string, c: Capture, sec: number, r: Rect): Promise<InkLine[]> => once('ink', projectDir, c, sec, r, () => readLines(projectDir, c, sec, r));
+async function readLines(projectDir: string, c: Capture, sec: number, r: Rect): Promise<InkLine[]> {
   // Two pixels in: a border around the area is not a line of text.
   const inset: Rect = [r[0] + 3, r[1] + 3, Math.max(4, r[2] - 6), Math.max(4, r[3] - 6)];
   const { d, w, h, k } = await pixels(projectDir, c, sec, inset), bg = mode(d).rgb;
@@ -78,7 +87,7 @@ export async function wholeRowAbove(projectDir: string, c: Capture, sec: number,
 export async function pageColour(projectDir: string, c: Capture, sec: number, y: number): Promise<string | null> {
   for (const at of [y, y + 5, y - 8, y - 20, y - 40, 2]) {
     if (at < 1 || at > c.viewport.height - 3) continue;
-    const m = mode((await pixels(projectDir, c, sec, [0, at, c.viewport.width, 2])).d);
+    const strip: Rect = [0, at, c.viewport.width, 2], m = await once('colour', projectDir, c, sec, strip, async () => mode((await pixels(projectDir, c, sec, strip)).d));
     if (m.share > 0.7) return hex(...m.rgb);
   }
   return null;

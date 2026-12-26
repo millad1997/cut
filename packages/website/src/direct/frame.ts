@@ -37,9 +37,12 @@ export class Framer {
   private get margin(): number { return Math.max(72 * this.k, this.b.layout.safe[0]); }
 
   /** Carries the page's own colour on where the page itself is cropped away. Every sequence of a cut needs its own, openings included. */
-  paint(b: CutBuilder, seconds: number): void {
+  paint(b: CutBuilder, seconds: number, /** Stretches in which the page does not reach up to the band above it. */ bare: { from: number; to: number }[] = []): void {
     const high = this.bleed ? b.height : this.head ? this.head + 2 : 0;
-    if (high) b.add('ground', { kind: 'texture', at: 0, dur: seconds, name: 'Page ground', texture: 'solid', colors: [this.ground], box: [b.width, high], transform: { x: b.width / 2, y: high / 2 } });
+    let from = 0;
+    const fill = (to: number, color = this.ground) => { if (high && to - from > 0.02) b.add('ground', { kind: 'texture', at: from, dur: to - from, name: 'Page ground', texture: 'solid', colors: [color], box: [b.width, high], transform: { x: b.width / 2, y: high / 2 } }); from = Math.max(from, to); };
+    if (!this.bleed) for (const x of bare) { fill(x.from); fill(x.to, this.recipe.look.palette.ground); }
+    fill(seconds);
   }
 
   /** Wide frames: the picture stands beside a column of words. */

@@ -33,7 +33,8 @@ describe('after posting', () => {
   });
   it('claims only what the check of an alternate proves', () => {
     expect(sameFrames({ framesCompared: 465, framesChanged: 0, framesRemoved: 0 })).toMatch(/All 465 frames are also in the original, and only their order/);
-    expect(sameFrames({ framesCompared: 1379, framesChanged: 86, framesRemoved: 86 })).toBe('CUT checked the timeline frame by frame. 1,379 frames are the same as in the original, 86 are new and 86 of the original are gone.');
+    expect(sameFrames({ framesCompared: 1379, framesChanged: 86, framesRemoved: 86 })).toBe('CUT checked the timeline frame by frame. 1,379 frames are the same as in the original and 86 differ.');
+    expect(sameFrames({ framesCompared: 387, framesChanged: 27, framesRemoved: 3 })).toMatch(/original, 27 are new or changed and 3 of the original are gone\.$/);
     expect(sameFrames({ framesCompared: 400, framesChanged: 0, framesRemoved: 1 })).toMatch(/original, 1 of the original is gone\.$/);
   });
   it('writes numbers the way the platforms do', () => {

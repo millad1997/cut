@@ -3,14 +3,14 @@
  * one of them. Where the page is on top the person carries on underneath, so any cut can be moved or opened up later.
  */
 import type { AudioClip, CaptionClip, Transcript, VideoClip } from '@cut/core';
-import { breakText, scaleStyle, type CutBuilder, type Recipe } from '@cut/director';
-import { frame as framed, levelVoices, personFor, roomTone, trim, type Piece, type Reel, type Removed } from '@cut/footage';
+import { breakText, rightLimit, scaleStyle, type CutBuilder, type Recipe } from '@cut/director';
+import { Cutter, frame as framed, levelVoices, personFor, roomTone, trim, type Piece, type Reel, type Removed } from '@cut/footage';
 import { faceAt } from '@cut/footage/people.ts';
 import { cropSize } from '@cut/footage/reframe.ts';
 import type { Bond } from './bond.ts';
 import { LEADS } from './stories.ts';
 import { bare, type Speech } from './speech.ts';
-import { capacity, type Kind, type Stage } from './stage.ts';
+import { capacity, type Kind, type Stage, type Words } from './stage.ts';
 
 /** What is on screen from one second of the cut to another. */
 export interface Shot { from: number; to: number; kind: Kind }
@@ -101,19 +101,33 @@ export class Talk {
     return p ? Math.min(1, Math.max(0.3, faceAt(p, t)[3] / head / cropSize(src, aspect)[1])) : 1;
   }
 
+  /** Seconds at which one piece of the recording ends and the next begins. A picture that changes almost there changes there. */
+  get edges(): number[] { return this.laid.map((p) => p.at); }
+  /** Where the face is on the canvas while the person fills the picture, or null when it is not known. */
+  faceOn(t: number): { top: number; chin: number; high: number } | null {
+    const v = this.reel.asset.video, p = this.laid.findLast((x) => x.at <= t) ?? this.laid[0];
+    if (!v || !p) return null;
+    const at = p.piece.from + t - p.at, who = personFor(this.reel.analysis, { type: 'person', speaker: p.piece.speaker }, at), [, y, w, h] = this.stage.face.box;
+    if (!who) return null;
+    const src = { width: v.width, height: v.height }, crop = framed(this.reel.analysis, src, { type: 'person', speaker: p.piece.speaker }, at, at + 0.4, { aspect: w / h }).first, f = faceAt(who, at), high = (f[3] / crop[3]) * h, top = y + ((f[1] - crop[1]) / crop[3]) * h;
+    // The finder marks brow to chin; hair takes about as much again as half of that.
+    return { top: top - high * 0.42, chin: top + high, high };
+  }
+
   /** Subtitles for everything said, broken wherever the arrangement changes, each in the place that arrangement leaves for words. */
-  subtitles(shots: Shot[]): CaptionClip[] {
-    const { b, recipe, stage } = this, look = recipe.look, out: CaptionClip[] = [], base = scaleStyle(look.type.caption, b.layout.k);
+  subtitles(shots: Shot[], /** The shot with a headline in the place where words usually go. */ under?: Shot): CaptionClip[] {
+    const { b, recipe, stage } = this, look = recipe.look, out: CaptionClip[] = [], base = scaleStyle(look.type.caption, b.layout.k), punchy = recipe.captionPreset === 'punchy';
     for (const s of shots) {
-      const own = this.words.filter((w) => !w.shown && (w.t0 + w.t1) / 2 >= s.from && (w.t0 + w.t1) / 2 < s.to), place = stage.words[s.kind];
+      const own = this.words.filter((w) => !w.shown && (w.t0 + w.t1) / 2 >= s.from && (w.t0 + w.t1) / 2 < s.to), onPicture = s === under && !stage.bleed ? new Cutter(b, recipe, new Map(), 'light').pictureCaption(look) : null;
+      const place: Words = onPicture ? { y: onPicture.y, lines: 2, style: onPicture.style, wrap: 2 * Math.min(rightLimit(b.destination, b.width, b.height, onPicture.y - 90, onPicture.y + 90, 60) - b.width / 2, b.width / 2 - 60) } : s === under ? { lines: 2 } : stage.words[s.kind];
       if (!own.length) continue;
-      const max = capacity(b, recipe, place), punchy = recipe.captionPreset === 'punchy';
-      const clips = b.captionsFromWords(own.map(({ text, t0, t1, speaker }) => ({ text, t0, t1, speaker })), { y: place.y, style: place.style, evidenceId: own[0].evidenceId, cues: punchy ? { maxChars: Math.min(24, max), maxWords: 5, maxSec: 1.8 } : { maxChars: Math.min(max, recipe.captionPreset === 'subtitle' ? 62 : 44), maxWords: 11, maxSec: 3.4 } });
+      const max = capacity(b, recipe, place);
+      const clips = b.captionsFromWords(own.map(({ text, t0, t1, speaker }) => ({ text, t0, t1, speaker })), { y: place.y, style: place.style, evidenceId: own[0].evidenceId, cuts: this.heard.map((h) => h.from), cues: punchy ? { maxChars: Math.min(24, max), maxWords: 5, maxSec: 1.8 } : { maxChars: Math.min(max, recipe.captionPreset === 'subtitle' ? 62 : 44), maxWords: 11, maxSec: 3.4 } });
       for (const c of clips) {
         // A subtitle lingers after its last word, but not into the next picture.
         const stop = b.frame(s.to), over = c.start + c.duration - stop;
         if (over > 0 && s !== shots[shots.length - 1] && c.duration - over >= 8) c.duration -= over;
-        if (place.wrap) c.text = breakText(c.text.replace(/\s+/g, ' '), { ...base, ...place.style }, place.wrap - 2 * (base.box?.padX ?? 0));
+        if (place.wrap) c.text = breakText(c.text.replace(/\s+/g, ' '), { ...base, ...place.style }, place.wrap - 2 * (place.style?.box?.padX ?? base.box?.padX ?? 0));
         out.push(c);
       }
     }

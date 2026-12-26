@@ -4,7 +4,7 @@
  * alternate is thrown away and the reason is given.
  */
 import {
-  activateOpening, assertUnlocked, at, clipEnd, collectDeps, framesToSec, hashJson, isAnimated, isAudible, LockedError, mapTime, newId, rippleDelete, secToFrames, sourceTimeAt, splitClip,
+  activateOpening, assertUnlocked, at, clipEnd, collectDeps, framesToSec, hashJson, isAnimated, isAudible, LockedError, mapTime, newId, rippleDelete, secToFrames, sourceTimeAt, splitClip, trimClip,
   type Asset, type Clip, type Cut, type CutPlan, type Project, type Sequence, type Track,
 } from '@cut/core';
 import type { Drop } from './drops.ts';
@@ -42,6 +42,8 @@ interface Made {
   /** Where an original frame is now, or null if it is gone. */
   move(f: number): number | null;
   summary: string; why: string; at: { before: number; after: number; what: string }; warnings: string[];
+  /** A blend between two shots had to become a straight cut. */
+  blended?: boolean;
 }
 
 const PROTECTED = /hook|payoff|proof|result|correct|turn|button|cta/i;
@@ -92,6 +94,7 @@ function resizeUnderneath(c: Clip, frame: number, delta: number): void {
   c.duration = Math.max(1, c.duration + delta);
 }
 
+interface Move { frames: number; stagger?: number }
 class Editor {
   readonly p: Project; readonly seq: Sequence; readonly t: Timeline; readonly cut: Cut; readonly body: number;
   constructor(p: Project, seq: Sequence, cut: Cut) {
@@ -124,6 +127,47 @@ class Editor {
     if (!sentence) return;
     const before = this.t.words.filter((w) => w.to <= frame + 1).pop(), after = this.t.words.find((w) => w.from >= frame - 1);
     if (before && after && !/[.!?…]["'”’)]?$/.test(before.text) && after.from - before.to < this.f(0.5)) no(`The sentence around “${short(before.text, 30)} ${short(after.text, 30)}” continues across the edit at ${this.s(frame)}.`);
+  }
+
+  /** Whether a shot plays a part in the story, going by the evidence behind it and the beat it was cut for. */
+  plays(c: Clip, roles: string[], beat?: RegExp): boolean { return !!this.p.evidence[c.evidenceId ?? '']?.roles.some((r) => roles.includes(r)) || !!beat?.test(c.beat ?? ''); }
+  /** The top-level shots, without the opening. */
+  shots(): Shown[] { return this.t.pictures.filter((x) => x.sequenceId === this.cut.sequenceId && x.from >= this.body); }
+
+  /**
+   * Subtitles and labels often stay a few frames past the cut they belong to, and voices overlap it. Left alone, those frames
+   * would turn up beside the wrong shot. They are trimmed off as long as they hold no word. Returns the original frames that
+   * look or sound different because of it.
+   */
+  trimOverhang(frame: number, range: Span): Span[] {
+    const little = this.f(0.2), out: Span[] = [];
+    if (frame <= 0 || frame >= this.t.duration) return out;
+    for (const tr of this.seq.tracks) for (const c of [...tr.clips]) {
+      const start = c.start, end = clipEnd(c), tail = end - frame, head = frame - start;
+      if (!c.enabled || tail <= 0 || head <= 0 || PICTURE_KINDS.has(c.kind) || c.kind === 'sequence' || c.kind === 'synth' || (c.kind === 'audio' && c.bus === 'sfx') || bedLike(c, range.from, range.to)) continue;
+      const words = c.kind === 'caption' ? c.words.map((w) => ({ from: start + w.f0, to: start + w.f1 })) : isAudible(c) ? this.t.words : [];
+      const spoken = (from: number, to: number) => words.some((w) => w.from < to - 1 && w.to > from + 1);
+      const x = c as { in?: Move; out?: Move; animIn?: Move; animOut?: Move; fadeIn?: number; fadeOut?: number }, long = (m?: Move) => (m ? m.frames + (m.stagger ?? 0) * 40 : 0);
+      if (tail <= little && tail < head && !spoken(frame, end)) {
+        free(this.seq, tr, c, frame, end);
+        out.push({ from: Math.max(0, frame - Math.max(long(x.out), long(x.animOut), x.fadeOut ?? 0)), to: end });
+        trimClip(this.seq, c.id, 'out', -tail, { solo: true });
+      } else if (head <= little && head < tail && !spoken(start, frame)) {
+        free(this.seq, tr, c, start, frame);
+        out.push({ from: start, to: frame + Math.max(long(x.in), long(x.animIn), x.fadeIn ?? 0) });
+        trimClip(this.seq, c.id, 'in', head, { solo: true });
+      }
+    }
+    return out;
+  }
+
+  /** Effects that sit across an edit, such as a whoosh into the next shot or a hit ringing out of the last one, and the side they belong to. */
+  acrossEdits(edits: number[], range: Span): { track: Track; clip: Clip; at: number; leads: boolean }[] {
+    return this.seq.tracks.flatMap((track) => track.clips.flatMap((clip) => {
+      if (!clip.enabled || !(clip.kind === 'synth' || clip.kind === 'audio') || clip.bus !== 'sfx' || bedLike(clip, range.from, range.to)) return [];
+      const hit = edits.filter((f) => clip.start < f && clipEnd(clip) > f), at = hit[0];
+      return hit.length === 1 ? [{ track, clip, at, leads: at - clip.start <= clipEnd(clip) - at }] : [];
+    }));
   }
 
   splitAt(frame: number, range: Span): void {
@@ -161,10 +205,10 @@ class Editor {
     }
   }
 
-  removeTime(from: number, to: number, seams = false): Pick<Made, 'pieces' | 'span' | 'move'> {
+  removeTime(from: number, to: number, seams?: { trimmed: Span[] }): Pick<Made, 'pieces' | 'span' | 'move' | 'blended'> {
     const n = to - from, under: { track: Track; clip: Clip }[] = [];
     for (const track of this.seq.tracks) for (const c of track.clips) if (clipEnd(c) > from) free(this.seq, track, c, from, Infinity);
-    const changed = seams ? [this.straighten(from), this.straighten(to)] : [];
+    const straight = seams ? [this.straighten(from), this.straighten(to)] : [], changed = [...straight, ...(seams?.trimmed ?? [])];
     // The core ripple would cut the music in two and restart it, so whatever runs underneath is lifted out and shortened instead.
     for (const track of this.seq.tracks) {
       const stay = track.clips.filter((c) => spans(c, from, to) && bedLike(c, from, to));
@@ -179,7 +223,7 @@ class Editor {
     this.seq.locks = locks; this.seq.markers = markers;
     const move = (f: number) => (f < from ? f : f < to ? null : f - n);
     this.remap(move);
-    return { pieces: carve([{ from: 0, to: from, src: 0 }, { from, to: this.seq.duration, src: to }], changed), span: { from, to }, move };
+    return { pieces: carve([{ from: 0, to: from, src: 0 }, { from, to: this.seq.duration, src: to }], changed), span: { from, to }, move, blended: straight.some((x) => x.to > x.from) };
   }
 
   // ── the five changes ──
@@ -187,28 +231,41 @@ class Editor {
   payoffForward(drop: Drop): Made {
     const r = this.result();
     if (r.frame <= drop.fromFrame) no('The result is already on screen before people leave.');
-    const first = this.shot(r.from), last = this.shot(r.to - 1), a = first.from, b = last.to;
-    // Land on an edit that already exists, at or before the point people leave.
-    const cuts = this.t.pictures.filter((x) => x.sequenceId === this.cut.sequenceId && x.from >= this.body && x.from < a).map((x) => x.from);
-    const dest = Math.max(this.body, ...cuts.filter((f) => f <= Math.max(drop.fromFrame, this.body)));
+    const first = this.shot(r.from), last = this.shot(r.to - 1), a = first.from, shots = this.shots();
+    // A reaction means nothing away from what caused it, so it travels with the result.
+    let b = last.to, reaction = false;
+    for (let next; (next = shots.find((x) => x.from === b && this.plays(x.clip, ['reaction'], /react|laugh/i))); reaction = true) b = next.to;
+    // Land on an edit that already exists, at or before the point people leave. Behind a failed attempt or a wrong guess, the
+    // result would seem to come from it, so in a story that has any it can only go straight after the opening.
+    const before = shots.filter((x) => x.from < a), tries = before.some((x) => this.plays(x.clip, ['attempt', 'failure', 'correction']));
+    const dest = Math.max(this.body, ...(tries ? [] : before.map((x) => x.from).filter((f) => f <= Math.max(drop.fromFrame, this.body))));
     if (dest >= a) no('The result already comes straight after the opening.');
     if (dest + r.frame - a >= drop.toFrame) no(`Even moved as early as it can go, the result would appear at ${this.s(dest + r.frame - a)}, after people had left.`);
-    for (const f of [dest, a, b]) this.safeCut(f, true);
     const n = b - a, m = a - dest, range = { from: dest, to: b };
     for (const track of this.seq.tracks) for (const c of track.clips) if (!bedLike(c, dest, b)) free(this.seq, track, c, dest, b);
-    const changed = [dest, a, b].map((f) => this.straighten(f));
+    const trimmed = [dest, a, b].flatMap((f) => this.trimOverhang(f, range)), across = this.acrossEdits([dest, a, b], range);
+    for (const f of [dest, a, b]) this.safeCut(f, true);
+    const straight = [dest, a, b].map((f) => this.straighten(f)), changed = [...straight, ...trimmed];
+    for (const x of across) x.track.clips.splice(x.track.clips.indexOf(x.clip), 1);
     for (const f of [dest, a, b]) this.splitAt(f, range);
     const move = (f: number) => (f < dest || f >= b ? f : f < a ? f + n : f - m);
-    for (const track of this.seq.tracks) {
-      for (const c of track.clips) if (!bedLike(c, dest, b) && c.start >= dest && c.start < b) c.start = move(c.start);
-      track.clips.sort((x, y) => x.start - y.start);
-    }
+    for (const track of this.seq.tracks) for (const c of track.clips) if (!bedLike(c, dest, b) && c.start >= dest && c.start < b) c.start = move(c.start);
+    // Each of these keeps its place against the shot it belongs to, so it is heard over a different neighbour now.
+    const over: Span[] = across.map(({ track, clip: c, at, leads }) => {
+      const home = leads ? at : at - 1, by = move(home) - home;
+      changed.push(leads ? { from: c.start, to: at } : { from: at, to: clipEnd(c) });
+      c.start += by;
+      if (c.start < this.body || clipEnd(c) > this.t.duration || track.clips.some((x) => x.start < clipEnd(c) && clipEnd(x) > c.start)) no(`The sound “${c.name || c.kind}” at ${this.s(at)} belongs to that edit and has no room beside the moved shot.`);
+      track.clips.push(c);
+      return leads ? { from: c.start, to: at + by } : { from: at + by, to: clipEnd(c) };
+    });
+    for (const track of this.seq.tracks) track.clips.sort((x, y) => x.start - y.start);
     this.remap(move);
-    const warnings = b >= this.t.duration - 2 ? ['This version now ends on the setup, because the result moved to the front. Watch the ending before you post it.'] : [];
+    const warnings = [...(b >= this.t.duration - 2 ? ['This version now ends on the setup, because the result moved to the front. Watch the ending before you post it.'] : []), ...(tries ? ['The result now comes before the attempts that led to it. Check that nobody could think an earlier attempt worked.'] : [])];
     return {
-      span: range, move,
-      pieces: carve([{ from: 0, to: dest, src: 0 }, { from: dest, to: dest + n, src: a }, { from: dest + n, to: b, src: dest }, { from: b, to: this.t.duration, src: b }], changed), warnings,
-      summary: `The result now appears at ${this.s(dest + r.frame - a)} instead of ${this.s(r.frame)}, because its shot moved to ${this.s(dest)}. Every other shot keeps its order and length.`, why: 'If people leave because the setup runs long, showing the result sooner should keep more of them.',
+      span: range, move, blended: straight.some((x) => x.to > x.from),
+      pieces: carveNew(carve([{ from: 0, to: dest, src: 0 }, { from: dest, to: dest + n, src: a }, { from: dest + n, to: b, src: dest }, { from: b, to: this.t.duration, src: b }], changed), over), warnings,
+      summary: `The result now appears at ${this.s(dest + r.frame - a)} instead of ${this.s(r.frame)}, because its shot${reaction ? ' and the reaction to it' : ''} moved to ${this.s(dest)}${tries && this.body ? ', straight after the opening' : ''}. Every other shot keeps its order and length.`, why: 'If people leave because the setup runs long, showing the result sooner should keep more of them.',
       at: { before: drop.toFrame, after: drop.toFrame, what: `${this.s(drop.toFrame)}, the same moment on the clock` },
     };
   }
@@ -266,10 +323,10 @@ class Editor {
   holdResult(drop: Drop | null, sec = 0.8): Made {
     if (drop && drop.toFrame <= this.result().frame) no('People left before the result appeared, so holding it longer would not reach them.');
     const r = this.result(), shot = this.shot(r.to - 1), end = shot.to, n = Math.max(1, this.f(Math.min(3, Math.max(0.2, sec))));
+    const range = { from: end, to: end }, trimmed = this.trimOverhang(end, range);
     this.safeCut(end, true);
     const touched: [Track, Clip][] = [];
     for (const track of this.seq.tracks) for (const c of track.clips) if (clipEnd(c) >= end) { if (!bedLike(c, end, end)) touched.push([track, c]); free(this.seq, track, c, clipEnd(c) === end ? c.start : end, Infinity); }
-    const range = { from: end, to: end };
     // A shot that runs on under the next one's transition is held where the cut is, and its tail follows.
     const tails = touched.filter(([tr, c]) => PICTURE_KINDS.has(c.kind) && c.start < end && clipEnd(c) > end && tr.clips.some((x) => x.start === end)).map(([, c]) => c);
     for (const [, c] of touched) if (PICTURE_KINDS.has(c.kind) && c.start < end && clipEnd(c) > end && !tails.includes(c)) no(`“${c.name || 'Another picture'}” runs across the end of the result, so holding it would break that shot.`);
@@ -310,7 +367,7 @@ class Editor {
     const silent = !this.t.audio.some((a) => isBed(a.clip) && a.from <= end && a.to >= end) && !grown && this.t.audio.some((a) => a.to >= end - 2);
     return {
       span: range, move,
-      pieces: [{ from: 0, to: steady, src: 0 }, { from: steady, to: end + n, src: null }, { from: end + n, to: this.seq.duration, src: end }],
+      pieces: carve([{ from: 0, to: steady, src: 0 }, { from: steady, to: end + n, src: null }, { from: end + n, to: this.seq.duration, src: end }], trimmed),
       warnings: [...(silent ? [`There is no sound under the extra ${this.s(n)}. Add room tone if the silence is noticeable.`] : [])],
       summary: `The result stays on screen ${this.s(n)} longer${grown ? ', using more of the original shot' : ', held on its last frame'}. Everything after it moves back by the same amount.`, why: 'If the result went by too quickly to take in, more time on it should keep people through to the next beat.',
       at: { before: Math.min(end, this.t.duration - 1), after: Math.min(end + n, this.seq.duration - 1), what: 'the end of the result' },
@@ -324,9 +381,10 @@ class Editor {
     const ev = s.clip.evidenceId ? this.p.evidence[s.clip.evidenceId] : undefined, role = PROTECTED.test(s.clip.beat ?? '') ? s.clip.beat : ev?.roles.find((x) => PROTECTED_ROLES.has(x));
     if (role) no(`That shot does the job of “${role}”. Taking it out could change what the video says.`);
     if (to - from >= (this.t.duration - this.body) * 0.5) no('That shot is half of the video or more, so taking it out would leave a different video.');
+    const trimmed = [from, to].flatMap((f) => this.trimOverhang(f, { from, to }));
     this.safeCut(from, true); this.safeCut(to, true);
     const said = this.t.words.filter((w) => w.from >= from && w.to <= to).map((w) => w.text).join(' ');
-    const edit = this.removeTime(from, to, true);
+    const edit = this.removeTime(from, to, { trimmed });
     const at = Math.min(to, this.t.duration - 1);
     return {
       ...edit, warnings: said ? [`The line “${short(said, 90)}” goes with it. Check that the video still says what the speaker meant.`] : [],
@@ -348,6 +406,16 @@ function carve(pieces: Piece[], changed: Span[]): Piece[] {
     if (x.src === null) return [x];
     const a = Math.max(x.src, c.from), b = Math.min(x.src + x.to - x.from, c.to), at = x.from - x.src;
     return b <= a ? [x] : [{ from: x.from, to: a + at, src: x.src }, { from: a + at, to: b + at, src: null }, { from: b + at, to: x.to, src: b }].filter((y) => y.to > y.from);
+  });
+  return out;
+}
+
+/** The same, for frames counted in the new version. */
+function carveNew(pieces: Piece[], changed: Span[]): Piece[] {
+  let out = pieces;
+  for (const c of changed) out = out.flatMap((x) => {
+    const a = Math.max(x.from, c.from), b = Math.min(x.to, c.to), src = (f: number) => (x.src === null ? null : x.src + f - x.from);
+    return x.src === null || b <= a ? [x] : [{ from: x.from, to: a, src: x.src }, { from: a, to: b, src: null }, { from: b, to: x.to, src: src(b) }].filter((y) => y.to > y.from);
   });
   return out;
 }
@@ -458,7 +526,7 @@ function build(p: Project, cut: Cut, drop: Drop | null, kind: AlternateKind, o: 
       ...structuredClone(JSON.parse(JSON.stringify(cut))) as Cut, id: newId('cut'), sequenceId: root.id, name: `${cut.name} · ${KIND_LABEL[kind]}`, promise, approved: false, createdAt: o.now ?? new Date().toISOString(),
       covers: cut.covers.flatMap((c) => { const f = move(c.frame); return f === null ? [] : [{ ...c, frame: f }]; }),
       testPlan: [prediction.text, prediction.reverseIf, prediction.caveat],
-      warnings: [...made.warnings, ...(verified.framesChanged && (kind === 'payoff-forward' || kind === 'remove-beat') ? ['A blend between two shots had to become a straight cut, because those shots are no longer next to each other.'] : []), ...(music ? ['The music keeps playing in place, so shots that landed on its beat may now miss it.'] : [])],
+      warnings: [...made.warnings, ...(made.blended ? ['A blend between two shots had to become a straight cut, because those shots are no longer next to each other.'] : []), ...(music ? ['The music keeps playing in place, so shots that landed on its beat may now miss it.'] : [])],
       derivedFrom: { cutId: cut.id, change: made.summary, prediction: prediction.text },
     },
   };

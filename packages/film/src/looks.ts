@@ -44,13 +44,15 @@ export function filmLook(p: Project, wanted?: string): FilmLook {
   // A brand colour lights the set from behind and marks the small type, where it can still be read.
   look.lights = look.lights.map((l) => (l.type === 'rim' ? { ...l, color: blend(at(brand, 235), '#ffffff', look.day ? 0.4 : 0.1) } : l));
   if (contrast(brand, look.background) >= 4.5) look.label2 = { ...look.label2, color: brand };
+  else look.notes.push(`The brand colour ${brand} is too close to the background to be read as type, so it only lights the scene.`);
   return look;
 }
 function choose(p: Project, wanted?: string): FilmLook {
   const site = p.sites[0], colors = [...p.brand.colors, ...(site?.colors ?? [])].filter((c) => parseHex(c)), asked = wanted ?? (p.brief.look !== 'auto' ? p.brief.look : ''), notes: string[] = [];
   const serif = site?.fonts.length ? SERIF.test(site.fonts[0]) && !/sans/i.test(site.fonts[0]) : false;
   const id = asked && (LOOKS[asked] || p.looks[asked]) ? asked : serif ? 'editorial' : 'premium-minimal';
-  const { look: base, notes: said } = withBrand(getLook(id, p.looks), p.brand, FONT_FAMILIES);
+  // Colours are weighed against the film's own set, in filmLook; here the brand only brings its typefaces.
+  const { look: base, notes: said } = withBrand(getLook(id, p.looks), { ...p.brand, colors: [] }, FONT_FAMILIES);
   notes.push(...said);
   const paper = colors.find((c) => luminance(c) > 0.7) ?? '#f1f0ec', dark = [...colors].filter((c) => luminance(c) < 0.12).sort((a, b) => saturation(b) - saturation(a))[0] ?? '#15181c', accent = p.brand.colors.find((c) => saturation(c) > 0.3) ?? accentOf(site?.colors ?? []) ?? base.palette.accent;
   const type = (o: Partial<TextStyle>): TextStyle => ({ ...base.type.hook, align: 'left', uppercase: base.type.hook.uppercase, box: undefined, stroke: undefined, shadow: undefined, highlight: undefined, ...o });
@@ -70,10 +72,10 @@ function choose(p: Project, wanted?: string): FilmLook {
   }
   // Evening: a deep room in the page's darkest colour. The interface is the brightest thing in it.
   const flat = id === 'fast-tutorial' || id === 'experimental', hue = flat ? base.palette.ground : saturation(dark) > 0.12 ? dark : blend(dark, accent, 0.18);
-  const room = flat ? base.palette.ground : at(hue, night ? 66 : 30), light = blend(paper, '#ffffff', 0.35), ink = flat ? base.palette.ink : light, spark = contrast(accent, room) >= 3 ? accent : blend(accent, '#ffffff', 0.45);
+  const room = flat ? base.palette.ground : at(hue, night ? 66 : 30), light = blend(paper, '#ffffff', 0.35), ink = flat ? base.palette.ink : light, spark = contrast(accent, room) >= 3 ? accent : blend(accent, '#ffffff', 0.45), pale = luminance(room) > 0.4;
   return {
     id, label: flat ? base.label : 'Evening', base, day: false, background: room, floor: { color: flat ? blend(room, '#000000', 0.08) : at(hue, night ? 58 : 36), reflect: flat ? 0.12 : 0.34, fade: 420 },
-    lights: [{ type: 'ambient', color: '#ffffff', intensity: 0.5 }, { type: 'key', pos: [-1500, 1700, 1500], color: '#fff0dc', intensity: 0.85 }, { type: 'rim', pos: [1500, 620, -1500], color: at(blend(hue, night ? accent : paper, night ? 0.7 : 0.35), 235), intensity: night ? 0.95 : 0.8 }],
+    lights: [{ type: 'ambient', color: '#ffffff', intensity: 0.5 }, { type: 'key', pos: [-1500, 1700, 1500], color: '#fff0dc', intensity: pale ? 0.5 : 0.85 }, { type: 'rim', pos: [1500, 620, -1500], color: at(blend(hue, night ? accent : paper, night ? 0.7 : 0.35), 235), intensity: pale ? 0.2 : night ? 0.95 : 0.8 }],
     ink, muted: blend(ink, room, 0.45), accent: spark,
     display: type({ color: ink }), label2: { ...base.type.label, align: 'left', uppercase: false, box: undefined, color: blend(ink, room, 0.35) },
     beds: id === 'premium-minimal' ? ['circuit', ...base.sound.beds] : base.sound.beds, bedGain: 0, window: null, lens: 34, notes,

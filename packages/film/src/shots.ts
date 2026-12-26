@@ -168,13 +168,13 @@ export function glide(st: Stage, span: Span, o: { area: Rect; side: -1 | 1; clos
 export function lean(st: Stage, span: Span, o: { step: Step; before: number; /** Frames of the film on which it starts and has its effect; typing takes a while. */ at: number; done?: number; line: string }): Shot {
   const n = span.length, touch = o.at - span.start, hit = (o.done ?? o.at) - span.start, { w: pw, h: ph } = st.panel, c = st.spot(o.step.rect), res = st.m.result ? st.spot(st.m.result) : c, rw = st.m.result?.[2] ?? pw;
   const planes: Plane[] = playing(st, n, playSteps([o.step], [touch], n, 30, o.before, o.step.settled), { from: -1, pushes: [hit + 4] }), cues: Cue[] = [{ f: o.at, what: o.step.kind === 'type' ? 'key' : 'tap', n: 99 }, { f: (o.done ?? o.at) + 5, what: 'answer' }];
-  const size = st.tall ? pw * 0.13 : pw * 0.083, wide = !st.tall, sign = o.line ? st.sign(o.line, n, { size, maxWidth: wide ? size * 7.5 : pw, ...(wide ? { at: [-pw / 2 - 30, c[1], 0], anchor: [1, 0.5], style: { align: 'right' } } : { at: [-pw / 2, ph / 2 + 30, 0], anchor: [0, 1] }), from: 1 }) : null;
+  const size = st.tall ? pw * 0.13 : pw * 0.083, wide = !st.tall, sign = o.line ? st.sign(o.line, n, { size, maxWidth: wide ? size * 7.5 : pw, ...(wide ? { at: [-pw / 2 - 30, c[1], 0], anchor: [1, 0.5], style: { align: 'right' } } : { at: [-pw / 2, ph / 2 + 30, 0], anchor: [0, 1] }), from: 1, ...(hit + 26 < n ? { to: hit + 26 } : {}) }) : null;
   if (sign) { planes.push(sign.plane); cues.push({ f: span.start + 1, what: 'type' }); }
   // Type and the near half of the control's row share the frame.
   const left = -pw / 2, reach = Math.min(pw * 0.62, Math.max(pw * 0.42, c[0] - left)), row = Math.max(o.step.rect[3], ph * 0.16), scene: Vec3[] = [...(sign?.corners ?? []), [wide ? left + reach : pw / 2, c[1] + row, 0], [wide ? left + reach : pw / 2, c[1] - row, 0], [left, c[1] - row, 0]];
-  const after = Math.min(n, hit + Math.round((n - hit) * 0.6)), board = !!st.m.lift, full = st.see(rw, st.m.result?.[3] ?? ph * 0.3, wide ? (board ? 0.06 : 0.17) : 0.02), end: Vec3 = [res[0] - (wide ? rw * 0.03 : 0), res[1] + (wide ? ph * 0.06 : 0), 0];
-  // A result on a board of its own fills a wide frame edge to edge; bare lines keep a margin, and a tall frame keeps all of it.
-  const close = (yaw: number, pitch: number, k: number): Omit<Pose, 'f'> => (wide ? { at: vec(end, k < 1 && board ? 10 : 0), see: Math.max(full, pw * 0.62) * k, yaw, pitch } : holdAll(st.corners(st.m.result ?? o.step.rect), { yaw, pitch }, st.aspect, 0.035 * k));
+  const after = Math.min(n, hit + Math.round((n - hit) * 0.6)), board = !!st.m.lift, full = st.see(rw, st.m.result?.[3] ?? ph * 0.3, wide ? (board ? 0.15 : 0.17) : 0.02), end: Vec3 = [res[0] - (wide ? rw * 0.03 : 0), res[1] + (wide ? ph * 0.06 : 0), 0];
+  // Whole, with a margin: a board that stands off the page looks larger than it is.
+  const close = (yaw: number, pitch: number, k: number): Omit<Pose, 'f'> => (wide ? { at: end, see: Math.max(full, pw * 0.62) * k, yaw, pitch } : holdAll(st.corners(st.m.result ?? o.step.rect), { yaw, pitch }, st.aspect, 0.035 * k));
   const poses: Pose[] = [
     { f: 0, ...holdAll(scene, { yaw: -26, pitch: 11 }, st.aspect, 0.075), lens: st.lens * 0.4, focus: [left - (wide ? (sign?.w ?? 0) * 0.25 : 0), c[1], 0] },
     // The camera waits for the hand, so that the deciding moment can be read; then it goes to the answer.

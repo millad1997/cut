@@ -10,7 +10,7 @@ import { align, type Alignment, type Match, type Trouble } from './match.ts';
 import { mend, type Speech, type Spelling } from './speech.ts';
 
 export interface Roles {
-  /** Who is talking, in their own words: "Noah, made Commonday". */
+  /** Who is talking, from what they say about themselves: "Noah, who made Commonday". */
   who: string | null;
   /** One or two sentences that set up why this matters, before anything is shown. */
   problem: Speech[];
@@ -39,7 +39,7 @@ const MADE = /\bi (made|built|started|founded|designed|created|run|wrote|develop
 function whoIs(speech: Speech[], site: string): string | null {
   const own = speech.slice(0, 6), names = own.flatMap((s) => { const m = /\b(?:i'm|i am|my name is|this is) (\p{Lu}\p{L}+)/u.exec(s.tokens.join(' ').replace(/[‘’]/g, "'").replace(/\bI('m| am)/g, "i$1").replace(/\b(My|This)\b/g, (x) => x.toLowerCase())); return m && !s.line.unsure.some((u) => u.startsWith(m[1])) ? [m[1]] : []; });
   const made = own.flatMap((s) => { const m = MADE.exec(s.tokens.join(' ')); return m && s.tokens.join(' ').toLowerCase().includes(site.toLowerCase()) ? [`${m[1].toLowerCase()} ${site}`] : []; });
-  return names[0] && made[0] ? `${names[0]}, ${made[0]}` : names[0] ?? null;
+  return names[0] && made[0] ? `${names[0]}, who ${made[0]}` : names[0] ?? null;
 }
 
 const secondsOf = (s: Speech[]) => s[s.length - 1].line.t1 - s[0].line.t0;

@@ -124,7 +124,7 @@ export async function directNarrow(j: Job): Promise<Laid> {
   const loop = j.length === 'loop', long = j.length === 'long', take = loop || (j.recipe.destination === 'reels' && !long && shape !== 'sides' && shape !== 'howto'), late = loop || shape === 'lastone' || shape === 'sides';
   const ids = openingsFor(shape, loop), needs = ids.map((id, i) => Math.max(voice.spoken ? voice.sec(lineId(id, i)) + 0.07 : 0, readable(j, voice.text(lineId(id, i)), true)));
   const handoff = nextBeat(j, Math.max(loop ? 1.2 : 1.7, ...needs), loop || j.beat > 0.8 ? 0.5 : 1);
-    const start: Start = shape === 'sides' && !loop ? sidesStart(j, s) : { framing: take ? nearRows(s, late ? s.taps.slice(-1) : s.taps.slice(0, 2), wide) : wide, at: late ? s.ready : s.start };
+    const start: Start = shape === 'sides' && !loop ? sidesStart(j, s, handoff) : { framing: take ? nearRows(s, late ? s.taps.slice(-1) : s.taps.slice(0, 2), wide) : wide, at: late ? s.ready : s.start };
   b.openingUntil(handoff);
   if (take) oneTake(j, s, start.framing, wide, handoff, late);
   else {
@@ -330,7 +330,7 @@ function steps(j: Job, s: Scene, wide: Framing, handoff: number): number {
 interface Halves { boxes: [Rect, Rect]; view: Vec3; words: Framing; label(b: CutBuilder, half: 0 | 1, text: string, at: number, to: number): void }
 /** Each half has a strip of its own above it for its name, so nothing stands on the result that is being compared. */
 function halves(j: Job, s: Scene): Halves {
-  const { b } = j, words = s.f.shared(s.stated ?? s.board), full: Rect = words.box ?? b.layout.picture, k = b.layout.k, top = Math.max(full[1], b.layout.safe[1]), region: Rect = [full[0], top, full[2], full[1] + full[3] - top], gap = Math.round(16 * k), strip = Math.round(96 * k), floor = Math.min(region[1] + region[3], s.f.wide ? b.height : b.layout.safe[1] + b.layout.safe[3] + 24 * k);
+  const { b } = j, words = s.f.shared(s.stated ? unionRect([s.board, s.stated]) : s.board), full: Rect = words.box ?? b.layout.picture, k = b.layout.k, top = Math.max(full[1], b.layout.safe[1]), region: Rect = [full[0], top, full[2], full[1] + full[3] - top], gap = Math.round(16 * k), strip = Math.round(96 * k), floor = Math.min(region[1] + region[3], s.f.wide ? b.height : b.layout.safe[1] + b.layout.safe[3] + 24 * k);
   const side = b.width > b.height, w = side ? (region[2] - gap) / 2 : region[2], h = side ? region[3] - strip : (floor - region[1] - gap) / 2 - strip, y = region[1] + strip;
   const boxes: [Rect, Rect] = [[region[0], y, w, h], side ? [region[0] + w + gap, y, w, h] : [region[0], y + h + gap + strip, w, h]].map((r) => r.map(Math.round)) as [Rect, Rect];
   // The tap with its result when both fit, or else the result alone: that is what the two differ in.
@@ -347,9 +347,10 @@ function halves(j: Job, s: Scene): Halves {
 }
 const withLabel = (s: Scene, on: boolean) => `${on ? 'With' : 'Without'} ${called(s.last.name, s.people)}`;
 /** Both halves show the same picture: everything chosen but the last one. */
-function sidesStart(j: Job, s: Scene): Start {
+function sidesStart(j: Job, s: Scene, handoff: number): Start {
   const h = halves(j, s);
   const both = (lower: number) => (b: CutBuilder, from: number, to: number) => { for (const [i, box] of h.boxes.entries()) b.captureClip(s.cam.capture.id, { ...shotOf(s), role: i ? 'detail' : 'picture', at: from, spans: held(i ? lower : s.ready, from, to), box, view: h.view, pointer: { style: 'none' } }); if (lower === s.done) { h.label(b, 0, withLabel(s, false), from, to); h.label(b, 1, withLabel(s, true), from, to); } };
+  j.bare.push({ from: 0, to: handoff });
   return { framing: { ...h.words, box: undefined, view: h.view }, at: s.ready, hold: both(s.ready), result: both(s.done) };
 }
 /** `answer` shows the result once more on its own, for cuts that are about the comparison. */
@@ -366,6 +367,7 @@ function sideBySide(j: Job, s: Scene, handoff: number, answer: boolean): number 
   voice.say(b, 'with', shown + 0.1); headline(j, b, voice.text('with'), h.words, { at: tap, to: closeAt });
   b.beat('Side by side', handoff);
   j.quiet.push({ from: Math.max(0.2, tap - 1), to: tap });
+  j.bare.push({ from: handoff, to: closeAt });
   if (!answer) return closeAt;
   const next = nextBeat(j, closeAt + 1.6, 0.5);
   theAnswer(j, s, closeAt, next, null);
@@ -388,11 +390,12 @@ function opening(j: Job, s: Scene, wide: Framing, start: Start, id: OpeningId, s
   return {
     label, hypothesis,
     build: (b, sec) => {
-      s.f.paint(b, sec);
+      const rewindFor = Math.min(0.5, 0.09 * s.taps.length);
+      s.f.paint(b, sec, start.hold ? [{ from: id === 'answer' ? sec - 0.42 : 0, to: sec }] : []);
       const still = (from: number, to: number, viewKeys: ViewKey[]) => b.captureClip(c.id, { ...shotOf(s), at: from, spans: held(start.at, from, to), box: framing.box, viewKeys, beat: label });
       if (id === 'answer') {
         // Where words stand on the page's own ground, the outcome is framed below them; close up they would cover it.
-        const target = s.f.bleed && !s.f.wide ? outcome(s) : onAnswer(s), late = start.at === s.ready, back = Math.min(0.5, 0.09 * s.taps.length), cut = sec - back - 0.42;
+        const target = s.f.bleed && !s.f.wide ? outcome(s) : onAnswer(s), late = start.at === s.ready, back = rewindFor, cut = sec - back - 0.42;
         b.captureClip(c.id, { ...shotOf(s), at: 0, spans: held(s.done, 0, cut), box: target.box, viewKeys: s.f.arrive(target, cut, 1.35), pointer: { style: 'none' }, beat: 'The answer' });
         const states = late ? [s.done, s.ready] : [s.done, ...s.taps.slice(0, -1).map((t) => t.rest).reverse(), s.start];
         b.captureClip(c.id, { ...shotOf(s), at: cut, spans: rewind(states, back), box: wide.box, view: wide.view, pointer: { style: 'none' }, beat: 'Back to the start' });
@@ -405,7 +408,7 @@ function opening(j: Job, s: Scene, wide: Framing, start: Start, id: OpeningId, s
         const tight = id === 'plan' ? s.f.shared(rowsOf(s, s.taps.slice(0, 1)), { pad: 6, like: framing }) : null, far = near && near.view.some((v, i) => Math.abs(v - framing.view[i]) > 6);
         still(0, sec, near && far ? [...(tight ? [{ t: 0, view: s.f.approach(tight, 0.8), ease: 'outCubic' as const }, { t: 0.7, view: s.f.approach(near, 1), ease: 'linear' as const }] : s.f.arrive(near, cut).slice(0, 2)), { t: cut, view: [near.view[0], near.view[1], near.view[2] * 0.97], ease }, { t: sec - 0.06, view: framing.view }] : s.f.arrive(framing, sec));
       }
-      headline(j, b, j.voice.text(said), wide, { at: 0, to: sec });
+      headline(j, b, j.voice.text(said), start.hold ? framing : wide, { at: 0, to: sec });
       j.voice.say(b, said, 0.05);
     },
   };

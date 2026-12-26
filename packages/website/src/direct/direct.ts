@@ -29,11 +29,11 @@ export async function direct(ctx: StudioContext, idea: StoryIdea, o: DirectOptio
   const said = narrow ? narrowLines({ idea, shown, shape, length }) : answerLines({ idea, shown, shape, more, length }, askedOn(p));
   const voice = await Voice.record(ctx, said, recipe.voice === 'narration', recipe.pace === 'quick' ? 1.08 : 1);
   const beat = b.useBeat();
-  const j: Job = { ctx, idea, shape, o, recipe, b, cam, second, f: new Framer(b, recipe, cam), voice, shown, site: siteName(p), length, more, quiet: [], beat: beat ? 60 / beat.bpm : 0.6, evidence: [], covers: [] };
+  const j: Job = { ctx, idea, shape, o, recipe, b, cam, second, f: new Framer(b, recipe, cam), voice, shown, site: siteName(p), length, more, quiet: [], bare: [], beat: beat ? 60 / beat.bpm : 0.6, evidence: [], covers: [] };
   voice.attach(b);
   const laid = await (narrow ? directNarrow(j) : directAnswers(j)), built: CutBuilder[] = [b];
   breath(j, laid.loops);
-  j.f.paint(b, b.now);
+  j.f.paint(b, b.now, j.bare);
   b.room();
   const asked = o.targetSec?.[0] ?? 0, runs = Math.round(b.now), warnings = length === 'long' && runs < asked - 1 ? [`The filmed material carries about ${runs} seconds. CUT did not stretch it to ${asked}.`] : [];
   // Openings are laid out by the assembler on timelines of their own; their words belong in the subtitle files too.

@@ -43,7 +43,9 @@ export function hoursOld(h: number | null): string {
 export function sameFrames(v: { framesCompared: number; framesChanged: number; framesRemoved: number }): string {
   const n = (x: number) => x.toLocaleString('en'), is = (x: number) => (x === 1 ? 'is' : 'are');
   if (!v.framesChanged && !v.framesRemoved) return `CUT checked the timeline frame by frame. All ${n(v.framesCompared)} frames are also in the original, and only their order is different.`;
-  const rest = [v.framesChanged && `${n(v.framesChanged)} ${is(v.framesChanged)} new`, v.framesRemoved && `${n(v.framesRemoved)} of the original ${is(v.framesRemoved)} gone`].filter(Boolean).join(' and ');
+  // As many changed as missing means the length is the same and those frames simply look or sound different.
+  if (v.framesChanged === v.framesRemoved) return `CUT checked the timeline frame by frame. ${n(v.framesCompared)} frames are the same as in the original and ${n(v.framesChanged)} ${v.framesChanged === 1 ? 'differs' : 'differ'}.`;
+  const rest = [v.framesChanged && `${n(v.framesChanged)} ${is(v.framesChanged)} new or changed`, v.framesRemoved && `${n(v.framesRemoved)} of the original ${is(v.framesRemoved)} gone`].filter(Boolean).join(' and ');
   return `CUT checked the timeline frame by frame. ${n(v.framesCompared)} frames are the same as in the original, ${rest}.`;
 }
 /** Value for <input type="datetime-local"> in this computer's zone. */
