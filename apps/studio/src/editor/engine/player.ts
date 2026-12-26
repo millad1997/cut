@@ -9,6 +9,7 @@ import { familiesOf, loadFamily } from './fonts.ts';
 import { pictureAddress, pictureKey, PictureStore, SmallStore } from './pictures.ts';
 import { Sound, type SoundState } from './sound.ts';
 import { VideoPool, type Need } from './videos.ts';
+import { mixOf } from './workshop.ts';
 
 /** Share of the on-screen size that is drawn while playing. */
 const QUALITIES = [1, 0.75, 0.5, 0.35] as const;
@@ -19,6 +20,22 @@ const LOOK_AHEAD = 40;
 interface PreviewStatus { sound: SoundState; soundProblem: string; waiting: boolean; quality: number; warnings: string[]; /** Recordings on screen without a light copy yet, and ones whose file is gone. */ noProxy: string[]; offline: string[] }
 export const usePreview = create<PreviewStatus>(() => ({ sound: 'none', soundProblem: '', waiting: false, quality: 1, warnings: [], noProxy: [], offline: [] }));
 const same = (a: string[], b: string[]): boolean => a.length === b.length && a.every((x, i) => x === b[i]);
+
+export interface Shown { project: Project; seqId: string }
+/** A picture drawn next to the open timeline, from the same clock: another version of the cut, or another opening. */
+export interface Beside { canvas: HTMLCanvasElement; w: number; h: number; source(): Shown | null; /** Its own frame while the playhead is at `f`; null when it has nothing to show then. */ frame(f: number): number | null }
+/** One picture to draw now. */
+interface Look { p: Project; seq: Sequence; f: number; canvas: HTMLCanvasElement; w: number; h: number }
+
+/** Everything audible about a timeline as one hash. Projects never change in place, so each is only read once. */
+const audible = new WeakMap<Project, Map<string, string>>();
+function audibleKey(p: Project, id: string): string {
+  let m = audible.get(p);
+  if (!m) audible.set(p, (m = new Map()));
+  let k = m.get(id);
+  if (k === undefined) { const seq = p.sequences[id]; m.set(id, (k = hashJson([id, seq.duration, seq.fps, seq.buses, seq.master, flattenAudio(p, id).map((a) => [a, 'assetId' in a.clip ? p.assets[a.clip.assetId]?.derived : 0])]))); }
+  return k;
+}
 
 export class Player {
   readonly pictures = new PictureStore(() => this.invalidate());
@@ -44,11 +61,13 @@ export class Player {
   #perf = { draws: 0, ms: 0, dropped: 0, calm: 0, ceiling: 0, before: 0, pointless: false };
   #scan = 0;
   #soon: Need[] = [];
+  #until: number | null = null;
   #offs: (() => void)[] = [];
   #mixKey = '';
-  /** Everything audible about the last project looked at, as one hash. */
-  #heardOf: { p: Project; id: string; key: string } | null = null;
   #mixTimer = 0;
+  readonly #beside = new Set<Beside>();
+  /** What is heard instead of the open timeline while pictures are compared. */
+  #listen: Shown | 'nothing' | null = null;
   #playing: Need[] = [];
   /** Draw statistics of the current playback, for tests and for the quality label. */
   stats = { drawn: 0, dropped: 0, avgMs: 0, drift: 0 };
@@ -75,14 +94,25 @@ export class Player {
   /** Size on screen in device pixels. */
   resize(w: number, h: number): void { if (w !== this.#display.w || h !== this.#display.h) { this.#display = { w, h }; this.invalidate(); } }
   invalidate(): void { this.#dirty = true; }
+  /** Draws another picture along with the main one until the returned function is called. */
+  addBeside(b: Beside): () => void { this.#beside.add(b); this.invalidate(); return () => { this.#beside.delete(b); this.invalidate(); }; }
+  /** Draws the main picture from a changed copy of the project, to look at a step inside an effect. Undo it with the returned function. */
+  lookThrough(fn: ((p: Project) => Project) | null): () => void { this.#through = fn; this.#seen = null; this.invalidate(); return () => { if (this.#through === fn) { this.#through = null; this.invalidate(); } }; }
+  #through: ((p: Project) => Project) | null = null;
+  #seen: { from: Project; to: Project } | null = null;
+  #altered(p: Project): Project { if (!this.#through) return p; if (this.#seen?.from !== p) this.#seen = { from: p, to: this.#through(p) }; return this.#seen.to; }
+  /** Null goes back to the sound of the open timeline. */
+  listen(to: Shown | 'nothing' | null): void { this.#listen = to; this.sound.mute(to === 'nothing'); this.#syncSound(); }
   get seq(): Sequence | null { return currentProject()?.sequences[useEditor.getState().seqId] ?? null; }
 
   // ───────────── transport ─────────────
 
   get frame(): number { return Math.floor(this.#pos + 1e-6); }
-  async play(rate = 1): Promise<void> {
+  /** With `until`, stops there once and forgets about it. */
+  async play(rate = 1, until: number | null = null): Promise<void> {
     const seq = this.seq;
     if (!seq) return;
+    this.#until = until;
     const { from, to } = this.bounds(seq);
     if (rate > 0 && (this.#pos >= to - 1 || this.#pos < from)) this.#pos = from;
     if (rate < 0 && this.#pos <= from) this.#pos = to - 1;
@@ -96,6 +126,7 @@ export class Player {
     this.#resound();
   }
   pause(): void {
+    this.#until = null;
     if (this.rate) { this.rate = 0; this.sound.stop(); this.videos.stop(); this.#pos = this.frame; }
     this.#exact = true;
     this.invalidate();
@@ -142,18 +173,24 @@ export class Player {
 
   // ───────────── sound ─────────────
 
-  /** Fetches a new mix only when something audible changed, and only once the server has that change. */
+  /**
+   * Fetches a new mix only when something audible changed. The saved timeline is mixed by the server, once it has the
+   * change; anything else on screen is mixed here by the same code.
+   */
   #syncSound(): void {
-    const { payload, saving } = useProject.getState(), id = useEditor.getState().seqId, p = payload?.project, seq = p?.sequences[id];
-    if (!p || !seq || saving !== 'saved') return;
-    if (this.#heardOf?.p !== p || this.#heardOf.id !== id) this.#heardOf = { p, id, key: hashJson([id, seq.duration, seq.fps, seq.buses, seq.master, flattenAudio(p, id).map((a) => [a, 'assetId' in a.clip ? p.assets[a.clip.assetId]?.derived : 0])]) };
-    const { key } = this.#heardOf;
+    const { payload, saving } = useProject.getState(), { seqId: id, shown } = useEditor.getState(), saved = payload?.project;
+    if (!saved?.sequences[id]) return;
+    const other = this.#listen && this.#listen !== 'nothing' ? this.#listen : shown ? { project: shown.project, seqId: id } : null;
+    const own = other?.project.sequences[other.seqId] && (other.seqId !== id || audibleKey(other.project, other.seqId) !== audibleKey(saved, id)) ? other : null;
+    if (!own && saving !== 'saved') return;
+    const { project: p, seqId } = own ?? { project: saved, seqId: id }, key = `${own ? 'own' : 'saved'}|${audibleKey(p, seqId)}`;
     if (key === this.#mixKey) return;
     clearTimeout(this.#mixTimer);
     this.#mixTimer = window.setTimeout(() => {
       this.#mixKey = key;
-      void this.sound.load(p.id, id, seq.duration / fpsNumber(seq.fps));
-    }, this.#mixKey ? 350 : 0);
+      const seq = p.sequences[seqId], seconds = seq.duration / fpsNumber(seq.fps);
+      void (own ? this.sound.loadOwn(key, seconds, () => mixOf(p, seqId, key)) : this.sound.load(p.id, seqId, seconds));
+    }, this.#mixKey ? (own ? 60 : 350) : 0);
   }
   retrySound(): void { this.#mixKey = ''; this.#syncSound(); }
 
@@ -162,7 +199,7 @@ export class Player {
   #tick = (): void => {
     this.#raf = requestAnimationFrame(this.#tick);
     const seq = this.seq;
-    if (!seq || !this.#canvas) return;
+    if (!seq || (!this.#canvas && !this.#beside.size)) return;
     if (this.rate) this.#advance(seq);
     else if (this.#dirty) { this.#dirty = false; this.#draw(this.#peek ?? this.frame, 1); }
   };
@@ -173,6 +210,7 @@ export class Player {
     if (this.rate > 0 ? this.#pos >= to : this.#pos < from) {
       if (useEditor.getState().loop) { this.#pos = this.rate > 0 ? from : to - 1; this.#resound(); } else { this.#pos = this.rate > 0 ? to - 1 : from; this.pause(); return; }
     }
+    if (this.#until !== null && this.rate > 0 && this.#pos >= this.#until) { this.#pos = Math.max(from, this.#until - 1); this.pause(); return; }
     const f = this.frame;
     if (f === this.#lastDrawn && !this.#dirty) return;
     const step = Math.abs(f - this.#lastDrawn);
@@ -202,102 +240,125 @@ export class Player {
     q.draws = q.ms = q.dropped = 0;
     if (usePreview.getState().quality !== QUALITIES[this.#quality]) usePreview.setState({ quality: QUALITIES[this.#quality] });
   }
-  #draw(frame: number, quality: number): void {
-    const p = currentProject(), seq = this.seq, canvas = this.#canvas;
-    if (!p || !seq || !canvas || !this.#display.w) return;
-    const f = Math.max(0, Math.min(frame, seq.duration - 1));
-    this.#prepare(p, seq, f);
-    const scale = Math.min(1, this.#display.w / seq.width) * quality, w = Math.max(2, Math.round(seq.width * scale)), h = Math.max(2, Math.round(seq.height * scale));
-    if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
-    const ctx = canvas.getContext('2d', { alpha: false });
-    if (!ctx) return;
-    this.#approximate = false;
-    const report = renderFrame(ctx as unknown as Ctx2D, p, seq.id, f, this.host, { scale: w / seq.width });
-    this.#lastDrawn = frame;
-    const s = usePreview.getState(), waiting = !this.rate && (this.#approximate || report.missing.length > 0) && !report.missing.every((r) => this.pictures.failed(pictureKey(p, r)));
-    if (s.waiting !== waiting || !same(s.warnings, report.warnings)) usePreview.setState({ waiting, warnings: report.warnings });
-    for (const fn of this.drawn) fn(canvas);
+  /** Every picture to draw while the playhead is at `frame`. */
+  #looks(frame: number): Look[] {
+    const p = currentProject(), seq = this.seq, out: Look[] = [];
+    if (p && seq && this.#canvas && this.#display.w) { const q = this.#altered(p); out.push({ p: q, seq: q.sequences[seq.id], f: Math.max(0, Math.min(frame, seq.duration - 1)), canvas: this.#canvas, ...this.#display }); }
+    for (const b of this.#beside) {
+      const s = b.source(), other = s?.project.sequences[s.seqId], f = b.frame(frame);
+      if (s && other && b.w && f !== null && f >= 0 && f < other.duration) out.push({ p: s.project, seq: other, f, canvas: b.canvas, w: b.w, h: b.h });
+      else b.canvas.getContext('2d', { alpha: false })?.clearRect(0, 0, b.canvas.width, b.canvas.height);
+    }
+    return out;
   }
+  #draw(frame: number, quality: number): void {
+    const looks = this.#looks(frame), warnings: string[] = [];
+    this.#lastDrawn = frame;
+    if (!looks.length) return;
+    this.#prepare(looks);
+    this.#approximate = false;
+    let waits = false;
+    for (const l of looks) {
+      const scale = Math.min(1, l.w / l.seq.width) * quality, w = Math.max(2, Math.round(l.seq.width * scale)), h = Math.max(2, Math.round(l.seq.height * scale));
+      if (l.canvas.width !== w || l.canvas.height !== h) { l.canvas.width = w; l.canvas.height = h; }
+      const ctx = l.canvas.getContext('2d', { alpha: false });
+      if (!ctx) continue;
+      this.#look = l;
+      const report = renderFrame(ctx as unknown as Ctx2D, l.p, l.seq.id, l.f, this.host, { scale: w / l.seq.width });
+      this.#look = null;
+      warnings.push(...report.warnings);
+      waits ||= report.missing.length > 0 && !report.missing.every((r) => this.pictures.failed(pictureKey(l.p, r)));
+      for (const fn of this.drawn) fn(l.canvas);
+    }
+    const s = usePreview.getState(), waiting = !this.rate && (this.#approximate || waits);
+    if (s.waiting !== waiting || !same(s.warnings, warnings)) usePreview.setState({ waiting, warnings });
+  }
+  /** The picture being drawn right now, so the renderer's requests are answered from the right project. */
+  #look: Look | null = null;
   #approximate = false;
 
   // ───────────── loading ─────────────
 
-  #exactKey(p: Project, assetId: string, sec: number): string { return `x:${this.#exactWidth(p, assetId)}:${pictureKey(p, { type: 'video', assetId, sec })}`; }
+  #exactKey(l: Look, assetId: string, sec: number): string { return `x:${this.#exactWidth(l, assetId)}:${pictureKey(l.p, { type: 'video', assetId, sec })}`; }
   /** Wide enough for the canvas, from a few fixed sizes so the server can reuse its work. */
-  #exactWidth(p: Project, assetId: string): number {
-    const v = p.assets[assetId]?.video, aspect = v ? v.width / v.height : 1, need = Math.max(this.#display.w, this.#display.h * aspect);
+  #exactWidth(l: Look, assetId: string): number {
+    const v = l.p.assets[assetId]?.video, aspect = v ? v.width / v.height : 1, need = Math.max(l.w, l.h * aspect);
     return Math.min(v?.width ?? 1920, [640, 960, 1280, 1920].find((w) => w >= need) ?? 1920);
   }
-  #prepare(p: Project, seq: Sequence, f: number): void {
-    const now = collectRequests(p, seq.id, f);
-    for (const r of now) if (r.type !== 'video') this.#loadStill(p, r);
-    const videos = now.filter((r): r is Extract<FrameRequest, { type: 'video' }> => r.type === 'video');
-    const names = (test: (a: Project['assets'][string] | undefined) => boolean) => [...new Set(videos.filter((r) => test(p.assets[r.assetId])).map((r) => p.assets[r.assetId]?.name ?? 'A recording'))];
+  #prepare(looks: Look[]): void {
+    type Video = Extract<FrameRequest, { type: 'video' }>;
+    const videos: { l: Look; r: Video }[] = [];
+    for (const l of looks) for (const r of collectRequests(l.p, l.seq.id, l.f)) if (r.type === 'video') videos.push({ l, r }); else this.#loadStill(l.p, r);
+    const names = (test: (a: Project['assets'][string] | undefined) => boolean) => [...new Set(videos.filter(({ l, r }) => test(l.p.assets[r.assetId])).map(({ l, r }) => l.p.assets[r.assetId]?.name ?? 'A recording'))];
     const offline = names((a) => !a || a.offline), noProxy = names((a) => !!a && !a.offline && !a.derived.proxy), shown = usePreview.getState();
     if (!same(shown.noProxy, noProxy) || !same(shown.offline, offline)) usePreview.setState({ noProxy, offline });
 
     if (this.rate) {
-      const fps = fpsNumber(seq.fps), after = collectRequests(p, seq.id, Math.min(seq.duration - 1, f + 1));
-      const needs = videos.flatMap((r): Need[] => {
-        const address = this.#proxy(p, r.assetId);
-        if (!address) { this.#loadExact(p, r.assetId, Math.floor(r.sec * 2) / 2); return []; }
-        const next = after.filter((x): x is typeof r => x.type === 'video' && x.assetId === r.assetId).sort((a, b) => Math.abs(a.sec - r.sec) - Math.abs(b.sec - r.sec))[0];
+      const after = new Map(looks.map((l) => [l, collectRequests(l.p, l.seq.id, Math.min(l.seq.duration - 1, l.f + 1)).filter((r): r is Video => r.type === 'video')]));
+      const needs = videos.flatMap(({ l, r }): Need[] => {
+        const address = this.#proxy(l.p, r.assetId), fps = fpsNumber(l.seq.fps);
+        if (!address) { this.#loadExact(l, r.assetId, Math.floor(r.sec * 2) / 2); return []; }
+        const next = after.get(l)!.filter((x) => x.assetId === r.assetId).sort((a, b) => Math.abs(a.sec - r.sec) - Math.abs(b.sec - r.sec))[0];
         const pace = next && Math.abs(next.sec - r.sec) < 0.5 ? (next.sec - r.sec) * fps : 1;
         return [{ asset: r.assetId, address, sec: r.sec, rate: pace * this.rate }];
       });
-      this.#playing = needs;
+      // The same moment shown twice needs one video, not two.
+      this.#playing = needs.filter((n, i) => !needs.slice(0, i).some((m) => m.address === n.address && Math.abs(m.sec - n.sec) < 0.02));
       if (this.rate === 1 || (this.rate > 0 && this.rate <= 2)) {
-        if (this.#scan-- <= 0) { this.#scan = 6; this.#lookAhead(p, seq, f, needs); }
-        this.videos.play(needs, this.#soon, 1 / fps);
+        if (this.#scan-- <= 0) { this.#scan = 6; this.#lookAhead(looks, this.#playing); }
+        this.videos.play(this.#playing, this.#soon, 1 / fpsNumber(looks[0].seq.fps));
         const el = needs[0] && this.videos.picture(needs[0].asset, needs[0].sec, 1);
         if (el) this.stats.drift = el.currentTime - needs[0].sec;
-      } else this.videos.jump(needs);
+      } else this.videos.jump(this.#playing);
       return;
     }
-    const wanted = new Set(videos.map((r) => this.#exactKey(p, r.assetId, r.sec)));
-    this.pictures.dropLoading('x:', wanted);
-    const pending = videos.filter((r) => !this.pictures.has(this.#exactKey(p, r.assetId, r.sec)));
-    if (pending.length) this.videos.jump(pending.flatMap((r) => { const address = this.#proxy(p, r.assetId); return address ? [{ asset: r.assetId, address, sec: r.sec, rate: 0 }] : []; }));
+    this.pictures.dropLoading('x:', new Set(videos.map(({ l, r }) => this.#exactKey(l, r.assetId, r.sec))));
+    const pending = videos.filter(({ l, r }) => !this.pictures.has(this.#exactKey(l, r.assetId, r.sec)));
+    if (pending.length) this.videos.jump(pending.flatMap(({ l, r }) => { const address = this.#proxy(l.p, r.assetId); return address ? [{ asset: r.assetId, address, sec: r.sec, rate: 0 }] : []; }));
     if (!this.#exact) return;
-    for (const r of pending) this.#loadExact(p, r.assetId, r.sec);
+    for (const { l, r } of pending) this.#loadExact(l, r.assetId, r.sec);
     // Stepping one frame at a time should never wait.
-    if (!pending.length) for (const d of [1, -1]) { const n = f + d; if (n >= 0 && n < seq.duration) for (const r of collectRequests(p, seq.id, n)) if (r.type === 'video') this.#loadExact(p, r.assetId, r.sec); else this.#loadStill(p, r); }
+    if (!pending.length) for (const l of looks) for (const d of [1, -1]) { const n = l.f + d; if (n >= 0 && n < l.seq.duration) for (const r of collectRequests(l.p, l.seq.id, n)) if (r.type === 'video') this.#loadExact(l, r.assetId, r.sec); else this.#loadStill(l.p, r); }
   }
   #proxy(p: Project, assetId: string): string | null { const x = p.assets[assetId]?.derived.proxy; return x ? url.file(p.id, x) : null; }
   #loadStill(p: Project, r: FrameRequest): void { const a = pictureAddress(p, r); if (a) this.pictures.load(pictureKey(p, r), a); }
-  #loadExact(p: Project, assetId: string, sec: number): void { this.pictures.load(this.#exactKey(p, assetId, sec), url.assetFrame(p.id, assetId, sec, this.#exactWidth(p, assetId))); }
+  #loadExact(l: Look, assetId: string, sec: number): void { this.pictures.load(this.#exactKey(l, assetId, sec), url.assetFrame(l.p.id, assetId, sec, this.#exactWidth(l, assetId))); }
 
   /** Decodes coming pages and parks videos on the first frame of the next shot, so cuts land without a gap. */
-  #lookAhead(p: Project, seq: Sequence, f: number, playing: Need[]): void {
-    const fps = fpsNumber(seq.fps), soon: Need[] = [], known = playing.map((n) => ({ asset: n.asset, sec: n.sec, rate: n.rate / this.rate }));
-    const end = this.bounds(seq).to, loop = useEditor.getState().loop;
+  #lookAhead(looks: Look[], playing: Need[]): void {
+    const soon: Need[] = [], loop = useEditor.getState().loop, main = this.seq!, end = this.bounds(main).to, head = this.frame;
+    const known = playing.map((n) => ({ asset: n.asset, sec: n.sec, rate: n.rate / this.rate }));
     for (let k = 1; k <= LOOK_AHEAD * this.rate; k++) {
-      let g = f + k;
-      if (g >= end) { if (!loop) break; g = this.bounds(seq).from + (g - end); }
-      for (const r of collectRequests(p, seq.id, g)) {
-        if (r.type !== 'video') { this.#loadStill(p, r); continue; }
-        // Two uses of the same recording count as one shot when the second simply carries on from the first.
-        const carries = known.find((n) => n.asset === r.assetId && Math.abs(n.sec + ((k * n.rate) / fps) - r.sec) < 0.25);
-        if (carries) continue;
-        const address = this.#proxy(p, r.assetId);
-        known.push({ asset: r.assetId, sec: r.sec - k / fps, rate: 1 });
-        if (address && soon.length < 3) soon.push({ asset: r.assetId, address, sec: r.sec, rate: 1 });
+      let on = head + k;
+      if (on >= end) { if (!loop) break; on = this.bounds(main).from + (on - end); }
+      for (const l of looks) {
+        const g = l.f + on - head, fps = fpsNumber(l.seq.fps);
+        if (g < 0 || g >= l.seq.duration) continue;
+        for (const r of collectRequests(l.p, l.seq.id, g)) {
+          if (r.type !== 'video') { this.#loadStill(l.p, r); continue; }
+          // Two uses of the same recording count as one shot when the second simply carries on from the first.
+          if (known.some((n) => n.asset === r.assetId && Math.abs(n.sec + (k * n.rate) / fps - r.sec) < 0.25)) continue;
+          const address = this.#proxy(l.p, r.assetId);
+          known.push({ asset: r.assetId, sec: r.sec - k / fps, rate: 1 });
+          if (address && soon.length < 3) soon.push({ asset: r.assetId, address, sec: r.sec, rate: 1 });
+        }
       }
     }
     this.#soon = soon;
   }
   #image(r: FrameRequest): CanvasImageSource | null {
-    const p = currentProject();
-    if (!p) return null;
+    // Asked outside a drawing only to measure something, which never needs the pixels to be exact.
+    const p = this.#look?.p ?? currentProject(), l = this.#look ?? (p && this.seq ? { p, seq: this.seq, f: this.frame, canvas: this.#canvas!, ...this.#display } : null);
+    if (!p || !l) return null;
     if (r.type !== 'video') return this.pictures.get(pictureKey(p, r));
     const fps = p.assets[r.assetId]?.video?.fps ?? 30;
     if (this.rate) {
       const v = this.videos.picture(r.assetId, r.sec, 0.5);
-      if (v) return this.#light(v);
-      const still = this.pictures.get(this.#exactKey(p, r.assetId, r.sec)) ?? this.pictures.get(this.#exactKey(p, r.assetId, Math.floor(r.sec * 2) / 2));
+      if (v) return this.#light(v, l.canvas);
+      const still = this.pictures.get(this.#exactKey(l, r.assetId, r.sec)) ?? this.pictures.get(this.#exactKey(l, r.assetId, Math.floor(r.sec * 2) / 2));
       if (still) return still;
     } else {
-      const exact = this.pictures.get(this.#exactKey(p, r.assetId, r.sec));
+      const exact = this.pictures.get(this.#exactKey(l, r.assetId, r.sec));
       if (exact) return exact;
       this.#approximate = true;
       const v = this.videos.picture(r.assetId, r.sec, 1 / fps);
@@ -312,8 +373,8 @@ export class Player {
    * A moving picture that will be drawn much smaller than it is. The renderer would halve it at full size first, which is
    * right for stills and exports but costs more than everything else together while playing on a machine without a GPU.
    */
-  #light(v: HTMLVideoElement): CanvasImageSource {
-    const target = (this.#canvas?.height ?? 0) * 1.3;
+  #light(v: HTMLVideoElement, on: HTMLCanvasElement | null): CanvasImageSource {
+    const target = (on?.height ?? 0) * 1.3;
     if (!target || v.videoHeight < target * 1.3) return v;
     const h = Math.round(target), w = Math.round((v.videoWidth * h) / v.videoHeight);
     let c = this.#lights.get(v);

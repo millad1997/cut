@@ -1,6 +1,6 @@
 import { join } from 'node:path';
 import { DEFAULT_RENDER, type ExportRecord, type Project } from '@cut/core';
-import type { CheckpointChoices, CheckpointData, PlannedCheckpoint } from '@cut/livekit';
+import type { CheckpointChoices, PlannedCheckpoint } from '@cut/livekit';
 import { notFound, UserError } from '../errors.ts';
 import { readJson } from '../files.ts';
 import type { TaskSpec } from '../jobs.ts';
@@ -12,12 +12,6 @@ export const livekit = (): Promise<typeof import('@cut/livekit')> => import('@cu
 export type CheckpointRequest = CheckpointChoices & { /** An existing checkpoint on the timeline. */ id?: string; frame?: number; label?: string; clipId?: string };
 export interface LiveInput { sequenceId: string; exportId?: string; checkpoints?: CheckpointRequest[]; publicDemo?: string; ownPorts: number[]; playerDir: string }
 
-type Marker = Project['sequences'][string]['markers'][number];
-/** The choices a person made earlier. Everything else about a checkpoint is worked out again, because the edit may have moved. */
-const choicesOf = (m: Marker): CheckpointChoices => {
-  const d = (m.data ?? {}) as Partial<CheckpointData>;
-  return { ...(d.instructions && { instructions: d.instructions }), ...(d.resume && { resume: d.resume }), ...(d.fallback && { fallback: d.fallback }), ...(d.url && { url: d.url }), ...(d.mine && { mine: true }), ...(d.allowFraming && { allowFraming: true }) };
-};
 /** Cookie notices that were cleared while filming, kept with the shot. */
 async function preludeOf(dir: string, captureId: string): Promise<{ target: { selector: string }; label: string }[]> {
   const shot = await readJson<{ plan?: { prelude?: { target: { selector: string }; label: string }[] } }>(join(dir, 'captures', captureId, 'shot.json')).catch(() => null);
@@ -35,7 +29,7 @@ export async function planCheckpoints(p: Project, dir: string, sequenceId: strin
   for (const [i, w] of wanted.entries()) {
     const { id, frame, label, ...choices } = w, marker = id ? existing.find((m) => m.id === id) : undefined;
     if (id && !marker && frame === undefined) throw notFound('One of those checkpoints');
-    const f = frame ?? marker!.frame, o = { ...(marker && choicesOf(marker)), ...choices };
+    const f = frame ?? marker!.frame, o = { ...(marker && kit.choicesOf(marker.data)), ...choices };
     const first = kit.describeCheckpoint(p, sequenceId, f, o);
     const prelude = await preludeOf(dir, first.captureId), data = prelude.length ? kit.describeCheckpoint(p, sequenceId, f, { ...o, prelude }) : first;
     out.push({ id: marker?.id ?? id ?? `cp_${sequenceId.slice(-6)}_${f}_${i}`, frame: f, label: label?.trim() || marker?.label || `Your turn at ${Math.round((f * seq.fps.den) / seq.fps.num)} s`, data });

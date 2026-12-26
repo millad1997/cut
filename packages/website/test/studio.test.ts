@@ -1,0 +1,154 @@
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { Project, Sequence, StoryIdea, flattenCaptions, type Capture, type CutPlan, type Destination } from '@cut/core';
+import { factsFrom, guardLine, styleProblems } from '@cut/director';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { studio } from '../src/studio.ts';
+import { playPins, tapBeats } from '../src/direct/time.ts';
+import { shapeOf } from '../src/story/propose.ts';
+import { choosing, context, quietNarrator, VOLUNTEERS, withLast } from './studio-project.ts';
+
+const lines = (i: StoryIdea) => [i.title, i.hook, i.payoff, ...i.beats.map((b) => b.line)].filter(Boolean);
+const usable = (ideas: StoryIdea[]) => ideas.filter((i) => i.status !== 'rejected');
+
+describe('stories from choosing until something is left', () => {
+  it('finds up to six different ones, each tied to evidence and passing the fact check', async () => {
+    const p = choosing(VOLUNTEERS), ideas = await studio.propose(context(p)), good = usable(ideas);
+    ideas.forEach((i) => StoryIdea.parse(i));
+    expect(good.length).toBeGreaterThanOrEqual(5); expect(good.length).toBeLessThanOrEqual(6);
+    expect(new Set(good.map(shapeOf)).size).toBe(good.length);
+    expect(new Set(good.map((i) => i.hook)).size).toBe(good.length);
+    for (const i of good) {
+      expect(i.evidence.length, i.title).toBeGreaterThan(0);
+      for (const id of [...i.evidence, ...i.beats.flatMap((b) => b.evidenceId ?? [])]) expect(p.evidence[id], id).toBeTruthy();
+      const facts = factsFrom(Object.values(p.evidence));
+      expect(guardLine(i.hook, facts).problems, i.hook).toEqual([]);
+      for (const l of lines(i)) expect(styleProblems(l), l).toEqual([]);
+    }
+    expect(good.map((i) => i.hook)).toContain('Four volunteers. Five shifts. Does one work?');
+  });
+  it('lets the outcome decide the words', async () => {
+    const said = async (allows: number[]) => usable(await studio.propose(context(choosing(withLast(allows))))).flatMap(lines).join('\n');
+    const one = await said([2]), none = await said([0]), two = await said([1, 2]);
+    expect(one).toMatch(/One\. Dusk\./); expect(one).not.toMatch(/\bnone\b|not one/i);
+    expect(none).toMatch(/None\./); expect(none).toMatch(/Sorry, Ollie\./); expect(none).toMatch(/Without Ollie there are two\./);
+    expect(none).not.toMatch(/\b(only|one) shift (left|works)|booking/i);
+    expect(two).toMatch(/Two\. Noon and Dusk\./); expect(two).toMatch(/only have to agree/);
+  });
+  it('turns down a twist that did not happen, and says why', async () => {
+    const ideas = await studio.propose(context(choosing(withLast([1, 2])))), last = ideas.find((i) => shapeOf(i) === 'lastone')!;
+    expect(last).toMatchObject({ status: 'rejected', rejectedReason: 'Choosing Ollie changes nothing, so there is no turn to build on.' });
+  });
+  it('does not call things people, and does not name what it could not count', async () => {
+    const p = choosing({ inputs: ['filter', 'filters', ['Vegan', 'Under 20 minutes', 'No oven']], options: ['recipe', 'recipes', ['Dal', 'Pho', 'Stew', 'Salad']], allows: [[0, 1, 3], [1, 3], [3]] });
+    const text = usable(await studio.propose(context(p))).flatMap(lines).join('\n');
+    expect(text).toContain('Then “No oven”.'); expect(text).not.toMatch(/group|Sorry|Every group/);
+  });
+  it('gives the same ideas the same ids', async () => {
+    const [a, b] = [await studio.propose(context(choosing(VOLUNTEERS))), await studio.propose(context(choosing(VOLUNTEERS)))];
+    expect(a.map((i) => i.id)).toEqual(b.map((i) => i.id));
+  });
+  it('picks three different stories for three apps', async () => {
+    const ctx = context(choosing(VOLUNTEERS)), ideas = await studio.propose(ctx), picks = studio.pick(ctx, ideas);
+    expect(picks.map((x) => x.destination)).toEqual(['tiktok', 'reels', 'shorts']);
+    expect(new Set(picks.map((x) => x.ideaId)).size).toBe(3);
+    picks.forEach((x) => expect(x.why.length).toBeGreaterThan(20));
+    ctx.project.brief.platforms = ['shorts'];
+    expect(studio.pick(ctx, ideas).map((x) => x.destination)).toEqual(['shorts']);
+    expect(studio.pick(ctx, [])).toEqual([]);
+  });
+});
+
+describe('directing', () => {
+  let dir: string, project: Project;
+  beforeAll(() => { dir = mkdtempSync(join(tmpdir(), 'cut-studio-')); project = choosing(VOLUNTEERS, dir); });
+  afterAll(() => rmSync(dir, { recursive: true, force: true }));
+  const make = async (shape: string, destination: Destination, o: Partial<Parameters<typeof studio.direct>[2]> = {}, spoken = false): Promise<CutPlan> => {
+    const ctx = context(project, dir, spoken ? quietNarrator : null), idea = (await studio.propose(ctx)).find((i) => shapeOf(i) === shape)!;
+    return studio.direct(ctx, idea, { destination, ...o });
+  };
+  const seconds = (p: CutPlan) => p.sequences[0].duration / 30;
+
+  it('lays out every story for every app with nothing left to fix', async () => {
+    for (const shape of ['predicament', 'countdown', 'lastone', 'outcome', 'sides', 'howto']) for (const d of ['tiktok', 'reels', 'shorts'] as const) {
+      const p = await make(shape, d), [main, ...openings] = p.sequences;
+      p.sequences.forEach((s) => Sequence.parse(s));
+      expect(p.cut.warnings, `${shape} ${d}`).toEqual([]);
+      expect(seconds(p), `${shape} ${d}`).toBeGreaterThan(8); expect(seconds(p)).toBeLessThan(21);
+      expect(openings).toHaveLength(3);
+      openings.forEach((o) => expect(o.duration).toBe(main.openings!.handoff));
+      expect(p.cut.promise!.paidAtFrame).toBeLessThan(main.duration);
+      expect(Object.values(p.cut.direction).every((x) => x.length > 5)).toBe(true);
+    }
+  });
+  it('ends every opening on the picture the body starts with', async () => {
+    for (const shape of ['predicament', 'lastone', 'sides', 'howto'] as const) for (const d of ['tiktok', 'reels'] as const) {
+      const p = await make(shape, d), ends = p.sequences.slice(1).map((s) => { const c = s.tracks.filter((t) => t.kind === 'visual').flatMap((t) => t.clips).filter((x) => x.kind === 'capture' && x.start + x.duration === s.duration); return JSON.stringify(c.map((x) => x.kind === 'capture' && [x.box, x.timeMap.at(-1)!.s, Array.isArray(x.view) ? x.view : (x.view as { keys: { v: number[] }[] }).keys.at(-1)!.v])); });
+      expect(new Set(ends).size, `${shape} ${d}`).toBe(1);
+    }
+  });
+  it('covers one story differently for each app', async () => {
+    const plans = await Promise.all((['tiktok', 'reels', 'shorts'] as const).map((d) => make('predicament', d)));
+    expect(new Set(plans.map((p) => p.cut.look)).size).toBe(3);
+    expect(new Set(plans.map((p) => p.cut.direction.shots)).size).toBeGreaterThan(1);
+    const shots = plans.map((p) => p.sequences[0].tracks.flatMap((t) => t.clips).filter((c) => c.kind === 'capture').length);
+    expect(shots[1]).toBeLessThan(shots[0]);
+  });
+  it('lands every tap sound on its tap', async () => {
+    const p = await make('predicament', 'tiktok'), main = p.sequences[0], clips = main.tracks.flatMap((t) => t.clips), taps = clips.filter((c) => c.kind === 'synth' && /: tap \d/.test(c.name)).map((c) => c.start).sort((a, b) => a - b);
+    const cap = project.captures.cap as Capture, shown: number[] = [];
+    for (const c of clips) if (c.kind === 'capture') for (const e of cap.events.filter((x) => x.type === 'tap')) for (let i = 0; i < c.timeMap.length - 1; i++) { const [a, b] = [c.timeMap[i], c.timeMap[i + 1]]; if (b.s > a.s && e.t >= a.s - 1e-6 && e.t < b.s) shown.push(Math.ceil(c.start + a.f + ((e.t - a.s) / (b.s - a.s)) * (b.f - a.f) - 0.05)); }
+    expect(taps).toHaveLength(4);
+    for (const t of taps) expect(Math.min(...shown.map((s) => Math.abs(s - t)))).toBeLessThanOrEqual(1);
+  });
+  it('keeps spoken lines out of each other’s way and in the subtitle file', async () => {
+    const p = await make('predicament', 'tiktok', {}, true), q = Project.parse({ ...project, assets: Object.fromEntries(p.assets.map((a) => [a.id, a])), sequences: Object.fromEntries(p.sequences.map((s) => [s.id, s])) });
+    expect(p.cut.direction.voice).toBe('narration'); expect(p.cut.warnings).toEqual([]);
+    const cues = flattenCaptions(q, p.cut.sequenceId).map((c) => c.clip.text);
+    expect(cues[0]).toBe("When you're the one planning for four volunteers."); expect(cues).toContain('Nadia'); expect(cues.join(' ')).toContain('Then Ollie.');
+    const voice = p.sequences[0].tracks.flatMap((t) => t.clips).filter((c) => c.kind === 'audio').sort((a, b) => a.start - b.start);
+    voice.slice(1).forEach((c, i) => expect(c.start - (voice[i].start + voice[i].duration)).toBeGreaterThan(-12));
+  });
+  it('makes loops, long cuts and wide films on request, and does not stretch thin material', async () => {
+    const loop = await make('lastone', 'reels', { targetSec: [5, 7] }), long = await make('predicament', 'shorts', { targetSec: [45, 90] }), wide = await make('predicament', 'web', { size: { width: 1920, height: 1080 } });
+    expect(seconds(loop)).toBeLessThan(7.5); expect(loop.cut.warnings).toEqual([]);
+    expect(seconds(long)).toBeGreaterThan(20); expect(long.cut.warnings.join()).toMatch(/did not stretch it to 45/);
+    expect(wide.sequences[0]).toMatchObject({ width: 1920, height: 1080 }); expect(wide.cut.warnings).toEqual([]);
+  });
+  it('says what is missing when the shot is gone', async () => {
+    const ctx = context(project, dir), idea = (await studio.propose(ctx))[0];
+    await expect(studio.direct(context({ ...project, captures: {} }, dir), idea, { destination: 'tiktok' })).rejects.toThrow(/Read the site again/);
+  });
+});
+
+describe('retiming a film', () => {
+  const cap = { frames: [0, 1, 1.03, 1.06, 1.1, 2].map((t) => ({ t })) } as Capture, total = (spans: { dur?: number }[]) => spans.reduce((s, x) => s + x.dur!, 0);
+  it('plays every pin on its frame', () => {
+    const spans = playPins(cap, [{ src: 0.5, at: 0 }, { src: 1, at: 0.4 }, { src: 1.9, at: 2 }]);
+    expect(total(spans)).toBeCloseTo(2, 5); spans.forEach((s) => expect(s.dur! * 30).toBeCloseTo(Math.round(s.dur! * 30), 6));
+    expect(spans.slice(1).every((s, i) => s.from >= spans[i].to - 0.05)).toBe(true);
+  });
+  it('halves gaps in the middle first when time is short', () => {
+    expect(tapBeats(5, 4)).toEqual([1, 1, 1, 1]);
+    const tight = tapBeats(8, 4.5); expect(tight.reduce((a, b) => a + b)).toBeLessThanOrEqual(4.5); expect(tight[0]).toBe(1);
+  });
+});
+
+describe('stories from a page with nothing to operate', () => {
+  const page = () => {
+    const p = choosing(VOLUNTEERS), line = (id: string, role: string, text: string, y: number, section = '', h = 28) => ({ id, role, text, y, section, h });
+    const blocks = [line('h', 'headline', 'A boatyard that never hurries', 60, '', 90), line('l', 'lead', 'We mend wooden boats, one at a time.', 170), line('t1', 'heading', 'What it costs', 300), line('b1', 'body', 'Ask. We only charge once it floats.', 340, 'What it costs'), line('t2', 'heading', 'The tide rule', 440), line('b2', 'body', 'Nobody works against the tide. The tide always wins.', 480, 'The tide rule', 52), line('q2', 'quote', '“I waited nine weeks and would again.”', 560, 'The tide rule', 52), line('b3', 'body', 'Sundays, when nothing hurries but the gulls', 700, 'Hours')];
+    p.captures = { page: { ...p.captures.cap, id: 'page', name: 'The page', events: [], frames: [{ t: 0, file: 'x.png', hash: 'x' }], anchors: blocks.map((b) => ({ id: b.id, label: b.text, target: { selector: b.id }, track: [{ t: 0, rect: [24, b.y, 354, b.h] as [number, number, number, number] }], text: [] })) } };
+    p.evidence = Object.fromEntries(blocks.map((b) => [b.id, { id: b.id, studio: 'website' as const, kind: 'copy' as const, roles: ['context' as const], claim: `The page says: "${b.text}"`, basis: b.role === 'body' || b.role === 'lead' ? 'attributed' as const : 'quoted' as const, source: { captureId: 'page', t0: 0, t1: 6, rect: [24, b.y, 354, b.h] as [number, number, number, number], quote: b.text }, strength: 0.45, context: [], data: { role: b.role, section: b.section } }]));
+    p.sites[0] = { ...p.sites[0], productName: 'Tern Yard', interactive: false };
+    return p;
+  };
+  it('uses only what the page says, in quotes, and never claims to have tried anything', async () => {
+    const p = page(), good = usable(await studio.propose(context(p))), all = Object.values(p.evidence).map((e) => e.source.quote!).join(' ');
+    expect(good.length).toBeGreaterThanOrEqual(3);
+    expect(good.map(shapeOf)).toEqual(expect.arrayContaining(['callback', 'question', 'rule']));
+    expect(good.find((i) => shapeOf(i) === 'question')!.hook).toBe('Guess what it costs.');
+    for (const i of good) { expect(lines(i).join(' ')).not.toMatch(/\b(tap|try it|type|we tested|works for)\b/i); const q = /^“(.+)”$/.exec(i.payoff)![1].replace(/…$/, ''); expect(all.replace(/[“”]/g, '')).toContain(q.replace(/[“”]/g, '')); }
+  });
+});

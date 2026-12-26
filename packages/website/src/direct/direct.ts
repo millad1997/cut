@@ -1,12 +1,12 @@
 /** Turns a story idea into a finished, editable cut for one destination. */
 import type { Capture, CutPlan, DirectOptions, StoryIdea, StudioContext } from '@cut/core';
-import { checkCut, CutBuilder, cutScope, finishCut, recipeFor, type Recipe } from '@cut/director';
+import { checkCut, CutBuilder, cutScope, finishCut, recipeFor, type OpeningSpec, type Recipe } from '@cut/director';
 import { shownFor, shownIn, trialsOf, type Shown } from '../story/demo.ts';
 import { askedOn, lookFor, shapeOf, siteName } from '../story/propose.ts';
 import type { Shape } from '../story/shapes.ts';
 import { answerLines, directAnswers } from './answers.ts';
 import { Framer } from './frame.ts';
-import { breath, lengthOf, type Job } from './job.ts';
+import { breath, lengthOf, type Job, type Laid } from './job.ts';
 import { pageColour } from './look.ts';
 import { directNarrow, narrowLines } from './narrow.ts';
 import { directPage } from './page.ts';
@@ -39,7 +39,13 @@ export async function direct(ctx: StudioContext, idea: StoryIdea, o: DirectOptio
   // Openings are laid out by the assembler on timelines of their own; their words belong in the subtitle files too.
   const openings = laid.openings.map((x) => ({ ...x, build: (q: CutBuilder, sec: number) => { built.push(q); x.build(q, sec); } }));
   const plan = await finishCut(ctx, { idea, recipe, builder: b, openings, warnings, evidence: j.evidence, covers: [{ at: 0, label: 'First frame' }, ...j.covers] });
-  return withSubtitles(ctx, plan, voice, built);
+  return withSubtitles(ctx, described(plan, recipe, openings[0], laid), voice, built);
+}
+
+/** The card says what this cut really does. The recipe only says what it set out to do. */
+export function described(plan: CutPlan, recipe: Recipe, first: OpeningSpec, d: Pick<Laid, 'shots' | 'sound' | 'text' | 'ending'>): CutPlan {
+  const why = (axis: Recipe['reasons'][number]['axis']) => recipe.reasons.filter((r) => r.axis === axis).map((r) => `${r.choice}. ${r.because}`).join(' '), trend = recipe.reasons.find((r) => r.axis === 'opening' && r.trendId);
+  return { ...plan, cut: { ...plan.cut, direction: { voice: recipe.voice, opening: `${first.label}. ${first.hypothesis}${trend ? ` ${trend.because}` : ''}`, shots: `${d.shots} ${why('look')}`, sound: [d.sound, why('voice'), why('sound')].filter(Boolean).join(' '), text: d.text, ending: d.ending } } };
 }
 
 /** The director's recipe, with the look a shape was made for unless someone asked for another one. */

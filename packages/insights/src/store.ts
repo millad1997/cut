@@ -9,7 +9,7 @@ import { z } from 'zod';
 import { hashJson, newId, type Cut, type Project } from '@cut/core';
 import { postKeys, type DraftPost, type ImportPreview, type ImportRow } from './import.ts';
 import { Consent, Note, Outcome, type Place } from './playbook.ts';
-import { ageOf, Post, RetentionCurve, Snapshot, type Metric, type PostRecord } from './types.ts';
+import { ageOf, Post, RetentionCurve, Snapshot, type CreativeVersion, type Metric, type PostRecord } from './types.ts';
 import { creativeVersion } from './version.ts';
 
 /** Entry n upgrades a version-n file to version n+1. Never edit an entry that has shipped. */
@@ -117,13 +117,20 @@ export class InsightsStore {
       return post;
     });
   }
-  /** Ties a post to the exact edit it used. */
-  linkCut(postId: string, project: Project, cut: Cut): Post {
+  /** Ties a post to the exact edit it used. `project` is the project as it was when the video was made. */
+  linkCut(postId: string, project: Project, cut: Cut, kept?: CreativeVersion['kept']): Post {
     const s = project.sequences[cut.sequenceId], post = this.post(postId);
     if (!post) throw new Error('That post is no longer in the playbook.');
     if (!s) throw new Error('That cut’s timeline is missing from the project.');
-    const next = Post.parse({ ...post, cutId: cut.id, projectId: project.id, brand: project.brand.name || post.brand, creative: creativeVersion(project, cut.sequenceId), durationSec: post.durationSec ?? (s.duration * s.fps.den) / s.fps.num });
+    const next = Post.parse({ ...post, cutId: cut.id, projectId: project.id, brand: project.brand.name || post.brand, creative: { ...creativeVersion(project, cut.sequenceId), ...(kept && { kept }) }, durationSec: post.durationSec ?? (s.duration * s.fps.den) / s.fps.num });
     this.#tx(() => this.#writePost(next));
+    return next;
+  }
+  unlinkCut(postId: string): Post {
+    const post = this.post(postId);
+    if (!post) throw new Error('That post is no longer in the playbook.');
+    const next = Post.parse({ ...post, cutId: null, projectId: null, creative: null });
+    this.#tx(() => { this.#db.prepare('DELETE FROM insights_post_keys WHERE post_id=?').run(postId); this.#writePost(next); });
     return next;
   }
   deletePost(id: string): void { this.#db.prepare('DELETE FROM insights_posts WHERE id=?').run(id); }
@@ -156,6 +163,9 @@ export class InsightsStore {
     this.#db.prepare('UPDATE insights_snapshots SET json=? WHERE id=?').run(JSON.stringify(Snapshot.parse({ ...old, metrics: merged })), old.id);
     return 'updated';
   }
+
+  /** For a reading entered by mistake. The post and its other readings stay. */
+  deleteReading(id: string): void { this.#db.prepare('DELETE FROM insights_snapshots WHERE id=?').run(id); }
 
   /** Stores an accepted preview. Importing the same thing again changes nothing. */
   commit(p: ImportPreview): CommitResult {

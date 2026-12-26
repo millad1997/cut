@@ -29,6 +29,7 @@ export interface TalkOptions {
   framing?: (p: Piece, i: number) => Framing;
   /** Covers part of the talk with another clip, in cut seconds from the start of this talk. */
   cover?: { insert: Insert; part: 'still' | 'change'; from: number; to: number };
+  /** How the first sentence is seen, before the framing settles on whoever talks. */ first?: Framing;
   /** The last seconds of the silence after the talk, seen on somebody else. */ close?: { sec: number; framing: Framing };
   captions?: boolean; /** Sentences whose words are already on screen in another form. */ unsaid?: Line[]; reactions?: boolean; transition?: 'accent' | null; keepPauses?: number[];
 }
@@ -36,7 +37,9 @@ export interface TalkOptions {
 const FADE = 0.034;
 
 export class Cutter {
-  readonly b: CutBuilder; readonly recipe: Recipe; readonly removed: Removed[]; readonly notes: string[];
+  readonly b: CutBuilder; readonly recipe: Recipe; readonly removed: Removed[];
+  /** Sentences that are heard somewhere in this timeline. */
+  readonly used = new Set<string>();
   private reels: Map<string, Reel>; private cleanup: Project['brief']['cleanup'];
   private words: { t0: number; t1: number; text: string; speaker?: string; evidenceId?: string }[] = [];
   private lastTake: { assetId: string; offset: number; key: string; zoom: number; since: number } | null = null;
@@ -45,10 +48,10 @@ export class Cutter {
   private seams: { from: number; to: number }[] = [];
 
   constructor(b: CutBuilder, recipe: Recipe, reels: Map<string, Reel>, cleanup: Project['brief']['cleanup'], shared?: Cutter) {
-    this.b = b; this.recipe = recipe; this.reels = reels; this.cleanup = cleanup; this.removed = shared?.removed ?? []; this.notes = shared?.notes ?? [];
+    this.b = b; this.recipe = recipe; this.reels = reels; this.cleanup = cleanup; this.removed = shared?.removed ?? [];
   }
   /** For an opening: the same rules on its own timeline. */
-  on(b: CutBuilder): Cutter { const c = new Cutter(b, this.recipe, this.reels, this.cleanup, this); c.lead = this.lead; c.onPicture = this.onPicture; return c; }
+  on(b: CutBuilder): Cutter { const c = new Cutter(b, this.recipe, this.reels, this.cleanup, this); c.lead = this.lead; c.onPicture = this.onPicture; c.bare = this.bare; return c; }
   reel(id: string): Reel { const r = this.reels.get(id); if (!r) throw new Error('A recording this story uses is no longer in the project.'); return r; }
   get now(): number { return this.b.now; }
   private get box(): Rect { return this.b.layout.picture; }
@@ -60,6 +63,12 @@ export class Cutter {
   shoot(assetId: string, from: number, seconds: number, f: Framing, o: { at?: number; beat?: string; evidenceId?: string; transition?: 'accent' | null; linkId?: string } = {}): VideoClip[] {
     // Both ends are rounded to frames on their own, so neighbouring pictures always meet exactly.
     const { b } = this, at = b.sec(b.frame(o.at ?? b.now)), dur = b.sec(Math.max(1, b.frame((o.at ?? b.now) + seconds) - b.frame(at))), base = { at, beat: o.beat, evidenceId: o.evidenceId, sound: 'none' as const, transition: o.transition === 'accent' && f.type !== 'stack' ? 'accent' as const : null };
+    if (f.type !== 'insert' && !this.reel(assetId).asset.video) {
+      // Sound without a picture: a plain moving ground, so that the words are what people look at.
+      const p = this.recipe.look.palette, [x, y, w, h] = this.box;
+      b.add('picture', { kind: 'texture', at, dur, name: 'No picture recorded', texture: 'mesh', colors: [p.ground, p.panel, p.accent], box: [w, h], transform: { x: x + w / 2, y: y + h / 2 }, beat: o.beat, evidenceId: o.evidenceId });
+      return [];
+    }
     const out: VideoClip[] = [], own = (c: VideoClip) => { if (o.linkId) c.linkId = o.linkId; out.push(c); return c; };
     const put = (id: string, a: number, span: number, box: Rect, crop: Vec4 | { t: number; crop: Vec4; ease?: Ease }[] | undefined, role: 'picture' | 'detail', speed = 1, name?: string, transition: typeof base.transition = base.transition) => {
       const len = this.reel(id).asset.video!.durationSec, start = Math.max(0, Math.min(a, len - 0.05)), end = Math.min(len, start + span * speed), hold = Math.max(0, span - (end - start) / speed);
@@ -153,14 +162,15 @@ export class Cutter {
   talk(lines: Line[], o: TalkOptions = {}): Placed {
     const { b } = this, id = lines[0].assetId, r = this.reel(id), start = b.sec(b.frame(o.at ?? b.now));
     const { pieces, removed } = trim(r.transcript!, lines, r.analysis, { cleanup: this.cleanup, pace: this.recipe.pace, head: o.head, tail: o.tail, keepPauses: o.keepPauses });
-    this.removed.push(...removed);
+    if (b.opening) this.removed.push(...removed);
+    for (const l of lines) this.used.add(l.id);
     const laid: Placed['pieces'] = [];
     let at = start;
     for (const p of pieces) {
       const dur = b.sec(Math.max(1, b.frame(p.to - p.from))), gain = this.gainFor(r, p.speaker), first = p === pieces[0];
       // One frame of overlap on each side makes a short crossfade in the room between the words.
       const lead = first && start === 0 ? 0 : FADE, len = r.asset.audio!.durationSec, a = Math.max(0, p.from - lead), z = Math.min(len, p.from + dur + FADE);
-      const sound = b.audioClip(id, { at: at - (p.from - a), from: a, to: z, gain, name: short(p.words.map((w) => w.text).join(' ')), beat: o.beat, evidenceId: o.evidenceId, fadeIn: FADE * 2, fadeOut: FADE * 2 });
+      const sound = b.audioClip(id, { at: at - (p.from - a), from: a, to: z, gain, name: short(p.words.map((w) => w.text).join(' ')), clean: this.noisy(r), beat: o.beat, evidenceId: o.evidenceId, fadeIn: FADE * 2, fadeOut: FADE * 2 });
       sound.linkId = b.id('link');
       laid.push({ piece: p, at, sound });
       for (const w of p.words) this.words.push({ text: w.text, speaker: w.speaker, t0: Math.max(at, at + w.t0 - p.from), t1: Math.min(at + dur, at + w.t1 - p.from), evidenceId: o.captions === false || o.unsaid?.some((l) => w.t0 >= l.t0 - 0.02 && w.t1 <= l.t1 + 0.02) ? 'silent' : o.evidenceId });
@@ -178,6 +188,11 @@ export class Cutter {
       if (prev) prev.to = from;
       shots.push({ from, to: end, piece: p, framing, speaker: p.piece.speaker });
     });
+    if (o.first) {
+      const s = shots[0], w = s.piece.piece.words, stop = w.findIndex((x, i) => /[.!?]["”’)]?$/.test(x.text) && x.t1 - s.piece.piece.from > 1.1 && i < w.length - 1), z = stop < 0 ? s.to : Math.min(s.to, s.piece.at + w[stop + 1].t0 - s.piece.piece.from - 0.08);
+      if (s.to - z > 0.8) shots.unshift({ ...s, to: z, framing: o.first }); else s.framing = o.first;
+      if (s.framing !== o.first) s.from = z;
+    }
     const final = shots[shots.length - 1];
     if (o.close && final.to - final.from > o.close.sec + 0.8) { final.to = end - o.close.sec; shots.push({ ...final, from: end - o.close.sec, to: end, framing: o.close.framing }); }
     const pictures: VideoClip[] = [];
@@ -205,6 +220,8 @@ export class Cutter {
     if (listener && len > 4.4 && this.recipe.look.framing.layout !== 'page') { const z = Math.min(s.to - 1.2, mid.t + 1.35); return [{ from: s.from, to: mid.t, framing: s.framing }, { from: mid.t, to: z, framing: { type: 'one', subject: { type: 'person', not: s.speaker } } }, { from: z, to: s.to, framing: { ...s.framing, zoom: 0.82 } }]; }
     return [{ from: s.from, to: mid.t, framing: { ...s.framing, zoom: s.framing.zoom ?? 1 } }, { from: mid.t, to: s.to, framing: { ...s.framing, zoom: (s.framing.zoom ?? 1) > 0.9 ? 0.8 : 1 } }];
   }
+  /** The cleaned copy is only for talk in a noisy room, and only when one was made. Passages that are the story never use it. */
+  private noisy(r: Reel): boolean { const s = r.analysis.sound; if (!r.asset.derived.audioClean || !s) return false; const voice = s.level.filter((v) => v > s.floor + 10).sort((a, b) => a - b); return (voice[Math.floor(voice.length * 0.7)] ?? 0) - s.floor < 32; }
   private gainFor(r: Reel, speaker?: string): number {
     let g = this.gains.get(r.asset.id);
     if (!g) this.gains.set(r.asset.id, (g = levelVoices(r.transcript, r.analysis.sound)));
@@ -240,6 +257,8 @@ export class Cutter {
 
   /** Sets spoken words large in the empty half of a page layout. For the body only: in an opening the headline is there. */
   large = false;
+  /** The recording has no picture, so the words are the picture. */
+  bare = false;
   private described: { text: string; at: number; to: number; seam: boolean }[] = [];
   /** A sound described in words, for people who watch without it. */
   note(text: string, at: number, to: number, seam: boolean): void { this.described.push({ text, at, to, seam }); }
@@ -250,7 +269,7 @@ export class Cutter {
     const said = this.words.filter((w) => w.evidenceId !== 'silent').sort((a, b) => a.t0 - b.t0), { b } = this;
     const voices = [...new Set(said.flatMap((w) => (w.speaker ? [w.speaker] : [])))], main = [...voices].sort((a, z) => said.filter((w) => w.speaker === z).length - said.filter((w) => w.speaker === a).length)[0];
     // Quick talkers get a word more per subtitle, so that each one stays up long enough to be read.
-    const rate = said.reduce((n, w) => n + w.text.length + 1, 0) / Math.max(0.5, said.reduce((n, w) => n + w.t1 - w.t0, 0)), punchy = this.recipe.captionPreset === 'punchy' && rate > 15, picture = this.onPicture ? this.pictureCaption(look) : null, page = !picture && this.large ? this.pageCaption(look) : null;
+    const rate = said.reduce((n, w) => n + w.text.length + 1, 0) / Math.max(0.5, said.reduce((n, w) => n + w.t1 - w.t0, 0)), punchy = this.recipe.captionPreset === 'punchy' && rate > 15, picture = this.onPicture ? this.pictureCaption(look) : null, page = this.bare ? { y: Math.round(b.layout.stage[1] + b.layout.stage[3] / 2), cues: { maxChars: 40, maxWords: 9 }, style: { size: Math.round(look.type.caption.size * 1.3 * b.layout.k) } } : !picture && this.large ? this.pageCaption(look) : null;
     const clips = said.length ? b.captionsFromWords(said.map(({ t0, t1, text, speaker }) => ({ t0, t1, text, speaker })), { ...(punchy && { cues: { maxWords: 5, maxChars: 21, maxSec: 1.8 } }), ...(picture ?? page ?? {}) }) : [];
     for (const n of this.described) {
       // A subtitle that lingers after its last word makes room for the sound that follows it.
@@ -259,7 +278,7 @@ export class Cutter {
       if (to - n.at > 0.3) clips.push(...b.captionLines([{ text: n.text, at: n.at, to }], picture ? { y: picture.y, style: picture.style } : page ? { y: page.y, style: page.style } : {}));
     }
     if (this.onPicture) for (const c of clips) c.text = this.wrapped(c.text, look);
-    for (const c of clips) { const mid = b.sec(c.start + c.duration / 2); if (this.seams.some((s) => mid > s.from && mid < s.to)) c.y = this.seam; }
+    for (const c of clips) { const mid = b.sec(c.start + c.duration / 2); if (this.seams.some((s) => mid > s.from && mid < s.to)) { c.y = this.seam; c.text = this.fitted(c.text, { ...scaleStyle(look.type.caption, b.layout.k), ...c.style }, this.seam); } }
     if (voices.length > 1 || this.lead !== undefined) { const other = otherVoice(look, this.onPicture ? look.palette.panel : undefined), full = scaleStyle(look.type.caption, b.layout.k); for (const c of clips) if (c.speaker && c.speaker !== (this.lead ?? main)) c.style = { ...full, ...c.style, ...other }; }
   }
   /** Two centred lines on a panel, low in the picture and clear of the app's interface. */
@@ -272,9 +291,10 @@ export class Cutter {
     return { y: Math.round(top + (bottom - top) * 0.5), cues: { maxChars: 44, maxWords: 9 }, style: { size: Math.round(look.type.caption.size * 1.3 * l.k) } };
   }
   /** Breaks a line where the app's buttons would cover its end. */
-  wrapped(text: string, look: Look = this.recipe.look): string {
-    const { style, y } = this.pictureCaption(look), { b } = this, half = style.size! * 1.6, right = rightLimit(b.destination, b.width, b.height, y - half, y + half, 48 * b.layout.k);
-    return breakText(text.replace(/\s+/g, ' '), { ...look.type.caption, ...style } as TextStyle, 2 * Math.min(right - b.width / 2, b.width / 2 - 48 * b.layout.k) - 2 * (style.box?.padX ?? 0) - 8);
+  wrapped(text: string, look: Look = this.recipe.look): string { const { style, y } = this.pictureCaption(look); return this.fitted(text, { ...scaleStyle(look.type.caption, this.b.layout.k), ...style }, y); }
+  private fitted(text: string, style: TextStyle, y: number): string {
+    const { b } = this, half = style.size * 1.6, edge = 48 * b.layout.k, right = rightLimit(b.destination, b.width, b.height, y - half, y + half, edge);
+    return breakText(text.replace(/\s+/g, ' '), style, 2 * Math.min(right - b.width / 2, b.width / 2 - edge) - 2 * (style.box?.padX ?? 0) - 8);
   }
   /** Where two stacked pictures meet: the one place that covers neither. */
   get seam(): number { const [, y, , h] = this.box; return Math.round(y + h * 0.48); }

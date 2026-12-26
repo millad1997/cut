@@ -100,7 +100,8 @@ export const api = {
   exports: (id: string) => get<ExportRecord[]>(at(id, '/exports')),
   reveal: (id: string, exportId: string) => post<unknown>(at(id, `/exports/${enc(exportId)}/reveal`)),
 
-  chat: (id: string, text: string, sequenceId: string) => post<ChatProposal>(at(id, '/chat'), { text, sequenceId }),
+  /** `only` proposes the same request again with some of its changes. Nothing is applied by either. */
+  chat: (id: string, text: string, sequenceId: string, only?: number[]) => post<ChatProposal>(at(id, '/chat'), { text, sequenceId, only }),
   startResearch: (id: string, request: ResearchAction) => post<Job>(at(id, '/research'), request),
   research: (id: string) => get<ResearchSnapshot | null>(at(id, '/research')),
 

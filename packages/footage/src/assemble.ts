@@ -61,7 +61,7 @@ export function trim(t: Transcript, lines: Line[], analysis: FootageAnalysis, o:
       if (over) {
         const keep = skipped ? Math.min(0.34, gap) : limit.keep, room = Math.max(0.06, keep / 2);
         // The breath before a sentence belongs to it, so more of the pause is kept in front of the next word.
-        const out = Math.min(quietest(sound, prev.t1 + 0.04, prev.t1 + Math.max(0.1, room * 0.9), 0.8), w.t0 - 0.05), into = Math.max(quietest(sound, w.t0 - Math.max(0.1, room * 1.2), w.t0 - 0.03, 0.3), out + 0.02);
+        const out = Math.min(quietest(sound, prev.t1 + 0.04, prev.t1 + Math.max(0.1, room * 0.9), 0.8), skipped ? words[p! + 1].t0 : w.t0 - 0.05), into = Math.max(quietest(sound, w.t0 - Math.max(0.1, room * 1.2), w.t0 - 0.03, 0.3), skipped ? words[i - 1].t1 : out + 0.02);
         if (into - out > 0.08) {
           close(out);
           if (!skipped) removed.push({ assetId, from: out, to: into, why: `A ${gap.toFixed(1)} s pause, shortened` });

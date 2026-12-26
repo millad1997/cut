@@ -111,7 +111,7 @@ export function recipeFor(dest: Destination, idea: StoryIdea, ctx: Pick<StudioCo
   if (col === 'tiktok' && (idea.archetype === 'disagreement' || idea.archetype === 'challenge')) { ending = 'question'; endingWhy = 'Leaves the viewer with a fair, open question.'; }
   if (spoken && ending === 'loop' && (idea.archetype === 'anecdote' || idea.archetype === 'reaction' || idea.archetype === 'founder')) { ending = 'hold'; endingWhy = 'A real reaction needs its silence more than it needs a loop.'; }
 
-  let captionPreset: CaptionPreset = col === 'tiktok' ? 'punchy' : col === 'shorts' ? 'subtitle' : 'standard';
+  let captionPreset: CaptionPreset = look.prefers?.captionPreset ? look.captions.preset : col === 'tiktok' ? 'punchy' : col === 'shorts' ? 'subtitle' : 'standard';
   const text: Recipe['text'] = col === 'reels' ? 'sparse' : 'full';
 
   // One research observation may move one or two choices, and only where the idea supports it.
@@ -125,7 +125,7 @@ export function recipeFor(dest: Destination, idea: StoryIdea, ctx: Pick<StudioCo
   }
   because('pace', PACE[pace], paceWhy);
   because('ending', ENDING[ending], endingWhy);
-  because('captions', CAPTIONS[captionPreset], col === 'tiktok' ? 'Short phrases keep up with the voice.' : col === 'shorts' ? 'Every word is there with the sound off.' : 'Only the lines the picture needs.');
+  because('captions', CAPTIONS[captionPreset], look.prefers?.captionPreset ? 'The rhythm of words in the look you chose.' : col === 'tiktok' ? 'Short phrases keep up with the voice.' : col === 'shorts' ? 'Every word is there with the sound off.' : 'Only the lines the picture needs.');
 
   // Sound
   const wantsBed = voice !== 'source' || look.sound.underSource !== false;

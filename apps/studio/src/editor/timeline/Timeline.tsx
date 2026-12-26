@@ -1,18 +1,25 @@
 import { clipEnd, fpsNumber, framesToSec, makeTrack, type Sequence, type Track } from '@cut/core';
 import { Bookmark, Captions, Eye, EyeOff, FoldHorizontal, Headphones, Lock, LockOpen, Magnet, MoreHorizontal, MousePointer2, Plus, Scissors, SquareSplitHorizontal, ArrowLeftRight, Trash2, Volume2, VolumeX, ZoomIn, ZoomOut } from 'lucide-react';
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
+import { lazy, memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { mod } from '../../lib/format.ts';
 import { Button, cx, IconButton, Menu, Popover, type MenuItem } from '../../ui/index.tsx';
 import * as cmd from '../commands.ts';
 import { player } from '../engine/player.ts';
 import { remove } from '../logic/timeline.ts';
+import { Guard } from '../Guard.tsx';
 import { focusField, openTimeline } from '../nav.ts';
-import { cancelPreview, currentSequence, selected, useEd, useEdited, useEditor, useHead, useSequence } from '../state.ts';
+import { cancelPreview, currentSequence, selected, under, useEd, useEdited, useEditor, useHead, useSequence } from '../state.ts';
 import { useSize } from '../useSize.ts';
 import { LockForm, MarkerForm } from './Forms.tsx';
 import { colours, draw, label } from './draw.ts';
-import { marquee, markRange, moveMarker, moveSelection, resizeLane, rollCut, scrub, slipSource, trimEdge, type Drag, type Note } from './drag.ts';
+import { DockSwitch } from './DockSwitch.tsx';
+import { marquee, markRange, moveMarker, moveSelection, pullFade, resizeLane, rollCut, scrub, slipSource, trimEdge, type Drag, type Note } from './drag.ts';
+import { setDropTarget } from './drop.ts';
 import { hitTest, lanesHeight, lanesOf, TOP, type Hit, type Lane } from './layout.ts';
+import { OpeningPick } from './OpeningPick.tsx';
+
+/** Drawn only for cuts that have something to show, and loaded only then. */
+const Retention = lazy(() => import('./Retention.tsx'));
 
 const MAX_SCALE = 24;
 export function zoomTo(scale: number, around?: number): void {
@@ -29,12 +36,13 @@ export function fitTimeline(): void { const seq = currentSequence(); if (seq && 
 
 export function Timeline() {
   const project = useEdited(), seq = useSequence();
-  const { selection, range, tool, set } = useEd('selection', 'range', 'tool', 'set');
+  const { selection, range, tool, set, shown, comment, leftPanel } = useEd('selection', 'range', 'tool', 'set', 'shown', 'comment', 'leftPanel');
   const box = useRef<HTMLDivElement>(null), base = useRef<HTMLCanvasElement>(null), over = useRef<HTMLCanvasElement>(null), size = useSize(box);
   const [scrollY, setScrollY] = useState(0), [menu, setMenu] = useState<{ x: number; y: number; hit: Hit } | null>(null), [editing, setEditing] = useState<{ x: number; marker: string } | null>(null);
   const hover = useRef<{ hit: Hit; x: number; y: number } | null>(null), drag = useRef<{ d: Drag; note: Note | null; x: number; y: number; moved: boolean } | null>(null);
   const lanes = useMemo(() => (seq ? lanesOf(seq) : []), [seq]), total = lanesHeight(lanes);
   const chosen = useMemo(() => new Set(selection), [selection]);
+  const notes = useMemo(() => project?.comments.filter((c) => c.sequenceId === seq?.id && !c.resolved) ?? [], [project?.comments, seq?.id]);
   const live = useRef({ scrollY, lanes, seq });
   live.current = { scrollY, lanes, seq };
   width = size.w;
@@ -50,7 +58,7 @@ export function Timeline() {
     if (!c || !project || !seq || !size.w) return;
     const ctx = prepare(c, size.w, size.h);
     const { scale, left } = useEditor.getState();
-    draw(ctx, { p: project, seq, lanes, w: size.w, h: size.h, scale, left, scrollY, selection: chosen, hover: hover.current?.hit.zone === 'clip' ? hover.current.hit.clip.id : null, range, small: player().small, changed: repaint, dragging: !!drag.current?.moved });
+    draw(ctx, { p: project, seq, lanes, w: size.w, h: size.h, scale, left, scrollY, selection: chosen, hover: hover.current?.hit.zone === 'clip' ? hover.current.hit.clip.id : null, range, small: player().small, changed: repaint, dragging: !!drag.current?.moved, marks: shown?.marks ?? [], comments: notes, comment: leftPanel === 'comments' ? comment : null });
   };
   const repaint = useCallback(() => { if (!queued.current) queued.current = requestAnimationFrame(() => { queued.current = 0; paintBase.current(); }); }, []);
   useLayoutEffect(() => { paintBase.current(); paintOver(); });
@@ -89,9 +97,9 @@ export function Timeline() {
 
   // ── pointer ──
   const local = (e: { clientX: number; clientY: number }) => { const r = box.current!.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
-  const at = (x: number, y: number): Hit => { const { left, scale } = useEditor.getState(); return hitTest(seq!, lanes, { left, scale, scrollY }, range, x, y); };
+  const at = (x: number, y: number): Hit => { const { left, scale } = useEditor.getState(); return hitTest(seq!, lanes, { left, scale, scrollY }, range, x, y, notes); };
   const cursorFor = (h: Hit): string => {
-    if (h.zone === 'ruler') return h.edge ? 'ew-resize' : h.marker ? 'pointer' : 'default';
+    if (h.zone === 'ruler') return h.edge ? 'ew-resize' : h.marker || h.comment ? 'pointer' : 'default';
     if (h.zone === 'lock') return h.lock ? 'pointer' : 'default';
     if (tool === 'slip' && (h.zone === 'clip' || h.zone === 'cut')) return 'ew-resize';
     if (h.zone === 'cut') return 'col-resize';
@@ -101,9 +109,10 @@ export function Timeline() {
   const down = (e: ReactPointerEvent<HTMLDivElement>) => {
     if (!seq || e.button !== 0) return;
     const { x, y } = local(e), h = at(x, y), laneY = y - TOP + scrollY;
-    (document.activeElement as HTMLElement | null)?.blur?.();
+    e.currentTarget.focus({ preventScroll: true }); // also saves whatever field was being typed in
     e.currentTarget.setPointerCapture(e.pointerId);
     const begin = (d: Drag, now = false) => { drag.current = { d, note: null, x, y, moved: now }; set({ onTimeline: true }); if (now) d.move(h.frame, laneY, e); };
+    if (h.zone === 'ruler' && h.comment) { const c = notes.find((n) => n.id === h.comment)!; set({ comment: c.id, leftPanel: 'comments' }); player().pause(); player().seek(c.frame); return; }
     if (h.zone === 'ruler') { begin(h.edge ? markRange(h.frame, h.edge) : e.shiftKey ? markRange(h.frame) : h.marker ? moveMarker(seq, h.marker) : scrub(), !h.edge && !e.shiftKey && !h.marker); return; }
     if (h.zone === 'lock') { if (h.lock) setMenu({ x, y, hit: h }); else begin(scrub(), true); return; }
     if (h.zone === 'lane') { if (!e.shiftKey) cmd.select([]); begin(marquee(lanes, h.frame, laneY, e.shiftKey)); return; }
@@ -111,6 +120,8 @@ export function Timeline() {
     const mine = selection.includes(h.clip.id), extend = e.shiftKey || e.metaKey || e.ctrlKey;
     if (extend) cmd.select([h.clip.id], { add: true }); else if (!mine) cmd.select([h.clip.id]);
     if (tool === 'slip') { begin(slipSource(seq, h.clip, h.frame)); return; }
+    if ((h.part === 'fadeIn' || h.part === 'fadeOut') && 'fadeIn' in h.clip) { begin(pullFade(seq, h.clip, h.part, h.frame)); return; }
+    if (h.part === 'fadeIn' || h.part === 'fadeOut') return;
     if (h.part !== 'body') { begin(trimEdge(seq, h.clip, h.part, h.frame)); return; }
     if (!extend) begin(moveSelection(seq, lanes, h, mine ? selection : [h.clip.id], e.altKey));
   };
@@ -137,7 +148,7 @@ export function Timeline() {
     hover.current = { hit: h, ...p };
     e.currentTarget.style.cursor = cursorFor(h);
     if ((was?.zone === 'clip' ? was.clip.id : null) !== (h.zone === 'clip' ? h.clip.id : null)) repaint();
-    e.currentTarget.title = h.zone === 'clip' && h.clip.evidenceId ? project?.evidence[h.clip.evidenceId]?.claim ?? '' : h.zone === 'ruler' && h.marker ? seq.markers.find((m) => m.id === h.marker)?.label ?? '' : '';
+    e.currentTarget.title = h.zone === 'clip' && h.clip.evidenceId ? project?.evidence[h.clip.evidenceId]?.claim ?? '' : h.zone === 'ruler' && h.comment ? notes.find((n) => n.id === h.comment)?.text ?? '' : h.zone === 'ruler' && h.marker ? seq.markers.find((m) => m.id === h.marker)?.label ?? '' : '';
   };
   const up = (e: ReactPointerEvent<HTMLDivElement>) => {
     const d = drag.current;
@@ -189,6 +200,35 @@ export function Timeline() {
     return () => el.removeEventListener('wheel', wheel);
   }, [set]);
 
+  // Lets a row of the Add panel be dropped here.
+  useEffect(() => setDropTarget((cx, cy) => {
+    const r = box.current?.getBoundingClientRect(), { lanes, scrollY } = live.current, { left, scale } = useEditor.getState();
+    if (!r || cx < r.left || cx > r.right || cy < r.top || cy > r.bottom) return null;
+    const y = cy - r.top - TOP + scrollY;
+    return { frame: Math.max(0, left + (cx - r.left) / scale), trackId: lanes.find((l) => y >= l.y && y < l.y + l.h)?.track.id ?? null };
+  }), []);
+
+  /** Next clip in reading order: along its track, then the track below. False past the last one, so Tab can leave. */
+  const walk = (dir: 1 | -1): boolean => {
+    if (!seq) return false;
+    const all = lanes.flatMap((l) => l.track.clips.map((clip) => ({ clip, lane: l }))), i = all.findIndex((x) => x.clip.id === selection[0]), f = useHead.getState().frame;
+    const start = under(seq, f).findLast((x) => x.clip.kind === 'video' || x.clip.kind === 'capture')?.clip ?? all[0]?.clip, next = i < 0 ? all.find((x) => x.clip === start) : all[i + dir];
+    if (!next) return false;
+    const { clip, lane } = next, { left, scale } = useEditor.getState(), from = left, to = left + size.w / scale;
+    cmd.select([clip.id]);
+    if (clip.start < from || Math.min(clipEnd(clip), clip.start + 40 / scale) > to) set({ left: clampLeft(clip.start - 40 / scale, scale, seq, size.w) });
+    setScrollY((y) => (lane.y < y ? lane.y : lane.y + lane.h > y + size.h - TOP ? lane.y + lane.h - (size.h - TOP) : y));
+    if (f < clip.start || f >= clipEnd(clip)) { player().pause(); player().seek(clip.start); }
+    return true;
+  };
+  const key = (e: React.KeyboardEvent) => {
+    if (e.key === 'Tab' && !e.altKey && !e.ctrlKey && !e.metaKey && walk(e.shiftKey ? -1 : 1)) { e.preventDefault(); return; }
+    const c = seq?.tracks.flatMap((t) => t.clips).find((x) => x.id === selection[0]);
+    if (e.key !== 'Enter' || !c) return;
+    e.preventDefault(); e.stopPropagation();
+    if (c.kind === 'sequence') openTimeline(c.sequenceId); else focusField(c.kind === 'text' || c.kind === 'caption' ? 'text' : 'transform' in c ? 'transform.x' : 'gain');
+  };
+
   const doubleClick = (e: ReactPointerEvent<HTMLDivElement> | React.MouseEvent<HTMLDivElement>) => {
     if (!seq) return;
     const { x, y } = local(e), h = at(x, y);
@@ -210,12 +250,13 @@ export function Timeline() {
   return (
     <section className="tl" aria-label="Timeline">
       <TimelineBar seq={seq} />
+      <Guard name="retention graph"><Suspense fallback={null}><Retention seqId={seq.id} width={size.w} /></Suspense></Guard>
       <div className="tl-body">
         <div className="tl-heads">
           <div className="tl-corner"><AddTrack /></div>
           <div className="tl-heads-clip"><div style={{ transform: `translateY(${-scrollY}px)` }}>{lanes.map((l) => <TrackHead key={l.track.id} lane={l} seq={seq} />)}</div></div>
         </div>
-        <div className="tl-canvas" ref={box} data-testid="timeline" onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={() => cancel()} onPointerLeave={() => { if (!drag.current) { hover.current = null; repaint(); } }} onDoubleClick={doubleClick} onContextMenu={context}>
+        <div className="tl-canvas" ref={box} data-testid="timeline" tabIndex={0} role="group" aria-label="Clips. Tab goes to the next clip, Enter opens it, Escape clears the selection" onKeyDown={key} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={() => cancel()} onPointerLeave={() => { if (!drag.current) { hover.current = null; repaint(); } }} onDoubleClick={doubleClick} onContextMenu={context}>
           <canvas ref={base} aria-hidden /><canvas ref={over} aria-hidden />
           <p className="sr-only" aria-live="polite">{one.length === 1 ? `${cmd.clipName(one[0].clip, project)}, on ${one[0].track.name}, ${framesToSec(one[0].clip.start, seq.fps).toFixed(1)} to ${framesToSec(clipEnd(one[0].clip), seq.fps).toFixed(1)} seconds` : one.length ? `${one.length} clips selected` : 'No clip selected'}</p>
           {menu && <ContextMenu at={menu} seq={seq} onClose={() => setMenu(null)} onMarker={(m) => setEditing({ x: menu.x, marker: m })} />}
@@ -273,6 +314,8 @@ function TimelineBar({ seq }: { seq: Sequence }) {
   const canLock = selection.length > 0 || (range.in !== null && range.out !== null), min = Math.min(1, (Math.max(200, width) * 0.6) / seq.duration), t = Math.log(scale / min) / Math.log(MAX_SCALE / min);
   return (
     <div className="tl-bar" role="toolbar" aria-label="Timeline tools">
+      <DockSwitch />
+      <i className="rule" />
       <IconButton size="sm" label="Select and trim (V)" aria-pressed={tool === 'select'} onClick={() => set({ tool: 'select' })}><MousePointer2 size={14} /></IconButton>
       <IconButton size="sm" label="Slip: change what a clip shows without moving it (Y)" aria-pressed={tool === 'slip'} onClick={() => set({ tool: 'slip' })}><ArrowLeftRight size={14} /></IconButton>
       <i className="rule" />
@@ -286,6 +329,7 @@ function TimelineBar({ seq }: { seq: Sequence }) {
       <IconButton size="sm" label="Add marker (M)" onClick={cmd.addMarker}><Bookmark size={14} /></IconButton>
       <Button ref={lockRef} size="sm" tone="plain" disabled={!canLock} title={canLock ? 'Protect this part from changes' : 'Select clips or mark a range first'} onClick={() => setLocking((v) => !v)}><Lock size={13} />Lock part</Button>
       {locking && <Popover anchor={lockRef} label="Lock part of the timeline" onClose={() => setLocking(false)}><LockForm onDone={() => setLocking(false)} /></Popover>}
+      <OpeningPick seq={seq} />
       <span className="spacer" />
       <IconButton size="sm" label="Zoom out (−)" onClick={() => zoomTo(scale / 1.5)}><ZoomOut size={14} /></IconButton>
       <input className="slim" type="range" aria-label="Timeline zoom" min={0} max={1} step={0.001} value={Math.max(0, Math.min(1, t))} onChange={(e) => zoomTo(min * (MAX_SCALE / min) ** Number(e.target.value))} style={{ '--at': `${Math.max(0, Math.min(1, t)) * 100}%` } as React.CSSProperties} />

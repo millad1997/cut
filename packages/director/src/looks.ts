@@ -44,6 +44,8 @@ export interface Look {
     hookIn: TextAnim; hookOut: TextAnim; labelIn: TextAnim; labelOut: TextAnim;
     /** Between ordinary shots. Null is a straight cut. */
     cut: Transition | null;
+    /** Part of the ordinary joins that get `cut`, spread evenly; the rest are straight. Missing means all of them. */
+    cutShare?: number;
     /** For the turn or the reveal, used once or twice. */
     accent: Transition;
     /** Seconds a normal camera move takes, and its curve. */
@@ -52,14 +54,18 @@ export interface Look {
     shot: Record<Pace, number>;
   };
   /** headline: where the headline was, beside the picture. The others sit on the picture; all of them step aside for what matters in it. */
-  captions: { preset: CaptionPreset; spot: 'headline' | 'mid' | 'low' | 'edge' };
+  captions: { preset: CaptionPreset; spot: 'headline' | 'mid' | 'low' | 'edge'; /** Exact place on full-frame pictures, 0..1 from the top, used where the app's own interface allows it. */ y?: number };
   sound: {
     /** Bed style ids from @cut/audio, best first. `underSource: false` leaves real recorded sound without music. */
     beds: string[]; underSource?: boolean; bedGain: number;
+    /** Tempo to play the bed at instead of its own. */
+    bpm?: number;
     tap: Hit; key: Hit; move: Hit | null; reveal: Hit | null; hook: Hit | null;
     /** Gain of a very quiet room under the whole piece. Null = none. */
     room: number | null;
   };
+  /** Choices this look insists on, where a recipe would otherwise decide by destination. */
+  prefers?: { captionPreset?: boolean };
 }
 
 const style = (s: Partial<TextStyle> & Pick<TextStyle, 'family' | 'size'>): TextStyle => ({ weight: 600, italic: false, lineHeight: 1.05, tracking: 0, color: '#000000', align: 'left', uppercase: false, ...s });

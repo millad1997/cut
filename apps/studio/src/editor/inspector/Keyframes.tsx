@@ -5,25 +5,18 @@ import { cx } from '../../ui/index.tsx';
 import { animatedPaths, guards, onClip } from '../commands.ts';
 import { player } from '../engine/player.ts';
 import { getPath, keysOf, moveKey, removeKey, setEase, setPath } from '../logic/keys.ts';
+import { bezierOf } from '../logic/curves.ts';
+import { propertyOf } from '../logic/properties.ts';
 import { follow } from '../pointer.ts';
 import { cancelPreview, commit, finishPreview, preview, useEd } from '../state.ts';
-import { NumberField, Pick, Section, words } from './fields.tsx';
-import { effectName } from './Effects.tsx';
+import { NumberField, Pick, words } from './fields.tsx';
 import { useTarget, useWrite } from './Prop.tsx';
 
-const NAMES: Record<string, string> = { 'transform.x': 'Position X', 'transform.y': 'Position Y', 'transform.scale': 'Scale', 'transform.rotation': 'Rotation', 'transform.opacity': 'Opacity', 'transform.rotX': 'Tilt forward', 'transform.rotY': 'Turn', view: 'Camera', crop: 'Framing', gain: 'Volume', pan: 'Balance' };
-function nameOf(path: string, clip: unknown): string {
-  if (NAMES[path]) return NAMES[path];
-  const m = /^effects\.(\d+)\.params\.(.+)$/.exec(path);
-  if (m) return `${effectName(String(getPath(clip, `effects.${m[1]}.type`)))}: ${words(m[2]).toLowerCase()}`;
-  return words(path.split('.').at(-1)!);
-}
-
 /** Every animated property of the clip on one small time axis. */
-export function Keyframes() {
+export function KeyStrip() {
   const { clip, f, seq } = useTarget(), { key, set } = useEd('key', 'set'), { blocked } = useWrite(guards(key?.clipId === clip.id ? key.path : '')), box = useRef<HTMLDivElement>(null);
   const rows = animatedPaths(clip);
-  if (!rows.length) return null;
+  if (!rows.length) return <p className="prop-hint">Driven by an expression.</p>;
   const x = (n: number) => `${(Math.max(0, Math.min(clip.duration, n)) / clip.duration) * 100}%`, mine = key?.clipId === clip.id ? key : null;
   const seekTo = (n: number) => { player().pause(); player().seek(clip.start + Math.min(clip.duration - 1, n)); };
   const grab = (e: PointerEvent<HTMLButtonElement>, path: string, from: number) => {
@@ -38,11 +31,11 @@ export function Keyframes() {
   };
   const picked = mine && keysOf(getPath(clip, mine.path))?.find((k) => Math.abs(k.f - mine.f) < 0.5), after = mine && keysOf(getPath(clip, mine.path))?.find((k) => k.f > mine.f + 0.5);
   return (
-    <Section title="Keyframes">
+    <>
       <div className="key-strip">
-        <div className="key-names">{rows.map((r) => <span key={r.path} className={cx('clamp-1', mine?.path === r.path && 'on')}>{nameOf(r.path, clip)}</span>)}</div>
+        <div className="key-names">{rows.map((r) => <span key={r.path} className={cx('clamp-1', mine?.path === r.path && 'on')}>{propertyOf(clip, r.path).label}</span>)}</div>
         <div className="key-lanes" ref={box} onPointerDown={(e) => { const r = e.currentTarget.getBoundingClientRect(); seekTo(Math.round(((e.clientX - r.left) / r.width) * clip.duration)); }}>
-          {rows.map((r) => <div key={r.path} className="key-lane">{r.frames.length > 1 && <i style={{ left: x(r.frames[0]), right: `calc(100% - ${x(r.frames.at(-1)!)})` }} />}{r.frames.map((k, i) => <button key={i} type="button" className={cx('key-dot', mine?.path === r.path && Math.abs(mine.f - k) < 0.5 && 'on')} style={{ left: x(k) }} aria-label={`${nameOf(r.path, clip)} keyframe at frame ${k}`} onPointerDown={(e) => grab(e, r.path, k)} />)}</div>)}
+          {rows.map((r) => <div key={r.path} className="key-lane">{r.frames.length > 1 && <i style={{ left: x(r.frames[0]), right: `calc(100% - ${x(r.frames.at(-1)!)})` }} />}{r.frames.map((k, i) => <button key={i} type="button" className={cx('key-dot', mine?.path === r.path && Math.abs(mine.f - k) < 0.5 && 'on')} style={{ left: x(k) }} aria-label={`${propertyOf(clip, r.path).label} keyframe at frame ${k}`} onPointerDown={(e) => grab(e, r.path, k)} />)}</div>)}
           <b style={{ left: x(f) }} />
         </div>
       </div>
@@ -52,18 +45,17 @@ export function Keyframes() {
         {after ? <Easing value={picked.ease} span={(after.f - picked.f) / (seq.fps.num / seq.fps.den)} blocked={blocked} show={(e) => { preview(onClip(clip.id, guards(mine.path), (c) => setPath(c, mine.path, setEase(getPath(c, mine.path), mine.f, e)))); }} save={() => { finishPreview('Change easing'); }} set={(e) => { commit('Change easing', onClip(clip.id, guards(mine.path), (c) => setPath(c, mine.path, setEase(getPath(c, mine.path), mine.f, e)))); }} />
           : <p className="prop-hint">This is the last keyframe. Easing is set on the keyframe a move starts from.</p>}
       </>}
-    </Section>
+    </>
   );
 }
 
-const PRESETS: Record<string, [number, number, number, number]> = { inOutCubic: [0.65, 0, 0.35, 1], outCubic: [0.33, 1, 0.68, 1], inCubic: [0.32, 0, 0.67, 0], inOut: [0.45, 0, 0.55, 1], out: [0.5, 1, 0.89, 1], in: [0.11, 0, 0.5, 0], outExpo: [0.16, 1, 0.3, 1], inExpo: [0.7, 0, 0.84, 0], inOutExpo: [0.87, 0, 0.13, 1], outBack: [0.34, 1.56, 0.64, 1], inBack: [0.36, 0, 0.66, -0.56], inOutBack: [0.68, -0.6, 0.32, 1.6], linear: [0.33, 0.33, 0.67, 0.67] };
-const EASE_LABELS: Record<string, string> = { linear: 'Even', hold: 'Hold, then jump', in: 'Ease in', out: 'Ease out', inOut: 'Ease in and out', inCubic: 'Ease in, strong', outCubic: 'Ease out, strong', inOutCubic: 'Smooth (standard)', inExpo: 'Ease in, sharp', outExpo: 'Ease out, sharp', inOutExpo: 'Snap', inBack: 'Wind up', outBack: 'Overshoot', inOutBack: 'Wind up and overshoot', outElastic: 'Elastic', outBounce: 'Bounce' };
+export const EASE_LABELS: Record<string, string> = { linear: 'Even', hold: 'Hold, then jump', in: 'Ease in', out: 'Ease out', inOut: 'Ease in and out', inCubic: 'Ease in, strong', outCubic: 'Ease out, strong', inOutCubic: 'Smooth (standard)', inExpo: 'Ease in, sharp', outExpo: 'Ease out, sharp', inOutExpo: 'Snap', inBack: 'Wind up', outBack: 'Overshoot', inOutBack: 'Wind up and overshoot', outElastic: 'Elastic', outBounce: 'Bounce' };
 const S = 148, PAD = 40;
 
 /** The curve between two keyframes, with Bézier handles to bend it. */
 export function Easing({ value, span, show, save, set, blocked }: { value: Ease | undefined; span: number; show(e: Ease): void; save(): void; set(e: Ease): void; blocked: string | null }) {
   const now: Ease = value ?? 'inOutCubic', kind = typeof now === 'string' ? now : 'bezier' in now ? 'bezier' : 'spring', svg = useRef<SVGSVGElement>(null);
-  const bez: [number, number, number, number] | null = typeof now === 'string' ? PRESETS[now] ?? null : 'bezier' in now ? now.bezier : null;
+  const bez = bezierOf(now);
   const X = (t: number) => PAD / 2 + t * (S - PAD), Y = (v: number) => S - PAD - v * (S - PAD * 2);
   const curve = Array.from({ length: 61 }, (_, i) => `${i ? 'L' : 'M'}${X(i / 60).toFixed(1)} ${Y(ease(now, i / 60, span)).toFixed(1)}`).join(' ');
   const grab = (e: PointerEvent<SVGCircleElement>, i: 0 | 2) => {

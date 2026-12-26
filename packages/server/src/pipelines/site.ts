@@ -46,7 +46,7 @@ export const siteTask = (kit: Kit): TaskSpec => ({
     const { analyzeSite } = await kit.services.use('website', 'analyzeSite');
     const found = await t.step('look', (onProgress) => analyzeSite({ url, projectDir: dir, signal: t.signal, onProgress }));
     const about = [found.site.promise, found.site.description, found.site.title, found.site.problem, ...found.site.claims.slice(0, 8).map((c) => c.text)].filter(Boolean).join('\n');
-    const draft = await nameTopic(await kit.services.writer(), about, draftFromSite(found.site), [found.site.productName, new URL(url).hostname], t.signal);
+    const draft = await nameTopic(await kit.services.writer(), about, draftFromSite(found.site, found.evidence), [found.site.productName, new URL(url).hostname], t.signal);
     await kit.store.change(t.projectId, `Read ${new URL(url).host}`, (d) => {
       replaceSite(d, found);
       applyDraft(d, draft);

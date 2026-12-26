@@ -22,7 +22,7 @@ import { site, type TestSite } from './helpers.ts';
 const ROOT = join(import.meta.dirname, '../../../.cut-test/live/int'), PLAYER = join(ROOT, 'player'), HOME = join(ROOT, 'home'), SHOTS = join(ROOT, 'shots'), ID = 'prj_liveloop';
 /** What the demo does besides being itself. */
 const mood = { attack: '', refuse: false, script: '' };
-let fixture: Awaited<ReturnType<typeof serve>>, demo: TestSite, demoPort = 0, cut: CutServer, base = '', browser: Browser, seqId = '';
+let fixture: { url: string; set(v: { common: string }): void; close(): Promise<void> }, demo: TestSite, demoPort = 0, cut: CutServer, base = '', browser: Browser, seqId = '';
 const asked: { url: string; status: number; from?: string }[] = [];
 
 async function startDemo(port = 0): Promise<void> {
@@ -47,26 +47,36 @@ async function watch(url: string, o: BrowserContextOptions = {}, hold: string[] 
 const at = (p: Page, phase: string, timeout = 30_000) => p.waitForSelector(`.room[data-phase=${phase}]`, { timeout });
 const inside = async (p: Page): Promise<Frame> => (await (await p.waitForSelector('.window iframe', { state: 'attached' })).contentFrame())!;
 
+/** CUT_KEEP=1 works with the site as it was filmed last time, for quick rounds on the player. */
+const KEEP = process.env.CUT_KEEP === '1';
 beforeAll(async () => {
-  await rm(ROOT, { recursive: true, force: true });
   const dir = join(HOME, 'projects', ID);
+  if (!KEEP) await rm(ROOT, { recursive: true, force: true });
+  for (const x of ['live', 'journal.jsonl', 'history.json']) await rm(join(dir, x), { recursive: true, force: true });
   await mkdir(dir, { recursive: true }); await mkdir(SHOTS, { recursive: true });
   await build({ configFile: join(import.meta.dirname, '../../../apps/live/vite.config.ts'), logLevel: 'error', build: { outDir: PLAYER, emptyOutDir: true } });
-  fixture = await serve('commonday'); await startDemo();
+  fixture = await serve('commonday');
   browser = await launchBrowser();
-  const p = createProject('Live loop', {}, ID), r = await analyzeSite({ url: demo.url, projectDir: dir, signal: new AbortController().signal, onProgress: () => {} });
-  p.sites.push(r.site); for (const c of r.captures) p.captures[c.id] = c; for (const e of r.evidence) p.evidence[e.id] = e;
-  const c = r.captures.find((x) => x.viewport.mobile && x.events.length)!, tap = c.events.find((e) => e.point && e.stepId === c.script.findLast((s) => s.expect)!.id)!;
-  const b = new CutBuilder({ project: p, name: 'One weekend', scope: 'loop', look: 'premium-minimal', destination: 'reels', size: { width: 720, height: 1280 } });
-  b.captureClip(c.id, { from: Math.max(0, tap.t - 2.5), to: tap.t + 1.6, box: [40, 160, 640, 1000], beat: 'demo' });
-  b.beat('Five have answered', 0); b.captionLines([{ text: 'One answer is missing.', at: 0.2, to: 1.4 }]);
-  const { sequence } = b.build();
-  p.sequences[sequence.id] = sequence; seqId = sequence.id;
-  await writeFile(join(dir, 'project.cut'), JSON.stringify(p satisfies Project));
+  if (KEEP) { const p = JSON.parse(await readFile(join(dir, 'project.cut'), 'utf8')) as Project; seqId = Object.keys(p.sequences)[0]; p.sequences[seqId].markers = p.sequences[seqId].markers.filter((m) => m.kind !== 'checkpoint'); await writeFile(join(dir, 'project.cut'), JSON.stringify(p)); await startDemo(Number(new URL(Object.values(p.captures)[0].url).port)); }
+  else { await startDemo(); seqId = await filmAndCompose(dir); }
   cut = await createServer({ home: HOME, port: 0, liveDir: PLAYER, log: () => {} });
   cut.http.addHook('onResponse', async (q, r2) => { asked.push({ url: q.url, status: r2.statusCode, from: q.headers.origin }); });
   base = await cut.listen();
 }, 600_000);
+async function filmAndCompose(dir: string): Promise<string> {
+  const p = createProject('Live loop', {}, ID), r = await analyzeSite({ url: demo.url, projectDir: dir, signal: new AbortController().signal, onProgress: () => {} });
+  p.sites.push(r.site); for (const c of r.captures) p.captures[c.id] = c; for (const e of r.evidence) p.evidence[e.id] = e;
+  const c = r.captures.find((x) => x.viewport.mobile && x.events.length);
+  if (!c) throw new Error(`The site could not be filmed: ${r.notes?.join(' ') || 'no reason given'}`);
+  const tap = c.events.find((e) => e.point && e.stepId === c.script.findLast((s) => s.expect)!.id)!;
+  const b = new CutBuilder({ project: p, name: 'One weekend', scope: 'loop', look: 'premium-minimal', destination: 'reels', size: { width: 720, height: 1280 } });
+  b.captureClip(c.id, { from: Math.max(0, tap.t - 2.5), to: tap.t + 1.6, box: [40, 160, 640, 1000], beat: 'demo' });
+  b.beat('Five have answered', 0); b.captionLines([{ text: 'One answer is missing.', at: 0.2, to: 1.4 }]);
+  const { sequence } = b.build();
+  p.sequences[sequence.id] = sequence;
+  await writeFile(join(dir, 'project.cut'), JSON.stringify(p satisfies Project));
+  return sequence.id;
+}
 afterAll(async () => { await browser?.close(); await cut?.close(); await demo?.close(); await fixture?.close(); });
 
 describe('CUT Live from beginning to end', () => {
@@ -91,8 +101,10 @@ describe('CUT Live from beginning to end', () => {
     await at(w.page, 'opening'); await w.page.waitForTimeout(200);
     const box = (await w.page.locator('.window').boundingBox())!, clip = { x: Math.ceil(box.x), y: Math.max(45, Math.ceil(box.y)), width: Math.floor(box.width) - 1, height: 500 };
     const over = await w.page.screenshot({ clip }), hide = await w.page.addStyleTag({ content: '.window{visibility:hidden!important}' }), under = await w.page.screenshot({ clip });
-    const changed = await difference(under, over, join(SHOTS, 'swap.png'));
-    expect(changed).toBeLessThan(0.03);
+    const seam = await compare(under, over, join(SHOTS, 'swap.png'));
+    // The film is a compressed picture and shows a finger, so some pixels differ; but the page must lie where the film has it, to the pixel.
+    expect(seam.changed).toBeLessThan(0.05);
+    expect(Math.hypot(...seam.offset)).toBeLessThanOrEqual(1);
     await hide.evaluate((e) => e.parentNode!.removeChild(e)); await w.page.evaluate(() => document.getAnimations().forEach((a) => a.play()));
     await at(w.page, 'live');
     expect(await w.page.locator('.chip').innerText()).toContain('Live');
@@ -126,6 +138,7 @@ describe('CUT Live from beginning to end', () => {
 
   it('works by keyboard, and without motion for those who ask for that', async () => {
     const w = await watch(base + live, { reducedMotion: 'reduce' });
+    await w.page.waitForSelector('.begin');
     await w.page.keyboard.press('Space'); await at(w.page, 'playing'); await w.page.keyboard.press('Space'); await at(w.page, 'paused');
     await w.page.keyboard.press('l'); await at(w.page, 'live');
     expect(await w.page.evaluate(() => document.activeElement?.tagName)).toBe('IFRAME');
@@ -165,7 +178,7 @@ describe('CUT Live from beginning to end', () => {
   }, 120_000);
 
   it('serves the demo address to nobody but the player', async () => {
-    const s = (await api<LiveSession>('GET', `${live}session.json`)).body, c = Object.values(s.checkpoints)[0];
+    const s = await (await fetch(`${base}${live}session.json`)).json() as LiveSession, c = Object.values(s.checkpoints)[0];
     if (!('link' in c)) throw new Error('not live');
     expect(new URL(c.link.origin).host).not.toBe(new URL(base).host);
     const stranger = await site((_q, r) => { r.writeHead(200, { 'content-type': 'text/html' }).end(`<iframe src="${c.link.origin}/"></iframe><script>fetch('${c.link.origin}/availability.json').then((x)=>{document.title='got'},()=>{document.title='refused'})</script>`); });
@@ -263,8 +276,8 @@ describe('CUT Live from beginning to end', () => {
   }, 300_000);
 });
 
-/** Share of the pixels that visibly change, with a picture of before, after and the difference. */
-async function difference(a: Buffer, b: Buffer, file: string): Promise<number> {
+/** Share of the pixels that visibly change, and how far (in screen pixels) the second picture lies from the first. */
+async function compare(a: Buffer, b: Buffer, file: string): Promise<{ changed: number; offset: [number, number] }> {
   const [p, q] = await Promise.all([loadImage(a), loadImage(b)]), W = p.width, H = p.height, c = createCanvas(W * 3, H), g = c.getContext('2d');
   g.drawImage(p, 0, 0); g.drawImage(q, W, 0);
   const x = g.getImageData(0, 0, W, H).data, y = g.getImageData(W, 0, W, H).data, d = g.createImageData(W, H);
@@ -272,5 +285,11 @@ async function difference(a: Buffer, b: Buffer, file: string): Promise<number> {
   for (let i = 0; i < x.length; i += 4) { const e = Math.max(Math.abs(x[i] - y[i]), Math.abs(x[i + 1] - y[i + 1]), Math.abs(x[i + 2] - y[i + 2])); if (e > 40) n++; d.data.set([e * 4, e * 4, e * 4, 255], i); }
   g.putImageData(d, W * 2, 0);
   await writeFile(file, await c.encode('png'));
-  return n / (x.length / 4);
+  let best = Infinity, offset: [number, number] = [0, 0];
+  for (let dy = -4; dy <= 4; dy++) for (let dx = -4; dx <= 4; dx++) {
+    let sum = 0;
+    for (let v = 8; v < H - 8; v += 3) for (let u = 8; u < W - 8; u += 3) sum += Math.abs(x[(v * W + u) * 4] - y[((v + dy) * W + u + dx) * 4]);
+    if (sum < best) { best = sum; offset = [dx, dy]; }
+  }
+  return { changed: n / (x.length / 4), offset };
 }

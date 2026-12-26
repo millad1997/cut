@@ -138,7 +138,7 @@ describe('make', () => {
   };
   const all = { platforms: ['tiktok', 'reels', 'shorts'], quality: 'draft' };
 
-  test('three cuts arrive as one undoable change and are playable one by one', async () => {
+  test('three cuts arrive one by one, each an undoable change, and are playable as they finish', async () => {
     const seen: { sequenceId: string; quality: string }[] = [];
     const id = await setup({ website: { studio: fakeStudio('website', []) }, exporter: fakeExporter({ seen: seen as never }) });
     const counts: number[] = [];
@@ -149,10 +149,10 @@ describe('make', () => {
     const p = await h!.project(id);
     expect(p.project.cuts.map((c) => [c.ideaId, c.destination])).toEqual([['w0', 'tiktok'], ['w1', 'reels'], ['w2', 'shorts']]);
     expect(p.project.ideas.filter((i) => i.status === 'made')).toHaveLength(3);
-    expect(p.undoLabel).toBe('Make 3 cuts');
+    expect(p.undoLabel).toMatch(/^Make Short: /);
     const second = await run(`/api/projects/${id}/make`, all);
     expect((second.result!.picks as { ideaId: string }[]).map((x) => x.ideaId)).toEqual(['w3', 'w4', 'w5']); // something new the second time
-    await h!.call('POST', `/api/projects/${id}/undo`);
+    for (let i = 0; i < 5; i++) await h!.call('POST', `/api/projects/${id}/undo`);
     expect((await h!.call('GET', `/api/projects/${id}/versions`)).body.at(-1)).toMatchObject({ label: 'Before making 3 cuts', auto: true, cuts: 0 });
     const undone = (await h!.call('POST', `/api/projects/${id}/undo`)).body;
     expect(undone.project.cuts).toEqual([]);
@@ -169,8 +169,19 @@ describe('make', () => {
     expect(job.state).toBe('done');
     expect(job.result!.exports).toHaveLength(1);
     expect(job.result!.warnings).toEqual([expect.stringContaining('The shot list is empty.'), expect.stringContaining('The encoder stopped.')]);
-    expect(job.stages.map((s) => s.state)).toEqual(['skipped', 'done', 'done', 'failed', 'done', 'failed', 'skipped', 'done']);
+    expect(job.stages.map((s) => s.state)).toEqual(['skipped', 'done', 'done', 'failed', 'failed', 'skipped', 'done', 'done']);
     expect((await project(id)).cuts).toHaveLength(2);
+  });
+
+  test('the first video is ready while the last cut is still being directed', async () => {
+    let finished = 0, seenByLast = -1, release = () => {};
+    const firstExport = new Promise<void>((ok) => { release = ok; });
+    const id = await setup({ website: { studio: fakeStudio('website', [], async (_c, i, o) => { if (i.id === 'w2') { await firstExport; seenByLast = finished; } return plan(i.id, o.destination); }) }, exporter: fakeExporter() });
+    h!.server.app.events.subscribe((e) => { if (e.type === 'export') { finished++; release(); } });
+    const job = await run(`/api/projects/${id}/make`, all);
+    expect(job.state).toBe('done');
+    expect(seenByLast).toBeGreaterThanOrEqual(1);
+    expect(finished).toBe(3);
   });
 
   test('a damaged direction is refused before it reaches the project', async () => {

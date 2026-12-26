@@ -4,12 +4,13 @@
  * distance: crisp where things touch, wide and faint where they float. A second read straight up adds contact darkening.
  */
 import type { Vec3 } from '@cut/core';
-import { add, at3, dot, len, mulS, sub, sdRound, type Frame } from './math.ts';
-import { alloc, open } from './kernel.ts';
+import { add, at3, dot, mulS, sub, sdRound, type Frame } from './math.ts';
+import { alloc, open, release } from './kernel.ts';
 import type { Texture } from './pixels.ts';
 
 interface Soft { sigma: number; cell: number; pad: number; nx: number; ny: number; a: Float32Array }
-export interface Mask { levels: Soft[]; sigma0: number; blocks: number[]; bytes: number }
+/** `at` holds the address of each copy. */
+export interface Mask { levels: Soft[]; at: number[]; sigma0: number; blocks: number[] }
 
 const kernel = (sigma: number, cell: number): Float64Array => { const r = Math.max(1, Math.ceil((sigma * 3) / cell)), k = new Float64Array(r * 2 + 1); let s = 0; for (let i = -r; i <= r; i++) s += k[i + r] = Math.exp(-((i * cell) ** 2) / (2 * sigma * sigma)); return k.map((v) => v / s); };
 /** Blurs `from` and reads it out on a new grid. */
@@ -40,7 +41,8 @@ export function makeMask(w: number, h: number, r: number, alpha: ((x: number, y:
   let level = soften({ sigma: 0, cell, pad: cell, nx, ny, a }, sigma0, cell, w, h);
   const levels = [level];
   while (level.sigma < long * 0.55) { level = soften(level, level.sigma * 2, level.cell * 2, w, h); levels.push(level); }
-  return { levels, sigma0, blocks: [], bytes: levels.reduce((n, l) => n + l.a.byteLength, 0) };
+  const at = levels.map((l) => { const b = alloc(l.a.byteLength); open().floats.set(l.a, b / 4); return b; });
+  return { levels, at, sigma0, blocks: at };
 }
 export function textureAlpha(t: Texture, uv: [number, number, number, number]): (x: number, y: number, cell: number) => number {
   const { bytes } = open();
@@ -50,67 +52,35 @@ export function textureAlpha(t: Texture, uv: [number, number, number, number]): 
     return bytes[l.at + (py * l.w + px) * 4 + 3] / 255;
   };
 }
-function read(l: Soft, x: number, y: number): number {
-  const u = (x + l.pad) / l.cell, v = (y + l.pad) / l.cell;
-  if (!(u > 0 && v > 0 && u < l.nx - 1.001 && v < l.ny - 1.001)) return 0;
-  const i = u | 0, j = v | 0, fx = u - i, fy = v - j, o = j * l.nx + i, a = l.a;
-  return (a[o] * (1 - fx) + a[o + 1] * fx) * (1 - fy) + (a[o + l.nx] * (1 - fx) + a[o + l.nx + 1] * fx) * fy;
-}
-function cover(m: Mask, sigma: number, x: number, y: number): number {
-  const k = Math.min(m.levels.length - 1, Math.max(0, Math.log2(sigma / m.sigma0))), i = k | 0, t = k - i;
-  const a = read(m.levels[i], x, y);
-  return t > 0.01 ? a * (1 - t) + read(m.levels[i + 1], x, y) * t : a;
-}
-
 export interface Caster { frame: Frame; mask: Mask; opacity: number; /** Surfaces of one object do not shade each other. */ group: number }
 /** Light left, 0–1, on a grid over a surface. `at` is its address. */
-export interface ShadowMap { frame: Frame; cell: number; nx: number; ny: number; at: number; m: Float32Array; blocks: number[] }
+export interface ShadowMap { frame: Frame; cell: number; nx: number; ny: number; at: number; blocks: number[] }
 
 /** How much light is left on a grid over `on`, or null when nothing shades it. */
 export function shadowMap(on: Frame, casters: Caster[], light: Vec3 | null, o: { size: number; key: number; contact: number; cells: number }): ShadowMap | null {
-  const cell = Math.max(1.5, Math.max(on.w, on.h) / o.cells), nx = Math.ceil(on.w / cell) + 2, ny = Math.ceil(on.h / cell) + 2;
-  let key: Float32Array | null = null, near: Float32Array | null = null;
+  const cell = Math.max(1.5, Math.max(on.w, on.h) / o.cells), nx = Math.ceil(on.w / cell) + 2, ny = Math.ceil(on.h / cell) + 2, k = open(), blank = () => { const at = alloc(nx * ny * 4); k.floats.fill(1, at / 4, at / 4 + nx * ny); return at; };
+  let key = 0, near = 0;
   for (const c of casters) {
-    const f = c.frame, corners = [at3(f, 0, 0), at3(f, f.w, 0), at3(f, f.w, f.h), at3(f, 0, f.h)], long = Math.max(f.w, f.h), k0 = c.mask.sigma0;
-    const heights = corners.map((p) => dot(sub(p, on.o), on.n)), high = Math.max(...heights);
+    const f = c.frame, corners = [at3(f, 0, 0), at3(f, f.w, 0), at3(f, f.w, f.h), at3(f, 0, f.h)], sigma = c.mask.sigma0, heights = corners.map((p) => dot(sub(p, on.o), on.n)), high = Math.max(...heights);
     if (high < 0.4 || c.opacity <= 0.01) continue;
-    /** Grid range that this caster can touch, given where its corners land. */
-    const range = (pts: Vec3[], margin: number): [number, number, number, number] | null => {
-      const us = pts.map((p) => dot(sub(p, on.o), on.u)), vs = pts.map((p) => dot(sub(p, on.o), on.v));
+    /** The part of the grid this caster can touch, given where its corners land. */
+    const darken = (land: Vec3[], margin: number, sun: boolean) => {
+      const us = land.map((p) => dot(sub(p, on.o), on.u)), vs = land.map((p) => dot(sub(p, on.o), on.v));
       const x0 = Math.max(0, Math.floor((Math.min(...us) - margin) / cell)), x1 = Math.min(nx - 1, Math.ceil((Math.max(...us) + margin) / cell)), y0 = Math.max(0, Math.floor((Math.min(...vs) - margin) / cell)), y1 = Math.min(ny - 1, Math.ceil((Math.max(...vs) + margin) / cell));
-      return x1 < x0 || y1 < y0 ? null : [x0, y0, x1, y1];
+      if (x1 < x0 || y1 < y0) return;
+      const grid = sun ? (key ||= blank()) : (near ||= blank());
+      k.doubles.set([
+        grid, nx, x0, y0, x1, y1, sun ? 1 : 0, cell, ...on.o, ...on.u, ...on.v, ...on.n, ...(light ?? [0, 0, 0]), ...f.o, ...f.u, ...f.v, ...f.n, sun ? o.size : 0.7, sigma, c.opacity, 1 / (Math.max(f.w, f.h) * 0.3),
+        c.mask.levels.length, ...c.mask.levels.flatMap((l, i) => [c.mask.at[i], l.nx, l.ny, l.cell, l.pad]),
+      ], k.params / 8);
+      k.shadow(k.params);
     };
-    const ramp = (d: number) => { const t = Math.min(1, d / (k0 * 5 + 3)); return t * t * (3 - 2 * t); };
-    if (light && o.key > 0 && dot(sub(light, on.o), on.n) > high) {
-      const land = corners.map((p, i) => { const d = sub(p, light), t = dot(sub(on.o, light), on.n) / dot(d, on.n); return heights[i] <= 0 ? p : add(light, mulS(d, t)); });
-      const r = range(land, 3 * (high * o.size * 1.6 + k0)), dn = dot(sub(f.o, light), f.n);
-      if (r) {
-        key ??= new Float32Array(nx * ny).fill(1);
-        for (let j = r[1]; j <= r[3]; j++) for (let i = r[0]; i <= r[2]; i++) {
-          const p = at3(on, i * cell, j * cell), dir = sub(light, p), den = dot(dir, f.n);
-          if (Math.abs(den) < 1e-6) continue;
-          const t = (den + dn) / den; // Share of the way to the light at which the caster is met.
-          if (t <= 0 || t >= 1) continue;
-          const hit = sub(add(p, mulS(dir, t)), f.o), d = t * len(dir), a = cover(c.mask, d * o.size + k0, dot(hit, f.u), dot(hit, f.v));
-          if (a > 0.002) key[j * nx + i] *= 1 - a * c.opacity * ramp(d);
-        }
-      }
-    }
-    if (o.contact > 0) {
-      const r = range(corners, 2.8 * (high * 0.7 + k0)), dn = dot(on.n, f.n);
-      if (r && Math.abs(dn) > 0.05) {
-        near ??= new Float32Array(nx * ny).fill(1);
-        for (let j = r[1]; j <= r[3]; j++) for (let i = r[0]; i <= r[2]; i++) {
-          const p = at3(on, i * cell, j * cell), t = dot(sub(f.o, p), f.n) / dn;
-          if (t <= 0) continue;
-          const hit = sub(add(p, mulS(on.n, t)), f.o), a = cover(c.mask, t * 0.7 + k0, dot(hit, f.u), dot(hit, f.v));
-          if (a > 0.002) near[j * nx + i] *= 1 - (a * c.opacity * ramp(t)) / (1 + t / (long * 0.3));
-        }
-      }
-    }
+    if (light && o.key > 0 && dot(sub(light, on.o), on.n) > high) darken(corners.map((p, i) => { const d = sub(p, light); return heights[i] <= 0 ? p : add(light, mulS(d, dot(sub(on.o, light), on.n) / dot(d, on.n))); }), 3 * (high * o.size * 1.6 + sigma), true);
+    if (o.contact > 0 && Math.abs(dot(on.n, f.n)) > 0.05) darken(corners, 2.8 * (high * 0.7 + sigma), false);
   }
   if (!key && !near) return null;
-  const block = alloc(nx * ny * 4), m = open().floats.subarray(block / 4, block / 4 + nx * ny);
-  for (let i = 0; i < m.length; i++) m[i] = (1 - o.key * (1 - (key ? key[i] : 1))) * (1 - o.contact * (1 - (near ? near[i] : 1)));
-  return { frame: on, cell, nx, ny, at: block, m, blocks: [block] };
+  const at = key || near, out = k.floats.subarray(at / 4, at / 4 + nx * ny), other = key && near ? k.floats.subarray(near / 4, near / 4 + nx * ny) : null;
+  for (let i = 0; i < out.length; i++) { const a = key ? out[i] : 1, b = key ? (other ? other[i] : 1) : out[i]; out[i] = (1 - o.key * (1 - a)) * (1 - o.contact * (1 - b)); }
+  if (key && near) release(near);
+  return { frame: on, cell, nx, ny, at, blocks: [at] };
 }

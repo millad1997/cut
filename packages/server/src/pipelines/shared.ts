@@ -1,6 +1,6 @@
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
-import { collectDeps, ResearchSnapshot, type Cut, type Deps, type ExportRecord, type Progress, type Project, type StoryIdea, type Studio, type StudioContext } from '@cut/core';
+import { collectDeps, ResearchSnapshot, type Cut, type Deps, type ExportRecord, type Progress, type Project, type StoryIdea, type Studio, type StudioContext, type Writer } from '@cut/core';
 import type { Prefs } from '../db.ts';
 import { describeError, UserError } from '../errors.ts';
 import type { EventHub } from '../events.ts';
@@ -8,6 +8,7 @@ import type { ExportShelf } from '../exports.ts';
 import { readJson, writeAtomic } from '../files.ts';
 import type { TaskContext } from '../jobs.ts';
 import type { RenderProgress, Services } from '../services.ts';
+import { patient } from '../patience.ts';
 import type { ProjectStore } from '../store.ts';
 
 /** What every pipeline works with. */
@@ -98,12 +99,16 @@ export function depsOf(p: Project, cut: Cut): Deps {
 
 // ── studios ──
 
+/** One allowance per job, however many times its steps ask for a writer. */
+const waits = new WeakMap<TaskContext, Writer>();
 export const studioContext = async (kit: Kit, t: TaskContext, onProgress: Progress): Promise<StudioContext> => {
   const { project, dir } = await kit.store.read(t.projectId);
   const [writer, narrator, research] = await Promise.all([kit.services.writer(), kit.services.narrator(), loadResearch(dir, project)]);
   // A confidential project may only use services that run on this computer.
   const allowed = <T extends { local: boolean }>(s: T | null) => (s && (s.local || !project.brief.confidential) ? s : null);
-  return { project, projectDir: dir, writer: allowed(writer), narrator: allowed(narrator), research: project.brief.confidential ? null : research, signal: t.signal, onProgress };
+  const usable = allowed(writer);
+  if (usable && !waits.has(t)) waits.set(t, patient(usable));
+  return { project, projectDir: dir, writer: usable && waits.get(t)!, narrator: allowed(narrator), research: project.brief.confidential ? null : research, signal: t.signal, onProgress };
 };
 export async function studioFor(kit: Kit, id: StudioId): Promise<Studio> { return (await kit.services.use(id === 'combined' ? 'director' : id, 'studio')).studio; }
 

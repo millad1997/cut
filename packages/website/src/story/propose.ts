@@ -1,6 +1,6 @@
 /** From evidence to story ideas: every shape is tried on every demonstration, the weak ones come back with the reason. */
 import { hashJson, type Destination, type Evidence, type Project, type StoryIdea, type StudioContext } from '@cut/core';
-import { dedupeIdeas, factsFrom, guardLine, recipeFor, writeLines } from '@cut/director';
+import { dedupeIdeas, factsFrom, guardLine, recipeFor, writeLines, type WrittenLines } from '@cut/director';
 import { shownIn } from './demo.ts';
 import { pageStories } from './pages.ts';
 import { answerStories, narrowingStories, type Asked, type Draft, type Shape } from './shapes.ts';
@@ -53,12 +53,17 @@ async function finish(ctx: StudioContext, scored: StoryIdea[]): Promise<StoryIde
   const worded = ctx.writer ? await improve(ctx, top) : top;
   return [...worded, ...rest, ...scored.filter((i) => i.status === 'rejected')];
 }
+const WRITER_MS = 60_000;
 /** A writer may offer a better hook. The rule-based one stays unless something at least as concrete survives the fact check. */
 async function improve(ctx: StudioContext, ideas: StoryIdea[]): Promise<StoryIdea[]> {
   if (!ideas.length) return ideas;
   ctx.onProgress({ stage: 'ideas', label: 'Trying better wording', progress: 0.6 });
   const ev = [...new Set(ideas.flatMap((i) => i.evidence))].map((id) => ctx.project.evidence[id]).filter((e): e is Evidence => !!e);
-  const lines = await writeLines(ctx, { facts: factsFrom(ev), candidates: 2, lines: ideas.map((i, n) => ({ id: `h${n + 1}`, purpose: `hook for “${i.title}”: ${i.whyWatch}`, fallback: i.hook, maxChars: 58 })) });
+  // Better wording is a bonus. A slow machine should not hold the ideas back for it.
+  const signal = AbortSignal.any([ctx.signal, AbortSignal.timeout(WRITER_MS)]);
+  let lines: WrittenLines;
+  try { lines = await writeLines({ ...ctx, signal }, { facts: factsFrom(ev), candidates: 2, lines: ideas.map((i, n) => ({ id: `h${n + 1}`, purpose: `hook for “${i.title}”: ${i.whyWatch}`, fallback: i.hook, maxChars: 58 })) }); }
+  catch (e) { if (ctx.signal.aborted) throw e; return ideas; }
   return ideas.map((i, n) => {
     const r = lines.report[n], facts = factsFrom(i.evidence.map((id) => ctx.project.evidence[id]).filter((e): e is Evidence => !!e));
     if (r.engine === 'rules' || !guardLine(r.text, facts).ok) return i;

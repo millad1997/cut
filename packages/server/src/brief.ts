@@ -1,5 +1,5 @@
 /** Fills in the brief from the source itself, so nobody has to answer a questionnaire. Everything filled in is marked as assumed. */
-import { Brief, type Project, type SiteSummary, type Transcript, type Writer } from '@cut/core';
+import { Brief, type Evidence, type Project, type SiteSummary, type Transcript, type Writer } from '@cut/core';
 
 type Field = 'topic' | 'audience' | 'language' | 'market';
 export type Draft = Partial<Record<Field, string>>;
@@ -20,7 +20,7 @@ export function applyDraft(p: Project, draft: Draft): void {
 const clip = (s: string, max = 140) => { const t = s.replace(/\s+/g, ' ').trim(); return t.length <= max ? t : `${t.slice(0, max).replace(/\s+\S*$/, '')}…`; };
 
 /** Very common words say nothing about a topic. English only; other languages fall back to longer words. */
-const COMMON = new Set(`anyone everybody everyone somebody someone about after again all also always and any are around back because been before being but can cannot come could did does doing done down each even every find first for from get gets getting give goes going gone gonna good got had has have here him his how into its it's i'm just kind know last let let's like little look looking lot made make many maybe mean might more most much need never new next not nothing now off okay one only other our out over people pretty put really right said same say see she should show some something still stuff such take tell than that that's the their them then there there's these they thing things think this those through time too try two under until use used using very wait want was way well went were what when where which while who why will with work working works would yeah year yes yet you your you're`.split(/\s+/));
+const COMMON = new Set(`free line lines show shows shown find finds pick picks tap taps click type types anyone everybody everyone somebody someone about after again all also always and any are around back because been before being but can cannot come could did does doing done down each even every find first for from get gets getting give goes going gone gonna good got had has have here him his how into its it's i'm just kind know last let let's like little look looking lot made make many maybe mean might more most much need never new next not nothing now off okay one only other our out over people pretty put really right said same say see she should show some something still stuff such take tell than that that's the their them then there there's these they thing things think this those through time too try two under until use used using very wait want was way well went were what when where which while who why will with work working works would yeah year yes yet you your you're`.split(/\s+/));
 
 /** Counts the telling words in some text; plural and singular count together. */
 function telling(words: Iterable<string>, skip: Set<string> = new Set()): { n: number; word: string }[] {
@@ -36,10 +36,12 @@ function telling(words: Iterable<string>, skip: Set<string> = new Set()): { n: n
   return [...count.values()].sort((a, b) => b.n - a.n);
 }
 
-/** A few topic words from what the page says about itself. The product's own name is not a topic. */
-export function draftFromSite(s: SiteSummary): Draft {
+/** A few topic words: first the things CUT counted while using the page, then what the page says about itself. The product's own name is not a topic. */
+export function draftFromSite(s: SiteSummary, evidence: Evidence[] = []): Draft {
+  type Counted = { many?: unknown; sure?: unknown } | undefined;
+  const counted = [...new Set(evidence.flatMap((e) => [e.data.options as Counted, e.data.inputs as Counted]).flatMap((c) => (c?.sure === true && typeof c.many === 'string' ? [c.many] : [])))];
   const own = new Set(s.productName.toLowerCase().split(/\s+/)), text = [s.promise, s.description, s.title, ...s.claims.map((c) => c.text)].join(' ').split(/\s+/);
-  const top = telling(text, own).slice(0, 4).map((e) => e.word);
+  const top = [...counted, ...telling(text, own).map((e) => e.word).filter((w) => !counted.some((c) => c.replace(/s$/, '') === w.replace(/s$/, '')))].slice(0, Math.max(3, counted.length));
   return { topic: top.join(', ') || clip(s.promise || s.description || s.title), audience: clip(s.audience) };
 }
 

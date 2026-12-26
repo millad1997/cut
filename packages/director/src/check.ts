@@ -167,9 +167,10 @@ function contrastProblem(p: Project, { seq, track, clip }: Words, rect: Rect, fr
   if (style.stroke && style.stroke.width >= style.size * 0.05) return verdict(contrast(style.color, style.stroke.color), 'its outline');
   const visual = seq.tracks.filter((t) => t.kind === 'visual' && !t.hidden).flatMap((t) => t.clips).filter((c) => c.enabled && c.id !== clip.id && c.start <= frame && clipEnd(c) > frame);
   const overlaps = (r: Rect) => r[0] < rect[0] + rect[2] && r[0] + r[2] > rect[0] && r[1] < rect[1] + rect[3] && r[1] + r[3] > rect[1];
-  const picture = visual.find((c) => PICTURES.has(c.kind) && (() => { const b = clipBounds(p, seq.id, c.id, frame, measuringHost()); return b ? overlaps(b) : false; })());
+  const under = (c: Clip) => { const b = clipBounds(p, seq.id, c.id, frame, measuringHost()); return b ? overlaps(b) : false; };
+  const picture = visual.find((c) => PICTURES.has(c.kind) && under(c));
   if (picture) return style.shadow && style.shadow.blur > 0 ? null : 'sits straight on the picture with nothing behind it.';
-  const ground = visual.find((c) => c.kind === 'texture');
+  const ground = visual.find((c) => c.kind === 'texture' && under(c));
   return verdict(contrast(style.color, ground?.kind === 'texture' ? ground.colors[0] : seq.background), 'the background');
 }
 

@@ -4,7 +4,7 @@
  * `confirmed` is the last state the server agreed to; the visible project is always `confirmed` plus whatever is still
  * queued. When somebody else changes the project (a finished job, chat, another tab) the queue is replayed on top.
  */
-import { applyChange, edit as makeChange, LockedError, type Change, type Project, type ProjectPayload } from '@cut/core';
+import { applyChange, edit as makeChange, LockedError, type Change, type PatchRequest, type Project, type ProjectPayload } from '@cut/core';
 import { create } from 'zustand';
 import { api, ApiFailure } from '../api.ts';
 import { onReconnect, onServerEvent } from './events.ts';
@@ -17,14 +17,15 @@ export interface ProjectState {
   saving: 'saved' | 'saving' | 'offline';
   load(id: string): Promise<void>;
   /** Applies at once and saves in the background. Returns false when the change was refused (for example, a locked clip). */
-  edit(label: string, recipe: (draft: Project) => void): boolean;
+  edit(label: string, recipe: (draft: Project) => void, origin?: PatchRequest['origin']): boolean;
   undo(): Promise<void>;
   redo(): Promise<void>;
   refresh(): Promise<void>;
 }
 
 let confirmed: ProjectPayload | null = null;
-let queue: Change[] = [];
+type Waiting = Change & { origin?: PatchRequest['origin'] };
+let queue: Waiting[] = [];
 let sending: Promise<void> | null = null;
 let retry: ReturnType<typeof setTimeout> | undefined;
 /** Highest revision another party has announced. */
@@ -34,7 +35,7 @@ let announced = 0;
 function show(extra: Partial<ProjectState> = {}): void {
   if (!confirmed) return;
   let project = confirmed.project;
-  const kept: Change[] = [], lost: string[] = [];
+  const kept: Waiting[] = [], lost: string[] = [];
   for (const c of queue) {
     try { project = applyChange(project, c.patches); kept.push(c); } catch { lost.push(c.label); }
   }
@@ -59,7 +60,7 @@ async function drain(): Promise<void> {
   while (queue.length && confirmed) {
     const c = queue[0], id = confirmed.project.id;
     try {
-      const { rev } = await api.patch(id, { baseRev: confirmed.rev, label: c.label, patches: c.patches, inverse: c.inverse, origin: 'user' });
+      const { rev } = await api.patch(id, { baseRev: confirmed.rev, label: c.label, patches: c.patches, inverse: c.inverse, origin: c.origin ?? 'user' });
       if (confirmed?.project.id !== id) return;
       queue.shift();
       confirmed = { ...confirmed, project: applyChange(confirmed.project, c.patches), rev, canUndo: true, undoLabel: c.label, canRedo: false, redoLabel: undefined };
@@ -114,7 +115,7 @@ export const useProject = create<ProjectState>((set, get) => ({
     }
   },
 
-  edit(label, recipe) {
+  edit(label, recipe, origin) {
     const cur = get().payload;
     if (!cur || !confirmed) return false;
     let change: Change;
@@ -125,7 +126,7 @@ export const useProject = create<ProjectState>((set, get) => ({
       return false;
     }
     if (!change.patches.length) return true;
-    queue.push(change);
+    queue.push({ ...change, origin });
     set({
       payload: { ...cur, project: applyChange(cur.project, change.patches), rev: cur.rev + 1, canUndo: true, undoLabel: label, canRedo: false, redoLabel: undefined },
       saving: get().saving === 'offline' ? 'offline' : 'saving',

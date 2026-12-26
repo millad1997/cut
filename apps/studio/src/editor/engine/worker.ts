@@ -4,9 +4,10 @@ import { mixSequence, peaks, synth, type Pcm, type PcmSource } from '@cut/audio'
 
 export type Ask =
   | { id: number; type: 'envelope'; generator: SynthClip['generator']; params: SynthClip['params']; seed: number; seconds: number }
-  | { id: number; type: 'levels'; project: Project; seqId: string; range: [number, number]; files: Record<string, { audio?: string; clean?: string }> };
+  | { id: number; type: 'levels'; project: Project; seqId: string; range: [number, number]; files: Record<string, { audio?: string; clean?: string }> }
+  | { id: number; type: 'mix'; project: Project; seqId: string; files: Record<string, { audio?: string; clean?: string }> };
 export interface BusLevels { perSecond: number; buses: Record<string, Float32Array>; warnings: string[] }
-export type Answer = { id: number; ok: true; envelope?: { perSecond: number; min: Float32Array; max: Float32Array }; levels?: BusLevels } | { id: number; ok: false; message: string };
+export type Answer = { id: number; ok: true; envelope?: { perSecond: number; min: Float32Array; max: Float32Array }; levels?: BusLevels; mix?: Pcm } | { id: number; ok: false; message: string };
 
 const RATE = 48000;
 interface Layout { start: number; bytes: number; channels: number; bits: number }
@@ -47,6 +48,11 @@ self.onmessage = async (m: MessageEvent<Ask>) => {
     if (q.type === 'envelope') {
       const perSecond = q.seconds > 20 ? 50 : 200, p = peaks(synth(q.generator, q.params, q.seed, q.seconds), perSecond), min = Float32Array.from(p.min), max = Float32Array.from(p.max);
       reply({ id: q.id, ok: true, envelope: { perSecond, min, max } }, [min.buffer, max.buffer]);
+      return;
+    }
+    if (q.type === 'mix') {
+      const { master } = await mixSequence(q.project, q.seqId, sourceOf(q.files), { music: 'full' });
+      reply({ id: q.id, ok: true, mix: master }, master.channels.map((c) => c.buffer));
       return;
     }
     // Gain 0 leaves the buses as they are before the master is brought to its target loudness.

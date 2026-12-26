@@ -18,6 +18,8 @@ export const CreativeVersion = z.object({
   /** The same, with the opening left out: two posts that share it differ only in how they start. */
   bodyHash: z.string(),
   openingVariantId: z.string().nullable(), openingLabel: z.string().nullable(),
+  /** Where that exact edit is kept, so its frames can still be shown after the project has moved on. */
+  kept: z.object({ kind: z.enum(['version', 'export']), id: z.string() }).optional(),
 });
 export type CreativeVersion = z.infer<typeof CreativeVersion>;
 

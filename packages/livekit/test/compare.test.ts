@@ -18,9 +18,8 @@ const blank = (v: number) => planes(new Uint8ClampedArray(400 * 600 * 4).fill(v)
 describe('telling pages apart', () => {
   it('calls the same page the same, also with slightly different smoothing', () => {
     expect(verdictOf(likeness(page(), page()))).toBe('matched');
-    const l = likeness(page(), page({ dx: 0.4 }));
-    expect(l.score).toBeGreaterThan(0.9);
-    expect(l.differs).toEqual([]);
+    for (const dx of [0.4, 0.5, 1]) { const l = likeness(page(), page({ dx })); expect(l.differs).toEqual([]); expect(verdictOf(l)).toBe('matched'); }
+    expect(verdictOf(likeness(page(), page({ dx: 6 })))).not.toBe('matched');
   });
   it('notices a changed result on an otherwise equal page, and says where', () => {
     const l = likeness(page(), page({ result: 'No overlap' }));
@@ -31,6 +30,11 @@ describe('telling pages apart', () => {
   it('notices a colour change at equal brightness, and missing parts', () => {
     expect(verdictOf(likeness(page(), page({ tint: '#7a2f22' })))).not.toBe('matched');
     expect(verdictOf(likeness(page(), page({ row: 3 })))).not.toBe('matched');
+  });
+  it('notices one cell of a table that changed colour', () => {
+    const cell = (free: boolean) => { const c = createCanvas(300, 300), g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, 300, 300); for (let i = 0; i < 49; i++) { g.fillStyle = i % 3 && !(i === 25 && free) ? '#b7d8c8' : '#e6eae1'; g.fillRect(6 + (i % 7) * 42, 6 + Math.floor(i / 7) * 42, 29, 36); } return planes(g.getImageData(0, 0, 300, 300).data, 300, 300); };
+    expect(verdictOf(likeness(cell(false), cell(false)))).toBe('matched');
+    expect(verdictOf(likeness(cell(false), cell(true)))).not.toBe('matched');
   });
   it('never calls an empty page a match for a full one, and says when both are empty', () => {
     expect(verdictOf(likeness(page(), blank(255)))).toBe('different');

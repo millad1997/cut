@@ -165,7 +165,7 @@ export class DemoProxy {
       else if (page) { up.resume(); return this.#stop(res, `The demo sends visitors on to ${to.host}. A live demo stays on one site.`); }
     }
     if (!page || !/html/i.test(up.headers['content-type'] ?? '') || req.method === 'HEAD') {
-      res.writeHead(status, headers); up.pipe(res); up.on('error', () => res.destroy());
+      res.writeHead(status, headers); up.pipe(res); up.on('error', () => res.destroy()); res.on('close', () => up.destroy());
       return;
     }
     const nonce = randomBytes(12).toString('base64url'), body = this.#dress(await readAll(up), nonce);

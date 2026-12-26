@@ -54,6 +54,7 @@ describe('holding the page against the film', () => {
   const now = (x: object) => [{ selector: '#r', found: true, text: '2 weekends', rect: [10, 11, 100, 40] as [number, number, number, number], ...x }];
   it('accepts a pixel of difference and nothing in the words', () => {
     expect(compareMarks([m], now({})).same).toBe(true);
+    expect(compareMarks([{ ...m, text: 'Open · 2 weekends' }], now({ text: 'Open 2 weekends' })).same).toBe(true); // two ways to write two lines
     expect(compareMarks([m], now({ text: 'No overlap' })).differences).toEqual(['Where the film shows “2 weekends”, the page now says “No overlap”.']);
     expect(compareMarks([m], now({ rect: [10, 60, 100, 40] })).same).toBe(false);
     expect(compareMarks([m], now({ found: false, rect: null })).same).toBe(false);

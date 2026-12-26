@@ -27,12 +27,12 @@ export function Theatre({ player, onReload }: { player: Player; onReload(): void
   return (
     <div className="room" ref={room} data-phase={s.phase} data-mode={s.mode ?? undefined} data-idle={idle || undefined} data-wide={m.video.width > m.video.height || undefined}>
       <header className="title"><Mark size={18} /><h1>{m.title}</h1></header>
-      <div className="stage" ref={stage} data-large={s.large || undefined}>
+      <div className="stage" ref={stage}>
         <video ref={video} src={`./${m.video.src}`} poster={`./${m.video.poster}`} playsInline preload="auto" tabIndex={-1} aria-label={m.title} onClick={() => player.toggle()}>
           {m.captions.map((c, i) => <track key={c.lang} kind="captions" srcLang={c.lang} label={c.label} src={`./${c.src}`} default={i === 0} />)}
         </video>
         {cue && !handing && <p className="cue"><span>{cue}</span></p>}
-        <div className="window" ref={win} style={{ opacity: 0 }} inert={s.phase !== 'live' || s.restarting} data-open={s.phase === 'live' || undefined} />
+        <div className="window" ref={win} style={{ opacity: 0 }} inert={!['aligned', 'opening', 'live'].includes(s.phase) || s.restarting} data-open={s.phase === 'live' || undefined} />
         {s.mode === 'guided' && s.phase === 'live' && s.checkpoint?.guided && <GuidedLayer player={player} state={s} guided={s.checkpoint.guided} win={win} />}
         {s.phase === 'start' && (
           <button type="button" className="begin" onClick={() => void player.play()}>
@@ -79,7 +79,8 @@ function useCue(video: React.RefObject<HTMLVideoElement | null>, on: boolean): s
     const track = video.current?.textTracks[0];
     if (!track) return;
     track.mode = 'hidden';
-    const read = () => setText([...(track.activeCues ?? [])].map((c) => (c as VTTCue).text.replace(/<[^>]*>/g, '')).join('\n'));
+    // The file breaks lines for the film's own type; here the line breaks itself, except where the speaker changes.
+    const read = () => setText([...(track.activeCues ?? [])].map((c) => (c as VTTCue).text.replace(/<[^>]*>/g, '').replace(/\n(?![-\u2013\u2014])/g, ' ')).join('\n'));
     track.addEventListener('cuechange', read);
     return () => track.removeEventListener('cuechange', read);
   }, [video]);

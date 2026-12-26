@@ -11,33 +11,51 @@ import { useEd, useEditor, useHead, useSequence, type Overlay, type ViewSize } f
 import { useSize } from '../useSize.ts';
 import { Handles } from './Handles.tsx';
 import { Scopes } from './Scopes.tsx';
+import { CompareBar, Sides, useComparable } from './Sides.tsx';
+import { SuggestionBar } from '../direct/Direct.tsx';
 import { pickAt } from './pick.ts';
 
 export const PHONE_WIDTH = 360;
 const MARGIN = 14;
 
 export function Viewer() {
-  const seq = useSequence(), view = useEditor((s) => s.view), overlay = useEditor((s) => s.overlay), scopes = useEditor((s) => s.scopes);
-  const stage = useRef<HTMLDivElement>(null), canvas = useRef<HTMLCanvasElement>(null), room = useSize(stage);
-  useEffect(() => { const p = player(); p.attach(canvas.current); return () => p.attach(null); }, [seq?.id]);
-  const size = seq ? sizeOf(seq, view, room) : { w: 0, h: 0 }, k = seq ? size.w / seq.width : 1;
-  useEffect(() => { const r = Math.min(2, devicePixelRatio || 1); player().resize(Math.round(size.w * r), Math.round(size.h * r)); }, [size.w, size.h]);
+  const seq = useSequence(), view = useEditor((s) => s.view), scopes = useEditor((s) => s.scopes), compare = useEditor((s) => s.compare), whole = useComparable();
+  const stage = useRef<HTMLDivElement>(null), room = useSize(stage);
+  const size = seq ? sizeOf(seq, view, room) : { w: 0, h: 0 }, k = seq ? size.w / seq.width : 1, against = whole?.sequences[seq?.id ?? ''];
   if (!seq) return null;
   const edit = () => { const c = seq.tracks.flatMap((t) => t.clips).find((x) => x.id === useEditor.getState().selection[0]); if (c?.kind === 'text' || c?.kind === 'caption') focusField('text'); };
   return (
     <div className="ed-viewer" id="viewer">
+      {compare ? <CompareBar seq={seq} /> : <SuggestionBar />}
       <div className="stage" ref={stage} onPointerDown={(e) => { if (e.button === 0) pickAt(e.clientX, e.clientY); }} onDoubleClick={edit}>
-        <div className={cx('picture', view === 'phone' && 'as-phone')} style={{ width: size.w, height: size.h }}>
-          <canvas ref={canvas} data-testid="preview" role="img" aria-label="Preview of the current frame" />
-          <SafeAreas seq={seq} overlay={overlay} k={k} />
-          <Handles k={k} />
-        </div>
+        {compare && whole && against ? room.w > 0 && <Sides p={whole} seq={against} c={compare} room={room} /> : <Picture key={seq.id} seq={seq} size={size} k={k} phone={view === 'phone'} />}
         <StageNotes />
-        {scopes && <Scopes />}
+        {scopes && !compare && <Scopes />}
       </div>
       <Transport seq={seq} scale={k} />
     </div>
   );
+}
+function Picture({ seq, size, k, phone }: { seq: Sequence; size: { w: number; h: number }; k: number; phone: boolean }) {
+  const canvas = useRef<HTMLCanvasElement>(null), overlay = useEditor((s) => s.overlay), pipette = useEditor((s) => s.pipette);
+  useEffect(() => { const p = player(); p.attach(canvas.current); return () => p.attach(null); }, []);
+  useEffect(() => { const r = Math.min(2, devicePixelRatio || 1); player().resize(Math.round(size.w * r), Math.round(size.h * r)); }, [size.w, size.h]);
+  return (
+    <div className={cx('picture', phone && 'as-phone')} style={{ width: size.w, height: size.h }}>
+      <canvas ref={canvas} data-testid="preview" role="img" aria-label="Preview of the current frame" />
+      <SafeAreas seq={seq} overlay={overlay} k={k} />
+      {pipette ? <button type="button" className="pipette" aria-label="Click something that should be grey or white" onPointerDown={(e) => e.stopPropagation()} onClick={(e) => { const c = canvas.current!, r = c.getBoundingClientRect(); pipette(...average(c, (e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height)); }} /> : <Handles k={k} />}
+    </div>
+  );
+}
+/** Mean colour of a few pixels around a point, so noise in one of them does not decide. */
+function average(c: HTMLCanvasElement, u: number, v: number): [number, number, number] {
+  const n = 7, t = document.createElement('canvas'), x = t.getContext('2d')!, sum = [0, 0, 0];
+  t.width = t.height = n;
+  x.drawImage(c, Math.round(u * c.width - n / 2), Math.round(v * c.height - n / 2), n, n, 0, 0, n, n);
+  const d = x.getImageData(0, 0, n, n).data;
+  for (let i = 0; i < d.length; i += 4) for (let j = 0; j < 3; j++) sum[j] += d[i + j] / (n * n);
+  return sum as [number, number, number];
 }
 function sizeOf(seq: Sequence, view: ViewSize, room: { w: number; h: number }): { w: number; h: number } {
   const ratio = seq.width / seq.height, fit = Math.max(40, Math.min(room.w - MARGIN * 2, (room.h - MARGIN * 2) * ratio));
@@ -65,12 +83,13 @@ function AppOverlay({ platform, seq, k }: { platform: Platform; seq: Sequence; k
 
 function StageNotes() {
   const { waiting, warnings, noProxy, offline, sound, soundProblem } = usePreview(), playing = useHead((s) => s.rate !== 0), refused = useEditor((s) => (s.onTimeline ? null : s.refused));
+  const comparing = useEditor((s) => !!s.compare);
   const notes = [
     ...(refused ? [refused] : []), ...offline.map((n) => `“${n}” is not where it used to be, so an export would be missing it. Relink it on the project page.`), ...warnings,
     ...(playing && noProxy.length ? [`${noProxy.length === 1 ? `“${noProxy[0]}” has` : `${noProxy.length} recordings have`} no light copy yet, so playback shows single frames of it. Exports are not affected.`] : []),
     ...(sound === 'failed' ? [`No sound: ${soundProblem}`] : []),
   ];
-  return <>{waiting && !playing && <span className="stage-wait" role="status"><LoaderCircle size={13} className="spin" aria-hidden />Loading the exact frame</span>}
+  return <>{waiting && !playing && !comparing && <span className="stage-wait" role="status"><LoaderCircle size={13} className="spin" aria-hidden />Loading the exact frame</span>}
     {notes.length > 0 && <div className="stage-notes" role="status">{notes.slice(0, 3).map((n) => <p key={n}><TriangleAlert size={13} aria-hidden />{n}</p>)}{sound === 'failed' && <button type="button" className="link" onClick={() => player().retrySound()}>Try the sound again</button>}</div>}</>;
 }
 

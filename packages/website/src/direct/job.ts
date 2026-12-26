@@ -1,5 +1,5 @@
 /** Everything one cut is made with, and the small moves every kind of cut shares: headlines, a running count, the sign-off, time in beats. */
-import type { CaptureClip, DirectOptions, Evidence, Rect, StoryIdea, StudioContext, TextAnim, TextStyle } from '@cut/core';
+import type { DirectOptions, Evidence, StoryIdea, StudioContext, TextAnim, TextStyle } from '@cut/core';
 import { hashJson } from '@cut/core';
 import { measureText, readingSec, scaleStyle, type CutBuilder, type OpeningSpec, type Recipe } from '@cut/director';
 import type { Shown } from '../story/demo.ts';
@@ -26,7 +26,16 @@ export interface Job {
 export type Length = 'loop' | 'normal' | 'long';
 export const lengthOf = (sec?: [number, number]): Length => (sec && sec[1] <= 8 ? 'loop' : sec && sec[0] >= 35 ? 'long' : 'normal');
 /** What a body needs before the openings can be built: where it starts, and the framing and film second it starts on. */
-export interface Laid { handoff: number; openings: OpeningSpec[] }
+export interface Laid {
+  handoff: number; openings: OpeningSpec[];
+  /** What was really done, for the card. */
+  shots: string; sound?: string; text: string; ending: string;
+}
+/** Research may move one opening to the front, when this story has one of that kind. The idea's own line leads otherwise. */
+export function leading<T extends string>(j: Job, ids: T[], kinds: Partial<Record<Recipe['opening'], T[]>>): T[] {
+  const asked = j.recipe.reasons.some((r) => r.axis === 'opening' && r.trendId) ? ids.find((id) => kinds[j.recipe.opening]?.includes(id)) : undefined;
+  return asked ? [asked, ...ids.filter((x) => x !== asked)] : ids;
+}
 
 export const beats = (idea: StoryIdea, role: string) => idea.beats.filter((b) => b.role === role);
 export const line = (idea: StoryIdea, role: string, n = 0): string => beats(idea, role)[n]?.line.trim() ?? '';
@@ -39,7 +48,7 @@ export const nextBeat = (j: Job, sec: number, step = 1): number => { const g = j
 const arrival = (j: Job): TextAnim => { const a = j.recipe.look.motion.hookIn; return { ...a, frames: Math.min(a.frames, 10), stagger: Math.min(a.stagger, 2) }; };
 /** Seconds a line set as a headline has to be up: read once, with its arrival on top. */
 export function readable(j: Job, text: string, /** The first line of a cut is there from the first frame. */ first = false): number {
-  return text.trim() ? readingSec(text) * 0.86 + (first ? 0 : arrival(j).frames / 60) : 0;
+  return text.trim() ? readingSec(text) * 0.86 + (first ? 0 : Math.max(arrival(j).frames, j.recipe.look.motion.labelIn.frames) / 60) : 0;
 }
 const NONE: TextAnim = { type: 'none', frames: 0, stagger: 0, by: 'block' };
 /** The headline of a moment, set in the look's own type and filling the words area. */
@@ -61,6 +70,9 @@ export function counter(j: Job, b: CutBuilder, values: { at: number; n: number }
   b.text(label, { at: values[0].at, to, role: 'label', style: lab, spot: { x: Math.round(x + digits + gap), y, anchor: [0, 0.5], align: 'left', maxWidth: Math.ceil(labW), maxHeight: 260 * k, maxLines: 2 }, minSize: 44, animIn: look.motion.labelIn });
 }
 
+/** A numbered step where the headline goes, set like the running count. */
+export const numbered = (j: Job, b: CutBuilder, n: number, text: string, at: number, to: number, fr: Framing): void => counter(j, b, [{ at, n }], to, text.replace(/\.$/, ''), fr);
+
 /** The site's name in place of a headline, for moments when the page itself is all there is to read. */
 export function kicker(j: Job, b: CutBuilder, at: number, to: number, fr: Framing): void {
   const st = { ...j.recipe.look.type.label, size: Math.max(52, j.recipe.look.type.label.size) };
@@ -69,18 +81,22 @@ export function kicker(j: Job, b: CutBuilder, at: number, to: number, fr: Framin
 /** The product's name, small, under the last line. */
 export function credit(j: Job, b: CutBuilder, at: number, to: number, fr: Framing): void {
   const k = b.layout.k, st = { ...j.recipe.look.type.label, size: Math.max(46, j.recipe.look.type.label.size), align: j.recipe.look.type.hook.align }, ax = st.align === 'center' ? 0.5 : 0, [x, y, w, h] = fr.words;
-  if (to - at < 0.8 || !j.site) return;
+  if (!j.site || to - at < creditSec(j)) return;
   b.text(j.site, { at, to, role: 'credit', style: st, spot: { x: Math.round(x + w * ax), y: Math.round(y + h), anchor: [ax, 1], align: st.align, maxWidth: Math.round(w), maxHeight: 90 * k, maxLines: 1 }, animIn: j.recipe.look.motion.labelIn });
 }
 
+/** The name under the last line: when it comes in, and how long it needs from then on. */
+const CREDIT_AT = 0.45, creditSec = (j: Job): number => (j.site ? readingSec(j.site) * 0.87 + j.recipe.look.motion.labelIn.frames / 60 : 0);
+/** How long the closing picture has to stand for its line and the name under it to be read. */
+export const closingSec = (j: Job): number => Math.max((j.voice.spoken ? j.voice.sec('button') : 0) + 0.35, readable(j, j.voice.text('button')) + 0.35, j.site ? CREDIT_AT + creditSec(j) + 0.05 : 0);
 /** The closing line with the product's name under it. */
 export function signOff(j: Job, at: number, to: number, fr: Framing): void {
   const { b } = j, [x, y, w, h] = fr.words;
   headline(j, b, j.voice.text('button'), { ...fr, words: [x, y, w, h - 84 * b.layout.k] }, { at: at + 0.05, to, lines: 2, v: 0 });
-  credit(j, b, at + 0.45, to, fr);
+  credit(j, b, at + CREDIT_AT, to, fr);
 }
 
-/** Tap sounds that climb as the choices add up, with the deciding one an octave lower and weightier. */
+/** Tap sounds that climb as the choices add up, with the deciding one lower and weightier. */
 export function tapSound(j: Job, b: CutBuilder, at: number, i: number, o: { last?: boolean; x?: number } = {}): void {
   const h = j.recipe.look.sound.tap, scale = [0, 2, 4, 7, 9, 12, 14, 16, 19, 21], pitch = Number(h.params?.pitch ?? 0) + (o.last ? -5 : scale[Math.min(i, scale.length - 1)]);
   b.sfx(h.gen, { at, gain: h.gain + (o.last ? 3 : 0), params: { ...h.params, pitch }, pan: o.x === undefined ? 0 : Math.round((o.x - 0.5) * 40) / 100, name: `${h.gen}: tap ${i + 1}` });
@@ -101,5 +117,3 @@ export function counted(j: Job, claim: string, captureId: string, t0: number, t1
   if (!j.evidence.some((e) => e.id === id)) j.evidence.push({ id, studio: 'website', kind: 'state', roles: result ? ['proof'] : ['attempt'], claim, basis: 'observed', source: { captureId, t0, t1 }, strength: 0.5, context: [], data: {} });
   return id;
 }
-export const mid = (r: Rect): [number, number] => [r[0] + r[2] / 2, r[1] + r[3] / 2];
-export const endOf = (b: CutBuilder, c: CaptureClip): number => b.sec(c.start + c.duration);

@@ -20,11 +20,13 @@ export interface Asks {
   until: { selector?: string; text?: string; expect?: ActionStep['expect']; stableMs: number; timeoutMs: number; label: string };
   /** Undoes small scroll differences, then reports where the marks are. */
   align: { marks: Mark[] };
+  /** Puts the cursor back in the field the steps used last. Only works while the frame has the keyboard. */
+  focus: Record<string, never>;
   /** Reports `reached` once the page shows this, having not shown it before. */
   watch: { selector: string; text?: string };
 }
 export type Ask = keyof Asks;
-interface Answers { hello: null; act: null; until: null; align: { marks: Measured[] }; watch: null }
+interface Answers { hello: null; act: null; until: null; align: { marks: Measured[] }; focus: null; watch: null }
 
 const Id = z.number().int().nonnegative(), Text = z.string().max(500);
 const base = { cut: z.literal(PROTOCOL) };
@@ -108,6 +110,8 @@ function limit<T>(p: Promise<T>, ms: number, why: string): Promise<T> {
 }
 
 export interface Reached { same: boolean; /** What is not as filmed, in plain words. */ differences: string[]; marks: Measured[] }
+/** The words alone; see the same function in agent.ts. */
+const words = (s: string) => s.replace(/[\s\u00b7]+/g, '');
 const short = (s: string) => (s.length > 48 ? `${s.slice(0, 47)}…` : s);
 
 /** Holds what the page shows now against what was filmed: the same words in the same places. */
@@ -116,7 +120,7 @@ export function compareMarks(marks: Mark[], now: Measured[]): Reached {
   marks.forEach((m, i) => {
     const n = now[i];
     if (!n?.found || !n.rect) differences.push(`“${short(m.text || m.selector)}” is not on the page.`);
-    else if (n.text !== m.text) differences.push(`Where the film shows “${short(m.text)}”, the page now says “${short(n.text)}”.`);
+    else if (words(n.text) !== words(m.text)) differences.push(`Where the film shows “${short(m.text)}”, the page now says “${short(n.text)}”.`);
     else if (n.rect.some((v, k) => Math.abs(v - m.rect[k]) > 2.5)) differences.push(`“${short(m.text || m.selector)}” has moved or changed size.`);
   });
   return { same: differences.length === 0, differences, marks: now };

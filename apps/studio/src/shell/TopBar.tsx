@@ -1,4 +1,4 @@
-import { History, Redo2, Settings2, Undo2 } from 'lucide-react';
+import { ChartSpline, History, Redo2, Settings2, Undo2 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { api } from '../api.ts';
 import { mod } from '../lib/format.ts';
@@ -28,7 +28,7 @@ export function TopBar({ route }: { route: Route }) {
   const setSetupOpen = useUi((s) => s.setSetupOpen);
   const [versions, setVersions] = useState(false);
   const inProject = 'id' in route && payload?.project.id === route.id;
-  const editing = route.page === 'edit';
+  const editing = route.page === 'edit', insights = route.page === 'insights';
 
   useEffect(() => { document.title = inProject ? `${payload.project.name} · CUT` : 'CUT'; }, [inProject, payload?.project.name]);
   // The editor binds its own undo keys because it also has to handle its text fields.
@@ -48,7 +48,7 @@ export function TopBar({ route }: { route: Route }) {
       <a className="brandmark" href={to.home()} aria-label="CUT, all projects"><Mark size={22} />CUT</a>
       {inProject && (
         <nav className="crumb" aria-label="Project">
-          {editing ? <><a className="crumb-name clamp-1" href={to.project(route.id)}>{payload.project.name}</a><span className="quiet" aria-hidden>/</span><span className="crumb-name clamp-1">{payload.project.sequences[route.sequenceId]?.name ?? 'Editor'}</span></>
+          {editing || insights ? <><a className="crumb-name clamp-1" href={to.project(route.id)}>{payload.project.name}</a><span className="quiet" aria-hidden>/</span><span className="crumb-name clamp-1">{editing ? payload.project.sequences[route.sequenceId]?.name ?? 'Editor' : 'After posting'}</span></>
             : <ProjectName key={payload.project.name} id={route.id} name={payload.project.name} />}
           <span className={cx('save-state', saving === 'offline' && 'unsaved')} role="status">{saving === 'saved' ? 'Saved' : saving === 'saving' ? 'Saving' : 'Not saved yet'}</span>
         </nav>
@@ -61,6 +61,7 @@ export function TopBar({ route }: { route: Route }) {
           <Button tone="plain" onClick={() => setVersions(true)}><History size={16} /><span className="wide-only">Versions</span></Button>
         </>
       )}
+      <a className={cx('btn plain', insights && 'here')} href={to.insights(inProject ? route.id : undefined)} aria-current={insights ? 'page' : undefined}><ChartSpline size={16} /><span className="wide-only">After posting</span></a>
       <Button tone="plain" onClick={() => setSetupOpen(true)}><Settings2 size={16} /><span className="wide-only">Setup</span>
         {connection === 'offline' && <span className="dot" style={{ '--dot': 'var(--warn)' } as React.CSSProperties} aria-label="Server not answering" />}
       </Button>

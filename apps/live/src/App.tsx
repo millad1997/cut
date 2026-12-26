@@ -11,10 +11,10 @@ export function App() {
     setFailed(null); setPlayer(null);
     void (async () => {
       try {
-        const m = await loadManifest(), s = await loadSession(m);
+        const m = await loadManifest();
         if (left) return;
         document.title = `${m.title} · CUT Live`;
-        setPlayer(new Player(m, s));
+        setPlayer(new Player(m, () => loadSession(m)));
       } catch (e) { if (!left) setFailed(e instanceof Error ? e.message : String(e)); }
     })();
     return () => { left = true; };

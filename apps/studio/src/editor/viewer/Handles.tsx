@@ -1,5 +1,7 @@
 import { type Project, type Rect, type Sequence, type VisualClip } from '@cut/core';
 import { useRef, useState, type PointerEvent } from 'react';
+import { CaptionHandle } from './CaptionHandle.tsx';
+import { MotionPath } from './MotionPath.tsx';
 import { onClip } from '../commands.ts';
 import { player } from '../engine/player.ts';
 import { setValue, valueAt } from '../logic/keys.ts';
@@ -21,6 +23,7 @@ export function Handles({ k }: { k: number }) {
   if (!p || !seq || ids.length > 4 || !one || playing) return null;
   // A selected picture usually brings its linked sound along; the picture is what can be handled here.
   const g = selected(seq, ids).find((x) => isVisual(x.clip)) ?? one;
+  if (g.clip.kind === 'caption' && ids.length === 1 && !g.track.hidden && frame >= g.clip.start && frame < g.clip.start + g.clip.duration) return <CaptionHandle p={p} seq={seq} track={g.track} c={g.clip} k={k} frame={frame} />;
   if (!isVisual(g.clip) || g.track.hidden || !g.clip.enabled) return null;
   const c = g.clip, blocked = lockReason(seq, g.track, c, 'framing');
   if (crop && (c.kind === 'video' || c.kind === 'image' || c.kind === 'capture')) return <Reframe p={p} seq={seq} c={c} k={k} frame={frame} blocked={blocked} />;
@@ -56,6 +59,7 @@ function Move({ p, seq, c, k, frame, blocked }: { p: Project; seq: Sequence; c: 
       <div ref={ref} className={blocked ? 'handles is-blocked' : 'handles'} title={blocked ?? undefined} style={{ ...box, transform: `rotate(${o.rotation}deg)`, transformOrigin: `${(o.ax - x) * k}px ${(o.ay - y) * k}px` }} onPointerDown={blocked ? undefined : move}>
         {!blocked && <>{(['nw', 'ne', 'sw', 'se'] as const).map((n) => <i key={n} className={`handle ${n}`} data-handle={n} onPointerDown={scale} />)}<i className="handle turn" data-handle="turn" onPointerDown={turn} /></>}
       </div>
+      <MotionPath p={p} seq={seq} c={c} k={k} blocked={blocked} />
     </>
   );
 }

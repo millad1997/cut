@@ -75,7 +75,7 @@ export function parseRetention(o: RetentionOptions): RetentionResult {
 
   const maxT = Math.max(...raw.map((r) => r.t)), maxP = Math.max(...raw.map((r) => r.p));
   const xh = headers[x], dur = o.durationSec ?? null;
-  let xUnit: XUnit | null = o.xUnit ?? (clock ? 'seconds' : /ratio/i.test(xh) ? 'ratio' : /%|percent|position/i.test(xh) || raw.some((r) => r.xPct) ? 'percent' : /sec|\(s\)/i.test(xh) ? 'seconds' : null);
+  let xUnit: XUnit | null = o.xUnit ?? (clock || /\bsec|\(s\)/i.test(xh) ? 'seconds' : /ratio/i.test(xh) ? 'ratio' : /%|percent/i.test(xh) || raw.some((r) => r.xPct) || (/position/i.test(xh) && (maxT > 95 || !dur)) ? 'percent' : null);
   if (!xUnit) {
     if (dur && Math.abs(maxT - dur) <= Math.max(1, dur * 0.08) && !(maxT > 95 && maxT <= 100.5)) xUnit = 'seconds';
     else if (maxT <= 1.0001) xUnit = 'ratio';

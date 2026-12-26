@@ -17,6 +17,8 @@ export interface Step {
   left?: number;
   /** Result words on the page after this step. */
   said: string;
+  /** Seconds after `t` at which a key was pressed. */
+  strokes: number[];
 }
 export interface Material {
   site: SiteSummary; product: string;
@@ -35,6 +37,8 @@ export interface Material {
   headline: Evidence | null;
   /** Other sentences from the page, best first. */
   copy: string[];
+  /** Places on the page worth looking at, top to bottom. */
+  spots: Rect[];
 }
 
 const inside = (a: Rect, b: Rect, share = 0.6): boolean => { const w = Math.min(a[0] + a[2], b[0] + b[2]) - Math.max(a[0], b[0]), h = Math.min(a[1] + a[3], b[1] + b[3]) - Math.max(a[1], b[1]); return w > 0 && h > 0 && w * h >= share * Math.min(a[2] * a[3], b[2] * b[3]); };
@@ -57,7 +61,7 @@ function stepsOf(c: Capture, facts: DemoFacts): Step[] {
     const rect = mine.find((e) => e.rect && e.type !== 'change')?.rect ?? (s.target ? c.anchors.find((a) => a.target.selector === s.target!.selector)?.track.at(-1)?.rect : null);
     if (!first || !rect) return [];
     const settled = mine.find((e) => e.type === 'settle')?.t ?? first.t + 0.6;
-    return [{ id: s.id, t: first.t, settled, rect, name: f?.name || s.target?.text || s.target?.name || '', kind: s.type, ...(f?.value !== undefined ? { value: f.value } : s.value !== undefined && s.type === 'type' ? { value: s.value } : {}), ...(f?.left !== undefined ? { left: f.left } : {}), said: textAt(c, 'result', settled) }];
+    return [{ id: s.id, t: first.t, settled, rect, name: f?.name || s.target?.text || s.target?.name || '', kind: s.type, ...(f?.value !== undefined ? { value: f.value } : s.value !== undefined && s.type === 'type' ? { value: s.value } : {}), ...(f?.left !== undefined ? { left: f.left } : {}), said: textAt(c, 'result', settled), strokes: mine.filter((e) => e.type === 'type' || e.type === 'key').map((e) => e.t - first.t) }];
   });
 }
 
@@ -81,11 +85,28 @@ export function readMaterial(p: Project, wide: boolean): Material {
     const capture = same.find((c) => c.viewport.mobile !== wide) ?? own, steps = stepsOf(capture, facts);
     if (!steps.length) continue;
     const end = steps.at(-1)!.settled, result = rectAt(capture, 'result', end), options = rectAt(capture, 'options', end), answers = capture.anchors.filter((a) => a.id.startsWith('answer')).flatMap((a) => { const r = rectAt(capture, a.id, end); return r ? [r] : []; });
-    return { site, product: p.brand.name || site.productName, capture, steps, facts, proof, result, answers: facts.outcome.type === 'none' ? [] : answers, options, panel: panelOf(capture, [...steps.map((s) => s.rect), ...(result ? [result] : []), ...(options ? [options] : [])]), known, headline, copy };
+    return { site, product: p.brand.name || site.productName, capture, steps, facts, proof, result, answers: facts.outcome.type === 'none' ? [] : answers, options, panel: panelOf(capture, [...steps.map((s) => s.rect), ...(result ? [result] : []), ...(options ? [options] : [])]), known, headline, copy, spots: [] };
   }
-  const still = shots.find((c) => c.viewport.mobile !== wide) ?? shots[0], spot = still.anchors.flatMap((a) => { const r = a.track[0]?.rect; return r ? [r] : []; }).filter((r) => r[1] + r[3] < 1100);
-  const height = Math.min(still.viewport.height, still.viewport.width * (wide ? 0.72 : 1.6));
-  return { site, product: p.brand.name || site.productName, capture: still, steps: [], facts: null, proof: headline, result: null, answers: [], options: null, panel: spot.length ? clampTo(still, grow(unionOf(spot.slice(0, 5)), 36), height) : [0, 0, still.viewport.width, height], known, headline, copy };
+  // Nothing to operate: the page's own sections are the material. The whole page as one picture beats a film of scrolling.
+  const still = [...shots].sort((a, b) => (a.frames.length - b.frames.length) || (Number(b.viewport.mobile !== wide) - Number(a.viewport.mobile !== wide)))[0], spots = sectionsOf(still, wide);
+  const top = still.layers.find((l) => l.id.startsWith('page'))?.rect[3] ?? still.viewport.height, first = spots.find((r) => r[1] + r[3] <= top) ?? spots[0] ?? [0, 0, still.viewport.width, Math.min(still.viewport.height, still.viewport.width)];
+  return { site, product: p.brand.name || site.productName, capture: still, steps: [], facts: null, proof: headline, result: null, answers: [], options: null, panel: first, known, headline, copy, spots };
+}
+/** A heading with what belongs to it, as far as it fits a frame; pictures between two headings count as their own. */
+function sectionsOf(c: Capture, wide: boolean): Rect[] {
+  const W = c.viewport.width, most = W * (wide ? 0.95 : 1.5), blocks = c.anchors.flatMap((a) => { const r = a.track[0]?.rect; return r ? [{ r, head: a.id === 'headline' || a.id.startsWith('heading') }] : []; }).sort((x, y) => x.r[1] - y.r[1]), out: Rect[] = [];
+  let run: Rect[] = [];
+  const flush = () => { if (run.length) { const u = unionOf(run); out.push([0, u[1], W, u[3]]); } run = []; };
+  for (const { r, head } of blocks) {
+    // A long stretch without words between two of them is a picture.
+    const end = run.length ? unionOf(run)[1] + unionOf(run)[3] : r[1];
+    if (r[1] - end > W * 0.35) { flush(); out.push([0, end + W * 0.04, W, Math.min(most, r[1] - end - W * 0.08)]); }
+    const u = run.length ? unionOf([...run, r]) : r;
+    if (run.length && ((head && unionOf(run)[3] > W * 0.3) || u[3] > most)) flush();
+    run.push(r);
+  }
+  flush();
+  return out.filter((r) => r[3] > W * 0.12);
 }
 
 const grow = (r: Rect, m: number): Rect => [r[0] - m, r[1] - m, r[2] + m * 2, r[3] + m * 2];
@@ -99,8 +120,37 @@ function panelOf(c: Capture, needed: Rect[]): Rect {
   let u = unionOf([...needed, ...parts.filter((r) => needed.some((n) => inside(n, r, 0.8)))]);
   // Something that sticks out of the area by a little belongs to it.
   for (const r of parts) if (inside(r, u, 0.5) && !inside(r, u, 0.999) && r[2] < u[2] * 1.3 && r[3] < u[3] * 0.6) u = unionOf([u, r]);
-  const m = Math.max(18, Math.min(34, u[2] * 0.04));
-  return clampTo(c, grow(u, m));
+  return clampTo(c, u);
+}
+
+/** True when a part of the page shows one colour only. */
+export function isBlank(c: Capture, r: Rect, p: { data: Uint8ClampedArray; width: number; height: number }): boolean {
+  const k = p.width / c.viewport.width, at = (u: number, v: number) => (Math.min(p.height - 1, Math.round((r[1] + r[3] * v) * k)) * p.width + Math.min(p.width - 1, Math.round((r[0] + r[2] * u) * k))) * 4, first = at(0.5, 0.5);
+  let odd = 0;
+  for (let i = 0; i < 900; i++) { const o = at(((i % 30) + 0.5) / 30, (Math.floor(i / 30) + 0.5) / 30); if (Math.abs(p.data[o] - p.data[first]) + Math.abs(p.data[o + 1] - p.data[first + 1]) + Math.abs(p.data[o + 2] - p.data[first + 2]) > 24) odd++; }
+  return odd < 18;
+}
+
+/**
+ * Room around the working area that cuts through nothing. On each side it looks outwards for empty rows (or columns) in the
+ * filmed picture; a line of text that sits too close to be left out is taken in whole.
+ */
+export function withRoom(c: Capture, r: Rect, pictures: { data: Uint8ClampedArray; width: number; height: number }[]): Rect {
+  const k = pictures[0].width / c.viewport.width, [x0, y0, x1, y1] = [r[0], r[1], r[0] + r[2], r[1] + r[3]], REACH = 96;
+  const quiet = (side: number, d: number): boolean => pictures.every(({ data, width, height }) => {
+    const across = side % 2 === 0, at = Math.round((side === 0 ? x0 - d : side === 2 ? x1 + d - 1 : side === 1 ? y0 - d : y1 + d - 1) * k), from = Math.round((across ? y0 : x0) * k), to = Math.round((across ? y1 : x1) * k);
+    if (at < 0 || at >= (across ? width : height)) return false;
+    let odd = 0, first = -1;
+    for (let i = from; i < to; i += 2) { const o = (across ? i * width + at : at * width + i) * 4; if (first < 0) { first = o; continue; } if (Math.abs(data[o] - data[first]) + Math.abs(data[o + 1] - data[first + 1]) + Math.abs(data[o + 2] - data[first + 2]) > 18) odd++; }
+    return odd <= (to - from) / 2 / 200;
+  });
+  /** Distances between which nothing is cut. */
+  const gap = (n: number): [number, number] => {
+    for (let d = 2, run = 0; d <= REACH; d++) { run = quiet(n, d) ? run + 1 : 0; if (run >= 9) { let e = d; while (e < d + 40 && quiet(n, e + 1)) e++; return [d - 6, e - 2]; } }
+    return [0, 0];
+  };
+  const gaps = [0, 1, 2, 3].map(gap), want = Math.max(8, Math.min(30, ...gaps.filter((g) => g[1] > 0).map((g) => g[1]))), out = gaps.map(([lo, hi]) => Math.min(hi, Math.max(lo, want)));
+  return clampTo(c, [r[0] - out[0], r[1] - out[1], r[2] + out[0] + out[2], r[3] + out[1] + out[3]]);
 }
 
 // ───────────────────────────── lines ─────────────────────────────
@@ -108,8 +158,8 @@ function panelOf(c: Capture, needed: Rect[]): Rect {
 export interface Lines {
   /** Two short lines that set the situation, shown one after the other. */
   premise: [string, string] | [string];
-  /** What changes with each step but the last: a value and what it is. */
-  readout: { value: string; label: string }[];
+  /** What changes with each step but the last: a value and what it is. `start` is the count before anything is done. */
+  readout: { value: string; label: string }[]; start: { value: string; label: string } | null;
   /** Names the deciding action. */
   turn: string;
   /** What came of it. */
@@ -143,7 +193,8 @@ export function linesFor(m: Material, avoid: string[] = []): Lines {
   // The page's own sentences are quoted as they are, unless they boast. The headline comes back only if the film has not opened on it.
   const own = (s: string) => fine(s, 60) || (s.length <= 60 && !styleProblems(s, { avoid }).length && !/\b(best|fastest|easiest|cheapest|free|instant\w*|sav(e|es|ing)|trusted|loved|guarantee\w*|only|every|always|never|\d+x)\b|[#%$€£]/i.test(s));
   const opened = premise.join(' ') === quote, close = [opened ? '' : quote, ...m.copy, m.site.promise].filter((s) => s && own(s)).map(stop)[0] ?? '';
-  if (!f) { const claims = m.site.claims.map((c) => c.text).filter((c) => fine(c, 48)); return { premise, readout: [], turn: '', outcome: claims[0] ? stop(claims[0]) : '', close: close || m.product, warnings }; }
+  // A page that is only read speaks for itself; its headline is kept for the end.
+  if (!f) return { premise, readout: [], start: null, turn: '', outcome: '', close: quote && own(quote) ? stop(quote) : close, warnings };
 
   const last = m.steps.at(-1)!, before = m.steps.slice(0, -1).filter((s) => s.name === last.name && s.value !== undefined).at(-1), o = f.outcome;
   const turn = first([
@@ -166,5 +217,6 @@ export function linesFor(m: Material, avoid: string[] = []): Lines {
   ], '');
   if (!outcome) warnings.push('The result is shown without a line of its own, because no wording short enough was supported by the page.');
   const readout = m.steps.slice(0, -1).map((s) => (s.left !== undefined ? { value: String(s.left), label: `${s.left === 1 ? f.options?.one ?? 'option' : many} left` } : s.value !== undefined ? { value: s.value, label: label(s.name) } : { value: s.name, label: '' }));
-  return { premise, readout, turn, outcome, close: close || m.product, warnings };
+  const start = f.options?.sure && m.steps[0].left !== undefined ? { value: String(f.options.count), label: `${many} open` } : null;
+  return { premise, readout, start, turn, outcome, close, warnings };
 }

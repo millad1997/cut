@@ -14,6 +14,7 @@ button.crumb-name:hover { background: var(--surface-2); }
 .save-state { color: var(--text-3); font-size: var(--text-sm); white-space: nowrap; margin-left: 8px; }
 .save-state.unsaved { color: var(--warn); }
 .topbar .spacer { flex: 1; }
+.topbar .btn.here { color: var(--text-1); background: var(--surface-2); }
 .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--dot, var(--text-3)); flex: none; }
 
 .server-gone { flex: none; padding: 8px 16px; background: var(--warn-dim); color: var(--text-1); border-bottom: 1px solid var(--line); }

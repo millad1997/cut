@@ -56,6 +56,7 @@ export interface ServiceModules {
     propose(o: { project: Project; sequenceId: string; text: string; only?: number[]; writer?: Writer | null; env: { quietSpans(assetId: string): Promise<[number, number][] | null> } }): Promise<ChatProposal>;
     quietSpans(wave: { perSecond: number; min: number[]; max: number[] }, transcript?: Transcript): [number, number][];
   };
+  insights: Pick<typeof import('@cut/insights'), 'InsightsStore' | 'previewImport' | 'parseRetention' | 'findDrops' | 'proposeAlternate' | 'planOutcome' | 'settleOutcome' | 'noteFrom' | 'assertMayApply' | 'creativeVersion' | 'KIND_LABEL'>;
   renderer: { FONTS: { family: string; weight: number; italic: boolean; pkg: string; file: string }[]; RENDERER_VERSION: string };
 }
 export type ServiceName = keyof ServiceModules;
@@ -71,6 +72,7 @@ const PACKAGES: Record<ServiceName, { spec: string; does: string }> = {
   media: { spec: '@cut/media', does: 'Reading media files' },
   speech: { spec: '@cut/speech', does: 'Speech and writing' },
   assist: { spec: '@cut/assist', does: 'Direction by chat' },
+  insights: { spec: '@cut/insights', does: 'Learning from posts' },
   renderer: { spec: '@cut/renderer', does: 'Drawing frames' },
 };
 

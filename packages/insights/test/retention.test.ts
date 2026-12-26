@@ -134,3 +134,12 @@ describe('explanations and predictions', () => {
     expect(issues.map((i) => i.cause)).toContain('nothing-changes');
   });
 });
+
+describe('units in headings', () => {
+  it('believes "seconds" over "position", and still asks when a bare position could be either', () => {
+    const text = (h: string) => `${h},Still watching (%)\n${Array.from({ length: 12 }, (_, i) => `${i},${100 - i * 5}`).join('\n')}`;
+    expect(parseRetention({ text: text('Video position (seconds)'), name: 'a.csv', durationSec: 30 })).toMatchObject({ ok: true, detected: { x: 'seconds' } });
+    expect(parseRetention({ text: text('Video position (%)'), name: 'a.csv', durationSec: 30 })).toMatchObject({ ok: true, detected: { x: 'percent' } });
+    expect(parseRetention({ text: text('Video position'), name: 'a.csv', durationSec: 30 })).toMatchObject({ ok: false, code: 'needs-unit' });
+  });
+});

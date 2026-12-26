@@ -68,12 +68,21 @@ export const makeTask = (kit: Kit): TaskSpec => ({
   lane: 'render', resumable: true,
   async run(t) {
     const request = t.input as unknown as MakeRequest;
-    await renderCuts(kit, t, request, t.memo.cutIds ? await stagesLeft(kit, t) : await direct(kit, t, request));
+    await produce(kit, t, request, t.memo.work ? workLeft(t) : await choose(kit, t, request));
   },
 });
-interface Work { cutId: string; stage: string }
+/** `cutId` is set once the direction is in the project, `rendered` once its file is finished; both survive a pause or a restart. */
+interface Work { pick: Pick; name: string; cutId?: string; rendered?: boolean }
+const directing = (w: Work) => `direct:${w.pick.destination}:${w.pick.ideaId}`;
+const rendering = (w: Work) => `render:${w.pick.destination}:${w.pick.ideaId}`;
+/** In the order things happen: each video starts rendering while the next one is being directed. */
+const stagesOf = (work: Work[]): StageSpec[] => work.flatMap((w) => [
+  ...(w.cutId ? [] : [{ id: directing(w), label: `Directing ${w.name}`, weight: 2 }]),
+  ...(w.rendered ? [] : [{ id: rendering(w), label: `Rendering ${w.name}`, weight: 5 }]),
+]);
 
-async function direct(kit: Kit, t: TaskContext, request: MakeRequest): Promise<Work[]> {
+/** Reads the topic, picks the stories, and lists the work: one direction and one render for each cut. */
+async function choose(kit: Kit, t: TaskContext, request: MakeRequest): Promise<Work[]> {
   const first: StageSpec[] = [
     { id: 'research', label: 'Checking what is moving in this topic', weight: 1 },
     { id: 'ideas', label: 'Choosing stories', weight: 1 },
@@ -106,73 +115,73 @@ async function direct(kit: Kit, t: TaskContext, request: MakeRequest): Promise<W
   });
   if (!request.ideaIds?.length && !request.matrix && picks.length < wanted) t.warn(`Only ${plural(picks.length, 'idea')} ${picks.length === 1 ? 'was' : 'were'} strong enough, so CUT made ${plural(picks.length, 'cut')} instead of ${wanted}.`);
 
-  const ideaOf = (p: Pick) => project.ideas.find((i) => i.id === p.ideaId)!;
-  const label = (p: Pick) => `${PLATFORM_NAMES[p.destination]}: ${ideaOf(p).title}`;
   t.title(`Making ${plural(picks.length, 'cut')}`);
-  t.stages([...first, ...picks.map((p, i) => ({ id: `direct${i}`, label: `Directing ${label(p)}`, weight: 2 })), ...picks.map((p, i) => ({ id: `render${i}`, label: `Rendering ${label(p)}`, weight: 5 }))]);
-
-  const plans: CutPlan[] = [], failures: string[] = [];
-  const kept: { pick: Pick; cutId: string; stage: string }[] = [];
-  for (const [i, pick] of picks.entries()) {
-    try {
-      const plan = await t.step(`direct${i}`, async (onProgress) => {
-        const ctx = await studioContext(kit, t, onProgress), idea = ideaOf(pick);
-        const earlier = [...ctx.project.cuts, ...plans.map((p) => p.cut)].filter((c) => c.ideaId === idea.id && c.destination === pick.destination).length;
-        const made = await (await studioFor(kit, idea.studio)).direct(ctx, idea, { destination: pick.destination, variation: earlier, targetSec: ctx.project.brief.targetSec, ...(ctx.project.brief.look !== 'auto' && { look: ctx.project.brief.look }) });
-        // Checked on its own, so one faulty direction cannot spoil the others.
-        const trial = structuredClone(ctx.project);
-        insertPlans(trial, [...plans, made]);
-        openProject(JSON.parse(JSON.stringify(trial)));
-        return made;
-      });
-      plans.push(plan);
-      kept.push({ pick, cutId: plan.cut.id, stage: `render${i}` });
-    } catch (e) {
-      if (t.signal.aborted) throw e;
-      failures.push(`${label(pick)}: ${errorText(e)}`);
-      t.skip(`render${i}`, 'It could not be directed');
-    }
-  }
-  if (!plans.length) throw new UserError(picks.length === 1 ? failures[0] : `None of the ${picks.length} cuts could be made. ${failures[0]}`);
-  for (const f of failures) t.warn(f);
-
-  await kit.store.addVersion(t.projectId, `Before making ${plural(plans.length, 'cut')}`, true);
-  await kit.store.change(t.projectId, `Make ${plural(plans.length, 'cut')}`, (d) => insertPlans(d, plans), { origin: 'director' });
-  const cutIds = kept.map((k) => k.cutId);
-  t.remember({ cutIds });
-  t.result({ cutIds, picks: kept.map((k) => ({ ...k.pick, cutId: k.cutId })) });
-  return kept;
-}
-
-/** Continuing after a pause or a restart: directing is finished and in the project, so only rendering is listed. */
-async function stagesLeft(kit: Kit, t: TaskContext): Promise<Work[]> {
-  const { project } = await kit.store.read(t.projectId);
-  const work = (t.memo.cutIds as string[]).map((cutId) => ({ cutId, stage: `render:${cutId}`, label: `Rendering ${project.cuts.find((c) => c.id === cutId)?.name ?? 'a removed cut'}` }));
-  t.stages(work.map((w) => ({ id: w.stage, label: w.label })));
+  const work = picks.map((pick) => ({ pick, name: `${PLATFORM_NAMES[pick.destination]}: ${project.ideas.find((x) => x.id === pick.ideaId)!.title}` }));
+  t.stages([...first, ...stagesOf(work)]);
+  t.remember({ work });
+  await kit.store.addVersion(t.projectId, `Before making ${plural(work.length, 'cut')}`, true);
   return work;
 }
 
-/** Renders one after another, so the first finished draft can be played while the rest are still being made. */
-async function renderCuts(kit: Kit, t: TaskContext, request: MakeRequest, work: Work[]): Promise<void> {
+/** After a pause or a restart: whatever is directed is already in the project, and whatever is rendered is already on disk. */
+function workLeft(t: TaskContext): Work[] {
+  const work = structuredClone(t.memo.work) as Work[];
+  t.stages(stagesOf(work));
+  return work;
+}
+
+async function produce(kit: Kit, t: TaskContext, request: MakeRequest, work: Work[]): Promise<void> {
   const { exportKit } = await kit.services.use('exporter', 'exportKit');
-  const rendered = new Set((t.memo.rendered as string[] | undefined) ?? []);
-  const failures: string[] = [];
-  for (const { cutId, stage } of work) {
-    if (rendered.has(cutId)) { t.update(stage, { state: 'done' }); continue; }
+  const undirected: string[] = [], unrendered: string[] = [];
+  const save = () => {
+    t.remember({ work });
+    const made = work.filter((w) => w.cutId);
+    t.result({ cutIds: made.map((w) => w.cutId!), picks: made.map((w) => ({ ...w.pick, cutId: w.cutId })) });
+  };
+
+  const direct = (w: Work) => t.step(directing(w), async (onProgress) => {
+    const ctx = await studioContext(kit, t, onProgress), idea = ctx.project.ideas.find((i) => i.id === w.pick.ideaId);
+    if (!idea) throw new UserError('The idea was removed in the meantime.', { retryable: false });
+    const variation = ctx.project.cuts.filter((c) => c.ideaId === idea.id && c.destination === w.pick.destination).length;
+    const plan = await (await studioFor(kit, idea.studio)).direct(ctx, idea, { destination: w.pick.destination, variation, targetSec: ctx.project.brief.targetSec, ...(ctx.project.brief.look !== 'auto' && { look: ctx.project.brief.look }) });
+    // Tried on a copy first, so a faulty direction is refused before it reaches the project.
+    const trial = structuredClone(ctx.project);
+    insertPlans(trial, [plan]);
+    openProject(JSON.parse(JSON.stringify(trial)));
+    await kit.store.change(t.projectId, `Make ${w.name}`, (d) => insertPlans(d, [plan]), { origin: 'director' });
+    w.cutId = plan.cut.id;
+    save();
+  });
+
+  const render = async (w: Work) => {
     // The current project, so edits made while earlier cuts were rendering are in the file.
     const { project, dir } = await kit.store.read(t.projectId);
-    const cut = project.cuts.find((c) => c.id === cutId);
-    if (!cut) { t.skip(stage, 'This cut was removed in the meantime'); continue; }
-    try {
-      const record = await t.step(stage, () => exportKit({ project, projectDir: dir, sequenceId: cut.sequenceId, cutId, settings: { ...DEFAULT_RENDER, quality: request.quality }, signal: t.signal, onProgress: renderProgress(t, stage) }));
-      await publishExport(kit, t, record);
-      rendered.add(cutId);
-      t.remember({ rendered: [...rendered] });
-    } catch (e) {
-      if (t.signal.aborted) throw e;
-      failures.push(`${cut.name}: ${errorText(e)}`);
+    const cut = project.cuts.find((c) => c.id === w.cutId);
+    if (!cut) { t.skip(rendering(w), 'This cut was removed in the meantime'); return; }
+    const record = await t.step(rendering(w), () => exportKit({ project, projectDir: dir, sequenceId: cut.sequenceId, cutId: cut.id, settings: { ...DEFAULT_RENDER, quality: request.quality }, signal: t.signal, onProgress: renderProgress(t, rendering(w)) }));
+    await publishExport(kit, t, record);
+    w.rendered = true;
+    save();
+  };
+
+  let videos: Promise<void> = Promise.resolve();
+  try {
+    for (const w of work) {
+      if (!w.cutId) try { await direct(w); } catch (e) {
+        if (t.signal.aborted) throw e;
+        undirected.push(`${w.name}: ${errorText(e)}`);
+        t.skip(rendering(w), 'It could not be directed');
+        continue;
+      }
+      if (!w.rendered) videos = videos.then(() => render(w)).catch((e) => { if (t.signal.aborted) throw e; unrendered.push(`${w.name}: ${errorText(e)}`); });
+      videos.catch(() => undefined); // awaited below; this only stops Node from calling it unhandled meanwhile
     }
-  }
-  if (failures.length && !rendered.size) throw new UserError(`The ${work.length === 1 ? 'cut is' : 'cuts are'} in the project and can be edited, but rendering failed. ${failures[0]}`);
-  for (const f of failures) t.warn(`Rendering failed. ${f}`);
+  } finally { await videos.catch(() => undefined); }
+  await videos;
+
+  const directed = work.filter((w) => w.cutId);
+  if (!directed.length) throw new UserError(work.length === 1 ? undirected[0] : `None of the ${work.length} cuts could be made. ${undirected[0]}`);
+  if (unrendered.length && !work.some((w) => w.rendered)) throw new UserError(`The ${directed.length === 1 ? 'cut is' : 'cuts are'} in the project and can be edited, but rendering failed. ${unrendered[0]}`);
+  for (const f of undirected) t.warn(f);
+  for (const f of unrendered) t.warn(`Rendering failed. ${f}`);
 }

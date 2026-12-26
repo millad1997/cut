@@ -20,17 +20,26 @@ export function lanesOf(seq: Sequence): Lane[] {
 export const lanesHeight = (lanes: Lane[]): number => { const l = lanes.at(-1); return l ? l.y + l.h + GAP : 0; };
 
 export type Hit =
-  | { zone: 'ruler'; frame: number; marker?: string; edge?: 'in' | 'out' }
+  | { zone: 'ruler'; frame: number; marker?: string; comment?: string; edge?: 'in' | 'out' }
   | { zone: 'lock'; frame: number; lock?: string }
-  | { zone: 'clip'; frame: number; lane: Lane; clip: Clip; part: 'body' | 'in' | 'out' }
+  | { zone: 'clip'; frame: number; lane: Lane; clip: Clip; part: 'body' | 'in' | 'out' | 'fadeIn' | 'fadeOut' }
   | { zone: 'cut'; frame: number; lane: Lane; left: Clip; right: Clip }
   | { zone: 'lane'; frame: number; lane: Lane | null };
 
+/** Where the fade handles of a sound sit, in pixels from the clip's left edge. Kept off the very edge, which trims. */
+export function fadeSpots(c: { fadeIn: number; fadeOut: number; duration: number }, scale: number): { in: number; out: number } | null {
+  const w = c.duration * scale;
+  return w < 48 ? null : { in: Math.max(12, c.fadeIn * scale), out: Math.min(w - 12, w - c.fadeOut * scale) };
+}
+export const FADE_ZONE = 11;
+
 export interface View { left: number; scale: number; scrollY: number }
-export function hitTest(seq: Sequence, lanes: Lane[], v: View, range: { in: number | null; out: number | null }, x: number, y: number): Hit {
+export function hitTest(seq: Sequence, lanes: Lane[], v: View, range: { in: number | null; out: number | null }, x: number, y: number, comments: { id: string; frame: number }[] = []): Hit {
   const frame = v.left + x / v.scale, near = (f: number, px: number) => Math.abs((f - frame) * v.scale) <= px;
   if (y < RULER) {
     const m = [...seq.markers].filter((k) => k.kind !== 'handoff' && near(k.frame, 6)).sort((a, b) => Math.abs(a.frame - frame) - Math.abs(b.frame - frame))[0];
+    const note = y < 13 && [...comments].reverse().find((k) => (frame - k.frame) * v.scale > -8 && (frame - k.frame) * v.scale < 8);
+    if (note) return { zone: 'ruler', frame, comment: note.id };
     if (range.in !== null && near(range.in, 5)) return { zone: 'ruler', frame, edge: 'in' };
     if (range.out !== null && near(range.out, 5)) return { zone: 'ruler', frame, edge: 'out' };
     return { zone: 'ruler', frame, ...(m && { marker: m.id }) };
@@ -38,7 +47,12 @@ export function hitTest(seq: Sequence, lanes: Lane[], v: View, range: { in: numb
   if (y < TOP) return { zone: 'lock', frame, lock: seq.locks.find((l) => frame >= l.from && frame < l.to)?.id };
   const ly = y - TOP + v.scrollY, lane = lanes.find((l) => ly >= l.y && ly < l.y + l.h) ?? null;
   if (!lane) return { zone: 'lane', frame, lane };
-  const { clips } = lane.track;
+  const { clips } = lane.track, over = clips.find((c) => frame >= c.start && frame < clipEnd(c));
+  if (over && 'fadeIn' in over && ly - lane.y < FADE_ZONE) {
+    const s = fadeSpots(over, v.scale), px = (frame - over.start) * v.scale;
+    if (s && Math.abs(px - s.in) < 7) return { zone: 'clip', frame, lane, clip: over, part: 'fadeIn' };
+    if (s && Math.abs(px - s.out) < 7) return { zone: 'clip', frame, lane, clip: over, part: 'fadeOut' };
+  }
   for (let i = 0; i + 1 < clips.length; i++) if (clipEnd(clips[i]) === clips[i + 1].start && near(clips[i + 1].start, 3)) return { zone: 'cut', frame, lane, left: clips[i], right: clips[i + 1] };
   const clip = clips.find((c) => frame >= c.start && frame < clipEnd(c)) ?? clips.find((c) => near(c.start, 3) || near(clipEnd(c), 3));
   if (!clip) return { zone: 'lane', frame, lane };

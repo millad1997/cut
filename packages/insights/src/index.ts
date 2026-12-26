@@ -17,3 +17,4 @@ export * from './compare.ts';
 export * from './playbook.ts';
 export * from './plan.ts';
 export * from './store.ts';
+export type * from './wire.ts';

@@ -1,14 +1,16 @@
 /** Everything a button or key can do to the open timeline. */
 import {
   clipEnd, newId, rippleDelete, snapPoints,
-  type Clip, type Lock, type Project, type Sequence, type Track,
+  type Clip, type EffectGraph, type Lock, type Project, type Sequence, type Track,
 } from '@cut/core';
 import { useProject } from '../state/project.ts';
 import { toast } from '../state/ui.ts';
 import { player } from './engine/player.ts';
-import { keysOf, getPath, moveKey, removeKey, setPath } from './logic/keys.ts';
+import { keysOf, getPath, setPath } from './logic/keys.ts';
 import { assertFree, duplicate, moveClips, onTimeline, place, remove, split, withLinks, type ChangeOf } from './logic/timeline.ts';
-import { commit, currentSequence, selected, under, useEditor, useHead } from './state.ts';
+import { moveKeys, removeKeys } from './logic/curves.ts';
+import { disconnect, removeNode } from './logic/graph.ts';
+import { commit, currentSequence, keyFrames, leadOf, selected, under, useEditor, useHead } from './state.ts';
 
 const ed = () => useEditor.getState();
 const seqId = () => ed().seqId;
@@ -40,7 +42,7 @@ export const clipName = (c: Clip, p?: Project | null): string => {
 
 export function select(ids: string[], o: { add?: boolean } = {}): void {
   const cur = ed().selection;
-  ed().set({ selection: o.add ? (ids.every((i) => cur.includes(i)) ? cur.filter((i) => !ids.includes(i)) : [...new Set([...cur, ...ids])]) : ids, key: null, crop: false });
+  ed().set({ selection: o.add ? (ids.every((i) => cur.includes(i)) ? cur.filter((i) => !ids.includes(i)) : [...new Set([...cur, ...ids])]) : ids, key: null, crop: false, pipette: null });
 }
 export const selectAll = (): void => { const s = currentSequence(); if (s) select(s.tracks.filter((t) => !t.locked).flatMap((t) => t.clips.map((c) => c.id))); };
 
@@ -57,8 +59,11 @@ export function splitAtPlayhead(everywhere = false): void {
   if (change(targets.length > 1 ? 'Split clips' : 'Split clip', (q) => { made = split(q, targets.map((g) => g.clip.id), f); }) && made.length) select([made[0]]);
 }
 export function deleteSelection(ripple = ed().ripple): void {
-  const { key, selection } = ed();
+  const { key, selection, dock, node } = ed();
+  if (dock === 'nodes' && node) { removePicked(); return; }
   if (key) { deleteKey(); return; }
+  // The clip itself is out of sight here, and nobody deletes a whole shot by reaching for a keyframe.
+  if (dock !== 'cut') { toast(dock === 'nodes' ? 'Pick a node or a connection to delete it.' : 'Pick a keyframe to delete it.', 'info'); return; }
   if (!selection.length) return;
   if (change(ripple ? 'Delete and close the gap' : selection.length > 1 ? 'Delete clips' : 'Delete clip', (s) => remove(s, selection, ripple), { ripple })) select([]);
 }
@@ -161,16 +166,17 @@ export const setTrack = (id: string, label: string, set: Partial<Track>): boolea
 export function deleteKey(): void {
   const { key } = ed();
   if (!key) return;
-  if (commit('Delete keyframe', onClip(key.clipId, guards(key.path), (c) => setPath(c, key.path, removeKey(getPath(c, key.path), key.f))))) ed().set({ key: null });
+  const frames = keyFrames(key);
+  if (commit(frames.length > 1 ? 'Delete keyframes' : 'Delete keyframe', onClip(key.clipId, guards(key.path), (c) => setPath(c, key.path, removeKeys(getPath(c, key.path), frames))))) ed().set({ key: null });
 }
 export function moveSelectedKey(by: number): void {
   const { key } = ed();
   if (!key) return;
-  const f = Math.max(0, key.f + by);
-  if (commit('Move keyframe', onClip(key.clipId, guards(key.path), (c) => setPath(c, key.path, moveKey(getPath(c, key.path), key.f, f))))) ed().set({ key: { ...key, f } });
+  const frames = keyFrames(key), d = Math.max(by, -Math.min(...frames));
+  if (d && commit(frames.length > 1 ? 'Move keyframes' : 'Move keyframe', onClip(key.clipId, guards(key.path), (c) => setPath(c, key.path, moveKeys(getPath(c, key.path), frames, d))))) ed().set({ key: { ...key, f: key.f + d, more: key.more?.map((x) => x + d) } });
 }
 /** Which locks guard an animated value. */
-export const guards = (path: string): ChangeOf => (path === 'gain' || path === 'pan' ? 'sound' : /^(effects|mask|radius|params|trim)\b/.test(path) ? 'style' : 'framing');
+export const guards = (path: string): ChangeOf => (path === 'gain' || path === 'pan' ? 'sound' : /^(effects|graph|mask|radius|params|trim)\b/.test(path) ? 'style' : 'framing');
 /** Every animated value on a clip, with a path to reach it. */
 export function animatedPaths(c: Clip): { path: string; frames: number[] }[] {
   const out: { path: string; frames: number[] }[] = [];
@@ -183,6 +189,19 @@ export function animatedPaths(c: Clip): { path: string; frames: number[] }[] {
   visit(c, '', 0);
   return out;
 }
+
+// ───────────── nodes ─────────────
+
+export const changeGraph = (id: string, fn: (g: EffectGraph) => void): ((p: Project) => void) => onClip(id, 'style', (c) => { if ('graph' in c && c.graph) fn(c.graph); });
+/** Deletes the picked node or connection. Used by the button and by the Delete key. */
+export function removePicked(): boolean {
+  const { node, selection } = useEditor.getState(), seq = currentSequence(), clip = node && seq ? leadOf(seq, selection)?.clip : null;
+  if (!node || !clip) return false;
+  const m = /^edge:(.+):([^:]+)$/.exec(node), ok = commit(m ? 'Disconnect nodes' : 'Delete node', changeGraph(clip.id, (g) => { if (m) disconnect(g, m[1], m[2]); else removeNode(g, node); }));
+  if (ok) useEditor.setState({ node: null });
+  return ok;
+}
+
 
 export const undo = (): void => { void useProject.getState().undo(); };
 export const redo = (): void => { void useProject.getState().redo(); };

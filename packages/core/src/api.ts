@@ -40,8 +40,8 @@ export interface ExportRecord {
 
 export interface MakeRequest { platforms: Platform[]; ideaIds?: string[]; count?: number; quality: Quality; matrix?: boolean; brief?: Partial<Brief> }
 export interface PatchRequest { baseRev: number; label: string; patches: Patch[]; inverse: Patch[]; origin?: 'user' | 'chat' | 'insights' }
-export interface ChatChange { id: string; summary: string; detail?: string; sequenceId: string; range?: [number, number]; patches: Patch[]; inverse: Patch[] }
-export interface ChatProposal { id: string; request: string; understood: string; changes: ChatChange[]; skipped: { what: string; why: string }[]; engine: string }
+export interface ChatChange { id: string; /** Position in the request, for proposing again with only some of the changes. */ step?: number; summary: string; detail?: string; sequenceId: string; range?: [number, number]; patches: Patch[]; inverse: Patch[] }
+export interface ChatProposal { id: string; request: string; understood: string; changes: ChatChange[]; skipped: { what: string; why: string; step?: number }[]; engine: string }
 
 export interface Capability { id: string; label: string; status: 'ready' | 'missing' | 'optional' | 'blocked'; detail: string; local: boolean; fix?: { label: string; action: 'download' | 'command' | 'key'; value: string; bytes?: number } }
 export interface Health { ok: true; version: string; platform: string; arch: string; dataDir: string; capabilities: Capability[] }

@@ -70,7 +70,7 @@ export function layoutFor(look: Look, dest: Destination, size: { width: number; 
   };
 
   if (kind === 'bleed') {
-    const capY = look.captions.spot === 'edge' ? h * 0.63 : look.captions.spot === 'low' ? lowY : Math.min(lowY, h * 0.665);
+    const capY = look.captions.y !== undefined ? Math.max(top + 24 * k + capHalf(2), Math.min(lowY, h * look.captions.y)) : look.captions.spot === 'edge' ? h * 0.63 : look.captions.spot === 'low' ? lowY : Math.min(lowY, h * 0.665);
     const right = (y0: number, y1: number) => rightLimit(dest, w, h, y0, y1, m);
     const y = placement === 'top' ? top + 44 * k : placement === 'centre' ? h * 0.4 : capY - capHalf(2) - 40 * k;
     const maxH = placement === 'lower' ? h * 0.3 : h * 0.24;

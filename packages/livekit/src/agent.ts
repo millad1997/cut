@@ -36,6 +36,8 @@ export function agentMain(cfg: AgentConfig): void {
 
   // ── finding things, the way the camera did ──
   const clean = (s: string | null | undefined) => (s ?? '').replace(/[\u200b-\u200d\ufeff]/g, '').replace(/\s+/g, ' ').trim();
+  /** The words alone. Captures and pages separate the lines of a block in their own ways: a space, a line break, a dot. */
+  const words = (s: string) => s.replace(/[\s\u00b7]+/g, '');
   const find = (sel: string): Element | null => {
     try {
       const parts = sel.split(' >>> ');
@@ -69,7 +71,7 @@ export function agentMain(cfg: AgentConfig): void {
   const quietFor = (ms: number) => { if (moving() || document.readyState !== 'complete') lastChange = performance.now(); return performance.now() - lastChange >= ms; };
   const shows = (selector: string | undefined, text: string | undefined): boolean => {
     const el = selector ? find(selector) : document.body;
-    return Boolean(el && visible(el) && (!text || textOf(el).includes(text)));
+    return Boolean(el && visible(el) && (!text || words(textOf(el)).includes(words(text))));
   };
 
   async function until(o: Omit<Asks['until'], never>): Promise<void> {
@@ -107,11 +109,15 @@ export function agentMain(cfg: AgentConfig): void {
   };
   const under = (el: Element, x: number, y: number): Element => { let hit = document.elementFromPoint(x, y); while (hit?.shadowRoot) { const i = hit.shadowRoot.elementFromPoint(x, y); if (!i || i === hit) break; hit = i; } return hit && face(el).contains(hit) ? hit : face(el); };
   const isField = (el: Element) => el instanceof HTMLInputElement && !/^(checkbox|radio|button|submit|reset|range|color)$/.test(el.type) || el instanceof HTMLTextAreaElement || (el as HTMLElement).isContentEditable;
+  /** The field the script used last. A frame may only take the keyboard once the player has given it. */
+  let field: HTMLElement | null = null;
+  /** While the film still has the keyboard, the page is only told that its field has it, so lists that open on focus do open. */
+  const enter = (el: HTMLElement) => { if (w.parent === w || document.hasFocus()) el.focus({ preventScroll: true }); else { el.dispatchEvent(new FocusEvent('focus')); el.dispatchEvent(new FocusEvent('focusin', { bubbles: true, composed: true })); } };
   const press = (el: Element) => {
     const [x, y] = centreOf(el), hit = under(el, x, y);
     for (const t of ['pointerover', 'mouseover', 'pointerenter', 'mouseenter', 'pointermove', 'mousemove']) mouse(hit, t, x, y, false);
     mouse(hit, 'pointerdown', x, y, true); mouse(hit, 'mousedown', x, y, true);
-    if (isField(el)) (el as HTMLElement).focus({ preventScroll: true });
+    if (isField(el)) { field = el as HTMLElement; enter(field); } else field = null;
     mouse(hit, 'pointerup', x, y, false); mouse(hit, 'mouseup', x, y, false);
     if (hit instanceof HTMLElement) hit.click(); else mouse(hit, 'click', x, y, false);
     for (const t of ['pointerout', 'mouseout', 'pointerleave', 'mouseleave']) mouse(hit, t, x, y, false);
@@ -147,7 +153,7 @@ export function agentMain(cfg: AgentConfig): void {
       if (y) scrollToY(Number(y[1])); else if (r) scrollToY(r.top + scrollY - (top ? Number(top[1]) : (innerHeight - r.height) / 2));
       return;
     }
-    if (s.type === 'press') { if (el) (el as HTMLElement).focus({ preventScroll: true }); key(document.activeElement ?? document.body, (s.value ?? '').split('+').pop() ?? ''); return; }
+    if (s.type === 'press') { if (el) enter(el as HTMLElement); key(el ?? field ?? document.activeElement ?? document.body, (s.value ?? '').split('+').pop() ?? ''); return; }
     if (!el) throw new Error(`The step “${s.label}” does not say what to use.`);
     if (s.type === 'tap') return press(el);
     if (s.type === 'hover') { const [x, y] = centreOf(el); for (const t of ['pointerover', 'mouseover', 'pointerenter', 'mouseenter', 'pointermove', 'mousemove']) mouse(under(el, x, y), t, x, y, false); return; }
@@ -180,7 +186,7 @@ export function agentMain(cfg: AgentConfig): void {
     return { selector: sel, found: true, text: textOf(el).slice(0, 400), rect: [r.left, r.top, r.width, r.height] };
   };
   function align({ marks }: Asks['align']): { marks: Measured[] } {
-    const off = marks.flatMap((m) => { const n = measure(m.selector); return n.rect && n.text === m.text ? [n.rect[1] - m.rect[1]] : []; }).sort((a, b) => a - b);
+    const off = marks.flatMap((m) => { const n = measure(m.selector); return n.rect && words(n.text) === words(m.text) ? [n.rect[1] - m.rect[1]] : []; }).sort((a, b) => a - b);
     const d = off[off.length >> 1] ?? 0;
     if (Math.abs(d) > 0.5) w.scrollBy({ top: d, behavior: 'instant' });
     return { marks: marks.map((m) => measure(m.selector)) };
@@ -217,8 +223,9 @@ export function agentMain(cfg: AgentConfig): void {
   document.addEventListener('submit', (e) => { const f = e.target as HTMLFormElement, u = new URL(f.action || location.href, location.href); if (u.origin === new URL(cfg.site).origin && u.origin !== location.origin) f.action = u.pathname + u.search; else if (u.origin !== location.origin) { e.preventDefault(); notice('left', u.host); } }, true);
   const told = new Set<string>();
   document.addEventListener('securitypolicyviolation', (e) => { let host = e.blockedURI; try { host = new URL(e.blockedURI).host; } catch { /* a word such as "inline" */ } if (!told.has(host)) { told.add(host); notice('blocked', host); } });
-  let lastActive = 0;
-  for (const t of ['pointerdown', 'keydown', 'wheel', 'touchmove']) w.addEventListener(t, (e) => { if (e.isTrusted && performance.now() - lastActive > 250) { lastActive = performance.now(); notice('active'); } }, { capture: true, passive: true });
+  let lastMove = 0;
+  for (const t of ['pointerdown', 'keydown']) w.addEventListener(t, (e) => { if (e.isTrusted) notice('active'); }, { capture: true, passive: true });
+  for (const t of ['wheel', 'touchmove']) w.addEventListener(t, (e) => { if (e.isTrusted && performance.now() - lastMove > 250) { lastMove = performance.now(); notice('active'); } }, { capture: true, passive: true });
   w.addEventListener('keydown', (e) => { if (e.isTrusted && e.key === 'Escape' && !e.defaultPrevented) notice('escape'); });
 
   // ── listening ──
@@ -238,6 +245,7 @@ export function agentMain(cfg: AgentConfig): void {
         case 'act': await act(body.step); lastChange = performance.now(); return null; // the page may answer a little later
         case 'until': await until(body); return null;
         case 'align': return align(body);
+        case 'focus': if (field?.isConnected) field.focus({ preventScroll: true }); return null;
         case 'watch': watch(body); return null;
         default: throw new Error('Unknown request.');
       }

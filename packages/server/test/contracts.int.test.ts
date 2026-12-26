@@ -11,6 +11,7 @@ const NEEDED: Record<ServiceName, string[]> = {
   media: ['tools', 'ffmpeg', 'importAsset', 'buildDerived', 'fingerprintFile', 'frameAt'],
   speech: ['MODELS', 'modelStatus', 'ensureModel', 'importTranscript', 'createNarrator', 'createWriter'],
   assist: ['propose', 'quietSpans'],
+  insights: ['InsightsStore', 'previewImport', 'parseRetention', 'findDrops', 'proposeAlternate', 'planOutcome', 'settleOutcome', 'noteFrom', 'assertMayApply', 'creativeVersion', 'KIND_LABEL'],
   renderer: ['FONTS', 'RENDERER_VERSION'],
 };
 for (const [name, parts] of Object.entries(NEEDED)) test(`${name} has what the server calls`, async () => {

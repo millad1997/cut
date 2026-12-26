@@ -3,7 +3,7 @@
  * because it runs with CUT's permissions; only its data comes from the project.
  */
 import { spawn } from 'node:child_process';
-import { readdir, realpath } from 'node:fs/promises';
+import { readdir, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { AddressInfo } from 'node:net';
 import type { LiveRecord } from '@cut/livekit';
@@ -64,6 +64,13 @@ export function liveRoutes(app: App, playerDir: string): void {
     return { path: folder };
   });
 
+  http.delete<Params<'id' | 'l'>>('/api/projects/:id/live/:l', async (req) => {
+    const { dir } = await store.read(req.params.id);
+    if (!isLiveId(req.params.l) || !(await exists(join(dir, 'live', req.params.l)))) throw notFound('That live version');
+    await rm(join(dir, 'live', req.params.l), { recursive: true, force: true });
+    return { ok: true };
+  });
+
   // ── showing them ──
   const known = new Map<string, string>();
   /** Live versions are found by looking for their folder, so a project that was copied here brings its own along. */
@@ -87,17 +94,20 @@ export function liveRoutes(app: App, playerDir: string): void {
     handler: async (req, reply): Promise<FastifyReply | unknown> => {
       const rel = req.params['*'] ?? '';
       if (rel.startsWith('assets/')) return sendFile(req, reply, await insideFolder(playerDir, rel), { cache: 'public, max-age=31536000, immutable' });
-      const { record, dir } = await find(req.params.id);
-      if (rel === 'session.json') return (await host()).session(record, playerAt(req));
-      if (rel === '' || rel === 'index.html') {
+      const page = rel === '' || rel === 'index.html';
+      // For somebody who follows an old link, the player says so in words; a program gets the error itself.
+      const found = await find(req.params.id).catch((e: unknown) => { if (page) return null; throw e; });
+      if (page) {
         if (!(await exists(join(playerDir, 'index.html')))) throw new UserError('The live player has not been built yet.', { status: 503, hint: 'Stop CUT, run npm run build in its folder, then start it again.' });
         // The browser itself keeps the frame on the demos of this film, wherever a page inside it tries to go.
-        const frames = (await (await host()).origins(record, playerAt(req))).join(' ') || "'none'";
+        const frames = (found ? await (await host()).origins(found.record, playerAt(req)) : []).join(' ') || "'none'";
         reply.header('content-security-policy', LIVE_CSP.replace(/frame-src [^;]*/, `frame-src ${frames}`));
         return sendFile(req, reply, join(playerDir, 'index.html'), { cache: 'no-store' });
       }
+      const { record, dir } = found!;
+      if (rel === 'session.json') return (await host()).session(record, playerAt(req));
       if (!DATA.test(rel)) throw notFound('That file');
-      return sendFile(req, reply, await insideFolder(await realpath(join(dir, record.folder)), rel), rel.endsWith('.json') ? {} : { cache: 'private, max-age=3600' });
+      return sendFile(req, reply, await insideFolder(await insideFolder(dir, record.folder), rel), rel.endsWith('.json') ? {} : { cache: 'private, max-age=3600' });
     },
   });
 

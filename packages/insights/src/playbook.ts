@@ -102,6 +102,8 @@ export interface Experiment {
   why: string[]; change: string; prediction: string | null; reverseIf: string; record: string[];
   /** The ready-made alternate, when the experiment is an edit. */
   alternate: Alternate | null;
+  /** The measured drop it aims at. */
+  dropId: string | null;
   /** Changes already settled for this cut, or that could not be made. */
   passedOver: { kind: AlternateKind; why: string }[];
 }
@@ -122,12 +124,12 @@ export function nextExperiment(o: NextInput): Experiment {
     }
     return null;
   };
-  const edit = (a: Alternate, basis: Experiment['basis'], why: string[], unless: string): Experiment => ({ kind: a.change.kind, title: KIND_LABEL[a.change.kind], basis, why, change: a.change.summary, prediction: a.prediction.text, reverseIf: `${unless} ${a.prediction.reverseIf}`, record: watch, alternate: a, passedOver });
+  const edit = (a: Alternate, basis: Experiment['basis'], why: string[], unless: string, dropId: string | null = null): Experiment => ({ dropId, kind: a.change.kind, title: KIND_LABEL[a.change.kind], basis, why, change: a.change.summary, prediction: a.prediction.text, reverseIf: `${unless} ${a.prediction.reverseIf}`, record: watch, alternate: a, passedOver });
 
   const drops = (report?.aligned ? report.drops : []).filter((d) => d.zone !== 'ending');
   for (const d of [...drops.filter((x) => x.confidence === 'clear'), ...drops.filter((x) => x.confidence === 'slight')]) {
     const a = attempt(rankChanges(project, cut, d), d);
-    if (a) return edit(a, 'measured', [`${Math.round(d.lostPts)} points of the audience left between ${secs(d.fromSec)} and ${secs(d.toSec)}${d.timesUsual ? `, ${Math.round(d.timesUsual * 10) / 10} times this video’s usual rate` : ''}.`, ...(d.confidence === 'slight' ? ['The drop is slight, so treat this as a weak lead.'] : []), ...d.notes, a.change.why], `If another graph for this same edit shows no unusual drop near ${secs(d.fromSec)}, the reason for this change goes away.`);
+    if (a) return edit(a, 'measured', [`${Math.round(d.lostPts)} points of the audience left between ${secs(d.fromSec)} and ${secs(d.toSec)}${d.timesUsual ? `, ${Math.round(d.timesUsual * 10) / 10} times this video’s usual rate` : ''}.`, ...(d.confidence === 'slight' ? ['The drop is slight, so treat this as a weak lead.'] : []), ...d.notes, a.change.why], `If another graph for this same edit shows no unusual drop near ${secs(d.fromSec)}, the reason for this change goes away.`, d.id);
   }
   if (record && o.history?.length) {
     const bucket = o.bucket ?? (['7d', '24h', 'early'] as const).find((b) => snapshotFor(record, b)) ?? '24h', c = comparePosts(record, o.history, { bucket, goal });
@@ -141,7 +143,7 @@ export function nextExperiment(o: NextInput): Experiment {
     if (a) return edit(a, 'starting-point', ['Nothing has been measured for this cut yet, so this is a sensible first test, not a finding.', 'The opening is the part everybody sees, so it needs the fewest views to learn from.'], 'If the first numbers show people staying through the opening and leaving later, test that later moment instead.');
   }
   return {
-    kind: 'collect', title: 'Get the retention graph', basis: measured ? 'compared' : 'starting-point', change: 'No edit yet.', prediction: null, alternate: null, passedOver,
+    kind: 'collect', title: 'Get the retention graph', basis: measured ? 'compared' : 'starting-point', change: 'No edit yet.', prediction: null, alternate: null, dropId: null, passedOver,
     why: [report && !report.aligned ? 'The graph and the timeline are different lengths, so CUT cannot say which moment a drop belongs to.' : curve ? 'Nobody left unusually fast at any point CUT could act on.' : 'There is no retention graph for this cut, so there is no way to tell where people leave.', 'A guess about which part to change would be no better than chance.'],
     reverseIf: 'As soon as a graph shows a clear drop, or a comparison with at least five similar posts shows a weak spot, CUT will recommend an edit instead.', record: watch,
   };

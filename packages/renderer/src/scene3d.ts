@@ -24,7 +24,7 @@ import { keyShare, readLights, surfaceLight, type Lights } from './scene3d/light
 import { aboveCut, add, at3, clipHalf, depthOf, dot, inset, len, makeCamera, mirror, mulS, nearCut, planeFrame, planeMap, sub, toScreen, unit, type Camera, type Frame, type Pt } from './scene3d/math.ts';
 import { paintOrder } from './scene3d/order.ts';
 import { alloc, keep, open as kernel, release, scene } from './scene3d/kernel.ts';
-import { lightTables, makeTexture, pack, type Texture } from './scene3d/pixels.ts';
+import { makeTexture, pack, type Texture } from './scene3d/pixels.ts';
 import { drawRoom, floorFrame } from './scene3d/set.ts';
 import { makeMask, shadowMap, textureAlpha, type Caster, type ShadowMap } from './scene3d/shadow.ts';
 import { hostId, resolve, type Uv } from './scene3d/sources.ts';
@@ -231,25 +231,42 @@ function paint(clip: Scene3DClip, f: number, env: Env, T: Target, local: Map<str
   }
 
   const mb = clip.camera.motionBlur, open = mb && mb.samples > 1 && !quick ? mb.shutter : 0, moved = open > 0 ? travel(env, clip, f - open / 2, f + open / 2, W, H) : 0;
-  const n = moved > 1.2 ? clamp(Math.ceil(moved / 2.2), 2, mb!.samples) : 1;
+  // Steps of about a pixel and a half; fewer would show as doubled edges.
+  const n = moved > 1.2 ? clamp(Math.ceil(moved / 1.5), Math.min(4, mb!.samples), mb!.samples) : 1;
   if (n > 1) expose(env, clip, f, open, n, T, lights, shadows, now, local, take);
   else paintThings({ cam: c, T, probes: quick ? (quick < 0.6 ? 1 : 2) : 4, floor: null }, now, lights, shadows);
 }
 
-/** Averages `n` pictures taken while the shutter is open, in linear light, as film does. */
+/** Averages `n` pictures taken while the shutter is open, by light rather than by pixel value, as film does. */
 function expose(env: Env, clip: Scene3DClip, f: number, open: number, n: number, T: Target, lights: Lights, shadows: Map<Thing, ShadowMap | null>, now: Moment, local: Map<string, Texture>, take: (bytes: number) => number): void {
-  const x = kernel(), size = T.w * T.h, tables = clip.background ? lightTables() : { lin: 0, srgb: 0 }, room = take(size * 4), sum = take(size * (clip.background ? 12 : 16));
-  x.words.copyWithin(room / 4, T.at / 4, T.at / 4 + size);
-  x.words.fill(0, sum / 4, sum / 4 + size * (clip.background ? 3 : 4));
   // Shadows are worked out once; within one exposure they hardly move.
-  const lit = now.things.map((t) => shadows.get(t) ?? null);
-  for (let i = 0; i < n; i++) {
+  const x = kernel(), lit = now.things.map((t) => shadows.get(t) ?? null), square = clip.background ? 1 : 0;
+  const moments = Array.from({ length: n }, (_, i) => {
     const t0 = f + ((i + 0.5) / n - 0.5) * open, m = moment({ ...env, frame: env.frame - f + t0, sub: env.sub + t0 - f }, clip, t0, T.w, T.h, local);
     // Small shifts within a pixel turn the separate pictures into edge smoothing as well.
     m.cam.cx += ((i * 0.618034) % 1) - 0.5; m.cam.cy += ((i * 0.381966 + 0.25) % 1) - 0.5;
-    if (i) x.words.copyWithin(T.at / 4, room / 4, room / 4 + size);
-    paintThings({ cam: m.cam, T, probes: n >= 6 ? 1 : 2, floor: null }, m, lights, new Map(m.things.map((t, j) => [t, m.things.length === lit.length ? lit[j] : null])));
-    x.expose(T.at, size, sum, tables.lin);
+    return m;
+  });
+  // Only rows that something reaches need more than one picture.
+  const [y0, y1] = rowsOf(moments, T.h), size = T.w * (y1 - y0), rows: Target = { ...T };
+  if (size <= 0) return;
+  const from = T.at / 4 + T.w * y0, room = take(size * 4), sum = take(size * 16 + 32);
+  x.words.copyWithin(room / 4, from, from + size);
+  x.words.fill(0, sum / 4, sum / 4 + size * 4 + 8);
+  moments.forEach((m, i) => {
+    if (i) x.words.copyWithin(from, room / 4, room / 4 + size);
+    paintThings({ cam: m.cam, T: rows, probes: n >= 6 ? 1 : 2, floor: null }, m, lights, new Map(m.things.map((t, j) => [t, m.things.length === lit.length ? lit[j] : null])));
+    x.expose(from * 4, size, sum, square);
+  });
+  x.develop(sum, size, n, from * 4, square);
+}
+function rowsOf(moments: Moment[], h: number): [number, number] {
+  let lo = h, hi = 0;
+  for (const m of moments) for (const t of m.things) for (const fr of [t.frame, ...(t.slab ? [inset(t.frame, 0, 0, t.frame.w, t.frame.h, -t.slab.thick)] : []), ...t.faces.map((q) => q.frame)]) for (const [a, b] of [[0, 0], [1, 0], [1, 1], [0, 1]]) {
+    const s = toScreen(m.cam, at3(fr, fr.w * a, fr.h * b));
+    if (s[2] < 4) return [0, h];
+    const soft = 4 + m.cam.blur * Math.abs(1 - m.cam.focus / s[2]) * 2;
+    lo = Math.min(lo, s[1] - soft); hi = Math.max(hi, s[1] + soft);
   }
-  x.develop(sum, size, n, T.at, tables.srgb);
+  return [Math.max(0, Math.floor(lo)), Math.min(h, Math.ceil(hi))];
 }

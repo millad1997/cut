@@ -54,7 +54,7 @@ function Chapters({ player, state: s }: { player: Player; state: State }) {
               onClick={() => { setOpen(false); if (i.id) void player.enter(i.id); else player.seek(i.frame); }}>
               <span className="menu-time">{clock(i.frame / player.fps)}</span>
               <span>{i.label}</span>
-              {i.id && <span className="menu-kind">{player.whyNotLive(i.id) ? 'Recording' : 'Live'}</span>}
+              {i.id && s.session && <span className="menu-kind">{'link' in (s.session.checkpoints[i.id] ?? {}) ? 'Live' : 'Recording'}</span>}
             </button>
           ))}
         </div>

@@ -1,7 +1,9 @@
-import { AudioLines, FileText, Keyboard, Plus, SlidersHorizontal } from 'lucide-react';
-import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
+import { AudioLines, FileText, GitCompareArrows, Keyboard, Megaphone, MessageSquare, Plus, SlidersHorizontal } from 'lucide-react';
+import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import { cx, Dialog, IconButton } from '../ui/index.tsx';
 import './editor.css';
+import { Direct } from './direct/Direct.tsx';
+import { watchDirect } from './direct/direct.ts';
 import { closePlayer, openPlayer, player } from './engine/player.ts';
 import { closeWorkshop } from './engine/workshop.ts';
 import { Guard } from './Guard.tsx';
@@ -9,10 +11,14 @@ import { Inspector } from './inspector/Inspector.tsx';
 import { openingOf } from './logic/timeline.ts';
 import { containers, openTimeline } from './nav.ts';
 import { Add } from './panels/Add.tsx';
+import { Comments } from './panels/Comments.tsx';
 import { Mixer } from './panels/Mixer.tsx';
 import { Transcript } from './panels/Transcript.tsx';
+import { Versions } from './panels/Versions.tsx';
 import { onKey, SHORTCUTS } from './shortcuts.ts';
-import { cancelPreview, currentProject, useEd, useEdited, useEditor, useHead, type LeftPanel, type RightPanel } from './state.ts';
+import { cancelPreview, currentProject, useEd, useEdited, useEditor, useHead, type EditorState, type LeftPanel, type RightPanel } from './state.ts';
+import { Curves } from './dock/Curves.tsx';
+import { Nodes } from './dock/Nodes.tsx';
 import { Timeline } from './timeline/Timeline.tsx';
 import { useSize } from './useSize.ts';
 import { PHONE_WIDTH, Viewer } from './viewer/Viewer.tsx';
@@ -22,7 +28,15 @@ const LEFT = 280, RIGHT = 308, RAIL = 40, BAR = 44;
 const MIN_W = 380, MIN_H = 250;
 
 /** Nothing picked or half-done carries over from the last time the editor was open. */
-const FRESH_START = { trail: [], enterAt: 0, selection: [], key: null, draft: null, refused: null, range: { in: null, out: null }, crop: false, help: false };
+const FRESH_START = { trail: [], enterAt: 0, selection: [], key: null, draft: null, shown: null, compare: null, comment: null, node: null, dock: 'cut', refused: null, range: { in: null, out: null }, crop: false, pipette: null, help: false } satisfies Partial<EditorState>;
+
+const LEFT_PANELS: { id: LeftPanel; label: string; name: string; icon: ReactNode; panel: ReactNode }[] = [
+  { id: 'transcript', label: 'Transcript and subtitles', name: 'transcript', icon: <FileText size={16} />, panel: <Transcript /> },
+  { id: 'direct', label: 'Say what to change', name: 'direction panel', icon: <Megaphone size={16} />, panel: <Direct /> },
+  { id: 'add', label: 'Add to the timeline', name: 'list', icon: <Plus size={17} />, panel: <Add /> },
+  { id: 'comments', label: 'Comments', name: 'comment list', icon: <MessageSquare size={16} />, panel: <Comments /> },
+  { id: 'versions', label: 'Compare with a version', name: 'version list', icon: <GitCompareArrows size={16} />, panel: <Versions /> },
+];
 
 export function Editor({ sequenceId }: { sequenceId: string }) {
   const [ready, setReady] = useState(false);
@@ -33,14 +47,15 @@ export function Editor({ sequenceId }: { sequenceId: string }) {
     cancelPreview();
     // Arriving some other way than through a clip or the breadcrumb leaves the old path meaningless.
     const p = currentProject(), outer = s.trail.at(-1), known = !outer || (p && containers(p, sequenceId).includes(outer));
-    s.set({ seqId: sequenceId, selection: [], key: null, crop: false, range: { in: null, out: null }, trail: known ? s.trail : [], enterAt: 0 });
+    s.set({ seqId: sequenceId, selection: [], key: null, crop: false, compare: null, comment: null, range: { in: null, out: null }, trail: known ? s.trail : [], enterAt: 0 });
     player().seek(s.enterAt);
   }, [sequenceId]);
   useEffect(() => {
     // A button keeps the focus after a mouse click, and would then swallow the space bar meant for playback.
     const click = (e: MouseEvent) => { if (e.detail) (e.target as HTMLElement).closest?.<HTMLElement>('.ed button')?.blur(); };
     addEventListener('keydown', onKey); addEventListener('click', click);
-    return () => { removeEventListener('keydown', onKey); removeEventListener('click', click); };
+    const unwatch = watchDirect();
+    return () => { unwatch(); removeEventListener('keydown', onKey); removeEventListener('click', click); };
   }, []);
   return ready ? <Layout /> : null;
 }
@@ -49,10 +64,10 @@ if (import.meta.env.DEV) void import('./dev/hook.ts').then(({ hook }) => { (wind
 export default Editor;
 
 function Layout() {
-  const { leftPanel, rightPanel, timelineHeight, view, set, help } = useEd('leftPanel', 'rightPanel', 'timelineHeight', 'view', 'set', 'help'), ref = useRef<HTMLDivElement>(null), size = useSize(ref), last = useRef<'left' | 'right'>('right');
+  const { leftPanel, rightPanel, timelineHeight, view, set, help, dock } = useEd('leftPanel', 'rightPanel', 'timelineHeight', 'view', 'set', 'help', 'dock'), ref = useRef<HTMLDivElement>(null), size = useSize(ref), last = useRef<'left' | 'right'>('right');
   const togglePanel = (side: 'left' | 'right', panel: LeftPanel | RightPanel) => { last.current = side; set(side === 'left' ? { leftPanel: leftPanel === panel ? null : (panel as LeftPanel) } : { rightPanel: rightPanel === panel ? null : (panel as RightPanel) }); };
   const both = size.w - RAIL * 2 - LEFT - RIGHT >= MIN_W, tight = size.w - RAIL * 2 - RIGHT < MIN_W;
-  const left = leftPanel && (both || !rightPanel || last.current === 'left') ? leftPanel : null, right = rightPanel && (both || !left) ? rightPanel : null;
+  const left = leftPanel && (both || !rightPanel || last.current === 'left') ? leftPanel : null, right = rightPanel && (both || !left) ? rightPanel : null, side = LEFT_PANELS.find((x) => x.id === left);
   // At phone size the timeline makes room, because judging a cut at its real size is the point.
   const wanted = view === 'phone' ? Math.min(timelineHeight, size.h - BAR - (PHONE_WIDTH * 16) / 9 - 24) : timelineHeight, tl = size.h ? Math.max(150, Math.min(wanted, size.h - BAR - MIN_H)) : timelineHeight;
   // Notices sit beside the picture while editing; at the bottom of the window they would cover the timeline.
@@ -72,10 +87,9 @@ function Layout() {
       <Trail />
       <div className={cx('ed-main', tight && 'tight')}>
         <nav className="ed-rail" aria-label="Left panels">
-          <IconButton label="Transcript and subtitles" aria-pressed={left === 'transcript'} onClick={() => togglePanel('left', 'transcript')}><FileText size={16} /></IconButton>
-          <IconButton label="Add to the timeline" aria-pressed={left === 'add'} onClick={() => togglePanel('left', 'add')}><Plus size={17} /></IconButton>
+          {LEFT_PANELS.map((x) => <IconButton key={x.id} label={x.label} aria-pressed={left === x.id} onClick={() => togglePanel('left', x.id)}>{x.icon}</IconButton>)}
         </nav>
-        {left && <aside className="panel" style={{ width: LEFT }} aria-label={left === 'transcript' ? 'Transcript' : 'Add'}><Guard key={left} name={left === 'transcript' ? 'transcript' : 'list'}>{left === 'transcript' ? <Transcript /> : <Add />}</Guard></aside>}
+        {side && <aside className="panel" style={{ width: LEFT }} aria-label={side.label}><Guard key={side.id} name={side.name}>{side.panel}</Guard></aside>}
         <Guard name="preview"><Viewer /></Guard>
         {right && <aside className="panel right" style={{ width: RIGHT }} aria-label={right === 'inspector' ? 'Inspector' : 'Mixer'}><Guard key={right} name={right}>{right === 'inspector' ? <Inspector /> : <Mixer />}</Guard></aside>}
         <nav className="ed-rail right" aria-label="Right panels">
@@ -85,7 +99,7 @@ function Layout() {
           <IconButton label="Keyboard shortcuts (?)" onClick={() => set({ help: true })}><Keyboard size={16} /></IconButton>
         </nav>
       </div>
-      <div className="ed-timeline"><i className="ed-split" role="separator" aria-orientation="horizontal" aria-label="Resize the timeline" onPointerDown={drag} onDoubleClick={() => set({ timelineHeight: 340 })} /><Guard name="timeline"><Timeline /></Guard></div>
+      <div className="ed-timeline"><i className="ed-split" role="separator" aria-orientation="horizontal" aria-label="Resize the timeline" onPointerDown={drag} onDoubleClick={() => set({ timelineHeight: 340 })} /><Guard key={dock} name={dock === 'cut' ? 'timeline' : dock === 'curves' ? 'curve editor' : 'node editor'}>{dock === 'cut' ? <Timeline /> : dock === 'curves' ? <Curves /> : <Nodes />}</Guard></div>
       {help && <Shortcuts onClose={() => set({ help: false })} />}
     </div>
   );

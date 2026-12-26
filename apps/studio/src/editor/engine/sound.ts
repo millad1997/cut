@@ -30,6 +30,7 @@ export class Sound {
       const ctx = new AudioContext({ sampleRate: 48000, latencyHint: 'interactive' });
       this.#ctx = ctx;
       this.#out = ctx.createGain();
+      this.#out.gain.value = this.#muted ? 0 : 1;
       const split = ctx.createChannelSplitter(2);
       this.#meters = [0, 1].map((c) => { const a = ctx.createAnalyser(); a.fftSize = 2048; a.smoothingTimeConstant = 0; split.connect(a, c); return a; });
       this.#out.connect(split); this.#out.connect(ctx.destination);
@@ -85,6 +86,32 @@ export class Sound {
       return false;
     }
   }
+  /** Plays a mix made on this page. `key` names it, so asking for the same one again costs nothing. */
+  async loadOwn(key: string, seconds: number, mix: () => Promise<Pcm>): Promise<boolean> {
+    this.#loading?.abort();
+    const stop = (this.#loading = new AbortController());
+    this.#set(this.#buffer || this.#element ? 'updating' : 'loading');
+    try {
+      if (seconds > IN_MEMORY_SEC) throw new Error('A cut longer than six minutes is only mixed once it is saved.');
+      const pcm = await mix();
+      if (stop.signal.aborted) return false;
+      const buffer = this.#open().createBuffer(2, Math.max(1, pcm.channels[0].length), pcm.sampleRate);
+      for (let c = 0; c < 2; c++) buffer.copyToChannel(pcm.channels[c] as Float32Array<ArrayBuffer>, c);
+      this.#drop();
+      this.#buffer = buffer; this.#etag = key;
+      this.#set('ready');
+      return true;
+    } catch (e) {
+      if (stop.signal.aborted) return false;
+      this.#drop(); this.#etag = '';
+      this.problem = (e as Error).message;
+      this.#set('failed');
+      return false;
+    }
+  }
+  /** Silences playback without stopping its clock. */
+  mute(on: boolean): void { this.#muted = on; if (this.#out) this.#out.gain.value = on ? 0 : 1; }
+  #muted = false;
   #set(state: SoundState): void { if (state !== 'failed') this.problem = ''; if (this.state !== state) { this.state = state; this.#changed(); } }
   #drop(): void { this.#element?.pause(); this.#element = null; this.#buffer = null; this.#backwards = null; }
   forget(): void { this.#loading?.abort(); this.stop(); this.#drop(); this.#etag = ''; this.#set('none'); }

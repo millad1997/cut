@@ -1,15 +1,14 @@
 /** The words of a cut, spoken or not. All lines are recorded in one go before anything is laid out, so pictures can be cut to them. */
-import type { CaptionClip, NarrationResult, Sequence, StudioContext, TextStyle, TimedWord, Track } from '@cut/core';
-import { readingSec, type CaptionPreset, type CutBuilder } from '@cut/director';
+import type { CaptionClip, NarrationResult, Sequence, StudioContext, TimedWord, Track } from '@cut/core';
+import { readingSec, type CutBuilder } from '@cut/director';
 
 export interface Said { id: string; text: string }
-export interface PlaceOptions { y?: number; style?: Partial<TextStyle>; /** Shows nothing while the voice speaks: the words are already on screen in another form. */ silent?: boolean; to?: number; preset?: CaptionPreset }
 
-/** Words that are spoken while they are already on screen in another form. They still belong in the subtitle files. */
-interface Unshown { text: string; t0: number; t1: number; words: TimedWord[] }
+/** A spoken line. Its words are always on screen in another form, as a headline, a count or the page's own type, so nothing is drawn twice; the subtitle files still need it. */
+interface Cue { text: string; t0: number; t1: number; words: TimedWord[] }
 
 export class Voice {
-  private readonly unshown = new Map<CutBuilder, Unshown[]>();
+  private readonly cues = new Map<CutBuilder, Cue[]>();
   readonly spoken: boolean;
   private readonly take: NarrationResult | null;
   private readonly texts: Map<string, string>;
@@ -30,20 +29,18 @@ export class Voice {
   sec(id: string): number { const l = this.line(id); return l ? l.t1 - l.t0 : this.has(id) ? readingSec(this.text(id)) : 0; }
   private line(id: string) { return this.take?.lines.find((l) => l.id === id); }
 
-  /** Says a line at a moment of the cut, with its subtitles. Returns when it is over. */
-  say(b: CutBuilder, id: string, at: number, o: PlaceOptions = {}): number {
-    if (!this.has(id)) return at;
+  /** Says a line at a moment of the cut. Returns when it is over. Without a voice this only keeps time. */
+  say(b: CutBuilder, id: string, at: number): number {
     const l = this.line(id);
-    if (!l) { if (!o.silent) b.captionLines([{ text: this.text(id), at, to: o.to ?? at + readingSec(this.text(id)) + 0.35 }], { y: o.y, style: o.style }); return o.to ?? at + this.sec(id); }
+    if (!l) return at + this.sec(id);
     const [placed] = b.narrate(this.take!, [{ id, at }], { captions: false });
-    const words = l.words.map((w) => ({ text: w.text, t0: at + w.t0 - l.t0, t1: at + w.t1 - l.t0 }));
-    if (!o.silent) b.captionsFromWords(words, { y: o.y, style: o.style, preset: o.preset });
-    else this.unshown.set(b, [...(this.unshown.get(b) ?? []), { text: this.text(id), t0: at, t1: placed.to, words }]);
+    this.cue(b, { text: this.text(id), t0: at, t1: placed.to, words: l.words.map((w) => ({ text: w.text, t0: at + w.t0 - l.t0, t1: at + w.t1 - l.t0 })) });
     return placed.to;
   }
+  private cue(b: CutBuilder, c: Cue): void { this.cues.set(b, [...(this.cues.get(b) ?? []), c]); }
   /** A subtitle track that is exported but not drawn, for the lines above. */
   subtitles(b: CutBuilder, s: Sequence): Track | null {
-    const list = (this.unshown.get(b) ?? []).sort((x, y) => x.t0 - y.t0);
+    const list = [...(this.cues.get(b) ?? [])].sort((x, y) => x.t0 - y.t0);
     if (!list.length) return null;
     const clips = list.map((u, i): CaptionClip => {
       const start = b.frame(u.t0), end = Math.min(s.duration, Math.max(b.frame(u.t1), start + b.frame(u.text.length / 18)), list[i + 1] ? b.frame(list[i + 1].t0) : Infinity);
@@ -59,7 +56,7 @@ export class Voice {
     if (!l || !w) return;
     const next = l.words[index + 1]?.t0 ?? l.t1 + 0.2, one: NarrationResult = { asset: this.take!.asset, lines: [{ id: 'w', text: w.text, t0: w.t0, t1: Math.min(w.t1, next - 0.15), words: [w] }] };
     b.narrate(one, [{ id: 'w', at }], { captions: false });
-    this.unshown.set(b, [...(this.unshown.get(b) ?? []), { text: w.text.replace(/,$/, ''), t0: at, t1: at + one.lines[0].t1 - w.t0, words: [{ text: w.text, t0: at, t1: at + one.lines[0].t1 - w.t0 }] }]);
+    this.cue(b, { text: w.text.replace(/,$/, ''), t0: at, t1: at + one.lines[0].t1 - w.t0, words: [{ text: w.text, t0: at, t1: at + one.lines[0].t1 - w.t0 }] });
   }
 }
 const MONTHS: Record<string, string> = { Jan: 'January', Feb: 'February', Mar: 'March', Apr: 'April', Jun: 'June', Jul: 'July', Aug: 'August', Sep: 'September', Sept: 'September', Oct: 'October', Nov: 'November', Dec: 'December' };

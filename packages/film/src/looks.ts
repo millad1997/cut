@@ -14,7 +14,10 @@ export interface FilmLook {
   lights: Scene3DClip['lights'];
   ink: string; muted: string; accent: string;
   display: TextStyle; label2: TextStyle;
-  bed: string; bedGain: number;
+  /** Beds that suit the room, best first. The film takes the first one with a clear breath before its turn. */
+  beds: string[]; bedGain: number;
+  /** Light through a window, thrown on the wall behind everything. */
+  window: string | null;
   /** Lens width used for close shots. */
   lens: number;
   notes: string[];
@@ -44,25 +47,27 @@ export function filmLook(p: Project, wanted?: string): FilmLook {
   const paper = colors.find((c) => luminance(c) > 0.7) ?? '#f1f0ec', dark = [...colors].filter((c) => luminance(c) < 0.12).sort((a, b) => saturation(b) - saturation(a))[0] ?? '#15181c', accent = p.brand.colors.find((c) => saturation(c) > 0.3) ?? accentOf(site?.colors ?? []) ?? base.palette.accent;
   const type = (o: Partial<TextStyle>): TextStyle => ({ ...base.type.hook, align: 'left', uppercase: base.type.hook.uppercase, box: undefined, stroke: undefined, shadow: undefined, highlight: undefined, ...o });
 
-  if (id === 'editorial' || id === 'handmade') {
+  // A dark page belongs in a dark room, whatever its type.
+  const night = luminance(site?.colors[0] ?? '#ffffff') < 0.18;
+  if ((id === 'editorial' && !night) || id === 'handmade') {
     // Morning: a pale room in the page's own paper, one large window, long soft shadows.
-    const room = id === 'handmade' ? base.palette.ground : blend(paper, '#d9d2c6', 0.42), ink = blend(dark, '#000000', 0.25);
+    const room = id === 'handmade' ? base.palette.ground : blend(paper, '#d9d2c6', 0.42), ink = [...colors, '#1c1a20'].sort((a, b) => luminance(a) - luminance(b))[0];
     return {
       id, label: 'Daylight', base, day: true, background: room, floor: { color: blend(room, '#ffffff', 0.12), reflect: 0.1, fade: 260 },
-      lights: [{ type: 'ambient', color: '#ffffff', intensity: 0.62 }, { type: 'key', pos: [-1500, 1500, 1250], color: '#fff3e2', intensity: 0.62 }, { type: 'rim', pos: [1700, 900, -900], color: '#dfe6ff', intensity: 0.28 }],
+      lights: [{ type: 'ambient', color: '#ffffff', intensity: 0.62 }, { type: 'key', pos: [-1500, 1500, 1250], color: '#fff3e2', intensity: 0.62 }, { type: 'rim', pos: [1500, 1200, 300], color: '#dfe6ff', intensity: 0.12 }],
       ink, muted: blend(ink, room, 0.42), accent: contrast(accent, room) >= 3 ? accent : blend(accent, '#000000', 0.35),
       display: type({ family: base.type.hook.family, color: ink, lineHeight: 1 }), label2: { ...base.type.label, align: 'left', uppercase: false, box: undefined, color: blend(ink, room, 0.35) },
-      bed: base.sound.beds[0], bedGain: 0, lens: 26, notes,
+      beds: base.sound.beds, bedGain: 0, window: blend(room, '#ffffff', 0.75), lens: 26, notes,
     };
   }
   // Evening: a deep room in the page's darkest colour. The interface is the brightest thing in it.
   const flat = id === 'fast-tutorial' || id === 'experimental', hue = flat ? base.palette.ground : saturation(dark) > 0.12 ? dark : blend(dark, accent, 0.18);
-  const room = flat ? base.palette.ground : at(hue, 30), light = blend(paper, '#ffffff', 0.35), ink = flat ? base.palette.ink : light, spark = contrast(accent, room) >= 3 ? accent : blend(accent, '#ffffff', 0.45);
+  const room = flat ? base.palette.ground : at(hue, night ? 66 : 30), light = blend(paper, '#ffffff', 0.35), ink = flat ? base.palette.ink : light, spark = contrast(accent, room) >= 3 ? accent : blend(accent, '#ffffff', 0.45);
   return {
-    id, label: flat ? base.label : 'Evening', base, day: false, background: room, floor: { color: flat ? blend(room, '#000000', 0.08) : at(hue, 36), reflect: flat ? 0.12 : 0.34, fade: 420 },
-    lights: [{ type: 'ambient', color: '#ffffff', intensity: 0.5 }, { type: 'key', pos: [-1500, 1700, 1500], color: '#fff0dc', intensity: 0.85 }, { type: 'rim', pos: [1500, 620, -1500], color: at(blend(hue, paper, 0.35), 235), intensity: 0.8 }],
+    id, label: flat ? base.label : 'Evening', base, day: false, background: room, floor: { color: flat ? blend(room, '#000000', 0.08) : at(hue, night ? 58 : 36), reflect: flat ? 0.12 : 0.34, fade: 420 },
+    lights: [{ type: 'ambient', color: '#ffffff', intensity: 0.5 }, { type: 'key', pos: [-1500, 1700, 1500], color: '#fff0dc', intensity: 0.85 }, { type: 'rim', pos: [1500, 620, -1500], color: at(blend(hue, night ? accent : paper, night ? 0.7 : 0.35), 235), intensity: night ? 0.95 : 0.8 }],
     ink, muted: blend(ink, room, 0.45), accent: spark,
     display: type({ color: ink }), label2: { ...base.type.label, align: 'left', uppercase: false, box: undefined, color: blend(ink, room, 0.35) },
-    bed: base.sound.beds[0], bedGain: 0, lens: 34, notes,
+    beds: id === 'premium-minimal' ? ['circuit', ...base.sound.beds] : base.sound.beds, bedGain: 0, window: null, lens: 34, notes,
   };
 }

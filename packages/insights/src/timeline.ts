@@ -22,6 +22,9 @@ export const secs = (n: number): string => `${Math.round(n * 10) / 10} s`;
 export const clipLabel = (p: Project, c: Clip): string => c.name || (c.kind === 'text' || c.kind === 'caption' ? `“${short(c.text)}”` : 'assetId' in c ? p.assets[c.assetId]?.name ?? 'a clip' : c.kind === 'capture' ? p.captures[c.captureId]?.name ?? 'a capture' : c.kind === 'synth' ? c.generator : c.kind);
 export const short = (s: string, n = 70): string => { const t = s.replace(/\s+/g, ' ').trim(); return t.length > n ? `${t.slice(0, n - 1)}…` : t; };
 
+/** What somebody did on a filmed page, in words. Labels already say it when there is one ("Tap Priya"). */
+const eventLabel = (type: string, label?: string): string => { const l = label && short(label, 40); return type === 'change' ? `${l ?? 'something on the page'} changes` : l && l.toLowerCase().includes(type) ? l : `${type}${l ? ` on ${l}` : ''}`; };
+
 /** Ranges in which any keyframed or scripted framing value is moving, in clip-relative frames. */
 function moving(c: Clip): Span[] {
   const out: Span[] = [];
@@ -62,7 +65,7 @@ export function readTimeline(p: Project, seqId: string, cut?: Cut | null): Timel
     changes.push({ frame: from, what: 'cut', label: `cut to ${clipLabel(p, clip)}` });
     if (clip.kind !== 'capture') return;
     const cap = p.captures[clip.captureId];
-    for (const e of cap?.events ?? []) { const f = unmapTime(clip.timeMap, e.t); if (f !== null && inside(origin + Math.round(f))) changes.push({ frame: origin + Math.round(f), what: 'action', label: `${e.type}${e.label ? ` on ${short(e.label, 40)}` : ''}` }); }
+    for (const e of cap?.events ?? []) { if (e.type === 'settle') continue; const f = unmapTime(clip.timeMap, e.t); if (f !== null && inside(origin + Math.round(f))) changes.push({ frame: origin + Math.round(f), what: 'action', label: eventLabel(e.type, e.label) }); }
     for (const st of (cap?.frames ?? []).slice(1)) { const f = unmapTime(clip.timeMap, st.t); if (f !== null && inside(origin + Math.round(f))) changes.push({ frame: origin + Math.round(f), what: 'screen', label: 'the page changes' }); }
   });
   // During a transition two shots overlap. The cut is where the new one starts, so the old one's tail does not count as its time.
@@ -111,7 +114,10 @@ export interface Moment {
   /** Two seconds either side, for replaying the moment. */
   replay: Span;
   picture: { clipId: string; sequenceId: string; name: string; kind: string; beat: string | null; source: { name: string; sec: number } | null }[];
-  line: { text: string; word: string | null } | null;
+  /** What is said or subtitled at the frame, or the closest to it while people were leaving. */
+  line: { text: string; word: string | null; sec: number } | null;
+  /** Everything said while they were leaving. */
+  lines: { text: string; sec: number }[];
   onScreenText: { clipId: string; text: string }[];
   sound: { clipId: string; name: string; bus: string; gainDb: number; sourceSec: number | null }[];
   edits: (Changed & { sec: number })[];
@@ -123,12 +129,14 @@ export interface Moment {
 export function momentAt(t: Timeline, frame: number, from = frame, to = frame): Moment {
   const f = Math.max(0, Math.min(t.duration - 1, Math.round(frame))), p = t.project, on = (x: Span) => x.from <= f && x.to > f;
   const reach = Math.round(2 * (t.fps.num / t.fps.den)), near = Math.round(0.25 * (t.fps.num / t.fps.den));
-  const cue = t.captions.find(on);
+  const during = (x: Span) => x.from < Math.max(to, f + 1) + near && x.to > Math.min(from, f) - near, away = (x: Span) => Math.max(0, x.from - f, f - x.to + 1);
+  const cue = t.captions.filter(during).sort((a, b) => away(a) - away(b))[0], spoken = t.words.some(during) ? t.words.filter((w) => Math.abs(w.from - f) < reach) : [];
   const src = (s: Shown) => { const c = s.clip, l = f - s.origin; return c.kind === 'video' ? { name: p.assets[c.assetId]?.name ?? c.assetId, sec: sourceTimeAt(c, l, t.fps) } : c.kind === 'capture' ? { name: p.captures[c.captureId]?.name ?? c.captureId, sec: mapTime(c.timeMap, l) } : null; };
   return {
     frame: f, sec: framesToSec(f, t.fps), replay: { from: Math.max(0, from - reach), to: Math.min(t.duration, to + reach) },
     picture: t.pictures.filter(on).reverse().map((s) => ({ clipId: s.clip.id, sequenceId: s.sequenceId, name: clipLabel(p, s.clip), kind: s.clip.kind, beat: s.clip.beat ?? null, source: src(s) })),
-    line: cue ? { text: cue.text, word: t.words.find(on)?.text ?? null } : t.words.some(on) ? { text: t.words.filter((w) => Math.abs(w.from - f) < reach).map((w) => w.text).join(' '), word: t.words.find(on)!.text } : null,
+    line: cue ? { text: cue.text, word: t.words.find(on)?.text ?? null, sec: framesToSec(cue.from, t.fps) } : spoken.length && !t.captions.length ? { text: spoken.map((w) => w.text).join(' '), word: t.words.find(on)?.text ?? null, sec: framesToSec(spoken[0].from, t.fps) } : null,
+    lines: t.captions.length ? t.captions.filter(during).map((c) => ({ text: c.text, sec: framesToSec(c.from, t.fps) })) : spoken.length ? [{ text: spoken.map((w) => w.text).join(' '), sec: framesToSec(spoken[0].from, t.fps) }] : [],
     onScreenText: t.texts.filter(on).map((x) => ({ clipId: x.clip.id, text: x.clip.text })),
     sound: t.audio.filter(on).map((a) => ({ clipId: a.clip.id, name: clipLabel(p, a.clip), bus: a.bus, gainDb: Math.round(gainAt(a, f, t.fps) * 10) / 10, sourceSec: a.clip.kind === 'audio' ? sourceTimeAt(a.clip, f - a.origin, t.fps) : null })),
     edits: t.changes.filter((c) => c.frame >= from - near && c.frame <= to + near && c.frame > 0).map((c) => ({ ...c, sec: framesToSec(c.frame, t.fps) })),

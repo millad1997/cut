@@ -8,9 +8,9 @@ interface Exports {
   __heap_base: WebAssembly.Global; setup(): number;
   premultiply(px: number, n: number): number; unmultiply(px: number, n: number): void;
   halve(src: number, w: number, h: number, dst: number, nw: number, nh: number): void;
-  fill(params: number): void; room(params: number): void; sides(params: number): void; enlarge(cells: number, nx: number, out: number, w: number, h: number): void;
+  fill(params: number): void; room(params: number): void; sides(params: number): void; shadow(params: number): void; enlarge(cells: number, nx: number, out: number, w: number, h: number): void;
   overlay(half: number, w: number, h: number, out: number, W: number, H: number, k: number): void;
-  expose(src: number, n: number, sum: number, lin: number): void; develop(sum: number, n: number, count: number, out: number, srgb: number): void;
+  expose(src: number, n: number, sum: number, square: number): void; develop(sum: number, n: number, count: number, out: number, square: number): void;
 }
 /** Only reserved, not used: untouched pages cost nothing. Never grows, so views into it stay valid. Smaller where a browser refuses. */
 const SIZES = [1024, 512, 256].map((mb) => mb << 20);

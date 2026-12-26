@@ -120,7 +120,7 @@ export async function buildLive(o: BuildOptions): Promise<{ record: LiveRecord; 
     } satisfies LiveManifest);
     await writeFile(join(out, 'manifest.json'), JSON.stringify(manifest, null, 1));
     await copyPlayer(o.playerDir, out, o.publicDemo);
-    await writeFile(join(out, 'READ ME.txt'), readMe(title, o.publicDemo));
+    await writeFile(join(out, 'READ ME.txt'), readMe(title, src, o.publicDemo));
 
     const record: LiveRecord = { id, projectId: p.id, sequenceId: seq.id, exportId: film.id, title, createdAt: manifest.createdAt, folder: `live/${id}/${name}`, checkpoints: notes.toSorted((a, b) => a.frame - b.frame), warnings };
     await writeFile(join(part, 'live.json'), JSON.stringify(record, null, 1));
@@ -151,13 +151,13 @@ async function posterOf(film: string, width: number, height: number): Promise<Bu
 async function copyPlayer(from: string, to: string, publicDemo?: string): Promise<void> {
   await cp(from, to, { recursive: true, filter: (f) => !f.endsWith('.map') });
   const demo = publicDemo ? new URL(publicDemo).origin : null;
-  const policy = `default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src ${demo ?? "'none'"}`;
+  const policy = `default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; font-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src ${demo ?? "'none'"}`;
   const html = await readFile(join(from, 'index.html'), 'utf8');
   await writeFile(join(to, 'index.html'), html.replace(/<head>/i, `<head>\n    <meta name="cut-live" content="folder" />\n    <meta http-equiv="Content-Security-Policy" content="${policy}" />`));
   if (demo) await writeFile(join(to, 'cut-live-demo.js'), agentSource({ protocol: PROTOCOL, parents: [], site: `${demo}/`, patienceMs: 5000 }));
 }
 
-const readMe = (title: string, demo?: string) => `${title}
+const readMe = (title: string, film: string, demo?: string) => `${title}
 
 This folder is a web page. Put all of it on any web server and open its address.
 Opening index.html by double-clicking does not work, because browsers do not let pages load other files from disk.
@@ -165,7 +165,7 @@ To try it on this computer, run this in the folder and open the address it print
 
   npx serve .
 
-The film is ${'film.mp4'}, an ordinary video you can also use by itself.
+The film is ${film}, an ordinary video you can also use by itself.
 ${demo ? `
 Live demo: ${demo}
 The player opens this address inside the film. For that, two things are needed on the demo's side:

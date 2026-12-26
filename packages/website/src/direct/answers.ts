@@ -9,7 +9,7 @@ import { restUntil, stepTime, trialsOf, type Shown, type Trial } from '../story/
 import { answerLine, askLine, askParts, type Asked, type Shape } from '../story/shapes.ts';
 import { Many, sentence } from '../story/say.ts';
 import type { Framing } from './frame.ts';
-import { counted, evidenceOf, flourish, headline, line, nextBeat, readable, signOff, type Job, type Laid } from './job.ts';
+import { closingSec, counted, evidenceOf, flourish, headline, leading, line, nextBeat, numbered, readable, signOff, type Job, type Laid } from './job.ts';
 import { captionAbove, headlineOf, typeIn } from './look.ts';
 import { held, playPins, rewind, type Pin } from './time.ts';
 import type { Said } from './voice.ts';
@@ -88,8 +88,8 @@ export async function directAnswers(j: Job): Promise<Laid> {
   f.settle(first);
   for (const s of [j.shown!, ...j.more]) for (const st of s.facts.steps) if (st.action === 'type' && st.value) counted(j, `${st.value} was typed into ${st.name}.`, s.film.id, st.t0, st.t1);
 
-  const ids = openingsFor(j.shape, trialsOf(j.shown!.facts).length), needs = ids.map((id, i) => Math.max(voice.spoken ? voice.sec(lineId(id, i)) + 0.12 : 0, readable(j, voice.text(lineId(id, i)), true)));
-  const handoff = nextBeat(j, Math.max(j.length === 'loop' ? 1.2 : 1.8, ...needs), j.length === 'loop' ? 0.5 : 1);
+  const ids = openingsFor(j.shape, trialsOf(j.shown!.facts).length), needs = ids.map((id, i) => Math.max(voice.spoken ? voice.sec(lineId(id, i)) + 0.07 : 0, readable(j, voice.text(lineId(id, i)), true)));
+  const handoff = nextBeat(j, Math.max(j.length === 'loop' ? 1.2 : 1.8, ...needs), j.length === 'loop' || j.beat > 0.8 ? 0.5 : 1);
   b.openingUntil(handoff);
 
   // Lay the rounds out in time first; how they are filmed comes after.
@@ -115,7 +115,7 @@ export async function directAnswers(j: Job): Promise<Laid> {
       at = to;
     }
     const said = `answer${i}`, to = nextBeat(j, at + Math.max(end ? (j.length === 'loop' ? 1.5 : 1.9) : 1.35, voice.spoken ? voice.sec(said) + 0.4 : 0), 0.5);
-    segs.push({ kind: 'answer', round: r, index: i, from: at, to, pins: [{ src: r.lands, at }, { src: Math.max(r.lands + 0.02, r.rest), at: to }], framing: f.close(r.answer, { pad: 22 }), text: voice.text(said), spoken: voice.spoken ? said : undefined, evidenceId: (end ? evidenceOf(j.idea, 'payoff') : evidenceOf(j.idea, 'proof')) ?? evidenceOf(j.idea, 'payoff') });
+    segs.push({ kind: 'answer', round: r, index: i, from: at, to, pins: [{ src: r.lands, at }, { src: Math.max(r.lands + 0.02, r.rest), at: to }], framing: f.close(r.answer, { pad: 22, panel: true }), text: voice.text(said), spoken: voice.spoken ? said : undefined, evidenceId: (end ? evidenceOf(j.idea, 'payoff') : evidenceOf(j.idea, 'proof')) ?? evidenceOf(j.idea, 'payoff') });
     at = to;
   }
 
@@ -128,37 +128,44 @@ export async function directAnswers(j: Job): Promise<Laid> {
       g.pins.forEach((p) => { if (!pins.length || p.at > pins.at(-1)!.at + 1e-6) pins.push({ src: Math.max(p.src, pins.at(-1)?.src ?? 0), at: p.at }); });
     });
     b.captureClip(film.id, { ...look, at: handoff, box: first.box, viewKeys: keys.map((k) => ({ ...k, ease: j.recipe.look.motion.ease })), transition: null, beat: 'One take', evidenceId: evidenceOf(j.idea, 'payoff'), spans: playPins(film, pins) });
-  } else for (const g of segs) b.captureClip(g.round.film.id, { ...look, at: g.from, box: g.framing.box, view: g.framing.view, drift: g.kind === 'answer' ? 0.035 : 0.02, transition: g.kind === 'answer' && g.round === lastR ? flourish(j, true) : null, ...(g.kind === 'answer' ? { pointer: { style: 'none' as const } } : {}), beat: named(g), evidenceId: g.evidenceId, spans: playPins(g.round.film, g.pins) });
+  } else for (const g of segs) b.captureClip(g.round.film.id, { ...look, at: g.from, box: g.framing.box, view: g.framing.view, drift: g.kind === 'answer' ? 0.035 : 0.02, transition: g.kind === 'answer' && g.round === lastR ? flourish(j, true) : null, ...(g.kind === 'answer' ? { pointer: { style: 'none' as const } } : {}), beat: named(g), evidenceId: g.evidenceId, spans: playPins(g.round.film, g.pins, g.kind === 'answer') });
 
   segs.forEach((g, i) => {
     b.beat(named(g), g.from);
     if (g.kind === 'ask') {
       // The question stays up while its answer appears: that is how the two are connected. A close-up that fills the frame has no room for it.
       const next = segs[i + 1], until = next?.kind === 'answer' && (take || !f.bleed) ? next.to : g.to, words = g.pause ? `${g.text} ${voice.text('pause')}` : g.text;
-      if (j.shape === 'howto') b.step(1 + segs.slice(0, i).filter((x) => x.kind === 'ask').length, g.text.replace(/\.$/, ''), { at: g.from, to: until, spot: f.spot(g.framing.words) }); else headline(j, b, words, g.framing, { at: g.from, to: until });
+      if (j.shape === 'howto') numbered(j, b, 1 + segs.slice(0, i).filter((x) => x.kind === 'ask').length, g.text, g.from, until, g.framing); else headline(j, b, words, g.framing, { at: g.from, to: until });
       if (g.pause) for (let t = g.pause.from; t < g.pause.to - 0.05; t += j.beat) b.sfx('tick', { at: t, gain: 4 });
-      if (g.spoken) voice.say(b, g.spoken, g.from + 0.08, { silent: true });
+      if (g.spoken) voice.say(b, g.spoken, g.from + 0.08);
       return;
     }
     if (g.round === lastR) { b.payoff({ at: g.from + 0.08 + (take ? 0.25 : 0), text: j.idea.payoff, evidenceId: evidenceOf(j.idea, 'payoff') }); b.accent('reveal', g.from); j.covers.push({ at: g.from + 0.5, label: 'The answer' }); } else b.sfx('pop', { at: g.from, gain: 1 });
-    if (g.spoken) voice.say(b, g.spoken, g.from + 0.16, { silent: true });
+    if (g.spoken) voice.say(b, g.spoken, g.from + 0.16);
   });
   const turn = segs.find((g) => g.kind === 'answer' && g.round === lastR)!, pauses = segs.flatMap((g) => (g.pause ? [g.pause] : []));
   j.quiet.push(...(pauses.length ? pauses : [{ from: Math.max(handoff, turn.from - 0.7), to: turn.from }]));
 
   // A loop runs straight back to its first picture.
-  const wash = take ? 0.4 : 0, back = () => { b.captureClip(film.id, { ...look, at: b.now, spans: rewind([lastR.rest, ...main.slice(0, -1).map((r) => r.rest).reverse(), start], wash), box: first.box, view: first.view, sounds: false, pointer: { style: 'none' }, transition: null, beat: 'Back to the start' }); b.sfx('whoosh', { at: b.now - wash * 0.5, dur: 0.5, gain: -7 }); };
+  const wash = take ? 0.4 : 0, back = () => { b.captureClip(film.id, { ...look, at: b.now, spans: rewind([lastR.rest, ...main.slice(0, -1).map((r) => r.rest).reverse(), start], wash), box: first.box, view: f.outset(first), sounds: false, pointer: { style: 'none' }, transition: null, beat: 'Back to the start' }); b.sfx('whoosh', { at: b.now - wash * 0.5, dur: 0.5, gain: -7 }); };
   if (j.length === 'loop') back();
   else {
     // The whole outcome once more, with what was asked, and one last line.
-    const area = unionRect([lastR.asks.at(-1)!.area, lastR.answer]), fin = take ? turn.framing : f.shared(area[3] < f.roomFor(area) ? area : lastR.answer, { pad: 16 }), need = Math.max(voice.spoken ? voice.sec('button') : 0, readable(j, voice.text('button'))) + 0.6;
+    const area = unionRect([lastR.asks.at(-1)!.area, lastR.answer]), fin = take ? turn.framing : f.shared(area[3] < f.roomFor(area) ? area : lastR.answer, { pad: 16 }), need = closingSec(j);
     b.captureClip(film.id, { ...look, at: bodyEnd, spans: held(lastR.rest, bodyEnd, bodyEnd + need), box: take ? first.box : fin.box, view: fin.view, sounds: false, pointer: { style: 'none' }, transition: null, beat: 'Last line', evidenceId: evidenceOf(j.idea, 'payoff') });
     b.beat('Last line', bodyEnd);
-    voice.say(b, 'button', bodyEnd + 0.12, { silent: true });
+    voice.say(b, 'button', bodyEnd + 0.12);
     if (wash) back();
-    signOff(j, bodyEnd, b.endOnBar(take ? 0.5 : 1.3) - wash, fin);
+    signOff(j, bodyEnd, b.endOnBar(take ? 0.5 : 1) - wash, fin);
   }
-  return { handoff, openings: ids.map((id, i) => opening(j, main, first, start, id, lineId(id, i))) };
+  const order = leading(j, ids, { result: ['answer'], reveal: ['flip', 'answer'], question: ['ask'], challenge: ['guess'], recognition: ['ask'] }), n = main.length;
+  return {
+    handoff, openings: order.map((id) => opening(j, main, first, start, id, lineId(id, ids.indexOf(id)))),
+    shots: take ? 'One camera that walks from the field to the answer and back.' : `Cuts between what goes in and what comes out, ${n > 1 ? `${n} times with one change each` : 'once'}. Every answer fills the frame.`,
+    sound: pauses.length ? 'Real keystrokes, then three beats of ticking while the viewer guesses.' : 'Real keystrokes and taps, with the music down just before the last answer.',
+    text: 'What goes in is spelled out next to the field. The answer is left to the page itself.',
+    ending: take ? 'The page runs back to its empty state, which is the first picture again.' : `“${voice.text('button')}” with the question and its answer in one picture.`,
+  };
 }
 
 // ───────────────────────────── openings ─────────────────────────────
@@ -177,15 +184,15 @@ function opening(j: Job, rounds: Round[], first: Framing, start: number, id: Ope
       f.paint(b, sec);
       const back = 0.36, cut = sec - back - 0.36, states = [last.rest, ...rounds.slice(0, -1).map((r) => r.rest).reverse(), start];
       const home = () => { b.captureClip(c.id, { ...off, at: cut, spans: rewind(states, back), box: first.box, view: first.view, pointer: { style: 'none' }, beat: 'Back to the start' }); b.captureClip(c.id, { ...off, spans: held(start, b.now, sec), box: first.box, view: first.view, beat: 'Before anything is typed' }); b.sfx('whoosh', { at: cut + back * 0.6, dur: 0.5, gain: -6 }); };
-      if (id === 'answer') { const target = f.close(last.answer, { pad: 22 }); b.captureClip(c.id, { ...off, at: 0, spans: held(last.rest, 0, cut), box: target.box, view: target.view, drift: 0.05, pointer: { style: 'none' }, beat: 'The answer' }); home(); }
+      if (id === 'answer') { const target = f.close(last.answer, { pad: 22, panel: true }); b.captureClip(c.id, { ...off, at: 0, spans: held(last.rest, 0, cut), box: target.box, viewKeys: f.arrive(target, cut, 1.35), pointer: { style: 'none' }, beat: 'The answer' }); home(); }
       else if (id === 'flip') {
         // Every answer in turn, on the beat: same place, same framing, different words.
-        const target = f.close(unionRect(rounds.map((r) => r.answer)), { pad: 22 }), n = Math.max(rounds.length, Math.floor(cut / 0.7)), at = (k: number) => (k * cut) / n;
+        const target = f.close(unionRect(rounds.map((r) => r.answer)), { pad: 22, panel: true }), n = Math.max(rounds.length, Math.floor(cut / 0.7)), at = (k: number) => (k * cut) / n;
         for (let k = 0; k < n; k++) { b.captureClip(c.id, { ...off, at: at(k), spans: held(rounds[k % rounds.length].rest, at(k), at(k + 1)), box: target.box, view: target.view, pointer: { style: 'none' }, beat: 'One answer, then another' }); if (k) b.sfx('tick', { at: at(k), gain: 3 }); }
         home();
-      } else b.captureClip(c.id, { ...off, at: 0, spans: held(start, 0, sec), box: first.box, viewKeys: [{ t: 0, view: f.approach(first), ease: 'linear' }, { t: sec, view: first.view }], beat: label });
+      } else b.captureClip(c.id, { ...off, at: 0, spans: held(start, 0, sec), box: first.box, viewKeys: f.arrive(first, sec), beat: label });
       headline(j, b, j.voice.text(said), first, { at: 0, to: sec });
-      j.voice.say(b, said, 0.05, { silent: true });
+      j.voice.say(b, said, 0.05);
     },
   };
 }

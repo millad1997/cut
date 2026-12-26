@@ -9,9 +9,10 @@ import { assertFree, moveClips, OPENING_FIXED, onTimeline, openingOf, retime, so
 import { openTimeline } from '../nav.ts';
 import { commit, finishPreview, preview, selected, useEdited, useEditor, useHead, useSequence } from '../state.ts';
 import { visibleCrop } from '../viewer/stage.ts';
-import { Colour, Effects } from './Effects.tsx';
+import { Colour } from './Colour.tsx';
+import { Effects } from './Effects.tsx';
 import { ColorField, Input, NumberField, Pick, Row, Section, Switch, TextArea, words, type Live } from './fields.tsx';
-import { Keyframes } from './Keyframes.tsx';
+import { Movement } from './Movement.tsx';
 import { Prop, TargetContext, targetFor, useTarget, useWrite } from './Prop.tsx';
 import { SequencePanel } from './SequencePanel.tsx';
 import { TextStyleFields } from './TextStyle.tsx';
@@ -86,7 +87,7 @@ function Body({ c }: { c: Clip }) {
       {c.kind !== 'adjustment' && <Place />}
       {c.kind === 'video' && <Speed c={c} />}
       {c.kind === 'capture' && <PageTime c={c} />}
-      <Keyframes />
+      <Movement />
       <Colour />
       <Effects />
       <Transitions c={c} />
@@ -284,7 +285,7 @@ function Sound({ title }: { title: string }) {
             {FX_PARAMS[e.type].map((d) => <Row key={d.key} label={d.label}><NumberField label={d.label} value={e.params[d.key] ?? d.default} min={d.min} max={d.max} step={d.step} unit={d.unit} disabled={blocked} on={live(`Change ${d.label.toLowerCase()}`, (x, v: number) => { if ('fx' in x && x.fx[i]) x.fx[i].params[d.key] = v; })} /></Row>)}</div>
         ))}
       </Section>
-      {title === 'Sound' && <Keyframes />}
+      {title === 'Sound' && <Movement />}
     </>
   );
 }

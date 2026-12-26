@@ -4,9 +4,9 @@ import { captureFrameAt } from '@cut/renderer';
 import type { Peaks, SmallStore } from '../engine/pictures.ts';
 import { envelope } from '../engine/workshop.ts';
 import { animatedPaths, clipName } from '../commands.ts';
-import { LOCKS, RULER, tickLabel, ticks, TOP, type Lane, type View } from './layout.ts';
+import { fadeSpots, LOCKS, RULER, tickLabel, ticks, TOP, type Lane, type View } from './layout.ts';
 
-export interface Scene extends View { p: Project; seq: Sequence; lanes: Lane[]; w: number; h: number; selection: ReadonlySet<string>; hover: string | null; range: { in: number | null; out: number | null }; small: SmallStore; changed(): void; dragging: boolean }
+export interface Scene extends View { p: Project; seq: Sequence; lanes: Lane[]; w: number; h: number; selection: ReadonlySet<string>; hover: string | null; range: { in: number | null; out: number | null }; small: SmallStore; changed(): void; dragging: boolean; /** Places a suggestion would change. */ marks: { from: number; to: number; label: string }[]; comments: { id: string; frame: number; text: string; resolved: boolean }[]; comment: string | null }
 
 /** Read once from tokens.css, so the canvas and the rest of the interface cannot drift apart. */
 let palette: Record<string, string> | null = null;
@@ -56,6 +56,11 @@ export function draw(ctx: CanvasRenderingContext2D, s: Scene): void {
     ctx.fillStyle = 'rgb(240 192 79 / 0.5)'; ctx.fillRect(Math.round(a), TOP, 1, s.h); ctx.fillRect(Math.round(a + w) - 1, TOP, 1, s.h);
   }
   if (s.seq.openings) { const a = Math.round(x(s.seq.openings.handoff)); ctx.strokeStyle = k['text-2']; ctx.setLineDash([3, 3]); ctx.beginPath(); ctx.moveTo(a + 0.5, TOP); ctx.lineTo(a + 0.5, s.h); ctx.stroke(); ctx.setLineDash([]); }
+  for (const m of s.marks) if (m.to >= from && m.from <= to) {
+    if (m.to > m.from) { ctx.fillStyle = 'rgb(242 242 242 / 0.07)'; ctx.fillRect(x(m.from), TOP, (m.to - m.from) * s.scale, s.h); }
+    ctx.fillStyle = 'rgb(242 242 242 / 0.7)'; ctx.fillRect(Math.round(x(m.from)), TOP, 1, s.h);
+    if (m.to > m.from) ctx.fillRect(Math.round(x(m.to)) - 1, TOP, 1, s.h);
+  }
   if (s.range.in !== null || s.range.out !== null) { const a = x(s.range.in ?? 0), b = x(s.range.out ?? s.seq.duration); ctx.fillStyle = 'rgb(0 0 0 / 0.38)'; ctx.fillRect(0, TOP, a, s.h); ctx.fillRect(b, TOP, s.w - b, s.h); }
   ctx.restore();
   drawRuler(ctx, s, x, from, to);
@@ -101,6 +106,24 @@ function drawRuler(ctx: CanvasRenderingContext2D, s: Scene, x: (f: number) => nu
     ctx.beginPath(); ctx.moveTo(a - 4, 14); ctx.lineTo(a + 4, 14); ctx.lineTo(a + 4, 21); ctx.lineTo(a, RULER - 1); ctx.lineTo(a - 4, 21); ctx.fill();
     if (m.label) label(ctx, m.label, a + 8, RULER - 3, 140, k['text-1'], 10, k['surface-1']);
   }
+  // What a suggestion would change, on top of everything else in this row.
+  const marks = [...s.marks].sort((a, b) => a.from - b.from);
+  marks.forEach((m, i) => {
+    const a = x(m.from), w = Math.max(2, (m.to - m.from) * s.scale), next = marks[i + 1] ? x(marks[i + 1].from) : s.w;
+    if (a + w < -200 || a > s.w) return;
+    ctx.fillStyle = k['text-1'];
+    if (m.to > m.from) { roundRect(ctx, a, RULER + 1, w, LOCKS - 3, 2); ctx.fill(); label(ctx, m.label, Math.max(a, 0) + 6, RULER + 10, a + w - Math.max(a, 0) - 10, k['on-accent'], 10, undefined, 600); }
+    else { ctx.beginPath(); ctx.moveTo(a - 4, RULER + 1); ctx.lineTo(a + 5, RULER + 1); ctx.lineTo(a + 0.5, RULER + 8); ctx.fill(); label(ctx, m.label, a + 8, RULER + 10, Math.min(130, next - a - 14), k['text-1'], 10, k['surface-0']); }
+  });
+  for (const c of s.comments) {
+    const a = Math.round(x(c.frame)), on = c.id === s.comment;
+    if (a < -20 || a > s.w + 20) continue;
+    if (on) label(ctx, c.text.replace(/\s+/g, ' '), a + 11, 10, 170, k['text-1'], 10, k['surface-1']);
+    ctx.fillStyle = on ? '#fff' : k['text-2'];
+    roundRect(ctx, a - 6, 1.5, 13, 9, 2.5); ctx.fill();
+    ctx.beginPath(); ctx.moveTo(a - 1.5, 10); ctx.lineTo(a + 3, 10); ctx.lineTo(a - 1.5, 13.5); ctx.fill();
+    ctx.fillStyle = k['surface-1']; ctx.fillRect(a - 3.5, 4.2, 8, 1); ctx.fillRect(a - 3.5, 6.8, 5, 1);
+  }
   ctx.fillStyle = k.line; ctx.fillRect(0, RULER, s.w, 1);
 }
 export const lockWords = (what: string[]): string => (what.includes('all') ? 'Locked' : `Locked: ${what.map((w) => ({ trims: 'cuts', captions: 'subtitles', music: 'music', framing: 'framing' })[w] ?? w).join(', ')}`);
@@ -127,6 +150,7 @@ function drawClip(ctx: CanvasRenderingContext2D, s: Scene, c: Clip, x: number, y
     if (c.kind === 'capture' || c.kind === 'video') { ctx.fillStyle = t.mark; ctx.fillRect(x, y, 2, h); }
     names(ctx, s, c, Math.max(x, 0) + 6, strip ? y + 11 : sound ? y + 11 : y + h / 2 + 4, x + w - Math.max(x, 0) - 10, sound);
     if (on) keys(ctx, s, c, x, y + h - 6);
+    if ('fadeIn' in c) fades(ctx, s, c, x, y, h, on || hot);
     if (c.locked) { hatch(ctx, cx, y, cw, h, 'rgb(240 192 79 / 0.16)'); padlock(ctx, x + w - 14, y + 3, k.warn); }
     if ('assetId' in c && s.p.assets[c.assetId]?.offline) { ctx.fillStyle = 'rgb(72 35 41 / 0.85)'; ctx.fillRect(cx, y + strip, cw, h - strip); label(ctx, 'File not found', Math.max(x, 0) + 6, y + strip + 14, cw - 10, k.bad, 11); }
   }
@@ -221,6 +245,15 @@ function wave(ctx: CanvasRenderingContext2D, s: Scene, c: AudioClip | SynthClip,
   }
   ctx.fill();
   ctx.globalAlpha = 1;
+}
+
+/** What a fade takes away, and the handles that change it. */
+function fades(ctx: CanvasRenderingContext2D, s: Scene, c: AudioClip | SynthClip, x: number, y: number, h: number, handles: boolean): void {
+  const k = colours(), a = c.fadeIn * s.scale, b = c.fadeOut * s.scale, end = x + c.duration * s.scale - 1, spots = handles ? fadeSpots(c, s.scale) : null;
+  ctx.fillStyle = 'rgb(17 17 17 / 0.55)'; ctx.strokeStyle = 'rgb(242 242 242 / 0.6)'; ctx.lineWidth = 1;
+  if (a > 2) { ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + a, y); ctx.lineTo(x, y + h); ctx.fill(); ctx.beginPath(); ctx.moveTo(x, y + h); ctx.lineTo(x + a, y); ctx.stroke(); }
+  if (b > 2) { ctx.beginPath(); ctx.moveTo(end, y); ctx.lineTo(end - b, y); ctx.lineTo(end, y + h); ctx.fill(); ctx.beginPath(); ctx.moveTo(end, y + h); ctx.lineTo(end - b, y); ctx.stroke(); }
+  if (spots && !c.locked) for (const p of [spots.in, spots.out]) { ctx.beginPath(); ctx.arc(x + p, y + 5, 3.5, 0, Math.PI * 2); ctx.fillStyle = k['text-1']; ctx.fill(); ctx.strokeStyle = 'rgb(17 17 17 / 0.8)'; ctx.stroke(); }
 }
 
 function keys(ctx: CanvasRenderingContext2D, s: Scene, c: Clip, x: number, y: number): void {

@@ -438,7 +438,7 @@ text: `${m.why} Prediction: at ${m.at.what}${after !== before ? ` (${secs(before
 function build(p: Project, cut: Cut, drop: Drop | null, kind: AlternateKind, o: AlternateOptions): Omit<Alternate, 'skipped'> {
   const original = p.sequences[cut.sequenceId];
   if (!original) return no('That cut’s timeline is missing from the project.');
-  if (!drop && kind !== 'swap-opening' && kind !== 'hold-result') no('This change needs a drop to aim at.');
+  if (!drop && kind !== 'swap-opening' && kind !== 'hold-result') no('This change needs a measured drop to aim at. Add a retention graph for this cut first.');
   const { root, sequences } = copySequences(p, original.id, KIND_LABEL[kind]);
   const all: Project = { ...p, sequences: { ...p.sequences, ...Object.fromEntries(sequences.map((s) => [s.id, s])) } }, ed = new Editor(all, root, cut);
   const made = kind === 'payoff-forward' ? ed.payoffForward(drop!) : kind === 'tighten-setup' ? ed.tightenSetup(drop!) : kind === 'swap-opening' ? ed.swapOpening(o.variantId) : kind === 'hold-result' ? ed.holdResult(drop, o.holdSec) : ed.removeBeat(drop!);

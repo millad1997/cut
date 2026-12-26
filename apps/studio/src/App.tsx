@@ -12,6 +12,7 @@ import './shell/shell.css';
 import { Toasts } from './ui/index.tsx';
 
 const Editor = lazy(async () => ({ default: (await import('./editor/index.tsx')).Editor }));
+const Insights = lazy(async () => ({ default: (await import('./insights/Insights.tsx')).Insights }));
 
 function OfflineBanner() {
   const state = useConnection((s) => s.state);
@@ -45,6 +46,7 @@ export function App() {
         {route.page === 'home' && <Home />}
         {route.page === 'project' && <ProjectPage key={route.id} id={route.id} />}
         {route.page === 'edit' && <EditRoute sequenceId={route.sequenceId} projectId={route.id} />}
+        {route.page === 'insights' && <Suspense fallback={<div className="page-message quiet" aria-busy>Opening your posts</div>}><Insights route={route} /></Suspense>}
         {route.page === 'missing' && <div className="page-message"><h1>There is nothing at this address.</h1><p><a className="link" href={to.home()}>Go to your projects</a></p></div>}
       </main>
       {setupOpen && <SetupSheet onClose={() => setSetupOpen(false)} />}

@@ -1,6 +1,6 @@
 import type { SequenceClip } from '@cut/core';
 import { describe, expect, it } from 'vitest';
-import { describeCheckpoint, pagesAt, stepsUntil, suggestCheckpoints } from '../src/checkpoint.ts';
+import { choicesOf, describeCheckpoint, pagesAt, stepsUntil, suggestCheckpoints } from '../src/checkpoint.ts';
 import { planGuided } from '../src/guided.ts';
 import { CheckpointData } from '../src/manifest.ts';
 import { capture, clip, film, project } from './helpers.ts';
@@ -57,6 +57,13 @@ describe('getting to a moment', () => {
     expect(CheckpointData.parse(d)).toMatchObject({ captureId: 'cap_a', captureTime: 2, window: { width: 400, height: 800 }, marks: [{ selector: '#out', text: '1 chosen', rect: [20, 600, 360, 60] }], resume: { when: 'state', selector: '#out', text: 'Done' }, mine: false, notes: [] });
     expect(d.instructions).toBe('Your turn. Tap “Two”, or try something else.');
     expect(describeCheckpoint(p, 'seq_a', 60, { instructions: 'Pick two.', resume: { when: 'button' }, fallback: 'skip', mine: true })).toMatchObject({ instructions: 'Pick two.', resume: { when: 'button' }, fallback: 'skip', mine: true });
+  });
+  it('remembers what a person decided and works out the rest again', () => {
+    const p = project([film([clip()])]), d = describeCheckpoint(p, 'seq_a', 60, { instructions: 'Pick two.' });
+    expect(choicesOf(d)).toEqual({ instructions: 'Pick two.', clipId: 'clip_a' });
+    const later = describeCheckpoint(p, 'seq_a', 10, choicesOf(d)); // the checkpoint was moved to before the first tap
+    expect(later).toMatchObject({ instructions: 'Pick two.', resume: { when: 'state', text: '1 chosen' }, steps: [] });
+    expect(choicesOf(undefined)).toEqual({});
   });
   it('says why there is nothing to hand over', () => {
     const p = project([film([clip({ duration: 40 })])]);

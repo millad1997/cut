@@ -423,9 +423,10 @@ export class CutBuilder {
   /** Chooses the bed now, so that shots can be cut to its beat with `snap` before the length is known. */
   useBeat(style: string | null = this.recipe ? this.recipe.bed : this.look.sound.beds[0] ?? null, params: SynthClip['params'] = {}): { bpm: number } | null {
     if (!style) return null;
-    const grid = this.grid = bedGrid({ style, ...params }, 600);
+    const grid = this.grid = bedGrid({ style, ...this.tempo(), ...params }, 600);
     return { bpm: grid.bpm };
   }
+  private tempo(): { bpm?: number } { return this.look.sound.bpm ? { bpm: this.look.sound.bpm } : {}; }
   /** Nearest beat or bar line. Returns the time unchanged when there is no bed. */
   snap(sec: number, to: 'beat' | 'bar' = 'beat'): number {
     const points = to === 'bar' ? this.grid?.downbeats : this.grid?.beats;
@@ -440,7 +441,7 @@ export class CutBuilder {
     if (!style) return null;
     this.useBeat(style, o.params);
     const start = this.frame(o.at ?? 0), end = o.to === undefined ? start + 1 : this.frame(o.to);
-    const clip = this.bedClip = this.parse<SynthClip>({ id: this.id('clip'), kind: 'synth', name: `Bed: ${style}`, start, duration: Math.max(1, end - start), generator: 'bed', params: { style, ...o.params }, seed: this.nextSeed(), gain: o.gain ?? this.look.sound.bedGain, bus: 'music' });
+    const clip = this.bedClip = this.parse<SynthClip>({ id: this.id('clip'), kind: 'synth', name: `Bed: ${style}`, start, duration: Math.max(1, end - start), generator: 'bed', params: { style, ...this.tempo(), ...o.params }, seed: this.nextSeed(), gain: o.gain ?? this.look.sound.bedGain, bus: 'music' });
     this.bedFills = o.to === undefined;
     this.place('music', clip);
     return clip;
@@ -584,7 +585,7 @@ export class CutBuilder {
 
   private placePicture(clip: VideoClip | ImageClip | CaptureClip | SequenceClip, o: PictureOptions): void {
     const role = o.role ?? 'picture';
-    const t = o.transition === undefined || o.transition === 'cut' ? this.look.motion.cut : o.transition === 'accent' ? this.look.motion.accent : o.transition;
+    const t = o.transition === undefined || o.transition === 'cut' ? (role === 'picture' && this.takesCut(clip) ? this.look.motion.cut : null) : o.transition === 'accent' ? this.look.motion.accent : o.transition;
     if (role === 'picture' && t) {
       const prev = (this.lanes.get('picture') ?? []).flat().find((c) => clipEnd(c) === clip.start);
       // An opening ends exactly on the handoff, so the body always starts with a straight cut.
@@ -595,6 +596,14 @@ export class CutBuilder {
     }
     this.place(role, clip);
   }
+  /** A look that blends only some joins spreads them evenly instead of blending the first few. */
+  private takesCut(clip: Clip): boolean {
+    const share = this.look.motion.cutShare ?? 1;
+    if (share >= 1 || !(this.lanes.get('picture') ?? []).flat().some((c) => clipEnd(c) === clip.start)) return true;
+    this.joins++;
+    return Math.floor(this.joins * share + 0.5) > Math.floor((this.joins - 1) * share + 0.5);
+  }
+  private joins = 0;
   /** Lengthens a clip: with more of its source when there is some, otherwise by holding its last frame. */
   private extend(c: Clip, frames: number, freeze: boolean): void {
     const old = c.duration;

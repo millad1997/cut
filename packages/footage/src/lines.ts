@@ -15,7 +15,7 @@ export interface Line {
   /** Silence before and after, seconds. */
   gap: number; after: number;
   tags: Set<Tag>; stems: Set<string>;
-  /** The thing this sentence blames or names: "the cable" in "I was sure it was the cable". */
+  /** The thing this sentence blames or names: "the washer" in "I was sure it was the washer". */
   is?: string; not?: string;
   /** Lowest recogniser confidence of a content word, and the words below it. */
   unsure: string[];
@@ -40,10 +40,10 @@ const RULES: [Tag, RegExp][] = [
   ['problem', /\b(?:broken|problem|issue|leak(?:s|ing|ed)?|(?:has|have|had) been \w+ing for|won't (?:start|turn|open|close|stop|work)|does(?:n't| not) (?:work|start|turn on|fit)|keeps? \w+ing|stopped working|not working|(?:hum|buzz|rattl|squeak|crackl)\w*|stuck|crashed|went wrong|threw away|failed)\b/],
   ['attempt', /\b(?:i(?:'ll| will|'m going to)? tr(?:y|ied)|let me try|let's (?:try|see)|so i (?:bought|got|made|changed|swapped|replaced|ordered)|tried|new \w+,|attempt|try (?:it|that|this|number|again)|here goes|take two)\b/],
   ['hypothesis', /\b(?:it (?:must|has to|had to|might|could) be|must be the|i was (?:sure|convinced|certain)|i (?:think|thought|bet|guess|assumed) it(?:'s| is| was)|probably the|maybe it(?:'s| is))\b/],
-  ['failure', /^(?:nope|no luck|no good|damn)\b|\b(?:still (?:\w+ing|broken|there|not|no|the same)|same (?:song|problem|thing|noise|result|issue)\b(?!.*same volume)|did(?:n't| not) (?:work|help|fix|change)|no (?:difference|change|luck)|(?:it|that) failed|worse|nothing (?:happened|changed))\b/],
+  ['failure', /^(?:nope|no luck|no good|damn)\b|\b(?:still (?:\w+ing|broken|there|not|no|the same)|same (?:\w+ )?(?:song|problem|thing|noise|sound|result|issue|story)\b(?!.*\bsame\b)|did(?:n't| not) (?:work|help|fix|change)|no (?:difference|change|luck)|(?:it|that) failed|worse|nothing (?:happened|changed))\b/],
   ['correction', /^(?:no,? )?(?:wait|sorry|actually|scratch)\b.*\b(?:not|it's|it is|\d{2,4})|\bno,? (?:wait|sorry|actually)\b|\b(?:turns? out|i was wrong|my mistake|correction|i take (?:that|it) back)\b|\bit(?:'s| is| was)(?: not|n't) (?:the|a|my|this|that)\b/],
   ['success', /\b(?:it work(?:s|ed)|that works|fixed(?: it)?|there we go|got it|finally|perfect|so (?:clean|clear|quiet|good|smooth|much better)|much better|gone|solved|sold out|we did it|nailed)\b/],
-  ['listen', /\b(?:listen|hear (?:that|this|it)|watch (?:this|that|closely)|look at (?:this|that)|check (?:this|it) out|ready|see (?:this|that)|same volume)\b/],
+  ['listen', /\b(?:listen|hear (?:that|this|it)|watch (?:this|that|closely)|look at (?:this|that)|check (?:this|it) out|see (?:this|that))\b/],
   ['test', /\b(?:same (?:song|volume|settings?|spot|place|conditions?|recipe|distance|time)|once more|one more time|try (?:it|that) again|let's see|moment of truth|(?:first|second|third|last|final) (?:try|attempt|run|test|take))\b/],
   ['reason', /\b(?:because|that is why|that's why|the reason|which is why|due to)\b/],
   ['contrast', /\b(?:but|instead|then|until|except|although|however|turns out|by the end|already|wrong|never)\b/],
@@ -68,7 +68,7 @@ export function mendTurns(words: Word[]): Word[] {
   for (let i = 1; i < out.length - 1; i++) {
     const [p, w, n] = [out[i - 1], out[i], out[i + 1]];
     if (w.speaker === undefined || w.speaker === n.speaker || w.speaker !== p.speaker) continue;
-    // "No. Two | weddings": the word after a full stop starts the other person's sentence.
+    // "Never. Three | boats": the word after a full stop starts the other person's sentence.
     if (/[.!?]["”’)]?$/.test(p.text) && !/[.!?,]["”’)]?$/.test(w.text) && /^\p{Ll}/u.test(n.text)) {
       w.speaker = n.speaker;
       if (n.t0 - w.t1 > 0.25) { const len = n.t1 - n.t0, own = len * (w.text.length / (w.text.length + n.text.length)); w.t0 = n.t0; w.t1 = n.t0 + own; n.t0 = w.t1; }
@@ -118,7 +118,7 @@ function lineOf(t: Transcript, words: Word[], w0: number, w1: number, index: num
   if (INSTRUCTION.test(s) && !tags.has('ask') && !tags.has('question') && own.length >= 3) tags.add('instruction');
   if (REACTION.test(s) && own.length <= 9) tags.add('reaction');
   if (EMOTIVE.test(s) && tags.has('success')) tags.add('reaction');
-  // "It's not the power supply" and "it's this ground wire": what was ruled out and what is blamed.
+  // "It's not the washer" and "it's this rubber ring": what was ruled out and what is blamed.
   const not = new RegExp(`\\b(?:it|that|this|problem)(?:'s| is| was)(?: not|n't) (?:actually |just )?(${THING})`, 'u').exec(s), is = new RegExp(`\\b(?:it|that|problem|cause|turns out)(?:'s| is| was| must be| has to be| had to be| might be| could be)? (?:just |actually |probably |only )?(${THING})`, 'u').exec(s);
   const one = /\bit(?:'s| is| was) (?:just |only )?(one [\p{L}\p{N}' -]{3,30}?)[.!?]?$/u.exec(s);
   if (not) tags.add('correction'); else if ((is || one) && !tags.has('hypothesis') && !tags.has('question') && /^(?:it|that|the (?:problem|cause)|turns out)/.test(s)) tags.add('cause');
@@ -126,7 +126,7 @@ function lineOf(t: Transcript, words: Word[], w0: number, w1: number, index: num
   return { id: `${t.assetId}:${own[0].t0.toFixed(2)}`, assetId: t.assetId, transcriptId: t.id, index, w0, w1, t0: own[0].t0, t1: own[own.length - 1].t1, text, speaker: own[0].speaker, gap: 0, after: 0, tags, stems: stems(text), unsure, ...(not ? { not: not[1] } : is && !tags.has('question') ? { is: is[1] } : one ? { is: one[1] } : {}) };
 }
 
-/** "Okay, so this speaker is, um... Sorry. Let me start again." Everything since the last real break goes. */
+/** "So today we have, um... Sorry. Let me start again." Everything since the last real break goes. */
 function markAbandoned(lines: Line[], words: Word[]): void {
   lines.forEach((l, i) => {
     if (!RESTART.test(norm(l.text))) return;

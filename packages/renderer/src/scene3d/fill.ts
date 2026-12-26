@@ -1,7 +1,7 @@
 /**
  * Paints one flat rectangle, seen in perspective, into a picture buffer.
  *
- * Work goes in runs of eight pixels that start on multiples of eight. The position on the plane is exact at both ends of
+ * Work goes in runs of sixteen pixels that start on multiples of sixteen. The position on the plane is exact at both ends of
  * a run and linear between them. Each pixel is the average of several filtered reads spread over the area it covers, taken
  * from the picture size where that area is about two pixels wide: sharp enough for interface text, dense enough not to
  * shimmer. Focus blur uses the same reads, spread over a disc. A picture that lands exactly pixel on pixel is copied unchanged.

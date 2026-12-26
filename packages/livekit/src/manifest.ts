@@ -61,6 +61,8 @@ export const CheckpointData = z.object({
   /** Steps that bring a freshly opened page to the filmed state. */
   steps: z.array(ActionStep), marks: z.array(Mark),
   instructions: z.string(), resume: Resume, fallback: z.enum(['guided', 'skip']), mine: z.boolean(), allowFraming: z.boolean(),
+  /** Which of these a person decided. The rest is worked out again when the edit changes. */
+  chosen: z.array(z.string()).default([]),
   /** What stands in the way of a clean swap, in sentences for the person making the film. */
   notes: z.array(z.string()),
 });

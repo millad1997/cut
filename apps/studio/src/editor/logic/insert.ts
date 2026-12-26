@@ -1,5 +1,5 @@
 /** New clips with sensible defaults for the sequence they go into. */
-import { captionClips, framesToSec, newId, secToFrames, type Asset, type Capture, type Clip, type ImageClip, type Project, type Sequence, type SynthClip, type TextStyle, type Transform } from '@cut/core';
+import { captionClips, framesToSec, mustFindClip, newId, secToFrames, type Asset, type Capture, type Clip, type ImageClip, type Project, type Sequence, type SynthClip, type TextStyle, type Transform } from '@cut/core';
 import { freeTrack, place } from './timeline.ts';
 import { sourceClips } from './words.ts';
 
@@ -57,10 +57,10 @@ export function insertCapture(s: Sequence, cap: Capture, at: number, mode: 'over
   place(s, [{ trackId: trackFor(s, 'visual', 'Website', at, at + d, mode), clip }], mode);
   return clip.id;
 }
-/** Effects land on the playhead; a bed fills the cut. */
-export function insertSound(s: Sequence, at: number, generator: SynthClip['generator'], name: string, params: SynthClip['params'] = {}): string {
-  const long = generator === 'bed' || generator === 'room', start = long ? 0 : at;
-  const d = long ? s.duration : secs(s, { whoosh: 0.6, riser: 1.5, impact: 1.2, shimmer: 1.4, success: 0.8, error: 0.6, 'sub-drop': 1.2 }[generator as string] ?? 0.25);
+/** Effects land on the playhead; a bed fills the cut, or what follows the point it was dropped on. */
+export function insertSound(s: Sequence, at: number, generator: SynthClip['generator'], name: string, params: SynthClip['params'] = {}, dropped = false): string {
+  const long = generator === 'bed' || generator === 'room', start = long && !(dropped && at < s.duration - 1) ? 0 : at;
+  const d = long ? s.duration - start : secs(s, { whoosh: 0.6, riser: 1.5, impact: 1.2, shimmer: 1.4, success: 0.8, error: 0.6, 'sub-drop': 1.2 }[generator as string] ?? 0.25);
   const bus = generator === 'bed' ? 'music' : 'sfx';
   const clip: SynthClip = { id: newId('clip'), kind: 'synth', name, start, duration: d, locked: false, enabled: true, gain: generator === 'bed' ? -8 : 0, pan: 0, fadeIn: 0, fadeOut: generator === 'bed' ? secs(s, 0.6) : 0, bus, fx: [], generator, params, seed: 1 + (at % 97) };
   const alike = (t: Sequence['tracks'][number]) => t.clips.length > 0 && t.clips.every((c) => 'bus' in c && c.bus === bus);
@@ -72,4 +72,13 @@ export function insertCaption(s: Sequence, at: number): string {
   clip.start = at;
   place(s, [{ trackId: freeTrack(s, 'caption', 'Captions', at, at + clip.duration).id, clip }], 'overwrite');
   return clip.id;
+}
+/** Puts what `make` adds on the track it was dropped on, when that track can hold it. Its sound still finds a place of its own. */
+export function onLane(s: Sequence, lane: string | null, make: () => string): string {
+  const before = new Set(s.tracks.map((t) => t.id)), id = make(), { track, clip } = mustFindClip(s, id), dest = s.tracks.find((t) => t.id === lane);
+  if (!dest || dest === track || dest.kind !== track.kind) return id;
+  track.clips.splice(track.clips.indexOf(clip), 1);
+  if (!track.clips.length && !before.has(track.id)) s.tracks.splice(s.tracks.indexOf(track), 1);
+  place(s, [{ trackId: dest.id, clip }], 'overwrite');
+  return id;
 }

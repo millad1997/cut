@@ -23,10 +23,16 @@ export function alignedPose(film: Box, video: Size, p: Placement, win: Size): Po
 
 /** A size that is comfortable to use: as large as the stage allows, never larger than life. Whole pixels keep its edges clean. */
 export function openPose(win: Size, area: Box): Pose {
-  const scale = Math.floor(contain(win, area, 1).w) / win.width, w = win.width * scale, h = win.height * scale;
-  return { x: Math.round(area.x + (area.w - w) / 2), y: Math.round(area.y + (area.h - h) / 2), scale, rotation: 0, clip: [0, 0, 0, 0], radius: 8 / scale };
+  const scale = Math.floor(contain(win, area, 1).w) / win.width, w = win.width * scale, h = Math.floor(win.height * scale);
+  return { x: Math.round(area.x + (area.w - w) / 2), y: Math.round(area.y + (area.h - h) / 2), scale, rotation: 0, clip: [0, 0, win.height - h / scale, 0], radius: 8 / scale };
 }
-/** For a page made for a big screen on a small one: large enough to hit things, with the stage scrolling. */
-export const largePose = (win: Size, area: Box): Pose => { const s = Math.min(1, Math.max(0.8, area.w / win.width)); return { x: area.x, y: area.y, scale: s, rotation: 0, clip: [0, 0, 0, 0], radius: 8 / s }; };
+/** For a page made for a big screen on a small one: large enough to hit things. The stage scrolls, starting where the action is. */
+export function largePose(win: Size, area: Box, focus: [number, number]): { pose: Pose; scroll: [number, number] } {
+  const scale = Math.min(1, Math.max(0.8, area.w / win.width)), to = (size: number, room: number, f: number) => Math.round(Math.max(0, Math.min(size * scale - room, f * scale - room / 2)));
+  return { pose: { x: area.x, y: area.y, scale, rotation: 0, clip: [0, 0, 0, 0], radius: 8 / scale }, scroll: [to(win.width, area.w, focus[0]), to(win.height, area.h, focus[1])] };
+}
+export const shifted = (p: Pose, [dx, dy]: [number, number]): Pose => ({ ...p, x: p.x - dx, y: p.y - dy });
 
-export const poseStyle = (p: Pose): { transform: string; clipPath: string } => ({ transform: `translate(${p.x}px, ${p.y}px) rotate(${p.rotation}deg) scale(${p.scale})`, clipPath: `inset(${p.clip.map((n) => `${n}px`).join(' ')} round ${p.radius}px)` });
+/** The transform belongs to the window, the clip to what is in it, so that the window can cast a shadow. */
+export const poseTransform = (p: Pose): string => `translate(${p.x}px, ${p.y}px) rotate(${p.rotation}deg) scale(${p.scale})`;
+export const poseClip = (p: Pose): string => `inset(${p.clip.map((n) => `${n}px`).join(' ')} round ${p.radius}px)`;

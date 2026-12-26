@@ -3,7 +3,7 @@ import type { OpeningSpec } from '@cut/director';
 import { guardLine } from '@cut/director';
 import { pathOf, union, type Box } from '@cut/media';
 import type { Framing } from './cutter.ts';
-import { asSpecs, budgetFor, commonLength, finishSound, fit, hookOn, overLength, type Directing, type Opener, type Scene } from './direct.ts';
+import { asSpecs, budgetFor, commonLength, finishSound, fit, hookOn, mostFor, overLength, type Directing, type Opener, type Scene } from './direct.ts';
 import type { Beat } from './stories.ts';
 
 const ORDINAL = ['First', 'Second', 'Third', 'Fourth', 'Fifth', 'Sixth'];
@@ -67,8 +67,9 @@ export function directTries(d: Directing): OpeningSpec[] {
     for (const x of changes) adjust(x);
     finale(5.2);
   }
-  for (const x of fit(scenes, budgetFor(d) - handoff)) x.lay(x.sec);
+  for (const x of fit(scenes, budgetFor(d) - handoff, mostFor(d) - handoff)) x.lay(x.sec);
   overLength(d);
+  d.ending = 'Holds on the part that only moved in the last try, on a bar line of the music.';
   b.captionLines(lines);
   d.warnings.push('These clips have no sound of their own. The music is made by CUT and nothing you hear was recorded.');
   finishSound(d, null);
@@ -83,9 +84,9 @@ function cropFor(d: Directing, x: Beat) {
 function montage(d: Directing): OpeningSpec[] {
   const { story: s, b, c } = d, paid = s.beats.find((x) => x.role === 'payoff')!, rest = s.beats, framing = (x: Beat): Framing => ({ type: 'one', subject: { type: 'action', box: x.box } });
   const opener = (kind: Opener['kind'], x: Beat, label: string, hypothesis: string): Opener => ({ kind, label, hypothesis, min: 1.2, max: x.t1 - x.t0, build: (o, sec) => { o.shoot(x.assetId, x.t0, sec, framing(x), { at: 0, evidenceId: x.evidenceId }); hookOn(o, d, d.idea.title, sec); } });
-  const openers = [opener('result', paid, 'The liveliest moment first', 'The strongest movement should stop more people than the first clip does.'), opener('problem', rest[0], 'The first clip first', 'Starting where it started should help people follow the order.')], handoff = b.snap(commonLength(openers, 2.2));
+  const openers = [opener('result', paid, 'The liveliest moment first', 'The strongest movement should stop more people than the first clip does.'), opener('problem', rest[0], 'The first clip first', 'Starting where it started should help people follow the order.')].filter((o, i, all) => !i || rest[0] !== paid || all.length < 2), handoff = b.snap(commonLength(openers, 2.2));
   b.openingUntil(handoff);
-  const each = Math.max(1.1, Math.min(2.6, (d.recipe.targetSec[1] - handoff) / rest.length));
+  const single = s.assetIds.length === 1, each = Math.max(1.1, Math.min(single ? 6 : 2.6, (d.recipe.targetSec[1] - handoff) / rest.length));
   for (const x of rest) { const from = b.now, n = Math.min(x.t1 - x.t0, Math.max(0.8, b.snap(from + each) - from)); c.shoot(x.assetId, x.t0, n, framing(x), { beat: x === paid ? 'The liveliest moment' : 'Clip', evidenceId: x.evidenceId }); if (x === paid) b.payoff({ at: from + 0.2, text: 'The liveliest moment', evidenceId: paid.evidenceId }); }
   d.warnings.push('These clips have no sound of their own. The music is made by CUT and nothing you hear was recorded.');
   finishSound(d, null);

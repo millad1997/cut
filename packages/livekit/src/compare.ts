@@ -20,30 +20,44 @@ export function planes(rgba: Uint8ClampedArray | Uint8Array, width: number, heig
   return { width, height, y, cb, cr };
 }
 
-/** Structural similarity over 8×8 windows, lowered further where tone or colour differs. */
-export function likeness(a: Grey, b: Grey): Likeness {
-  if (a.width !== b.width || a.height !== b.height) throw new Error('Pictures of different sizes cannot be compared.');
-  const cols = Math.max(1, Math.floor((a.width - WIN) / STEP) + 1), rows = Math.max(1, Math.floor((a.height - WIN) / STEP) + 1);
-  const bad = new Uint8Array(cols * rows);
-  let sum = 0, used = 0;
-  const C2 = 58.5;
-  for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
+/** A light blur. The same page drawn twice may put an edge on another part of a pixel; nobody sees that, and neither should this. */
+function soften(p: Float32Array, w: number, h: number): Float32Array {
+  const t = new Float32Array(p.length), out = new Float32Array(p.length);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const k = y * w + x; t[k] = (p[x ? k - 1 : k] + 2 * p[k] + p[x < w - 1 ? k + 1 : k]) / 4; }
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const k = y * w + x; out[k] = (t[y ? k - w : k] + 2 * t[k] + t[y < h - 1 ? k + w : k]) / 4; }
+  return out;
+}
+/** Tried in this order; a window counts as well as its best position. */
+const NUDGES = [[0, 0], [0, 1], [0, -1], [1, 0], [-1, 0], [1, 1], [-1, -1], [1, -1], [-1, 1]] as const;
+
+/** Structural similarity over 8×8 windows, lowered further where tone or colour differs. Forgives one pixel of displacement. */
+export function likeness(p: Grey, q: Grey): Likeness {
+  if (p.width !== q.width || p.height !== q.height) throw new Error('Pictures of different sizes cannot be compared.');
+  const { width: W, height: H } = p, soft = (g: Grey) => ({ y: soften(g.y, W, H), cb: soften(g.cb, W, H), cr: soften(g.cr, W, H) }), a = soft(p), b = soft(q);
+  const cols = Math.max(1, Math.floor((W - WIN) / STEP) + 1), rows = Math.max(1, Math.floor((H - WIN) / STEP) + 1), bad = new Uint8Array(cols * rows), C2 = 58.5;
+  /** Null when neither window holds anything worth comparing. */
+  const windowScore = (x: number, y: number, dx: number, dy: number): number | null => {
     let n = 0, ma = 0, mb = 0, aa = 0, bb = 0, ab = 0, dcb = 0, dcr = 0;
-    for (let j = 0; j < WIN && r * STEP + j < a.height; j++) for (let i = 0; i < WIN && c * STEP + i < a.width; i++) {
-      const k = (r * STEP + j) * a.width + c * STEP + i, p = a.y[k], q = b.y[k];
-      n++; ma += p; mb += q; aa += p * p; bb += q * q; ab += p * q; dcb += a.cb[k] - b.cb[k]; dcr += a.cr[k] - b.cr[k];
+    for (let j = 0; j < WIN && y + j < H; j++) for (let i = 0; i < WIN && x + i < W; i++) {
+      const k = (y + j) * W + x + i, m = Math.min(H - 1, Math.max(0, y + j + dy)) * W + Math.min(W - 1, Math.max(0, x + i + dx)), u = a.y[k], v = b.y[m];
+      n++; ma += u; mb += v; aa += u * u; bb += v * v; ab += u * v; dcb += a.cb[k] - b.cb[m]; dcr += a.cr[k] - b.cr[m];
     }
     ma /= n; mb /= n;
     const va = aa / n - ma * ma, vb = bb / n - mb * mb, cov = ab / n - ma * mb, tone = Math.abs(ma - mb), hue = Math.hypot(dcb / n, dcr / n);
-    if (va < 6 && vb < 6 && tone < 6 && hue < 8) continue;
-    const s = Math.max(0, (2 * cov + C2) / (va + vb + C2)) * Math.max(0, 1 - tone / 48) * Math.max(0, 1 - hue / 60);
+    if (va < 6 && vb < 6 && tone < 6 && hue < 8) return null;
+    return Math.max(0, (2 * cov + C2) / (va + vb + C2)) * Math.max(0, 1 - tone / 48) * Math.max(0, 1 - hue / 60);
+  };
+  let sum = 0, used = 0;
+  for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
+    let s = windowScore(c * STEP, r * STEP, 0, 0);
+    if (s === null) continue;
+    for (let i = 1; i < NUDGES.length && s < 0.95; i++) s = Math.max(s, windowScore(c * STEP, r * STEP, NUDGES[i][0], NUDGES[i][1]) ?? s);
     used++; sum += s;
     if (s < 0.6) bad[r * cols + c] = 1;
   }
-  // A line one window thick is an edge that fell on another part of a pixel, not a change anyone could see.
-  const differs = clusters(bad, cols, rows).filter((x) => x.count >= 6 && x.x1 > x.x0 && x.y1 > x.y0).map((x): Rect => [x.x0 * STEP, x.y0 * STEP, Math.min(a.width, x.x1 * STEP + WIN) - x.x0 * STEP, Math.min(a.height, x.y1 * STEP + WIN) - x.y0 * STEP]);
+  const differs = clusters(bad, cols, rows).filter((x) => x.count >= 6 && x.x1 > x.x0 && x.y1 > x.y0).map((x): Rect => [x.x0 * STEP, x.y0 * STEP, Math.min(W, x.x1 * STEP + WIN) - x.x0 * STEP, Math.min(H, x.y1 * STEP + WIN) - x.y0 * STEP]);
   differs.sort((p, q) => q[2] * q[3] - p[2] * p[3]);
-  return { score: used ? sum / used : 1, differs: differs.slice(0, 8), share: differs.reduce((n, r) => n + r[2] * r[3], 0) / (a.width * a.height), blank: used === 0 };
+  return { score: used ? sum / used : 1, differs: differs.slice(0, 8), share: differs.reduce((n, r) => n + r[2] * r[3], 0) / (W * H), blank: used === 0 };
 }
 
 /** Groups neighbouring windows, bridging gaps of one. */

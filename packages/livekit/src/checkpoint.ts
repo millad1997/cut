@@ -4,7 +4,7 @@
  */
 import { at, clipEnd, fpsNumber, mapTime, sourceTimeAt, unmapTime, type ActionStep, type AnimContext, type Capture, type CaptureClip, type Clip, type Project, type Rect, type Sequence, type Target, type TimeMap, type Transform, type Vec3 } from '@cut/core';
 import { deviceInsets } from '@cut/renderer';
-import { LIVE_VERSION, type CheckpointChoices, type CheckpointData, type Mark, type Placement, type Resume } from './manifest.ts';
+import { CheckpointChoices, LIVE_VERSION, type CheckpointData, type Mark, type Placement, type Resume } from './manifest.ts';
 
 /** Something the person can change, told in one sentence. */
 export class LiveError extends Error {
@@ -152,7 +152,7 @@ function invitation(s: ActionStep | undefined): string {
 export const nextAction = (c: Capture, t: number): ActionStep | undefined => c.script.find((s) => ACTS.has(s.type) && (startOf(c, s.id) ?? -1) >= t - EPS);
 
 export interface DescribeOptions extends CheckpointChoices {
-  /** Which clip to hand over when several pages are on screen. */
+  /** Which clip to hand over when several pages are on screen. When it is not one of them, the largest is taken. */
   clipId?: string;
   /** Taps that clear a cookie notice, kept with the capture. */
   prelude?: { target: Target; label: string }[];
@@ -163,7 +163,7 @@ export function describeCheckpoint(p: Project, seqId: string, frame: number, o: 
   if (!seq) throw new LiveError('That timeline is not in this project.');
   if (!Number.isInteger(frame) || frame < 0 || frame >= seq.duration) throw new LiveError(`Frame ${frame} is outside this timeline, which has ${seq.duration} frames.`);
   const shown = pagesAt(p, seqId, frame).filter((s) => p.captures[s.captureId]);
-  const pick = o.clipId ? shown.find((s) => s.clip.id === o.clipId) : shown.toSorted((a, b) => Number(Boolean(b.placement)) - Number(Boolean(a.placement)) || b.size - a.size)[0];
+  const pick = shown.find((s) => s.clip.id === o.clipId) ?? shown.toSorted((a, b) => Number(Boolean(b.placement)) - Number(Boolean(a.placement)) || b.size - a.size)[0];
   if (!pick) throw new LiveError('No filmed page is on screen at this frame, so there is nothing to hand over.', 'Move the checkpoint to a moment that shows your website.');
   const c = p.captures[pick.captureId], t = Math.max(0, pick.time), win = windowFor(c, pick.placement), notes = [...pick.notes];
   const { steps, busy } = stepsUntil(c, t, o.prelude);
@@ -182,7 +182,7 @@ export function describeCheckpoint(p: Project, seqId: string, frame: number, o: 
     version: LIVE_VERSION, clipId: pick.clip.id, captureId: c.id, captureTime: round(t),
     url: o.url ?? c.finalUrl ?? c.url, window: { width: win.width, height: win.height }, mobile: c.viewport.mobile,
     placement: pick.placement && v ? { ...pick.placement, view: [v[0], round(v[1] - win.scroll), v[2], v[3]] } : null,
-    steps, marks, instructions: o.instructions?.trim() || invitation(next), resume, fallback: o.fallback ?? 'guided', mine: o.mine ?? false, allowFraming: o.allowFraming ?? false, notes,
+    steps, marks, instructions: o.instructions?.trim() || invitation(next), resume, fallback: o.fallback ?? 'guided', mine: o.mine ?? false, allowFraming: o.allowFraming ?? false, chosen: Object.keys(CheckpointChoices.shape).filter((k) => o[k as keyof CheckpointChoices] !== undefined), notes,
   };
 }
 
@@ -256,3 +256,10 @@ export function suggestCheckpoints(p: Project, seqId: string, limit = 3): Sugges
   return out.slice(0, limit);
 }
 
+
+/** What a person decided about a stored checkpoint, ready to be passed to `describeCheckpoint` again. */
+export function choicesOf(data: unknown): DescribeOptions {
+  const d = (data ?? {}) as Record<string, unknown>, chosen = Array.isArray(d.chosen) ? d.chosen : [];
+  const r = CheckpointChoices.safeParse(Object.fromEntries(Object.keys(CheckpointChoices.shape).filter((k) => chosen.includes(k)).map((k) => [k, d[k]])));
+  return { ...(r.success ? r.data : {}), ...(typeof d.clipId === 'string' && { clipId: d.clipId }) };
+}

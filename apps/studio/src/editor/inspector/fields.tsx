@@ -5,6 +5,7 @@ import { useEffect, useId, useRef, useState, type PointerEvent, type ReactNode }
 import { create } from 'zustand';
 import { cx } from '../../ui/index.tsx';
 import { joinColor, parseColor } from '../logic/parse.ts';
+import { words } from '../logic/properties.ts';
 import { follow } from '../pointer.ts';
 import { cancelPreview, useEdited } from '../state.ts';
 
@@ -20,10 +21,11 @@ function useTyping(): [text: string | null, set: (v: string | null) => void, tak
   return [text, set, () => { const t = now.current; set(null); return t; }];
 }
 
+const bar = (from: number, v: number, min: number, max: number): React.CSSProperties => { const at = (n: number) => Math.max(0, Math.min(1, (n - min) / (max - min))) * 100; return { left: `${Math.min(at(from), at(v))}%`, right: `${100 - Math.max(at(from), at(v))}%` }; };
 const places = (step: number): number => (step >= 1 ? 0 : step >= 0.1 ? 1 : step >= 0.01 ? 2 : 3);
-export interface NumberProps { label: string; value: number; min?: number; max?: number; step?: number; unit?: string; on: Live<number>; disabled?: string | null; bare?: string; field?: string }
+export interface NumberProps { label: string; value: number; min?: number; max?: number; step?: number; unit?: string; on: Live<number>; disabled?: string | null; bare?: string; field?: string; /** Draws a line from this value to the current one. */ from?: number }
 /** Drag sideways to change, click to type. Typing accepts sums such as 1080/2. Shift is coarser, Alt is finer. */
-export function NumberField({ label, value, min = -Infinity, max = Infinity, step = 1, unit, on, disabled, bare, field }: NumberProps) {
+export function NumberField({ label, value, min = -Infinity, max = Infinity, step = 1, unit, on, disabled, bare, field, from }: NumberProps) {
   const [text, setText, take] = useTyping(), box = useRef<HTMLInputElement>(null);
   const fit = (v: number) => Math.min(max, Math.max(min, Number(v.toFixed(places(step) + 1)))), shown = Number(value.toFixed(places(step))).toString();
   const finish = (commit: boolean) => {
@@ -44,6 +46,7 @@ export function NumberField({ label, value, min = -Infinity, max = Infinity, ste
   };
   return (
     <span className={cx('num', disabled && 'is-blocked')} title={disabled ?? `${label}. Drag to change, click to type`} onPointerDown={down}>
+      {from !== undefined && <i className="num-bar" style={bar(from, value, min, max)} aria-hidden />}
       {bare && <span className="num-label" aria-hidden>{bare}</span>}
       <input ref={box} role="spinbutton" aria-label={label} aria-valuenow={value} data-field={field} disabled={!!disabled} readOnly={text === null} value={text ?? shown} inputMode="decimal"
         onFocus={() => { if (text === null && !disabled) { setText(shown); requestAnimationFrame(() => box.current?.select()); } }} onChange={(e) => setText(e.target.value)} onBlur={() => finish(true)}
@@ -75,10 +78,11 @@ export const showSection = (title: string, on = true): void => useSections.setSt
 export function Pick<T extends string>({ label, value, options, onChange, disabled }: { label: string; value: T; options: readonly (T | { value: T; label: string })[]; onChange(v: T): void; disabled?: string | null }) {
   return <select className="select sm" aria-label={label} title={disabled ?? undefined} disabled={!!disabled} value={value} onChange={(e) => onChange(e.target.value as T)}>{options.map((o) => { const v = typeof o === 'string' ? o : o.value; return <option key={v} value={v}>{typeof o === 'string' ? words(o) : o.label}</option>; })}</select>;
 }
-export const words = (id: string): string => { const t = id.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/-/g, ' ').toLowerCase(); return t.charAt(0).toUpperCase() + t.slice(1); };
 export function Switch({ label, checked, onChange, disabled }: { label: string; checked: boolean; onChange(v: boolean): void; disabled?: string | null }) {
   return <button type="button" role="switch" className="switch" aria-checked={checked} aria-label={label} title={disabled ?? undefined} disabled={!!disabled} onClick={() => onChange(!checked)}><i /></button>;
 }
+
+export { words };
 
 // ───────────── colour ─────────────
 

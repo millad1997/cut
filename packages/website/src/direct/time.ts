@@ -22,7 +22,8 @@ function pieces(c: Capture, a: number, b: number): Piece[] {
 }
 
 /** Spans for a `captureClip` that starts at the first pin, so that every pin plays on its frame. Pins ascend in both columns. */
-export function playPins(c: Capture, pins: Pin[]): SourceSpan[] {
+export function playPins(c: Capture, pins: Pin[], /** Nothing comes after: the finger does not set off for a tap this shot never shows. */ over = false): SourceSpan[] {
+  if (over && pins.length > 1) { const z = pins[pins.length - 1], at = z.at - 1 / FPS; pins = [...pins.slice(0, -1), { src: z.src, at }, z]; }
   const out: SourceSpan[] = [];
   const fr = (s: number) => Math.round(s * FPS);
   for (let i = 1; i < pins.length; i++) {

@@ -2,6 +2,7 @@
 import { clipEnd, framesToSec, fpsNumber, snapPoints, sourceTimeAt, type Clip, type Sequence } from '@cut/core';
 import { cancelPreview, finishPreview, preview, useEditor, useHead } from '../state.ts';
 import { player } from '../engine/player.ts';
+import { onClip } from '../commands.ts';
 import { moveClips, onTimeline, pick, roll, slip, trim, withLinks } from '../logic/timeline.ts';
 import { LANE_SCALE, type Hit, type Lane } from './layout.ts';
 
@@ -13,14 +14,14 @@ const signed = (n: number): string => `${n > 0 ? '+' : n < 0 ? '−' : ''}${Math
 const seconds = (s: Sequence, frames: number): string => `${framesToSec(frames, s.fps).toFixed(2)} s`;
 
 /** Tolerance is measured on screen, so snapping feels the same at every zoom. */
-function snapTo(edges: number[], delta: number, points: number[]): { delta: number; guide: number | null } {
+export function snapTo(edges: number[], delta: number, points: number[]): { delta: number; guide: number | null } {
   const { snapping, scale } = useEditor.getState(), whole = Math.round(delta);
   if (!snapping) return { delta: whole, guide: null };
   let best = 8 / scale, out: { delta: number; guide: number | null } = { delta: whole, guide: null };
   for (const e of edges) for (const p of points) { const d = Math.abs(p - (e + delta)); if (d < best) { best = d; out = { delta: Math.round(p - e), guide: p }; } }
   return out;
 }
-const pointsFor = (s: Sequence, ids: string[]): number[] => {
+export const pointsFor = (s: Sequence, ids: string[]): number[] => {
   const { range } = useEditor.getState();
   return [...snapPoints(s, ids, useHead.getState().frame), ...[range.in, range.out].filter((x) => x !== null)];
 };
@@ -83,6 +84,20 @@ export function trimEdge(seq: Sequence, clip: Clip, edge: 'in' | 'out', from: nu
       return { text: refused() ?? `${signed(moved)} frames, ${seconds(seq, now.duration)}${e.altKey && clip.linkId ? ', this side only' : ''}${ripple ? ', rippling' : ''}`, guide: s.guide };
     },
     end() { finishPreview(useEditor.getState().ripple ? 'Ripple trim' : 'Trim clip'); }, cancel: cancelPreview,
+  };
+}
+/** Pulls a sound's fade out of its corner. The two fades of a clip never overlap. */
+export function pullFade(seq: Sequence, clip: Extract<Clip, { fadeIn: number }>, side: 'fadeIn' | 'fadeOut', from: number): Drag {
+  const was = clip[side], room = clip.duration - clip[side === 'fadeIn' ? 'fadeOut' : 'fadeIn'];
+  let n = was;
+  return {
+    cursor: 'ew-resize',
+    move(f) {
+      n = Math.max(0, Math.min(room, Math.round(was + (side === 'fadeIn' ? f - from : from - f))));
+      preview(onClip(clip.id, 'sound', (c) => { if (side in c) (c as typeof clip)[side] = n; }));
+      return { text: refused() ?? `Fade ${side === 'fadeIn' ? 'in' : 'out'} ${n} frames, ${seconds(seq, n)}`, guide: null };
+    },
+    end() { if (n === was) cancelPreview(); else finishPreview(side === 'fadeIn' ? 'Change fade in' : 'Change fade out'); }, cancel: cancelPreview,
   };
 }
 export function rollCut(seq: Sequence, left: Clip, right: Clip, from: number): Drag {

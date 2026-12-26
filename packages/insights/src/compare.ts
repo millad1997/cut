@@ -23,6 +23,7 @@ const TRIAL = (t: boolean | null) => (t === null ? 'not recorded as a trial reel
 export function mismatches(a: PostRecord, b: PostRecord, bucket: Bucket): string[] {
   const out: string[] = [], x = a.post, y = b.post;
   if (x.platform !== y.platform) out.push(`One is on ${NAMES[x.platform]} and the other on ${NAMES[y.platform]}. They count differently and reach different people.`);
+  if (x.brand && y.brand && x.brand.trim().toLowerCase() !== y.brand.trim().toLowerCase()) out.push(`One was posted for ${x.brand} and the other for ${y.brand}, so different people follow them.`);
   if (x.sponsorship !== y.sponsorship) out.push(`One is ${PAID[x.sponsorship]}, the other ${PAID[y.sponsorship]}.`);
   if (x.platform === 'reels' && y.platform === 'reels' && x.trial !== y.trial) out.push(`One is ${TRIAL(x.trial)}, the other ${TRIAL(y.trial)}.`);
   const da = durationBand(x.durationSec), db = durationBand(y.durationSec);

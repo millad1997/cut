@@ -9,7 +9,7 @@
 #include <wasm_simd128.h>
 typedef unsigned char u8; typedef unsigned short u16; typedef unsigned int u32; typedef int i32; typedef unsigned long long u64;
 #define API(name) __attribute__((export_name(#name)))
-#define RUN 8
+#define RUN 16
 static inline double fmin2(double a, double b) { return a < b ? a : b; }
 static inline double fmax2(double a, double b) { return a > b ? a : b; }
 static inline double absd(double a) { return __builtin_fabs(a); }
@@ -191,19 +191,19 @@ API(fill) void fill(const double *p) {
     u32 *line = f->out + y * f->W; const u8 *noise = dither + ((y & 63) << 6);
 
     for (; run <= x1; run += RUN) {
-      const double Xe = run + RUN + 0.5, ize = f->zx * Xe + izr, bx = f->au + (f->ux * Xe + ur) / ize, by = f->av + (f->vx * Xe + vr) / ize;
+      const double Xe = run + RUN + 0.5, ize = f->zx * Xe + izr, re = 1 / ize, bx = f->au + (f->ux * Xe + ur) * re, by = f->av + (f->vx * Xe + vr) * re;
       const double iz0 = iz, px0 = ax, py0 = ay, dxr = (bx - ax) / RUN, dyr = (by - ay) / RUN;
       iz = ize; ax = bx; ay = by;
       if (iz0 <= 0 || ize <= 0) { ready = 0; continue; }
       const i32 from = imax(0, x0 - run), to = imin(RUN, x1 - run + 1);
 
       /* How far a step right and a step down move across the plane. */
-      const double izm = (iz0 + ize) / 2, Xm = run + RUN / 2 + 0.5, gu = (f->ux * Xm + ur) / izm, gv = (f->vx * Xm + vr) / izm;
-      const double uxx = (f->ux - gu * f->zx) / izm, vxx = (f->vx - gv * f->zx) / izm, uyy = (f->uy - gu * f->zy) / izm, vyy = (f->vy - gv * f->zy) / izm;
+      const double izm = (iz0 + ize) * 0.5, rm = 1 / izm, Xm = run + RUN / 2 + 0.5, gu = (f->ux * Xm + ur) * rm, gv = (f->vx * Xm + vr) * rm;
+      const double uxx = (f->ux - gu * f->zx) * rm, vxx = (f->vx - gv * f->zx) * rm, uyy = (f->uy - gu * f->zy) * rm, vyy = (f->vy - gv * f->zy) * rm;
       const double coc = f->blur * absd(1 - f->focus * izm) + f->soft;
 
       /* Edge coverage. */
-      const double e = fmax2(hyp(uxx, uyy), hyp(vxx, vyy)) * (1 + coc) + 1e-4, qx1 = bx - dxr, qy1 = by - dyr;
+      const double e = root(fmax2(uxx * uxx + uyy * uyy, vxx * vxx + vyy * vyy)) * (1 + coc) + 1e-4, qx1 = bx - dxr, qy1 = by - dyr;
       const double lx = fmin2(px0, qx1), hx = fmax2(px0, qx1), ly = fmin2(py0, qy1), hy = fmax2(py0, qy1);
       if (hx < -e || lx > w + e || hy < -e || ly > h + e) { ready = 0; continue; }
       const i32 solid = (lx >= e && hx <= w - e && ly >= r + e && hy <= h - r - e) || (lx >= r + e && hx <= w - r - e && ly >= e && hy <= h - e);
@@ -244,7 +244,7 @@ API(fill) void fill(const double *p) {
 
       /* Picture. */
       if (f->levels) {
-        const double aU = uxx * sx, aV = vxx * sy, bU = uyy * sx, bV = vyy * sy, la = hyp(aU, aV), lb = hyp(bU, bV), small = fmin2(la, lb), large = fmax2(la, lb), radius = coc * root(la * lb);
+        const double aU = uxx * sx, aV = vxx * sy, bU = uyy * sx, bV = vyy * sy, la = hyp(aU, aV), lb = hyp(bU, bV), small = fmin2(la, lb), large = fmax2(la, lb), radius = coc > 0 ? coc * root(la * lb) : 0;
         i32 count = 4, level = 0, round = 0; double reach;
         /* One picture size serves spreads from SHARP to twice that; near the end of the range the next one is mixed in. */
         if (radius > large * 0.9) { round = 1; count = imin(f->probes * 4, radius > large * 2 ? 16 : 8); reach = radius * (count == 16 ? 1.05 : 1.4); }
@@ -258,7 +258,7 @@ API(fill) void fill(const double *p) {
           if (round) for (; c < count; c++) { double dx = disc[count][c][0] * coc, dy = disc[count][c][1] * coc; off[c][0] = (aU * dx + bU * dy) * K; off[c][1] = (aV * dx + bV * dy) * K; }
           else {
             /* Reads along each side of the pixel. n even reads over a width of 1 spread by sqrt((n*n-1)/12)/n; they are placed so that the total equals the pixel's own spread. */
-            const double ta = root(la * la + 4 * radius * radius) * k, tb = root(lb * lb + 4 * radius * radius) * k;
+            const double ta = (radius > 0 ? root(la * la + 4 * radius * radius) : la) * k, tb = (radius > 0 ? root(lb * lb + 4 * radius * radius) : lb) * k;
             const i32 na = ta <= 1.01 || f->probes < 2 ? 1 : ta < 2.9 || f->probes < 4 ? 2 : 4, nb = tb <= 1.01 || f->probes < 2 ? 1 : tb < 2.9 || f->probes < 4 ? 2 : 4;
             const double wa = na > 1 ? root(ta * ta - 1) / la * 65536 * (na == 2 ? 1.1547 : 1.0328) : 0, wb = nb > 1 ? root(tb * tb - 1) / lb * 65536 * (nb == 2 ? 1.1547 : 1.0328) : 0;
             for (i32 j = 0; j < nb; j++) for (i32 i = 0; i < na; i++, c++) { double a = ((i + 0.5) / na - 0.5) * wa, b = ((j + 0.5) / nb - 0.5) * wb; off[c][0] = aU * a + bU * b; off[c][1] = aV * a + bV * b; }
@@ -291,6 +291,46 @@ API(fill) void fill(const double *p) {
         wasm_v128_store32_lane(o, wasm_u8x16_narrow_i16x8(c, c), 0);
       }
     }
+  }
+}
+
+/* ───────────── shadows ───────────── */
+
+typedef struct { const float *a; i32 nx, ny; double cell, pad; } Soft;
+static double readSoft(const Soft *l, double x, double y) {
+  const double u = (x + l->pad) / l->cell, v = (y + l->pad) / l->cell;
+  if (!(u > 0 && v > 0 && u < l->nx - 1.001 && v < l->ny - 1.001)) return 0;
+  const i32 i = (i32)u, j = (i32)v; const double fx = u - i, fy = v - j; const float *a = l->a + j * l->nx + i;
+  return (a[0] * (1 - fx) + a[1] * fx) * (1 - fy) + (a[l->nx] * (1 - fx) + a[l->nx + 1] * fx) * fy;
+}
+/* Softness doubles from one copy to the next; between two, both are read. */
+static double cover(const Soft *l, i32 n, double ratio, double x, double y) {
+  i32 i = 0;
+  while (ratio >= 2 && i < n - 1) { ratio *= 0.5; i++; }
+  const double t = i < n - 1 ? fmax2(0, ratio - 1) : 0, a = readSoft(l + i, x, y);
+  return t > 0.01 ? a * (1 - t) + readSoft(l + i + 1, x, y) * t : a;
+}
+/*
+ * Takes one caster's share of light away from a grid over a surface. With `sun` the line of sight runs to the lamp, and
+ * distance along it sets the softness; without, it runs straight up from the surface and the effect fades with height.
+ */
+API(shadow) void shadow(const double *p) {
+  float *grid = (float *)(u32)p[0]; const i32 nx = p[1], x0 = p[2], y0 = p[3], x1 = p[4], y1 = p[5], sun = p[6]; const double cell = p[7], *o = p + 8, *u = p + 11, *v = p + 14, *on = p + 17, *lamp = p + 20;
+  const double *fo = p + 23, *fu = p + 26, *fv = p + 29, *fn = p + 32, size = p[35], sigma = p[36], opacity = p[37], fall = p[38]; const i32 levels = p[39]; Soft soft[16];
+  for (i32 i = 0; i < levels; i++) { const double *q = p + 40 + i * 5; soft[i].a = (const float *)(u32)q[0]; soft[i].nx = q[1]; soft[i].ny = q[2]; soft[i].cell = q[3]; soft[i].pad = q[4]; }
+  const double ramp = 1 / (sigma * 5 + 3);
+  for (i32 j = y0; j <= y1; j++) for (i32 i = x0; i <= x1; i++) {
+    double q[3], d[3], den = 0, num = 0, l2 = 0;
+    for (i32 k = 0; k < 3; k++) { q[k] = o[k] + u[k] * i * cell + v[k] * j * cell; d[k] = sun ? lamp[k] - q[k] : on[k]; den += d[k] * fn[k]; num += (fo[k] - q[k]) * fn[k]; l2 += d[k] * d[k]; }
+    if (absd(den) < 1e-6) continue;
+    const double t = num / den;
+    if (t <= 0 || (sun && t >= 1)) continue;
+    const double far = t * root(l2); double x = 0, y = 0;
+    for (i32 k = 0; k < 3; k++) { const double h = q[k] + d[k] * t - fo[k]; x += h * fu[k]; y += h * fv[k]; }
+    const double a = cover(soft, levels, (far * size + sigma) / sigma, x, y);
+    if (a <= 0.002) continue;
+    const double r = fmin2(1, far * ramp);
+    grid[j * nx + i] *= 1 - a * opacity * r * r * (3 - 2 * r) / (sun ? 1 : 1 + far * fall);
   }
 }
 
@@ -422,7 +462,7 @@ API(room) void room(const double *p) {
               gloss += a[3] * reflect * 0.05 * c4 * c4 * c4;
             }
           }
-          for (i32 k = 0; k < 3; k++) flat[k] = lit ? ground[k] * (0.62 + 0.5 * E[k]) * left + gloss * left : ground[k] * left;
+          for (i32 k = 0; k < 3; k++) flat[k] = lit ? ground[k] * (0.45 + 0.75 * E[k]) * left + gloss * left : ground[k] * left;
         }
       }
     }
@@ -432,7 +472,7 @@ API(room) void room(const double *p) {
       const double b = eye[0] * d[0] + eye[1] * d[1] + eye[2] * d[2], a = d[0] * d[0] + d[1] * d[1] + d[2] * d[2], c = eye[0] * eye[0] + eye[1] * eye[1] + eye[2] * eye[2] - R * R, q = b * b - a * c, t = q > 0 ? (-b + root(q)) / a : R;
       const double w[3] = { eye[0] + d[0] * t, eye[1] + d[1] * t, eye[2] + d[2] * t }, l = -1 / fmax2(1, root(w[0] * w[0] + w[1] * w[1] + w[2] * w[2])), in[3] = { w[0] * l, w[1] * l, w[2] * l };
       pool(lamp, lamps, w, in, E);
-      for (i32 k = 0; k < 3; k++) wall[k] = bg[k] * (0.78 + 0.62 * E[k]) + bounce * E[k];
+      for (i32 k = 0; k < 3; k++) wall[k] = bg[k] * (0.5 + 1.25 * E[k]) + bounce * E[k];
     }
     for (i32 k = 0; k < 3; k++) cell[k] = toSrgb(srgb, wall[k] + (flat[k] - wall[k]) * floor);
     cell[3] = 255;
@@ -473,13 +513,21 @@ API(overlay) void overlay(const u32 *s, i32 w, i32 h, u32 *out, i32 W, i32 H, i3
     }
   }
 }
-/* Adds a picture to a sum: solid pictures in linear light (table of 256), others as they are. */
-API(expose) void expose(const u32 *s, i32 n, u32 *sum, const u32 *lin) {
-  if (lin) for (i32 i = 0; i < n; i++, sum += 3) { u32 c = s[i]; sum[0] += lin[c & 255]; sum[1] += lin[(c >> 8) & 255]; sum[2] += lin[(c >> 16) & 255]; }
-  else for (i32 i = 0; i < n; i++, sum += 4) wasm_v128_store(sum, wasm_i32x4_add(wasm_v128_load(sum), wasm_u32x4_extend_low_u16x8(wasm_u16x8_extend_low_u8x16(wasm_i32x4_splat(s[i])))));
+/* Adds a picture to a sum of four 32-bit channels per pixel. `square` sums light instead of values: brightness is close to the square of a pixel's value. */
+API(expose) void expose(const u32 *s, i32 n, u32 *sum, i32 square) {
+  for (i32 i = 0; i < n; i += 2, sum += 8) {
+    v128_t c = wasm_u16x8_load8x8(s + i);
+    if (square) c = wasm_i16x8_mul(c, c);
+    wasm_v128_store(sum, wasm_i32x4_add(wasm_v128_load(sum), wasm_u32x4_extend_low_u16x8(c)));
+    wasm_v128_store(sum + 4, wasm_i32x4_add(wasm_v128_load(sum + 4), wasm_u32x4_extend_high_u16x8(c)));
+  }
 }
-API(develop) void develop(const u32 *sum, i32 n, i32 count, u32 *out, const u8 *srgb) {
-  const u32 half = count >> 1;
-  if (srgb) for (i32 i = 0; i < n; i++, sum += 3) out[i] = srgb[(sum[0] + half) / count] | srgb[(sum[1] + half) / count] << 8 | srgb[(sum[2] + half) / count] << 16 | 0xff000000u;
-  else for (i32 i = 0; i < n; i++, sum += 4) out[i] = (sum[0] + half) / count | ((sum[1] + half) / count) << 8 | ((sum[2] + half) / count) << 16 | ((sum[3] + half) / count) << 24;
+API(develop) void develop(const u32 *sum, i32 n, i32 count, u32 *out, i32 square) {
+  const v128_t k = wasm_f32x4_splat(1.0f / count), half = wasm_f32x4_splat(0.5f);
+  for (i32 i = 0; i < n; i++, sum += 4) {
+    v128_t v = wasm_f32x4_mul(wasm_f32x4_convert_u32x4(wasm_v128_load(sum)), k);
+    if (square) v = wasm_f32x4_sqrt(v);
+    v = wasm_i32x4_trunc_sat_f32x4(wasm_f32x4_add(v, half)); v = wasm_i16x8_narrow_i32x4(v, v);
+    out[i] = wasm_i32x4_extract_lane(wasm_u8x16_narrow_i16x8(v, v), 0);
+  }
 }

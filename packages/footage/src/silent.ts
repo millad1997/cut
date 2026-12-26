@@ -45,7 +45,7 @@ export function silentStories(list: Reel[], keep: Keep, spoken: boolean): Story[
   const out: Story[] = [], groups: Reel[][] = [];
   for (const r of usable) { const g = groups.find((x) => sameSetup(x[0].analysis.vision!, r.analysis.vision!) >= 0.75); if (g) g.push(r); else groups.push([r]); }
   for (const g of groups) { const s = tries(g, usable, keep); if (s) out.push(s); }
-  if (!out.length) out.push(sequence(usable, keep));
+  if (!out.length) out.push(usable.length === 1 ? oneTake(usable[0], keep) : sequence(usable, keep));
   return out;
 }
 
@@ -94,12 +94,22 @@ function tries(group: Reel[], all: Reel[], keep: Keep): Story | null {
   };
 }
 
+/** A single clip: the way in, the liveliest moment and how it settles, in one piece. */
+function oneTake(r: Reel, keep: Keep): Story {
+  const spans = r.analysis.motion, top = [...spans].sort((a, b) => b.strength - a.strength)[0], len = r.analysis.durationSec, a = Math.max(0, spans[0].from - 0.6), z = Math.min(len, spans.at(-1)!.to + 0.6), p0 = Math.max(a, top.peak - 1), p1 = Math.min(z, top.peak + 1.6);
+  const beats: Beat[] = [];
+  if (p0 - a > 0.8) beats.push(see(r, 'setup', a, p0, 'Movement begins.', 1, keep, { strength: 0.5 }));
+  beats.push(see(r, 'payoff', p0, p1, `The movement is liveliest in ${side(top.box)}.`, 1, keep, { box: top.box, strength: 0.6 }));
+  if (z - p1 > 0.8) beats.push(see(r, 'button', p1, z, 'The movement settles.', 2, keep, { strength: 0.5 }));
+  const topic = folderName([r]);
+  return { key: `take:${r.asset.file.hash?.slice(0, 12) ?? r.asset.id}`, shape: 'tries', archetype: 'moment', assetIds: [r.asset.id], title: topic ? `${topic}, one take` : 'One take', beats, premise: 'One take.', suspects: [], inserts: [], payoffId: beats.find((b) => b.role === 'payoff')!.evidenceId, strength: 0.45, weak: z - a < 2.5 ? 'There is too little movement in this clip for a cut.' : undefined };
+}
 /** No repeated tries: the clips in the order they were filmed, each from where movement begins to just after its peak. */
 function sequence(list: Reel[], keep: Keep): Story {
   const ranked = [...list].sort((a, b) => Math.max(...b.analysis.motion.map((m) => m.strength * m.box[2])) - Math.max(...a.analysis.motion.map((m) => m.strength * m.box[2]))), best = ranked[0];
   const beats = list.slice(0, 8).map((r, i) => { const m = [...r.analysis.motion].sort((a, b) => b.strength - a.strength)[0]; return see(r, r === best ? 'payoff' : i ? 'turn' : 'setup', Math.max(0, m.peak - 1.2), Math.min(r.analysis.durationSec, m.peak + 1.4), r === best ? `The liveliest movement in these clips is in ${side(m.box)} of “${r.asset.name}”.` : `Movement begins, peaks and ends in “${r.asset.name}”.`, r === best ? 1 : 2, keep, { box: m.box, strength: 0.45 }); });
   const topic = folderName(list);
-  return { key: `clips:${list[0].asset.file.hash?.slice(0, 12) ?? list[0].asset.id}`, shape: 'tries', archetype: 'moment', assetIds: list.map((r) => r.asset.id), title: topic ? `${topic}, in the order it was filmed` : 'Clips in the order they were filmed', beats, premise: 'In the order it was filmed.', suspects: [], inserts: [], payoffId: beats.find((b) => b.role === 'payoff')!.evidenceId, strength: 0.42, weak: list.length < 2 ? 'One silent clip shows movement, but nothing to compare it with. Add context or more clips.' : undefined };
+  return { key: `clips:${list[0].asset.file.hash?.slice(0, 12) ?? list[0].asset.id}`, shape: 'tries', archetype: 'moment', assetIds: list.map((r) => r.asset.id), title: topic ? `${topic}, in the order it was filmed` : 'Clips in the order they were filmed', beats, premise: 'In the order it was filmed.', suspects: [], inserts: [], payoffId: beats.find((b) => b.role === 'payoff')!.evidenceId, strength: 0.42, weak: undefined };
 }
 /** The folder's name is the owner's own word for what this is. Camera and system folders say nothing. */
 export function folderName(list: Reel[]): string {

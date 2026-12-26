@@ -7,9 +7,9 @@ import { CutBuilder, cutScope, finishCut, readingSec, unionRect, type HighlightS
 import { blocksOf, type Block } from '../story/pages.ts';
 import { shapeOf, siteName } from '../story/propose.ts';
 import { bare } from '../story/say.ts';
-import { withSubtitles } from './direct.ts';
+import { described, withSubtitles } from './direct.ts';
 import { Framer, type Framing } from './frame.ts';
-import { breath, flourish, headline, kicker, lengthOf, nextBeat, readable, signOff, type Job } from './job.ts';
+import { breath, closingSec, flourish, headline, kicker, lengthOf, nextBeat, numbered, readable, signOff, type Job } from './job.ts';
 import { inkLines, pageColour } from './look.ts';
 import { held } from './time.ts';
 import { Voice, type Said } from './voice.ts';
@@ -47,7 +47,8 @@ export async function directPage(ctx: StudioContext, idea: StoryIdea, base: Reci
     const lines = (await inkLines(dir, capture, 0, [rect[0] - 4, rect[1] - 4, rect[2] + 8, rect[3] + 8])).filter((l) => l.fill > 0.06 && l.fill < 0.62 && l.rect[3] > 5).map((l) => l.rect);
     const near = f.close(rect, { pad: 16 }), size = (Math.max(0, ...lines.map((l) => l[3])) * b.width) / near.view[2], small = size / b.layout.k < LEGIBLE;
     const quote = small && role !== 'hook' ? (text.match(/[^.!?]+[.!?]*["”’]?\s*/g) ?? [text]).map((x, i) => `“${!i && label ? `${label}: ` : ''}${x.trim().replace(/^["“”]+|["“”]+$/g, '')}”`) : [];
-    const shown = items ? [] : quote.length ? quote : own && !same(own, text) ? [own] : [];
+    // The hook is said in our type unless the page already says the same thing large.
+    const shown = items ? [] : quote.length ? quote : own && (small || !same(own, text)) ? [own] : [];
     return { rect, lines, text, words: shown.map((t) => ({ text: t, sec: Math.max(1.05, readable(j, t)) })), role, evidenceId, framing: frame(rect, shown[0] ?? (items ? 'step' : '')) };
   };
   const whole = (x: Block): Rect => (x.labelRect ? unionRect([x.rect, x.labelRect]) : x.rect);
@@ -57,7 +58,7 @@ export async function directPage(ctx: StudioContext, idea: StoryIdea, base: Reci
   if (!panels.length) throw new Error('None of the lines this idea quotes are on the page any more. Read the site again.');
   const open: Panel = items ? { ...panels[0], rect: first, words: [{ text: idea.hook, sec: 0 }], framing: frame(first, idea.hook) } : panels.shift()!, hookWords = open.words[0]?.text ?? '', asks = /^guess\b|\?$/i.test(idea.hook);
 
-  const handoff = nextBeat(j, Math.max(2, readable(j, idea.hook, true), voice.spoken ? voice.sec('hook') + 0.2 : 0));
+  const handoff = nextBeat(j, Math.max(2, readable(j, idea.hook, true), voice.spoken ? voice.sec('hook') + 0.1 : 0), j.beat > 0.8 ? 0.5 : 1);
   b.openingUntil(handoff);
   const take = recipe.destination === 'reels', move = Math.min(0.8, recipe.look.motion.camera), color = recipe.look.palette.accent, shot = { matte: f.ground, sounds: false, pointer: { style: 'none' as const } };
   let at = handoff;
@@ -88,7 +89,7 @@ export async function directPage(ctx: StudioContext, idea: StoryIdea, base: Reci
   panels.forEach((x, i) => {
     const { from, to } = times[i], shift = take ? move * 0.5 : 0;
     b.beat(x.role === 'payoff' ? 'The line' : 'Setting it up', from);
-    if (items) b.step(i + 1, bare(x.text), { at: from + shift, to: Math.min(to + shift, at), spot: f.spot(shared.words) });
+    if (items) numbered(j, b, i + 1, bare(x.text), from + shift, Math.min(to + shift, at), shared);
     else cues(x, from + shift, to).forEach((c, n) => { headline(j, b, c.text, x.framing, { at: c.at, to: c.to }); if (n) b.sfx('tick', { at: c.at, gain: 2 }); });
     if (x.role === 'payoff') b.accent('reveal', from + shift); else b.sfx('tick', { at: from + shift, gain: 2 });
   });
@@ -97,11 +98,11 @@ export async function directPage(ctx: StudioContext, idea: StoryIdea, base: Reci
   j.covers.push({ at: Math.min(times[k].to - 0.1, times[k].from + move + 0.3), label: 'The line' });
 
   // Where all this comes from.
-  const home = all.find((x) => x.role === 'headline' && x.capture.id === capture.id), last = f.shared(home?.rect ?? first, { pad: 18, like: shared }), need = Math.max(readable(j, button), voice.spoken ? voice.sec('button') : 0) + 0.9;
+  const home = all.find((x) => x.role === 'headline' && x.capture.id === capture.id), last = f.shared(home?.rect ?? first, { pad: 18, like: shared }), need = closingSec(j) + (take ? move * 0.5 : 0);
   b.captureClip(capture.id, { ...shot, at, spans: held(0, at, at + need), box: last.box, ...(take ? { viewKeys: [{ t: 0, view: panels.at(-1)!.framing.view, ease: recipe.look.motion.ease }, { t: move, view: last.view }] } : { view: last.view }), transition: null, beat: 'The source' });
   b.beat('The source', at);
-  voice.say(b, 'button', at + 0.15, { silent: true });
-  signOff({ ...j, site: same(button, site) ? '' : site }, at + (take ? move * 0.5 : 0), b.endOnBar(1.3), shared);
+  voice.say(b, 'button', at + 0.15);
+  signOff({ ...j, site: same(button, site) ? '' : site }, at + (take ? move * 0.5 : 0), b.endOnBar(1), shared);
   j.quiet.push({ from: Math.max(handoff, times[k].from - 0.7), to: times[k].from });
   breath(j);
 
@@ -109,26 +110,31 @@ export async function directPage(ctx: StudioContext, idea: StoryIdea, base: Reci
   f.paint(b, b.now);
   b.room();
   const plan = await finishCut(ctx, { idea, recipe, builder: b, openings: openings.map((x) => ({ ...x, build: (q: CutBuilder, sec: number) => { built.push(q); x.build(q, sec); } })), covers: [{ at: 0, label: 'First frame' }, ...j.covers] });
-  return withSubtitles(ctx, plan, voice, built);
+  const quoted = panels.some((x) => x.words.some((w) => w.text.startsWith('“')));
+  return withSubtitles(ctx, described(plan, recipe, openings[0], {
+    shots: `${take ? 'One camera that glides' : 'Cuts'} from line to line of the real page, each one large enough to read and marked as it is read.`,
+    text: quoted ? 'Lines the page sets small are quoted next to it, word for word and in quotation marks.' : 'The page does the talking. Our own words only point.',
+    ending: `“${button}” over the headline the story started from.`,
+  }), voice, built);
 }
 
 /** Three ways onto the page, all arriving at the same line. */
 function openingsOf(j: Job, o: { open: Panel; payoff: Panel; home?: Block; shared: Framing; frame(r: Rect, words: string): Framing }): OpeningSpec[] {
-  const { f, idea, cam: { capture } } = j, shot = { matte: f.ground, sounds: false, pointer: { style: 'none' as const }, transition: null }, ease = j.recipe.look.motion.ease, end = o.open.framing;
-  const from = (rect: Rect, text: string, words: string, spoken: boolean) => (b: CutBuilder, sec: number) => {
-    const own = same(words, text) ? '' : words, near = o.frame(rect, own), still = near.view.every((v, i) => Math.abs(v - end.view[i]) < 4), apart = JSON.stringify(near.box) !== JSON.stringify(end.box), cut = b.sec(b.frame(sec - 0.55)), [x, y, w] = near.view;
+  const { f, cam: { capture } } = j, shot = { matte: f.ground, sounds: false, pointer: { style: 'none' as const }, transition: null }, ease = j.recipe.look.motion.ease, end = o.open.framing;
+  const from = (rect: Rect, own: string, spoken: boolean) => (b: CutBuilder, sec: number) => {
+    const near = o.frame(rect, own), still = near.view.every((v, i) => Math.abs(v - end.view[i]) < 4), apart = JSON.stringify(near.box) !== JSON.stringify(end.box), cut = b.sec(b.frame(sec - 0.55)), [x, y, w] = near.view;
     f.paint(b, sec);
-    if (still) b.captureClip(capture.id, { ...shot, at: 0, spans: held(0, 0, sec), box: end.box, viewKeys: [{ t: 0, view: f.approach(end, 1.09), ease: 'linear' }, { t: sec, view: end.view }], beat: 'Opening' });
-    else if (apart) { b.captureClip(capture.id, { ...shot, at: 0, spans: held(0, 0, cut), box: near.box, viewKeys: [{ t: 0, view: f.approach(near, 1.05), ease: 'linear' }, { t: cut, view: near.view }], beat: 'Opening' }); b.captureClip(capture.id, { ...shot, spans: held(0, cut, sec), box: end.box, view: end.view, beat: 'Opening' }); }
-    else b.captureClip(capture.id, { ...shot, at: 0, spans: held(0, 0, sec), box: end.box, viewKeys: [{ t: 0, view: near.view, ease: 'linear' }, { t: cut, view: [x, y, w * 0.96], ease }, { t: sec - 0.04, view: end.view }], beat: 'Opening' });
+    if (still) b.captureClip(capture.id, { ...shot, at: 0, spans: held(0, 0, sec), box: end.box, viewKeys: f.arrive(end, sec, 1.3), beat: 'Opening' });
+    else if (apart) { b.captureClip(capture.id, { ...shot, at: 0, spans: held(0, 0, cut), box: near.box, viewKeys: f.arrive(near, cut, 1.3), beat: 'Opening' }); b.captureClip(capture.id, { ...shot, spans: held(0, cut, sec), box: end.box, view: end.view, beat: 'Opening' }); }
+    else b.captureClip(capture.id, { ...shot, at: 0, spans: held(0, 0, sec), box: end.box, viewKeys: [...f.arrive(near, cut).slice(0, 2), { t: cut, view: [x, y, w * 0.98], ease }, { t: sec - 0.04, view: end.view }], beat: 'Opening' });
     if (own) headline(j, b, own, near, { at: 0, to: apart ? cut : sec }); else if (!f.bleed || near.box) kicker(j, b, 0, sec, o.shared);
-    if (spoken) j.voice.say(b, 'hook', 0.05, { silent: true });
+    if (spoken) j.voice.say(b, 'hook', 0.05);
   };
   const { home, open, payoff } = o, top = home && !same(home.text, open.text) ? home : null;
   return [
-    { label: 'The idea’s own line', hypothesis: 'The most specific line should hold more people than the name of the place.', build: from(open.rect, open.text, idea.hook, true) },
-    { label: 'The line itself first', hypothesis: 'Showing the odd detail before any context should raise early watch time if curiosity is the draw.', build: from(payoff.rect, payoff.text, 'This is on their website.', false) },
-    top ? { label: 'The headline of the page', hypothesis: 'The site’s own headline should attract people who already have this need.', build: from(top.rect, top.text, '', false) }
-      : { label: 'Who is speaking', hypothesis: 'Naming the place first should lose more viewers early, and keep the ones who would go.', build: from(open.rect, open.text, `${j.site}.`, false) },
+    { label: 'The idea’s own line', hypothesis: 'The most specific line should hold more people than the name of the place.', build: from(open.rect, open.words[0]?.text ?? '', true) },
+    { label: 'The line itself first', hypothesis: 'Showing the odd detail before any context should raise early watch time if curiosity is the draw.', build: from(payoff.rect, 'This is on their website.', false) },
+    top ? { label: 'The headline of the page', hypothesis: 'The site’s own headline should attract people who already have this need.', build: from(top.rect, '', false) }
+      : { label: 'Who is speaking', hypothesis: 'Naming the place first should lose more viewers early, and keep the ones who would go.', build: from(open.rect, `${j.site}.`, false) },
   ];
 }

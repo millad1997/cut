@@ -32,7 +32,7 @@ export function useWrite(what: ChangeOf) {
   };
 }
 
-export interface Part { label: string; bare?: string; min?: number; max?: number; step?: number; unit?: string; /** Shown value = stored value × factor. */ factor?: number }
+export interface Part { label: string; bare?: string; min?: number; max?: number; step?: number; unit?: string; /** Shown value = stored value × factor. */ factor?: number; /** Resting value. The field then shows how far from it the value is. */ from?: number }
 export function Prop({ label, path, parts, fallback, what = 'framing' }: { label: string; path: string; parts: Part[]; fallback: Value; what?: ChangeOf }) {
   const t = useTarget(), { clip, f, ids } = t, { blocked } = useWrite(what), { key, set } = useEd('key', 'set'), [editing, setEditing] = useState(false);
   const raw = getPath(clip, path), ctx = contextFor(t.p, t.seq, clip), now = valueAt(raw, f, ctx, fallback), list = Array.isArray(now) ? now : [now];
@@ -51,7 +51,7 @@ export function Prop({ label, path, parts, fallback, what = 'framing' }: { label
   return (
     <div className={cx('animatable', keys && 'keyed', picked && 'picked')} data-prop={path}>
       <Row label={label}>
-        <span className="parts">{expr === null ? parts.map((p, i) => <NumberField key={p.label} label={parts.length > 1 ? `${label} ${p.label}` : label} bare={p.bare} value={(list[i] ?? 0) * (p.factor ?? 1)} min={p.min} max={p.max} step={p.step} unit={p.unit} on={partOf(i)} disabled={blocked} field={i ? undefined : path} />)
+        <span className="parts">{expr === null ? parts.map((p, i) => <NumberField key={p.label} label={parts.length > 1 ? `${label} ${p.label}` : label} bare={p.bare} value={(list[i] ?? 0) * (p.factor ?? 1)} min={p.min} max={p.max} step={p.step} unit={p.unit} from={p.from} on={partOf(i)} disabled={blocked} field={i ? undefined : path} />)
           : <button type="button" className="expr-chip mono clamp-1" title="Edit the expression" onClick={() => setEditing((v) => !v)}>{expr}</button>}</span>
         <span className="key-controls">
           {keys && <button type="button" className="key-step" disabled={near.prev === null} aria-label={`Previous ${name} keyframe`} title="Previous keyframe" onClick={() => go(near.prev)}><ChevronLeft size={12} /></button>}

@@ -42,13 +42,3 @@ export function toSrgb(v: number): number {
   const { table } = fineTable(), x = Math.sqrt(v <= 0 ? 0 : v >= 1 ? 1 : v) * 4096, i = x | 0;
   return table[i] + (table[i + 1] - table[i]) * (x - i);
 }
-let tables: { lin: number; srgb: number } | null = null;
-/** Addresses of: sRGB byte → 16-bit linear light, and back. A byte survives the round trip unchanged. */
-export function lightTables(): { lin: number; srgb: number } {
-  if (tables) return tables;
-  const k = open(), lin = alloc(1024), srgb = alloc(65536);
-  for (let i = 0; i < 256; i++) k.words[lin / 4 + i] = Math.round(toLinear(i) * 65535);
-  for (let i = 0; i < 65536; i++) k.bytes[srgb + i] = Math.round(curve(i / 65535));
-  for (let i = 0; i < 256; i++) k.bytes[srgb + k.words[lin / 4 + i]] = i;
-  return (tables = { lin, srgb });
-}

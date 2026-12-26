@@ -40,7 +40,7 @@ export interface Story {
   beats: Beat[];
   /** The line on screen that opens the subject: a question, a claim, a problem. Verbatim. */
   premise: string;
-  /** What was blamed on the way, and what it turned out to be: "the cable", "this ground wire". */
+  /** What was blamed on the way, and what it turned out to be: "the washer", "this rubber ring". */
   suspects: { text: string; attempt: number; right: boolean }[];
   inserts: Insert[];
   payoffId: string;
@@ -49,7 +49,7 @@ export interface Story {
   weak?: string;
   /** Further evidence the story rests on that is not a beat of its own. */
   extra?: string[];
-  /** What the viewer should know first, from the recording: "Runs a bakery…". */
+  /** What the viewer should know first, from the recording: "Repairs boats…". */
   who?: string;
 }
 export interface Found { stories: Story[]; evidence: Evidence[]; /** Passages that were set aside, with the reason. */ aside: { assetId: string; t0: number; t1: number; quote: string; why: string }[] }
@@ -68,7 +68,11 @@ export function findStories(m: Material): Found {
     }
   }
   stories.push(...silentStories(all.filter((r) => !r.lines.some((l) => !l.off)), keep, stories.length > 0));
-  // Used by nothing else yet, but worth having in the project: every reaction and every measured passage.
+  // Not part of a story yet, but worth finding again: text in the picture, sudden changes in the background, reactions.
+  for (const r of all) {
+    for (const [i, x] of r.analysis.text.entries()) if (x.confidence >= 0.8 && r.analysis.text.findIndex((y) => y.text === x.text) === i) keep(evidence(r.asset, { kind: 'visual', claim: `Text in the picture reads “${x.text}”.`, basis: 'observed', roles: ['context'], t0: x.t, t1: x.t + 0.5, strength: x.confidence * 0.6, data: { text: x.text, box: x.box } }));
+    for (const j of r.analysis.sound?.jumps ?? []) keep(evidence(r.asset, { kind: 'sound', claim: `The background suddenly becomes ${j.db > 0 ? 'louder' : 'quieter'} and stays that way.`, basis: 'observed', roles: ['turn'], t0: j.t, t1: j.t + 1, strength: Math.min(0.8, 0.4 + Math.abs(j.db) / 60), data: { changeDb: j.db } }));
+  }
   for (const r of all) for (const e of r.analysis.sound?.events ?? []) if (['laughter', 'applause', 'cheering', 'gasp'].includes(e.label)) keep(evidence(r.asset, { kind: 'reaction', claim: `${e.label.charAt(0).toUpperCase()}${e.label.slice(1)} is heard.`, basis: 'observed', roles: ['reaction'], t0: e.t0, t1: e.t1, strength: e.score }));
   return { stories: stories.sort((a, b) => b.strength - a.strength), evidence: [...ev.values()], aside };
 }
@@ -202,7 +206,8 @@ function exchange(r: Reel, u: Unit, all: Line[], keep: Keep): Story | null {
   const button = [...rest].reverse().find((l) => l.w1 - l.w0 >= 4 && l.speaker !== host) ?? rest[rest.length - 1];
   const strongest = [...told].sort((a, b) => punch(b) - punch(a))[0];
   const payoff = archetype === 'anecdote' ? [...told].reverse().find((l) => has(l, 'contrast') && l !== button) ?? button : archetype === 'tutorial' ? steps[steps.length - 1] : button;
-  const beats: Beat[] = [];
+  // What happened, in order, is one chain: a missing link makes the ending meaningless. Only a long telling may lose some.
+  const beats: Beat[] = [], chain = narrative > 0.5 && len <= 34;
   const push = (l: Line, role: BeatRole, need: Beat['need']) => { const prev = beats.at(-1); if (prev && prev.role === role && prev.need === need && prev.lines[0].speaker === l.speaker) { prev.lines.push(l); prev.t1 = l.t1; } else beats.push({ role, kind: 'say', assetId: r.asset.id, t0: l.t0, t1: l.t1, lines: [l], evidenceId: '', need }); };
   asked.forEach((l, i) => push(l, 'setup', i === asked.length - 1 || punch(l) > 0.6 ? 1 : 3));
   rest.forEach((l, i) => {
@@ -211,7 +216,7 @@ function exchange(r: Reel, u: Unit, all: Line[], keep: Keep): Story | null {
     else if (l === disagree || has(l, 'correction')) push(l, 'correction', 1);
     else if (l.speaker === open.speaker) push(l, has(l, 'reaction') || has(l, 'agree') ? 'reaction' : 'attempt', has(l, 'reaction') || has(l, 'question') ? 2 : 3);
     // The first answer, instructions, and anything a later sentence points back to must stay.
-    else push(l, 'turn', i === 0 || has(l, 'instruction') || l === strongest || referredTo(l, rest[i + 1]) ? 1 : 2);
+    else push(l, 'turn', i === 0 || chain || has(l, 'instruction') || l === strongest || referredTo(l, rest[i + 1]) || asksAbout(rest[i + 1], l) ? 1 : 2);
   });
   for (const b of beats) b.evidenceId = say(r, b.role, b.lines, b.need, keep, { strength: 0.5 + Math.max(...b.lines.map(punch)) * 0.45, context: b.role === 'setup' ? [] : asked }).evidenceId;
   const paid = beats.find((b) => b.lines.includes(payoff))!, question = [...asked].sort((a, b) => punch(b) - punch(a))[0];
@@ -222,8 +227,10 @@ function exchange(r: Reel, u: Unit, all: Line[], keep: Keep): Story | null {
     : len < 9 || told.length < 2 || substance < 9 ? 'The answer is too short to stand alone.' : told.some((l) => has(l, 'correction') && has(l, 'number')) && told.length <= 4 ? 'This only settles a date. It is worth keeping for the long version.' : undefined;
   return { key: evidenceKey(r, 'exchange', open.t0), shape: 'exchange', archetype, assetIds: [r.asset.id], title, beats, premise: question.text, suspects: [], inserts: [], payoffId: paid.evidenceId, strength, weak, who: whoIs(r) };
 }
-/** "Two weddings…" then "I set it up": the next sentence leans on this one. */
+/** "We had one boat" then "It sank": the next sentence leans on this one. */
 const referredTo = (l: Line, next?: Line) => !!next && next.speaker === l.speaker && (PRONOUN_START.test(norm(next.text)) || /\b(?:it|them|that one)\b/.test(norm(next.text))) && overlap(l.stems, next.stems) === 0;
+/** "And then?" means nothing without the sentence before it. */
+const asksAbout = (q: Line | undefined, l: Line) => !!q && q.speaker !== l.speaker && q.tags.has('question') && q.stems.size <= 1;
 /** How the recording itself introduces the guest, without the name when it was not heard clearly. */
 function whoIs(r: Reel): string | undefined {
   for (const l of r.lines) {
