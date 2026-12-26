@@ -59,7 +59,7 @@ export class Gate {
     const { requestId } = e, id = { requestId };
     if (e.responseStatusCode !== undefined || e.responseErrorReason !== undefined) return this.answered(e);
     const h = e.request.headers, header = (n: string) => Object.entries(h).find(([k]) => k.toLowerCase() === n)?.[1] ?? '';
-    // Loading ahead saves a visitor time. CUT waits for pages anyway, and would load things nobody opened.
+    // Loading ahead would open things nobody asked for.
     if (/prefetch|prerender/i.test(header('sec-purpose') + header('purpose'))) { await this.cdp.send('Fetch.failRequest', { ...id, errorReason: 'BlockedByClient' }); return; }
     const own = [...this.guests].find((g) => e.request.url.includes(`/${g.token}.js`));
     if (own) { await this.cdp.send('Fetch.fulfillRequest', { ...id, responseCode: 200, responseHeaders: [{ name: 'content-type', value: 'text/javascript' }, { name: 'access-control-allow-origin', value: '*' }], body: Buffer.from(own.script).toString('base64') }); return; }

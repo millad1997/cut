@@ -162,6 +162,8 @@ export class SiteSession {
     const req = route.request(), at = frameOf(req), main = req.isNavigationRequest() && at === sp.page.mainFrame();
     // A page has one window here. What another one would open is not even asked for.
     const popup = req.isNavigationRequest() && at?.page() !== sp.page;
+    // Loading ahead saves a visitor time. CUT waits for pages anyway, so nothing is lost and nothing needs saying. See gate.ts.
+    if (/prefetch|prerender/i.test(req.headers()['sec-purpose'] ?? '')) { await route.abort('blockedbyclient').catch(() => {}); return; }
     const verdict = popup ? { allow: false as const, kind: 'other' as const, reason: 'it opens another window' } : decideRequest({ url: req.url(), method: req.method(), resourceType: req.resourceType(), isMainNavigation: main, postData: req.postData() }, this.site, this.demo);
     try {
       if (!verdict.allow) {

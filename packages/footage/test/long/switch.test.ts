@@ -1,4 +1,5 @@
 import { expect, test } from 'vitest';
+import { realVoices } from '../../src/long/angles/group.ts';
 import { planShots, type SwitchInput } from '../../src/long/angles/switch.ts';
 
 const angles: SwitchInput['angles'] = [{ assetId: 'wide', shows: { h: 0.2, g: 0.2 }, wide: true, from: 0, to: 100 }, { assetId: 'host', shows: { h: 0.4 }, wide: false, from: 0, to: 100 }, { assetId: 'guest', shows: { g: 0.4 }, wide: false, from: 0, to: 100 }];
@@ -13,3 +14,9 @@ test('no shot is shorter than allowed, whatever happens', () => { for (const min
 test('quick back and forth is shown wide', () => { const talks = Array.from({ length: 12 }, (_, i) => say(i % 2 ? 'h' : 'g', 20 + i * 1.6, 21.5 + i * 1.6)), s = planShots(base({ talks: [say('g', 0, 19), ...talks, say('g', 40, 100)] })); expect(at(s, 30)).toBe('wide'); });
 test('a chosen angle stays exactly where it was put, and an angle that was not recording is never shown', () => { const s = planShots(base({ overrides: [{ from: 20, to: 23.5, assetId: 'wide' }], angles: angles.map((a) => (a.assetId === 'guest' ? { ...a, from: 12, to: 80 } : a)) })); whole(s); expect(s.find((x) => x.own)).toMatchObject({ from: 20, to: 23.5, assetId: 'wide' }); for (const x of s) if (x.assetId === 'guest') { expect(x.from).toBeGreaterThanOrEqual(12); expect(x.to).toBeLessThanOrEqual(80); } });
 test('a join in the talk is hidden behind another angle', () => { const s = planShots(base({ joins: [{ t: 30, gone: 3 }] })); expect(s.some((x) => Math.abs(x.from - 30) < 1e-6)).toBe(true); });
+test('a voice that is hardly ever heard does not count when faces are matched to voices', () => {
+  const turns = new Map<string, [number, number][]>([['host', [[0, 20], [60, 100]]], ['guest', [[20, 60], [100, 210]]], ['ghost', [[30, 31.5]]]]);
+  expect([...realVoices(turns).keys()]).toEqual(['host', 'guest']);
+  // In a short clip a few seconds are a real part of the talk.
+  expect([...realVoices(new Map<string, [number, number][]>([['a', [[0, 8]]], ['b', [[8, 10]]]])).keys()]).toEqual(['a', 'b']);
+});

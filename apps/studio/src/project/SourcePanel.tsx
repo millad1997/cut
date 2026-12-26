@@ -11,7 +11,7 @@ import { useJobs } from '../state/jobs.ts';
 import { useProject } from '../state/project.ts';
 import { toast, toastError } from '../state/ui.ts';
 import { Button, cx, IconButton, Menu, ProgressBar } from '../ui/index.tsx';
-import { canBeDemo, isDemoSite, setDemo } from './demo.tsx';
+import { canBeDemo, isDemoSite, markDemo, setDemo } from './demo.tsx';
 import { assetFacts, importedAssets, isIdeasJob } from './model.ts';
 import { Picture } from '../ui/Picture.tsx';
 import { SplitName } from '../ui/SplitName.tsx';
@@ -64,7 +64,7 @@ function Site({ project, site, busy }: { project: Project; site: SiteSummary; bu
   const remove = () => {
     const keep = whyKeepSite(project, site.url), name = site.productName || hostOf(site.url);
     if (keep) { toast(`${name} was not removed.`, 'warn', { detail: keep }); return; }
-    if (useProject.getState().edit(`Remove ${name}`, (d) => removeSite(d, site.url))) toast(`Removed ${name}.`, 'info', { action: { label: 'Undo', run: () => void useProject.getState().undo() } });
+    if (useProject.getState().edit(`Remove ${name}`, (d) => { removeSite(d, site.url); markDemo(d, site.url, false); })) toast(`Removed ${name}.`, 'info', { action: { label: 'Undo', run: () => void useProject.getState().undo() } });
   };
   const again = async () => { try { useJobs.getState().put(await api.recapture(project.id)); } catch (e) { toastError(e, 'The site was not filmed again.'); } };
   return (
