@@ -88,12 +88,12 @@ async function checkUncovered(sp: SitePage, sel: string, x: number, y: number, s
 async function press(sp: SitePage, drive: Drive, sel: string, box: Box, step: ActionStep, type: 'tap' | 'select' = 'tap'): Promise<void> {
   const x = box[0] + box[2] / 2, y = box[1] + box[3] / 2;
   await checkUncovered(sp, sel, x, y, step);
-  await sp.page.mouse.move(x, y);
+  await sp.mouse.move(x, y);
   drive.event({ type, point: [x, y], rect: box, label: step.label || step.target?.name });
-  await sp.page.mouse.down();
+  await sp.mouse.down();
   drive.touch();
   await drive.pass(PRESS_MS);
-  await sp.page.mouse.up();
+  await sp.mouse.up();
   drive.touch();
 }
 
@@ -108,11 +108,11 @@ async function typeText(sp: SitePage, drive: Drive, sel: string, box: Box, step:
     await drive.pass(drive.frameMs);
     return;
   }
-  if (d.value) { await sp.page.keyboard.press('ControlOrMeta+A'); drive.touch(); await drive.pass(KEY_MS); }
-  if (!value && d.value) { await sp.page.keyboard.press('Backspace'); drive.touch(); }
+  if (d.value) { await sp.keyboard.press('ControlOrMeta+A'); drive.touch(); await drive.pass(KEY_MS); }
+  if (!value && d.value) { await sp.keyboard.press('Backspace'); drive.touch(); }
   let soFar = '';
   for (const ch of value) {
-    await sp.page.keyboard.type(ch);
+    await sp.keyboard.type(ch);
     soFar += ch;
     drive.touch();
     drive.event({ type: 'type', rect: box, text: soFar, label: step.label });
@@ -133,16 +133,16 @@ async function slide(sp: SitePage, drive: Drive, sel: string, box: Box, step: Ac
   const xOf = (v: number) => track[0] + knob / 2 + ((v - d.min) / (d.max - d.min || 1)) * (track[2] - knob);
   const y = box[1] + box[3] / 2, x0 = native ? xOf(Number.isFinite(from) ? from : d.min) : box[0] + box[2] / 2, x1 = xOf(goal);
   await checkUncovered(sp, sel, x0, y, step);
-  await sp.page.mouse.move(x0, y);
+  await sp.mouse.move(x0, y);
   drive.event({ type: 'slide', point: [x0, y], rect: box, label: step.label, text: d.value });
-  await sp.page.mouse.down();
+  await sp.mouse.down();
   drive.touch();
   const frames = drive.glide ? Math.round(800 / drive.frameMs) : 6;
-  for (let i = 1; i <= frames; i++) { await sp.page.mouse.move(x0 + (x1 - x0) * smooth(i / frames), y); drive.touch(); await drive.pass(drive.frameMs); }
-  await sp.page.mouse.up();
+  for (let i = 1; i <= frames; i++) { await sp.mouse.move(x0 + (x1 - x0) * smooth(i / frames), y); drive.touch(); await drive.pass(drive.frameMs); }
+  await sp.mouse.up();
   let now = Number((await sp.lib('describe', sel))?.value);
   for (let i = 0; i < 60 && native && Number.isFinite(now) && now !== goal; i++) {
-    await sp.page.keyboard.press(now < goal ? 'ArrowRight' : 'ArrowLeft');
+    await sp.keyboard.press(now < goal ? 'ArrowRight' : 'ArrowLeft');
     const next = Number((await sp.lib('describe', sel))?.value);
     if (next === now || Math.sign(goal - next) !== Math.sign(goal - now)) break;
     now = next;
@@ -209,7 +209,7 @@ export async function performStep(sp: SitePage, targets: Targets, step: ActionSt
     }
     case 'hover': {
       const s = await target(), box = await bringIntoView(sp, drive, s, step.id);
-      await sp.page.mouse.move(box[0] + box[2] / 2, box[1] + box[3] / 2, { steps: 3 });
+      await sp.mouse.move(box[0] + box[2] / 2, box[1] + box[3] / 2, { steps: 3 });
       drive.touch();
       break;
     }
@@ -219,16 +219,16 @@ export async function performStep(sp: SitePage, targets: Targets, step: ActionSt
       if (!Number.isFinite(dx) || !Number.isFinite(dy)) throw new ShotError('failed', `The drag "${step.label}" has no distance.`, step.id);
       const x = box[0] + box[2] / 2, y = box[1] + box[3] / 2;
       await checkUncovered(sp, s, x, y, step);
-      await sp.page.mouse.move(x, y); drive.event({ type: 'slide', point: [x, y], rect: box, label: step.label }); await sp.page.mouse.down(); drive.touch();
+      await sp.mouse.move(x, y); drive.event({ type: 'slide', point: [x, y], rect: box, label: step.label }); await sp.mouse.down(); drive.touch();
       const n = Math.round(660 / drive.frameMs);
-      for (let i = 1; i <= n; i++) { await sp.page.mouse.move(x + dx * smooth(i / n), y + dy * smooth(i / n)); drive.touch(); await drive.pass(drive.frameMs); }
-      await sp.page.mouse.up(); drive.touch(); drive.event({ type: 'slide', point: [x + dx, y + dy], label: step.label });
+      for (let i = 1; i <= n; i++) { await sp.mouse.move(x + dx * smooth(i / n), y + dy * smooth(i / n)); drive.touch(); await drive.pass(drive.frameMs); }
+      await sp.mouse.up(); drive.touch(); drive.event({ type: 'slide', point: [x + dx, y + dy], label: step.label });
       break;
     }
     case 'press': {
       if (step.target) { const s = await target(); await bringIntoView(sp, drive, s, step.id); await sp.page.evaluate((sel) => (window as any).__cut.el(sel)?.focus({ preventScroll: true }), s); }
       drive.event({ type: 'key', text: step.value, label: step.label });
-      await sp.page.keyboard.press(step.value ?? '');
+      await sp.keyboard.press(step.value ?? '');
       drive.touch();
       break;
     }

@@ -66,7 +66,8 @@ function saw(out: Float32Array, hz: number, phase: number, amp: number): void {
 
 /** Filtered saws under an envelope: stabs, plucks, synth basses and pads all come from here. */
 function saws(n: Note, o: { detune: number[]; from: number; to: number; sweep: number; q?: number; attack: number; decay?: number; release: number; square?: boolean; sub?: number }): Float32Array {
-  const len = samples(n.sec + o.release), out = new Float32Array(len), f = new Svf(), hold = samples(n.sec), rel = o.release * RATE, att = Math.max(1, o.attack * RATE), sub = (TAU * n.hz) / RATE, drop = o.decay ? Math.exp(-1 / (o.decay * RATE)) : 1;
+  const len = samples(n.sec + o.release), out = new Float32Array(len), f = new Svf(), hold = samples(n.sec), rel = o.release * RATE, att = Math.max(1, o.attack * RATE);
+  const sub = (TAU * n.hz) / RATE, drop = o.decay ? Math.exp(-1 / (o.decay * RATE)) : 1;
   for (const cents of o.detune) {
     const hz = n.hz * Math.pow(2, cents / 1200), phase = n.rng.next();
     saw(out, hz, phase, 1 / o.detune.length);
@@ -87,12 +88,10 @@ function saws(n: Note, o: { detune: number[]; from: number; to: number; sweep: n
 /** Plucked string (Karplus–Strong with a tuned fractional delay). */
 function string(n: Note, o: { bright: number; t60: number; pick: number }): Float32Array {
   const len = samples(Math.min(n.sec + 0.6, o.t60)), out = new Float32Array(len), period = RATE / n.hz - 0.5, N = Math.floor(period - 0.1), frac = period - N, ap = (1 - frac) / (1 + frac);
-  const buf = new Float32Array(N), soft = new Biquad('lowpass', clamp(n.hz * (3 + 14 * o.bright * n.vel), 400, 14000), 0.6);
-  for (let i = 0; i < N; i++) buf[i] = n.rng.bi();
-  const dc = buf.reduce((s, v) => s + v, 0) / N;
-  for (let i = 0; i < N; i++) buf[i] = soft.tick(buf[i] - dc);
-  const src = buf.slice(), lag = Math.max(1, Math.round(N * o.pick));
-  for (let i = 0; i < N; i++) buf[i] = src[i] - src[(i - lag + N) % N] * 0.9;
+  const buf = new Float32Array(N), soft = new Biquad('lowpass', clamp(n.hz * (3 + 14 * o.bright * n.vel), 400, 14000), 0.6), lag = Math.max(1, Math.round(N * o.pick));
+  // A string pulled aside at `pick` and let go, plus a little scrape. Noise alone would give every note a different tone.
+  for (let i = 0; i < N; i++) buf[i] = (i < lag ? 1 - o.pick : -o.pick) + n.rng.bi() * 0.16;
+  for (let turn = 0; turn < 2; turn++) for (let i = 0; i < N; i++) { const y = soft.tick(buf[i]); if (turn) buf[i] = y; }
   const rho = Math.pow(10, -3 / (n.hz * o.t60)), hold = samples(n.sec);
   let p = 0, prev = 0, ax = 0, ay = 0;
   for (let i = 0; i < len; i++) {
@@ -336,6 +335,6 @@ export const INSTRUMENTS = {
   glass: { group: 'lead', level: 0.25, send: 0.26, make: glass },
   bell: { group: 'lead', level: 0.213, send: 0.24, make: bell },
   marimba: { group: 'lead', level: 0.336, send: 0.12, takes: 2, make: marimba },
-  pluck: { group: 'lead', level: 0.525, send: 0.14, takes: 3, make: (n) => string(n, { bright: 0.55, t60: 1.6, pick: 0.21 }) },
+  pluck: { group: 'lead', level: 0.42, send: 0.14, takes: 3, make: (n) => string(n, { bright: 0.55, t60: 1.6, pick: 0.21 }) },
 } satisfies Record<string, Instrument>;
 export type InstrumentId = keyof typeof INSTRUMENTS;

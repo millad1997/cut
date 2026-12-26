@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
 import { BED_STYLES, bedGrid, detectBeats, encodeWav, loudness, mixSequence, mixStream, RATE, synth, type Pcm, type PcmSource } from '../src/index.ts';
+import { Rng } from '../src/pcm.ts';
 import { audio, fxClip, memory, pcm, project } from './helpers.ts';
 
 const dir = mkdtempSync(join(tmpdir(), 'cut-audio-'));
@@ -15,7 +16,7 @@ function ebur128(x: Pcm): { lufs: number; peak: number; range: number } {
   const out = spawnSync(process.env.CUT_FFMPEG ?? 'ffmpeg', ['-hide_banner', '-nostats', '-threads', '1', '-i', file, '-filter_complex', 'ebur128=peak=true:framelog=quiet', '-f', 'null', '-'], { encoding: 'utf8' }).stderr, text = out.slice(out.lastIndexOf('Summary:')), read = (re: RegExp) => Number(re.exec(text)?.[1]);
   return { lufs: read(/I:\s+(-?[\d.]+) LUFS/), peak: read(/Peak:\s+(-?[\d.]+) dBFS/), range: read(/LRA:\s+(-?[\d.]+) LU/) };
 }
-let s = 11; const rnd = () => { s = (Math.imul(s, 48271) >>> 0) % 0x7fffffff; return s / 0x3fffffff - 1; };
+const rng = new Rng(11), rnd = () => rng.bi();
 const speech = pcm(30, (t) => { const word = Math.max(0, Math.sin(2 * Math.PI * 1.7 * t)) * (t % 7 < 5.4 ? 1 : 0); return word * (0.16 * Math.sin(2 * Math.PI * 140 * t) + 0.12 * Math.sin(2 * Math.PI * 560 * t) + 0.06 * Math.sin(2 * Math.PI * 1900 * t) + 0.03 * rnd()) + 0.0006 * rnd(); });
 const film = () => project([
   Array.from({ length: 8 }, (_, i) => audio('v', i * 110, 100, { sourceIn: i * 3.6, fx: [{ type: 'highpass', params: {} }, { type: 'compressor', params: {} }] })),
@@ -54,13 +55,14 @@ describe('cost', () => {
     console.log(`30 s, 20 clips: ${first.toFixed(0)} ms CPU including the new bed, ${again.toFixed(0)} ms after an edit`);
     expect(again).toBeLessThan(3000);
   });
-  it('streams a 45-minute mix without holding it', async () => {
-    const minutes = 45, frames = minutes * 1800, buffer = speech.channels[0];
+  it('streams a long mix without holding it (15 minutes here; memory does not grow with length)', async () => {
+    const minutes = 15, frames = minutes * 1800, buffer = speech.channels[0];
     const endless: PcmSource = { async read(_id, { from, to }) { const a = Math.round(from * RATE), n = Math.round(to * RATE) - a, x = new Float32Array(n); for (let i = 0; i < n; i++) x[i] = buffer[(((a + i) % buffer.length) + buffer.length) % buffer.length]; return { sampleRate: RATE, channels: [x, x] }; } };
     const p = project([[audio('v', 0, frames)], [fxClip('bed', 0, frames, { params: { style: 'undercurrent' }, gain: -8 })]], { frames });
     global.gc?.(); const before = process.memoryUsage(); let peak = 0, samples = 0;
     const r = await mixStream(p, 's', endless, { music: 'full' }, (b) => { samples += b.channels[0].length; const m = process.memoryUsage(); peak = Math.max(peak, m.arrayBuffers + m.heapUsed - before.arrayBuffers - before.heapUsed); });
-    console.log(`45 min streamed: ${r.lufs.toFixed(2)} LUFS, ${r.truePeak.toFixed(2)} dBTP, at most ${(peak / 1e6).toFixed(0)} MB above the start`);
-    expect(samples).toBe(minutes * 60 * RATE); expect(Math.abs(r.lufs + 14)).toBeLessThan(0.3); expect(peak).toBeLessThan(500e6);
-  }, 1_200_000);
+    console.log(`${minutes} min streamed: ${r.lufs.toFixed(2)} LUFS, ${r.truePeak.toFixed(2)} dBTP, at most ${(peak / 1e6).toFixed(0)} MB above the start`);
+    expect(samples).toBe(minutes * 60 * RATE); expect(Math.abs(r.lufs + 14)).toBeLessThan(0.3); // The finished mix alone would be 346 MB.
+    expect(peak).toBeLessThan(200e6);
+  }, 900_000);
 });

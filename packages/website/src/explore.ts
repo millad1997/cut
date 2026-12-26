@@ -170,7 +170,7 @@ export async function openReady(session: SiteSession, site: Pick<SiteUnderstandi
 /** Closes what stands in front of the page, the same way every time a page is opened. */
 export async function clearView(sp: SitePage, targets: Targets, prelude: SiteUnderstanding['prelude']): Promise<void> {
   for (const p of prelude) if (await targets.tryResolve(p.target)) await performStep(sp, targets, { id: 'prelude', type: 'tap', target: p.target, label: p.label, waitFor: { stableMs: 300, timeoutMs: 1500 } }, quick(sp));
-  if (prelude.length) { await sp.page.mouse.move(-10, -10); await sp.settle({ stableMs: 200, timeoutMs: 1500 }); }
+  if (prelude.length) { await sp.mouse.move(-10, -10); await sp.settle({ stableMs: 200, timeoutMs: 1500 }); }
 }
 
 /** Groups that react, leaving out the ones made of the controls themselves. */
@@ -215,7 +215,7 @@ async function tryPlan(session: SiteSession, site: SiteUnderstanding, plan: Plan
       for (const st of list) {
         await performStep(sp, targets, st, quick(sp));
         // Left over the control, the mouse would add a hover style to the comparison.
-        if (st.type !== 'hover') { await sp.page.mouse.move(-10, -10); await sp.lib('tick', 1000); }
+        if (st.type !== 'hover') { await sp.mouse.move(-10, -10); await sp.lib('tick', 1000); }
         const o = await observe(sp, now, start, st, operated, ambient);
         now = o.now; results.push(o.result); steps.push(st);
         if (o.result.navigated) break;

@@ -1,12 +1,12 @@
 /** From one address to pictures and facts: understand the page, try it, film what worked, and write down what is true. */
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { availableParallelism } from 'node:os';
 import { join } from 'node:path';
 import { hashString, newId, type Capture, type Evidence, type Progress, type SiteSummary } from '@cut/core';
 import { DESKTOP, PHONE, SiteSession, type Blocked, type SitePage, type StorageState, type View } from './browser.ts';
-import { filmDemo, filmPage, filmTour, type Film, type PageSpot } from './capture.ts';
-import { ShotError, throwIfAborted } from './errors.ts';
-import { copyEvidence, demoEvidence, listEvidence } from './evidence.ts';
+import { filmDemo, filmPage, filmTour, type Film, type PageSpot, type ShotPlan } from './capture.ts';
+import { ShotError, SiteError, throwIfAborted } from './errors.ts';
+import { copyEvidence, demoEvidence, factsOf, listEvidence, type DemoFacts } from './evidence.ts';
 import { explore, openReady, type Demo, type Exploration } from './explore.ts';
 import { layersFromPage } from './layers.ts';
 import { parseSiteUrl } from './policy.ts';
@@ -24,7 +24,8 @@ export interface AnalyzeOptions {
 /** Everything learned about a site, saved as `site.modelFile`. */
 export interface SiteModel {
   version: 1; site: SiteUnderstanding; pages: VisitedPage[]; exploration: Exploration;
-  shots: { captureId: string; name: string; demoId?: string; angle: 'phone' | 'desktop'; kind: string }[];
+  /** Every take. `facts` holds the times and results as they are in that take, so a second angle can be cut to the same beats. */
+  shots: { captureId: string; name: string; angle: 'phone' | 'desktop'; kind: ShotPlan['kind']; demoId?: string; facts?: DemoFacts }[];
   blocked: Blocked[]; notes: string[]; clockTime: number;
 }
 export interface SiteAnalysis { site: SiteSummary; captures: Capture[]; evidence: Evidence[]; model: SiteModel; /** Sentences for the user about limits CUT ran into. */ notes: string[] }
@@ -44,7 +45,7 @@ export async function analyzeSite(o: AnalyzeOptions): Promise<SiteAnalysis> {
     return await run(session, o, say);
   } catch (e) {
     throwIfAborted(o.signal);
-    throw e;
+    throw e instanceof ShotError ? new SiteError('browser', e.message, 'Check that the page works in your own browser, then try again.') : e;
   } finally {
     o.signal?.removeEventListener('abort', stop);
     await session.close();
@@ -149,7 +150,7 @@ async function run(session: SiteSession, o: AnalyzeOptions, say: Progress): Prom
   // ── write down ──
   const full: SiteModel = {
     version: 1, site, pages, exploration, blocked: session.blocked, notes: session.notes, clockTime: session.clockTime,
-    shots: films.map(({ film, demo }) => ({ captureId: film.capture.id, name: film.capture.name, ...(demo ? { demoId: demo.id } : {}), angle: film.plan.view.mobile ? 'phone' : 'desktop', kind: film.plan.kind })),
+    shots: films.map(({ film, demo }) => ({ captureId: film.capture.id, name: film.capture.name, ...(demo ? { demoId: demo.id, facts: factsOf(demo, film) } : {}), angle: film.plan.view.mobile ? 'phone' : 'desktop', kind: film.plan.kind })),
   };
   const modelFile = `captures/site-${hashString(site.url).slice(0, 12)}.json`;
   await mkdir(join(o.projectDir, 'captures'), { recursive: true });
@@ -162,6 +163,12 @@ async function run(session: SiteSession, o: AnalyzeOptions, say: Progress): Prom
     claims: site.claims.map((c) => ({ text: c.text, url: c.url, verified: false })), modelFile, capturedAt: new Date().toISOString(),
   };
   return { site: summary, captures: films.map((f) => f.film.capture), evidence, model: full, notes: session.notes };
+}
+
+/** The full model behind a site summary, or null when its file was removed. */
+export async function readModel(projectDir: string, site: Pick<SiteSummary, 'modelFile'>): Promise<SiteModel | null> {
+  if (!site.modelFile) return null;
+  try { return JSON.parse(await readFile(join(projectDir, site.modelFile), 'utf8')) as SiteModel; } catch { return null; }
 }
 
 async function open(session: SiteSession, view: View) {
@@ -178,7 +185,10 @@ function stopsOf(copy: CopyBlock[], spots: PageSpot[], maxScroll: number): PageS
   const placed = spots.filter((s) => s.id !== 'headline').map((s) => ({ s, c: copy.find((c) => c.selector === s.selector)! })).map((x) => ({ ...x, y: x.c.rect[1] - 150 }));
   const heads = placed.filter((x) => x.c.role === 'heading'), out: typeof placed = [];
   for (const x of heads.length >= 2 ? heads : placed) if (x.y > 120 && x.y < maxScroll + 150 && x.y - (out.at(-1)?.y ?? 0) >= 220) out.push(x);
-  return out.slice(0, 5).map((x) => x.s);
+  const picked = out.slice(0, 4), end = placed.at(-1);
+  // Finish at the bottom when the headings stop short of it.
+  if (end && !picked.includes(end) && maxScroll - (picked.at(-1)?.y ?? 0) > 120) picked.push(end);
+  return picked.map((x) => x.s);
 }
 
 /** The parts of a page worth pointing a camera at, named so they keep their names when the site changes. */

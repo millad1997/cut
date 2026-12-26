@@ -1,0 +1,74 @@
+/** Looks at the filmed pictures themselves: where the words of a result really are, and what colour the page is around a subject. */
+import { createCanvas, loadImage, type Image } from '@napi-rs/canvas';
+import { join } from 'node:path';
+import type { Capture, Rect } from '@cut/core';
+
+export interface InkLine { rect: Rect; /** Share of the line's box that is ink. Type is airy, bars and buttons are solid. */ fill: number }
+const images = new Map<string, Promise<Image>>();
+function open(projectDir: string, file: string): Promise<Image> {
+  const key = join(projectDir, file);
+  let p = images.get(key);
+  if (!p) { p = loadImage(key); images.set(key, p); if (images.size > 12) images.delete(images.keys().next().value!); }
+  return p;
+}
+const frameAt = (c: Capture, sec: number): string => (c.frames.findLast((f) => f.t <= sec + 1e-4) ?? c.frames[0]).file;
+
+/** Pixels of a CSS rectangle, at the capture's own density. */
+async function pixels(projectDir: string, c: Capture, sec: number, r: Rect): Promise<{ d: Uint8ClampedArray; w: number; h: number; k: number }> {
+  const img = await open(projectDir, frameAt(c, sec)), k = img.width / c.viewport.width;
+  const x = Math.max(0, Math.round(r[0] * k)), y = Math.max(0, Math.round(r[1] * k)), w = Math.max(1, Math.min(img.width - x, Math.round(r[2] * k))), h = Math.max(1, Math.min(img.height - y, Math.round(r[3] * k)));
+  const cv = createCanvas(w, h), ctx = cv.getContext('2d');
+  ctx.drawImage(img, x, y, w, h, 0, 0, w, h);
+  return { d: ctx.getImageData(0, 0, w, h).data, w, h, k };
+}
+const hex = (r: number, g: number, b: number) => `#${[r, g, b].map((v) => Math.round(v).toString(16).padStart(2, '0')).join('')}`;
+/** The commonest colour, and how much of the area has it. */
+function mode(d: Uint8ClampedArray): { rgb: [number, number, number]; share: number } {
+  const n = new Map<number, number>();
+  for (let i = 0; i < d.length; i += 4) { const k = ((d[i] >> 2) << 16) | ((d[i + 1] >> 2) << 8) | (d[i + 2] >> 2); n.set(k, (n.get(k) ?? 0) + 1); }
+  const [k, count] = [...n].reduce((a, b) => (b[1] > a[1] ? b : a));
+  return { rgb: [((k >> 16) & 63) * 4 + 2, ((k >> 8) & 63) * 4 + 2, (k & 63) * 4 + 2], share: count / (d.length / 4) };
+}
+
+/** Lines of type inside a rectangle, top to bottom, measured from the picture. */
+export async function inkLines(projectDir: string, c: Capture, sec: number, r: Rect): Promise<InkLine[]> {
+  // Two pixels in: a border around the area is not a line of text.
+  const inset: Rect = [r[0] + 3, r[1] + 3, Math.max(4, r[2] - 6), Math.max(4, r[3] - 6)];
+  const { d, w, h, k } = await pixels(projectDir, c, sec, inset), bg = mode(d).rgb;
+  const on = (x: number, y: number) => { const i = (y * w + x) * 4; return Math.abs(d[i] - bg[0]) + Math.abs(d[i + 1] - bg[1]) + Math.abs(d[i + 2] - bg[2]) > 90; };
+  const rows = Array.from({ length: h }, (_, y) => { let n = 0; for (let x = 0; x < w; x++) if (on(x, y)) n++; return n; });
+  const out: InkLine[] = [], gap = Math.max(2, Math.round(2.2 * k));
+  for (let y = 0; y < h; y++) {
+    if (!rows[y]) continue;
+    let end = y, blank = 0;
+    for (let z = y; z < h && blank <= gap; z++) if (rows[z]) { end = z; blank = 0; } else blank++;
+    let x0 = w, x1 = 0, ink = 0;
+    for (let yy = y; yy <= end; yy++) for (let x = 0; x < w; x++) if (on(x, yy)) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); ink++; }
+    const box: Rect = [inset[0] + x0 / k, inset[1] + y / k, (x1 - x0 + 1) / k, (end - y + 1) / k];
+    if (box[3] >= 4 && box[2] >= 3) out.push({ rect: box.map((v) => Math.round(v * 100) / 100) as Rect, fill: ink / ((x1 - x0 + 1) * (end - y + 1)) });
+    y = end;
+  }
+  return out;
+}
+const union = (rs: Rect[]): Rect => { const x = Math.min(...rs.map((r) => r[0])), y = Math.min(...rs.map((r) => r[1])); return [x, y, Math.max(...rs.map((r) => r[0] + r[2])) - x, Math.max(...rs.map((r) => r[1] + r[3])) - y]; };
+
+/** The part of a result a viewer came for: its largest line of type, with any line of the same size that belongs to it. Null when there is no type. */
+export async function headlineOf(projectDir: string, c: Capture, sec: number, r: Rect): Promise<Rect | null> {
+  const lines = (await inkLines(projectDir, c, sec, r)).filter((l) => l.fill < 0.62 && l.rect[2] / l.rect[3] > 0.7 && l.rect[3] < r[3] * 0.95);
+  if (!lines.length) return null;
+  const tall = Math.max(...lines.map((l) => l.rect[3])), big = lines.filter((l) => l.rect[3] >= tall * 0.72);
+  const at = big.findIndex((l) => l.rect[3] === tall), group = [big[at]];
+  for (let i = at + 1; i < big.length && big[i].rect[1] - (group.at(-1)!.rect[1] + group.at(-1)!.rect[3]) < tall * 0.8; i++) group.push(big[i]);
+  for (let i = at - 1; i >= 0 && group[0].rect[1] - (big[i].rect[1] + big[i].rect[3]) < tall * 0.8; i--) group.unshift(big[i]);
+  return union(group.map((l) => l.rect));
+}
+/** All type inside a rectangle. */
+export async function typeIn(projectDir: string, c: Capture, sec: number, r: Rect): Promise<Rect | null> {
+  const lines = (await inkLines(projectDir, c, sec, r)).filter((l) => l.fill < 0.62);
+  return lines.length ? union(lines.map((l) => l.rect)) : null;
+}
+/** The page's own colour along the line where a crop will end, so the ground above the picture continues it. Null when it is not one colour. */
+export async function pageColour(projectDir: string, c: Capture, sec: number, y: number): Promise<string | null> {
+  const strip = Math.min(c.viewport.height - 2, Math.max(1, y)), { d } = await pixels(projectDir, c, sec, [0, strip, c.viewport.width, 2]), m = mode(d);
+  return m.share > 0.55 ? hex(...m.rgb) : null;
+}

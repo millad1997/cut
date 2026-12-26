@@ -89,7 +89,11 @@ const ORDER = new Map(Object.keys(INSTRUMENTS).map((k, i) => [k, i]));
 /** Writes the notes of a whole bed (or of one loop cycle). Times are in samples from beat 0. */
 function compose(plan: Plan, seed: number, seconds: number): Event[] {
   const { style, key, energy, beat, bar, bars, loop } = plan, events: Event[] = [], step = beat / 4, sections = arrange(bars, loop);
-  const chordAt = (i: number): Chord => (!loop && i >= bars ? style.home : sections[i % bars] === 'turn' ? style.turn : style.chords[sections[i % bars] === 'lift' ? 1 : 0][i % style.chords[0].length]);
+  const chordAt = (i: number): Chord => {
+    if (!loop && i >= bars) return style.home;
+    const k = i % bars, section = sections[k];
+    return section === 'turn' ? style.turn : style.chords[section === 'lift' ? 1 : 0][k % style.chords[0].length];
+  };
   const rootOf = ([offset]: Chord): number => { const pc = (key + offset) % 12; return style.bassLow + ((pc - (style.bassLow % 12) + 12) % 12); };
   const counts = new Map<string, number>();
   const swung = (s: number): number => { const pair = Math.floor(s / 2) * 2, p = s - pair; return pair + (p < 1 ? p * (1 + style.swing) : 1 + style.swing + (p - 1) * (1 - style.swing)); };
@@ -97,11 +101,16 @@ function compose(plan: Plan, seed: number, seconds: number): Event[] {
   const barAt = (i: number, section: Section, fullness: number, fill: Bar['fill'], fresh: boolean, chord: number[]): Bar => {
     const start = i * bar;
     const note = (inst: InstrumentId, midi: number, s: number, len: number, vel: number, o: NoteOpts = {}): void => {
-      const it = kit[inst], push = 1 + (energy - 0.6) * (it.group === 'drums' || it.group === 'bass' ? 0.4 : 0.15), roll = new Rng(seed * 7919 + i * 911 + Math.round(s * 24) * 31 + ORDER.get(inst)! * 104729 + midi), kick = inst.startsWith('kick') || inst === 'stomp';
+      const it = kit[inst], push = 1 + (energy - 0.6) * (it.group === 'drums' || it.group === 'bass' ? 0.4 : 0.15);
+      const roll = new Rng(seed * 7919 + i * 911 + Math.round(s * 24) * 31 + ORDER.get(inst)! * 104729 + midi), kick = inst.startsWith('kick') || inst === 'stomp';
       // Kicks and downbeats sit exactly on the grid; everything else breathes by a few milliseconds.
       const loose = kick || s === 0 ? 0 : (it.group === 'drums' ? 0.0022 : 0.0045) * roll.bi(), take = counts.get(inst) ?? 0;
       counts.set(inst, take + 1);
-      events.push({ at: Math.max(0, Math.round((start + swung(s) * step + (o.late ?? 0) / 1000 + loose) * RATE)), inst, midi, sec: len * step, vel: clamp(vel * push * (1 + 0.09 * roll.bi()), 0.05, 1), take: take % (it.takes ?? 1), gain: dbToGain(o.gain ?? 0), pan: o.pan ?? it.pan ?? 0, send: o.send ?? it.send ?? 0, to: o.to, kick });
+      events.push({
+        at: Math.max(0, Math.round((start + swung(s) * step + (o.late ?? 0) / 1000 + loose) * RATE)), inst, midi, sec: len * step,
+        vel: clamp(vel * push * (1 + 0.09 * roll.bi()), 0.05, 1), take: take % (it.takes ?? 1),
+        gain: dbToGain(o.gain ?? 0), pan: o.pan ?? it.pan ?? 0, send: o.send ?? it.send ?? 0, to: o.to, kick,
+      });
     };
     return {
       index: i, section, fill, fresh, chord, root: rootOf(chordAt(i)), nextRoot: rootOf(chordAt(i + 1)), note,
@@ -146,9 +155,11 @@ const WIDTH = 1.35;
 /** Renders a bed in order, block by block, so its length costs no memory. */
 export class Bed {
   readonly seconds: number;
-  private plan: Plan; private events: Event[]; private cycle: number; private seed: number; private cache = new Map<string, Sample>(); private trim: number; private total: number; private fadeFrom: number;
+  private plan: Plan; private events: Event[]; private cycle: number; private seed: number; private cache = new Map<string, Sample>(); private trim: number; private total: number;
+  private fadeFrom: number;
   private cursor = NaN; private next = 0; private active: { l: Float32Array; r: Float32Array; gl: number; gr: number; send: number; group: number; at: number }[] = [];
-  private buf!: [Float32Array, Float32Array][]; private wet!: [Float32Array, Float32Array]; private groupFx!: Fx[]; private room!: Reverb; private glue!: Fx; private wide!: Biquad; private mid = new Float32Array(CHUNK); private side = new Float32Array(CHUNK); private press = new Float32Array(CHUNK); private low!: Biquad[]; private duck = 0; private duckTo = 0;
+  private buf!: [Float32Array, Float32Array][]; private wet!: [Float32Array, Float32Array]; private groupFx!: Fx[]; private room!: Reverb; private glue!: Fx; private wide!: Biquad;
+  private mid = new Float32Array(CHUNK); private side = new Float32Array(CHUNK); private press = new Float32Array(CHUNK); private low!: Biquad[]; private duck = 0; private duckTo = 0;
 
   constructor(params: Params, seed: number, seconds: number) {
     this.seconds = seconds; this.seed = seed; this.plan = readPlan(params, seconds); this.total = Math.round(seconds * RATE);
@@ -164,7 +175,8 @@ export class Bed {
   }
 
   private seek(from: number): void {
-    const { style, beat } = this.plan, eq = (mid: number, freq: number, low: number): Fx[] => [createFx({ type: 'highpass', params: { freq: low } }), createFx({ type: 'eq', params: { midFreq: freq, midGain: mid, midQ: 0.7 } })];
+    const { style, beat } = this.plan;
+    const eq = (mid: number, freq: number, low: number): Fx[] => [createFx({ type: 'highpass', params: { freq: low } }), createFx({ type: 'eq', params: { midFreq: freq, midGain: mid, midQ: 0.7 } })];
     const chain = (list: Fx[]): Fx => ({ latency: 0, tailSec: 0, process(l, r, n) { for (const f of list) f.process(l, r, n); } });
     // Keys and leads give way between 1 and 4 kHz, where speech is understood.
     this.groupFx = [createFx({ type: 'saturate', params: { drive: 2 } }), createFx({ type: 'eq', params: { midFreq: 260, midGain: -2, midQ: 0.8 } }), chain(eq(-4, 2100, 130)), chain(eq(-3, 2600, 190))];
@@ -205,11 +217,13 @@ export class Bed {
   }
 
   private chunk(n: number, outL: Float32Array, outR: Float32Array, at: number): void {
-    const { buf, wet, plan, active } = this, end = this.cursor + n, mix = plan.style.mix, pump = 1 - dbToGain(-plan.style.pump), attack = 1 / (0.004 * RATE), recover = Math.exp(-1 / (Math.min(0.12, plan.beat * 0.24) * RATE));
+    const { buf, wet, plan, active } = this, end = this.cursor + n, mix = plan.style.mix, pump = 1 - dbToGain(-plan.style.pump), attack = 1 / (0.004 * RATE);
+    const recover = Math.exp(-1 / (Math.min(0.12, plan.beat * 0.24) * RATE));
     for (const [l, r] of [...buf, wet]) { l.fill(0, 0, n); r.fill(0, 0, n); }
     const kicks: number[] = [];
     for (let x = this.event(this.next); x && x.at < end; x = this.event(++this.next)) {
-      const { e } = x, it = kit[e.inst], s = this.sound(e), [l, r] = s instanceof Float32Array ? [s, s] : s, a = ((clamp(e.pan, -1, 1) + 1) * Math.PI) / 4, g = it.level * e.gain * Math.pow(e.vel, 1.25);
+      const { e } = x, it = kit[e.inst], s = this.sound(e), [l, r] = s instanceof Float32Array ? [s, s] : s, a = ((clamp(e.pan, -1, 1) + 1) * Math.PI) / 4;
+      const g = it.level * e.gain * Math.pow(e.vel, 1.25);
       active.push({ l, r, gl: g * Math.SQRT2 * Math.cos(a), gr: g * Math.SQRT2 * Math.sin(a), send: e.send, group: GROUPS.indexOf(it.group), at: x.at });
       if (e.kick) kicks.push(x.at - this.cursor);
     }

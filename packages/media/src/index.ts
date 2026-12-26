@@ -9,3 +9,4 @@ export { encoderInfo, hardwareArgs, requireEncoder, type EncoderInfo } from './e
 export { DIRECT_IMAGE_CODECS } from './images.ts';
 export { BT709_TAGS, toneMap, toSdr } from './color.ts';
 export { analyzePicture, detectScenes, scanPicture, type PictureAnalysis, type PictureOptions, type PictureScan, type SceneCut } from './picture.ts';
+export * from './vision/index.ts';

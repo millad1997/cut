@@ -20,12 +20,18 @@ const GAMMA = 60 / (FRAME / 4);
 
 /** How much new energy appears in each moment: log-compressed spectral flux over 24 bands. `step` is seconds per value. */
 function novelty(pcm: Pcm): { flux: Float32Array; low: Float32Array; accent: Float32Array; step: number } {
-  const n = frameCount(pcm), rate = pcm.sampleRate, hop = Math.round(rate / 100 / 2) , frames = Math.max(0, Math.floor(n / hop)), flux = new Float32Array(frames), low = new Float32Array(frames), accent = new Float32Array(frames), fft = new Fft(FRAME), win = hann(FRAME), re = new Float64Array(FRAME), im = new Float64Array(FRAME);
+  const n = frameCount(pcm), rate = pcm.sampleRate, hop = Math.round(rate / 200), frames = Math.max(0, Math.floor(n / hop)), flux = new Float32Array(frames);
+  const low = new Float32Array(frames), accent = new Float32Array(frames), fft = new Fft(FRAME), win = hann(FRAME), re = new Float64Array(FRAME), im = new Float64Array(FRAME);
   const edges = Array.from({ length: BANDS + 1 }, (_, b) => Math.round(((60 * Math.pow(Math.min(14000, rate * 0.45) / 60, b / BANDS)) / rate) * FRAME));
   let before = new Float64Array(BANDS), older = new Float64Array(BANDS), loudBefore = 0, loudOlder = 0;
   // Two frames share one transform: frame f in the real part, f + 1 in the imaginary part.
   for (let f = 0; f < frames; f += 2) {
-    for (let i = 0; i < FRAME; i++) { let a = 0, b = 0; const p = f * hop + i - FRAME / 2, q = p + hop; for (const x of pcm.channels) { if (p >= 0 && p < n) a += x[p]; if (q >= 0 && q < n) b += x[q]; } re[i] = a * win[i]; im[i] = b * win[i]; }
+    for (let i = 0; i < FRAME; i++) {
+      let a = 0, b = 0;
+      const p = f * hop + i - FRAME / 2, q = p + hop;
+      for (const x of pcm.channels) { if (p >= 0 && p < n) a += x[p]; if (q >= 0 && q < n) b += x[q]; }
+      re[i] = a * win[i]; im[i] = b * win[i];
+    }
     fft.run(re, im);
     for (let half = 0; half < 2 && f + half < frames; half++) {
       const bands = new Float64Array(BANDS);
@@ -62,15 +68,16 @@ function whiten(x: Float32Array, reach: number): Float32Array {
 export function detectOnsets(pcm: Pcm): number[] {
   const { flux, step } = novelty(pcm), n = flux.length, out: number[] = [];
   if (!n) return out;
-  const near = Math.round(0.03 / step), wide = Math.round(0.12 / step), gap = 0.05;
+  const near = Math.round(0.03 / step), wide = Math.round(0.3 / step), gap = 0.05, sums = new Float64Array(n + 1);
   let top = 0;
-  for (const v of flux) if (v > top) top = v;
+  for (let i = 0; i < n; i++) { sums[i + 1] = sums[i] + flux[i]; if (flux[i] > top) top = flux[i]; }
   for (let i = 0; i < n; i++) {
-    const v = flux[i];
-    if (v < Math.max(1.2, top * 0.06)) continue;
-    let mean = 0, count = 0, best = true;
-    for (let j = Math.max(0, i - wide); j <= Math.min(n - 1, i + near); j++) { mean += flux[j]; count++; if (Math.abs(j - i) <= near && (flux[j] > v || (flux[j] === v && j < i))) best = false; }
-    if (!best || v < (mean / count) * 1.6) continue;
+    const v = flux[i], a = Math.max(0, i - wide), b = Math.min(n, i + wide + 1);
+    // Steady noise flickers up to about three times its average; a new sound stands out from it.
+    if (v < Math.max(0.6, top * 0.05) || v < (3.4 * (sums[b] - sums[a])) / (b - a)) continue;
+    let best = true;
+    for (let j = Math.max(0, i - near); j <= Math.min(n - 1, i + near); j++) if (flux[j] > v || (flux[j] === v && j < i)) best = false;
+    if (!best) continue;
     const t = refine(pcm, i * step);
     if (!out.length || t - out[out.length - 1] >= gap) out.push(t);
   }
@@ -107,12 +114,17 @@ export function detectBeats(pcm: Pcm): Beats {
   for (const v of x) energy += v * v;
   if (energy < 1e-6) return none;
 
-  // Self-similarity at every delay up to four slow beats, on a slightly blurred curve so a few milliseconds of feel do not matter.
-  const lagOf = (bpm: number) => 60 / bpm / step, most = Math.min(n - 2, Math.ceil(lagOf(50) * 4) + 1), soft3 = x.map((v, i) => v * 0.5 + ((x[i - 1] ?? 0) + (x[i + 1] ?? 0)) * 0.25), self = new Float64Array(most + 1);
+  // Self-similarity at every delay up to eight slow beats, on a slightly blurred curve so a few milliseconds of feel do not matter.
+  const lagOf = (bpm: number) => 60 / bpm / step, most = Math.min(Math.floor(n * 0.6), Math.ceil(lagOf(50) * 8) + 1);
+  const soft3 = x.map((v, i) => v * 0.5 + ((x[i - 1] ?? 0) + (x[i + 1] ?? 0)) * 0.25), self = new Float64Array(most + 1);
   for (let k = 0; k <= most; k++) { let s = 0; for (let i = 0; i < n - k; i++) s += soft3[i] * soft3[i + k]; self[k] = s / (n - k); }
   const corr = (lag: number): number => { const k = Math.floor(lag); return k >= most ? 0 : (self[k] + (self[k + 1] - self[k]) * (lag - k)) / self[0]; };
-  // A true beat also repeats at two, three and four beats and divides into halves and quarters; four beats count most, since music repeats by the bar. The mild preference for 70–170 settles half/double time.
-  const score = (bpm: number): number => { const l = lagOf(bpm); return (corr(l) + 0.8 * corr(2 * l) + 0.4 * corr(3 * l) + 1.1 * corr(4 * l) + 0.8 * corr(l / 2) + 0.25 * corr(l / 4)) * Math.exp(-0.5 * (Math.log2(bpm / 120) / 0.75) ** 2); };
+  // A true beat also repeats at two, three and four beats and divides into halves and quarters. Four beats count most, since music
+  // repeats by the bar; eight only add to that, or half-bar pulses would win. The mild preference for 70–170 settles half/double time.
+  const score = (bpm: number): number => {
+    const l = lagOf(bpm), bar = corr(4 * l), pulse = corr(l) + 0.8 * corr(2 * l) + 0.4 * corr(3 * l) + 1.1 * bar + 0.5 * Math.sqrt(Math.max(0, bar * corr(8 * l)));
+    return (pulse + 0.8 * corr(l / 2) + 0.25 * corr(l / 4)) * Math.exp(-0.5 * (Math.log2(bpm / 120) / 0.75) ** 2);
+  };
   let bpm = 0, top = 0;
   for (let b = 50; b <= 200; b *= 1.002) { const s = score(b); if (s > top) { top = s; bpm = b; } }
   if (!bpm) return none;
@@ -124,16 +136,29 @@ export function detectBeats(pcm: Pcm): Beats {
   let best = { lag: lagOf(bpm), phase: 0, v: -1 };
   const span = Math.min(0.03, 1.2 / Math.max(4, (n * step) / 2));
   for (let l = lagOf(bpm) * (1 - span); l <= lagOf(bpm) * (1 + span); l += lagOf(bpm) / n) for (let ph = 0; ph < l; ph += 1) { const v = fit(l, ph); if (v > best.v) best = { lag: l, phase: ph, v }; }
-  for (let d = 0.5; d > 0.05; d /= 2) for (const [dl, dp] of [[0, d], [0, -d], [(d * best.lag) / n, 0], [(-d * best.lag) / n, 0], [(d * best.lag) / n, -d], [(-d * best.lag) / n, d]]) { const lag = best.lag + dl, phase = best.phase + dp, v = fit(lag, phase); if (v > best.v) best = { lag, phase, v }; }
+  for (let d = 0.5; d > 0.05; d /= 2) {
+    const slow = (d * best.lag) / n;
+    for (const [dl, dp] of [[0, d], [0, -d], [slow, 0], [-slow, 0], [slow, -d], [-slow, d]]) { const lag = best.lag + dl, phase = best.phase + dp, v = fit(lag, phase); if (v > best.v) best = { lag, phase, v }; }
+  }
 
   // Busy off-beats can attract the grid half a beat away. Squaring lets the few strong hits outvote the many light ones.
-  const weight = (phase: number): number => { let s = 0; for (let p = phase; p < n; p += best.lag) { let v = 0; for (let j = Math.max(0, Math.round(p) - 3); j <= Math.min(n - 1, Math.round(p) + 3); j++) v = Math.max(v, accent[j]); s += v * v; } return s; };
+  const weight = (phase: number): number => {
+    let s = 0;
+    for (let p = phase; p < n; p += best.lag) {
+      let v = 0;
+      for (let j = Math.max(0, Math.round(p) - 3), end = Math.min(n - 1, Math.round(p) + 3); j <= end; j++) v = Math.max(v, accent[j]);
+      s += v * v;
+    }
+    return s;
+  };
   const other = best.phase >= best.lag / 2 ? best.phase - best.lag / 2 : best.phase + best.lag / 2;
   if (weight(other) > weight(best.phase)) best.phase = other;
 
   const beats: number[] = [];
   let onBeat = 0;
   for (let p = best.phase < 0 ? best.phase + best.lag : best.phase; p < n; p += best.lag) { beats.push(p * step); let v = 0; for (let j = -3; j <= 3; j++) v = Math.max(v, at(p + j)); if (v > 0.8) onBeat++; }
-  const regular = clamp((corr(best.lag) + corr(best.lag * 2)) / 1.1, 0, 1), landed = onBeat / Math.max(1, beats.length);
+  // Even noise correlates with itself a little because every value is positive; only what rises above that counts as regular.
+  const mean = soft3.reduce((a, v) => a + v, 0) / n, idle = (mean * mean) / self[0], above = (lag: number) => (corr(lag) - idle) / (1 - idle);
+  const regular = clamp((above(best.lag * 4) + Math.max(above(best.lag), above(best.lag * 2))) / 1.1, 0, 1), landed = onBeat / Math.max(1, beats.length);
   return { bpm: 60 / (best.lag * step), confidence: clamp(Math.sqrt(regular * landed), 0, 1), beats };
 }

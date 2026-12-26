@@ -81,9 +81,11 @@ export function pop(s: Shape): Sample {
 
 /** Air moving past: two noise bands that open and close around the peak while crossing the stereo field. */
 export function whoosh(s: Shape): Sample {
-  const n = Math.max(1, Math.round(s.seconds * RATE)), out = stereo(n).channels as [Float32Array, Float32Array], peak = clamp(s.peak, 0.1, 0.9), top = (700 + 2200 * s.bright) * s.pitch, wobble = s.rng.next() * 9;
+  const n = Math.max(1, Math.round(s.seconds * RATE)), out = stereo(n).channels as [Float32Array, Float32Array], peak = clamp(s.peak, 0.1, 0.9);
+  const top = (700 + 2200 * s.bright) * s.pitch, wobble = s.rng.next() * 9;
   // Each ear hears its own noise plus a shared core, so the pass is wide but survives mono.
-  const own = [new Rng(s.rng.next() * 1e9), new Rng(s.rng.next() * 1e9)], core = new Rng(s.rng.next() * 1e9), body = [0, 1].map(() => new Biquad('bandpass')), air = [0, 1].map(() => new Biquad('bandpass')), low = [0, 1].map(() => new Biquad('highpass', 110)), scale = Math.min(1, Math.max(0.35, s.seconds / 0.45));
+  const own = [new Rng(s.rng.next() * 1e9), new Rng(s.rng.next() * 1e9)], core = new Rng(s.rng.next() * 1e9), body = [0, 1].map(() => new Biquad('bandpass'));
+  const air = [0, 1].map(() => new Biquad('bandpass')), low = [0, 1].map(() => new Biquad('highpass', 110)), scale = Math.min(1, Math.max(0.35, s.seconds / 0.45));
   for (let i = 0; i < n; i++) {
     const u = i / n, x = u < peak ? u / peak : (1 - u) / (1 - peak), e = u < peak ? Math.pow(x, 2.4) : Math.pow(x, 1.7);
     if (i % 32 === 0) {
@@ -101,7 +103,9 @@ export function whoosh(s: Shape): Sample {
 
 /** Tension that climbs to the clip's end and stops there, so the cut itself is the release. */
 export function riser(s: Shape): Sample {
-  const n = Math.max(1, Math.round(s.seconds * RATE)), out = stereo(n).channels as [Float32Array, Float32Array], root = 146.83 * s.pitch, filt = [0, 1].map(() => new Biquad('bandpass')), low = [0, 1].map(() => new Biquad('highpass', 160)), noise = [new Rng(s.rng.next() * 1e9), new Rng(s.rng.next() * 1e9)];
+  const n = Math.max(1, Math.round(s.seconds * RATE)), out = stereo(n).channels as [Float32Array, Float32Array], root = 146.83 * s.pitch;
+  const filt = [0, 1].map(() => new Biquad('bandpass')), low = [0, 1].map(() => new Biquad('highpass', 160));
+  const noise = [new Rng(s.rng.next() * 1e9), new Rng(s.rng.next() * 1e9)];
   const parts = [1, 1.5, 2, 3, 4].map((r, k) => ({ r, a: 0.34 / (1 + k * 0.7), pl: s.rng.next() * TAU, pr: s.rng.next() * TAU, d: 1 + s.rng.bi() * 0.004 }));
   let beat = 0;
   for (let i = 0; i < n; i++) {
@@ -161,10 +165,13 @@ export function subDrop(s: Shape): Sample {
 
 /** A scatter of small bells from a pentatonic scale, thickest around the peak. */
 export function shimmer(s: Shape): Sample {
-  const n = Math.max(1, Math.round(s.seconds * RATE)), out = stereo(n).channels as [Float32Array, Float32Array], scale = [0, 2, 4, 7, 9], count = Math.round(clamp(s.seconds * 26, 10, 160)), ring = Math.min(0.55, s.seconds * 0.3);
+  const n = Math.max(1, Math.round(s.seconds * RATE)), out = stereo(n).channels as [Float32Array, Float32Array], scale = [0, 2, 4, 7, 9];
+  const count = Math.round(clamp(s.seconds * 26, 10, 160)), ring = Math.min(0.55, s.seconds * 0.3);
   for (let k = 0; k < count; k++) {
     // Two draws averaged around the peak cluster the notes there without hard edges.
-    const u = Math.min(0.94, Math.abs(s.peak + (s.rng.bi() + s.rng.bi()) * 0.36)), from = Math.floor(u * n), midi = 91 + scale[Math.floor(s.rng.next() * 5)] + 12 * Math.floor(s.rng.next() * (1.4 + s.bright)), hz = midiHz(midi) * s.pitch, amp = (0.1 + 0.2 * s.rng.next()) * (1 - 0.7 * Math.abs(u - s.peak)), p = s.rng.bi() * 0.9, tau = ring * s.rng.range(0.25, 0.6) * s.decay;
+    const u = Math.min(0.94, Math.abs(s.peak + (s.rng.bi() + s.rng.bi()) * 0.36)), from = Math.floor(u * n);
+    const midi = 91 + scale[Math.floor(s.rng.next() * 5)] + 12 * Math.floor(s.rng.next() * (1.4 + s.bright)), hz = midiHz(midi) * s.pitch;
+    const amp = (0.1 + 0.2 * s.rng.next()) * (1 - 0.7 * Math.abs(u - s.peak)), p = s.rng.bi() * 0.9, tau = ring * s.rng.range(0.25, 0.6) * s.decay;
     const list = (g: number): Mode[] => [[hz, amp * g, tau], [hz * 2.76, amp * g * 0.18, tau * 0.35]];
     modes(out[0], list(Math.sqrt((1 - p) / 2)), 2.5, from); modes(out[1], list(Math.sqrt((1 + p) / 2)), 2.5, from);
   }

@@ -81,7 +81,13 @@ function uniquePhrases(a: string[], b: string[], a0: number, a1: number, b0: num
   return out.reverse();
 }
 
-export interface AlignedText { words: Timed[]; /** Script words the recogniser did not hear as written. Their times are estimated from their neighbours. */ unheard: number[] }
+export interface AlignedText {
+  words: Timed[];
+  /** Script words the recogniser did not hear as written. Their times are estimated from their neighbours. */
+  unheard: number[];
+  /** 0..1: how many of the longer words were really heard. Short ones such as “the” turn up in any recording. */
+  agreement: number;
+}
 
 /** Times every whitespace-separated word of `text` using what was heard between `from` and `to`. */
 export function alignText(text: string, heard: Timed[], from: number, to: number): AlignedText {
@@ -96,7 +102,9 @@ export function alignText(text: string, heard: Timed[], from: number, to: number
     const { t0, t1 } = sound[match[k]], t = times[i];
     times[i] = t ? { t0: Math.min(t.t0, t0), t1: Math.max(t.t1, t1) } : { t0, t1 };
   });
-  return { words: fill(script.map((w) => w.text), times, from, to), unheard: script.map((_, i) => i).filter((i) => missed.has(i) && !times[i]) };
+  const telling = said.map((_, k) => k).filter((k) => said[k].p.length >= 4);
+  const agreement = telling.filter((k) => match[k] >= 0 && similarity(said[k].p, sound[match[k]].p) >= 0.8).length / Math.max(1, telling.length);
+  return { agreement, words: fill(script.map((w) => w.text), times, from, to), unheard: script.map((_, i) => i).filter((i) => missed.has(i) && !times[i]) };
 }
 /** Spelled-out letters are joined, so “p m”, “p.m.” and “PM” compare equal. */
 const parts = (said: string): string[] => said.replace(/(?<![\p{L}\p{N}])(\p{L})[.\s]+(?=\p{L}(?![\p{L}\p{N}'’]))/gu, '$1').split(/[\s-]+/).map(plain).filter(Boolean);

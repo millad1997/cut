@@ -13,6 +13,8 @@ describe('product name', () => {
     expect(productName({ ...p, siteName: 'Tidy' }, [])).toBe('Tidy');
     expect(productName({ ...p, title: 'Find a slot everyone likes | Tidy' }, ['Tidy', 'Find a slot everyone likes'])).toBe('Tidy');
     expect(productName({ ...p, title: 'Tidy: the calm calendar' }, [])).toBe('Tidy');
+    expect(productName({ ...p, title: 'The Reading Room, Mill Street' }, ['The Reading Room opens at nine.'])).toBe('The Reading Room');
+    expect(productName({ ...p, title: 'Bread, butter and jam' }, ['Bread, butter and jam'])).toBe('Bread, butter and jam');
     expect(productName(p, [])).toBe('tidy.example');
   });
 });
@@ -23,6 +25,7 @@ describe('what the page says', () => {
   });
   it('finds the audience and the problem only when they are written down', () => {
     expect(readStory('A planner for busy parents.', [block('Tired of group chats?', 'headline')])).toEqual({ audience: 'busy parents', problem: 'Tired of group chats?', promise: 'A planner for busy parents.' });
+    expect(readStory('', [block('A library for people who can’t sleep', 'headline')])).toMatchObject({ audience: 'people who can’t sleep', problem: 'A library for people who can’t sleep' });
     expect(readStory('', [block('Hello', 'headline')])).toEqual({ audience: '', problem: '', promise: 'Hello' });
   });
 });

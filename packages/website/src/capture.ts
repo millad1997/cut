@@ -183,7 +183,7 @@ async function roll(sp: SitePage, targets: Targets, plan: ShotPlan, o: FilmOptio
     const t0 = round(reel.t);
     await performStep(sp, targets, st, reel);
     // On a phone nothing hovers once the finger has lifted.
-    if (sp.view.mobile && st.type !== 'hold') { await sp.page.mouse.move(-10, -10); reel.touch(); await reel.pass(reel.frameMs); }
+    if (sp.view.mobile && st.type !== 'hold') { await sp.mouse.move(-10, -10); reel.touch(); await reel.pass(reel.frameMs); }
     if (st.type === 'hold' || st.type === 'wait' || st.type === 'scrollTo') {
       if (st === plan.script[0]) { const now = await read(sp); for (const k of ambientKeys(start.s, now.s)) ambient.add(k); prev = now; }
       steps.push({ stepId: st.id, label: st.label, type: st.type, outputs: [], remaining: steps.at(-1)?.remaining ?? [], navigated: null, t0, t1: round(reel.t), scrollY: (await sp.lib('scrollInfo', null)).y });

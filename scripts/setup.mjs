@@ -26,8 +26,9 @@ const memoryGb = totalmem() / 2 ** 30;
 
 /** Everything `./cut doctor` shows. */
 export async function findings() {
-  const out = [];
-  out.push(nodeOk() ? { id: 'node', label: 'Node', state: 'ok', detail: process.versions.node, essential: true } : { id: 'node', label: 'Node', state: 'missing', detail: `Version ${process.versions.node} is too old; CUT needs 22.18 or newer.`, fix: MAC ? 'brew install node@24' : 'https://nodejs.org/en/download', essential: true });
+  // An old Node cannot even read the files the other checks need.
+  if (!nodeOk()) return [{ id: 'node', label: 'Node', state: 'missing', detail: `Version ${process.versions.node} is too old; CUT needs 22.18 or newer.`, fix: MAC ? 'brew install node@24, or https://nodejs.org/en/download' : 'https://nodejs.org/en/download', essential: true }];
+  const out = [{ id: 'node', label: 'Node', state: 'ok', detail: process.versions.node, essential: true }];
   const packages = packagesState();
   out.push({ id: 'packages', label: 'Packages', essential: true, ...(packages === 'ok' ? { state: 'ok', detail: 'Installed and up to date' } : { state: 'missing', detail: packages === 'missing' ? 'Not installed yet.' : 'Out of date.', fix: './cut setup' }) });
   out.push(...checkFfmpeg());
@@ -59,7 +60,7 @@ export function report(list) {
   if (!open.length) say(`${bold('Everything CUT needs is installed.')} Start it with ./cut`);
   else {
     say(`${bold('CUT is not complete yet.')} Missing: ${[...others.map((f) => f.label.toLowerCase()), ...(models.length ? [`${models.length} speech and picture ${models.length === 1 ? 'model' : 'models'}`] : [])].join('; ')}.`);
-    say('Run ./cut setup to install what is missing. It says so if something needs to be done by hand.');
+    if (nodeOk()) say('Run ./cut setup to install what is missing. It says so if something needs to be done by hand.');
   }
   return open.length;
 }
@@ -108,11 +109,11 @@ async function installModels(ids, acceptChanged) {
 }
 /** One line that updates in place on a terminal, and a line every 20% elsewhere. */
 function progressLine(label) {
-  const live = process.stdout.isTTY; let shown = -1, at = Date.now(), from = null, last = 0;
+  const live = process.stdout.isTTY; let shown = -1, stages = '', at = Date.now(), from = null, last = 0;
   return {
     show({ stage, bytes, total }) {
       const pct = Math.floor((bytes / total) * 100);
-      if (stage !== 'downloading') { if (live && Date.now() - last > 200) { last = Date.now(); process.stdout.write(`\r\x1b[K${label}  ${stage}…`); } return; }
+      if (stage !== 'downloading') { if (stages.includes(stage)) return; stages += stage; process.stdout.write(live ? `\r\x1b[K${label}  ${stage}…` : `${label}  ${stage}…\n`); return; }
       from ??= (at = Date.now(), bytes);
       if (live) { if (Date.now() - last < 200) return; last = Date.now(); const rate = (bytes - from) / Math.max(1, (Date.now() - at) / 1000); process.stdout.write(`\r\x1b[K${label}  ${pct}%  ${size(bytes)} of ${size(total)}  ${size(rate)}/s`); }
       else if (pct >= shown + 20) { shown = pct - (pct % 20); say(`${label}  ${shown}% of ${size(total)}`); }
@@ -157,6 +158,7 @@ async function main() {
   const { values: v } = parseArgs({ args: argv, options: { check: { type: 'boolean' }, writer: { type: 'string' }, better: { type: 'boolean' }, model: { type: 'string', multiple: true }, 'no-models': { type: 'boolean' }, 'accept-changed': { type: 'boolean' }, yes: { type: 'boolean' }, help: { type: 'boolean', short: 'h' } } });
   if (v.help) { say(HELP); return 0; }
   if (v.check) return report(await findings()) ? 1 : 0;
+  if (!nodeOk()) return report(await findings());
   const { modelSpec, recommendedWriter } = await loadModels();
   const models = [...(v.model ?? [])];
   models.forEach(modelSpec);

@@ -35,7 +35,7 @@ export interface DemoFacts {
 
 const set = (label: string, count: number, names: string[], noun: Noun | null): CountedSet => ({ label, count, names, one: noun?.one ?? '', many: noun?.many ?? '', sure: noun?.sure ?? false, from: noun?.from ?? null });
 const some = (n: number, s: CountedSet | null, fallback = 'option') => countOf(n, s?.sure ? s : { one: fallback, many: `${fallback}s` });
-const quote = (t: string) => `"${t.length > 160 ? `${t.slice(0, 157).trimEnd()}...` : t}"`;
+const quote = (raw: string) => { const t = raw.replace(/^[“"]([^“”"]*)[”"]$/, '$1'); return `"${t.length > 160 ? `${t.slice(0, 157).trimEnd()}...` : t}"`; };
 /** Ends a sentence that closes on a quotation without doubling the full stop. */
 const end = (s: string) => (/[.!?]"$/.test(s) ? s : `${s}.`);
 
@@ -127,7 +127,7 @@ export function demoEvidence(demo: Demo, film: Film, site: { productName: string
   return out;
 }
 
-const PROBLEM = /\?$|\b(tired of|struggl|hard to|can't|cannot|never|otherwise|too (many|much|long)|no more|without the)\b/i;
+const PROBLEM = /\?$|\b(tired of|struggl|hard to|can['’]t|cannot|never|otherwise|too (many|much|long)|no more|without the)\b/i;
 
 /** What the page says about itself. Quoted or attributed, never presented as something CUT saw happen. */
 export function copyEvidence(site: SiteUnderstanding, copy: CopyBlock[], still: Film, o: { url: string; max?: number; /** Areas the page writes results into. What they say at rest is not a statement about the product. */ changing?: string[] }): Evidence[] {
@@ -143,6 +143,7 @@ export function copyEvidence(site: SiteUnderstanding, copy: CopyBlock[], still: 
     if (b.role === 'heading' || b.role === 'headline') section = b.text;
     if (b.role === 'headline') push(b, PROBLEM.test(b.text) ? ['hook', 'problem'] : ['hook', 'context'], 'quoted', end(`The headline of ${name} reads ${quote(b.text)}`), b.text === name ? 0.2 : 0.55, { role: b.role });
     else if (b.role === 'heading') push(b, PROBLEM.test(b.text) ? ['problem', 'setup'] : ['context'], 'quoted', end(`A heading on the page reads ${quote(b.text)}`), 0.3, { role: b.role, level: b.level });
+    else if (b.term) push(b, ['context', 'proof'], 'attributed', end(`${name} lists ${quote(b.term)} as ${quote(b.text)}`), 0.35, { role: 'detail', term: b.term, section });
     else if (b.role === 'lead' || b.role === 'body') { if (b.text.length >= 20) push(b, PROBLEM.test(b.text) ? ['problem', 'setup'] : b.role === 'lead' ? ['context', 'proof'] : ['context'], 'attributed', `${name} says: ${quote(b.text)}`, b.role === 'lead' ? 0.45 : [...claims].some((c) => b.text.includes(c)) ? 0.4 : 0.35, { role: b.role, section }); }
     else if (b.role === 'quote') push(b, ['context'], 'quoted', `The page quotes someone: ${quote(b.text)}`, 0.3, { role: b.role, section });
     else if (b.role === 'price') push(b, ['context'], 'attributed', `${name} lists a price of ${b.text}${section ? ` under ${quote(section)}` : ''}.`, 0.25, { role: b.role, section });
@@ -157,6 +158,8 @@ export function listEvidence(site: { productName: string }, s: Snapshot, still: 
     if (g.kind !== 'list' || g.items.length < 3 || g.items.length > 40 || g.items.some((i) => i.flags.interactive || !i.t || i.t.length > 160)) continue;
     const xs = g.items.map((i) => i.r), x0 = Math.min(...xs.map((r) => r[0])), y0 = Math.min(...xs.map((r) => r[1]));
     const rect: Box = [x0, y0, Math.max(...xs.map((r) => r[0] + r[2])) - x0, Math.max(...xs.map((r) => r[1] + r[3])) - y0];
+    // Paragraphs in a row and the two halves of a definition list are alike, but they are not a list of things.
+    if (/ » (p|dt|dd)$/.test(g.key)) continue;
     // Navigation bars and whole-page sections are structure, not content.
     if (/\b(nav|header|footer)\b/.test(g.container) || rect[3] > still.capture.viewport.height * 0.7 || y0 + rect[3] > still.capture.viewport.height) continue;
     const noun = nounFor({ count: g.items.length, label: g.label, hints: [], names: g.items.map((i) => i.name), texts });

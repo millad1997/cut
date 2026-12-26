@@ -10,7 +10,11 @@ import type { Activity, Box, GroupItem, ItemGroup, PageControl, PageModel, PageT
 export interface PageLib {
   snapshot(): Snapshot;
   model(): PageModel;
-  tick(ms: number): { finite: number; infinite: number };
+  tick(ms: number): { finite: number; infinite: number; videos: number };
+  /** Moves playing videos forward by `ms`, picture by picture. A video that cannot be placed exactly is left to play. */
+  seekVideos(ms: number): Promise<void>;
+  /** Lets held videos play by themselves again. */
+  releaseVideos(): void;
   activity(): Activity;
   boxes(targets: { id: string; sel: string }[]): TrackedBox[];
   selectorsFor(sel: string): string[];
@@ -39,6 +43,7 @@ export interface PageLib {
  */
 export function guardPage(seed: number): void {
   const w = window as any;
+  Object.defineProperty(w, '__cutTimers', { value: { set: w.setTimeout.bind(w), clear: w.clearTimeout.bind(w) }, enumerable: false });
   try { delete w.PaymentRequest; w.PaymentRequest = undefined; } catch { /* already absent */ }
   w.open = () => null;
   w.print = () => undefined;
@@ -410,6 +415,10 @@ export function installPageLib(): void {
     return { key: g.key, container: g.path, sel: selectorsOf(p)[0], kind: g.matrix ? 'matrix' : 'list', label: lab.text, labelFrom: lab.from, hints: [...new Set([...words(p), ...words(p.parentElement), ...words(first)])].slice(0, 24), rows, cols, rowLabels, colLabels, items };
   };
 
+  const held = new Set<HTMLVideoElement>(), free = new WeakSet<HTMLVideoElement>();
+  // Saved before the page clock took over: waiting for a decoder is real time.
+  const realTimeout: (f: () => void, ms: number) => number = w.__cutTimers?.set ?? w.setTimeout.bind(w), realClear: (t: number) => void = w.__cutTimers?.clear ?? w.clearTimeout.bind(w);
+
   // ── snapshot ──
   const walk = (): { list: Element[]; truncated: boolean } => {
     const list: Element[] = [];
@@ -596,8 +605,18 @@ export function installPageLib(): void {
         if (a.playbackRate >= 0 ? now >= end : now <= 0) { try { a.finish(); } catch { a.currentTime = end; } } else a.currentTime = now;
       }
       for (const s of document.querySelectorAll<SVGSVGElement>('svg')) if (s.querySelector('animate,animateTransform,animateMotion,set')) { s.pauseAnimations(); s.setCurrentTime(s.getCurrentTime() + ms / 1000); infinite++; }
-      return { finite, infinite };
+      for (const v of document.querySelectorAll('video')) if (!v.paused && !v.ended && !free.has(v) && v.readyState >= 2 && Number.isFinite(v.duration) && v.duration > 0) { held.add(v); v.pause(); }
+      return { finite, infinite, videos: held.size };
     },
+    async seekVideos(ms) {
+      await Promise.all([...held].map(async (v) => {
+        const goal = v.loop ? (v.currentTime + (ms / 1000) * v.playbackRate) % v.duration : Math.min(v.duration, v.currentTime + (ms / 1000) * v.playbackRate);
+        if (Math.abs(goal - v.currentTime) < 1e-4) return;
+        const placed = await new Promise<boolean>((done) => { const t = realTimeout(() => done(false), 1500); v.addEventListener('seeked', () => { realClear(t); done(Math.abs(v.currentTime - goal) < 0.05); }, { once: true }); v.currentTime = goal; });
+        if (!placed) { held.delete(v); free.add(v); v.play().catch(() => {}); }
+      }));
+    },
+    releaseVideos() { for (const v of held) { free.add(v); v.play().catch(() => {}); } held.clear(); },
 
     activity() {
       mutations += observer.takeRecords().length;

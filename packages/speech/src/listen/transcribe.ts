@@ -26,10 +26,12 @@ export async function detectSpeech(wav: string, o: { signal?: AbortSignal; onPro
   requireModel('vad-silero');
   const seconds = withWav(wav, (w) => w.seconds), out: Span[] = [];
   for (let from = 0; from < seconds; from += VAD_BLOCK) {
-    const found = await listener().call<Span[]>('speech', { wav, from, to: Math.min(seconds, from + VAD_BLOCK) }, o.signal);
-    for (const [a, b] of found) {
-      const last = out.at(-1), t0 = round3(from + a), t1 = round3(Math.min(seconds, from + b));
-      if (last && t0 - last[1] < 0.18) last[1] = t1; else out.push([t0, t1]);
+    // Each block starts two seconds early, so a word that crosses the join is heard whole.
+    const start = Math.max(0, from - 2);
+    for (const [a, b] of await listener().call<Span[]>('speech', { wav, from: start, to: Math.min(seconds, from + VAD_BLOCK) }, o.signal)) {
+      const last = out.at(-1), t0 = round3(start + a), t1 = round3(Math.min(seconds, start + b));
+      if (t1 <= from && from) continue;
+      if (last && t0 - last[1] < 0.18) last[1] = Math.max(last[1], t1); else out.push([t0, t1]);
     }
     o.onProgress?.(Math.min(1, (from + VAD_BLOCK) / seconds));
   }

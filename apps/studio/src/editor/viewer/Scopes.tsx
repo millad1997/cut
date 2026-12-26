@@ -11,18 +11,19 @@ export function Scopes() {
   const ref = useRef<HTMLCanvasElement>(null), [kind, setKind] = useState<Kind>('parade');
   useEffect(() => {
     const small = document.createElement('canvas'), sc = small.getContext('2d', { willReadFrequently: true })!, out = ref.current!.getContext('2d')!;
+    const p = player();
     let last = 0;
     const read = (c: HTMLCanvasElement) => {
       const t = performance.now();
-      if (player().rate && t - last < 100) return; // ten times a second is enough while playing, and leaves time to draw
+      if (p.rate && t - last < 100) return; // ten times a second is enough while playing, and leaves time to draw
       last = t;
       small.width = SW; small.height = Math.max(8, Math.round((SW * c.height) / c.width));
       sc.drawImage(c, 0, 0, small.width, small.height);
       paint(out, sc.getImageData(0, 0, small.width, small.height), kind);
     };
-    player().drawn.add(read);
-    player().invalidate();
-    return () => { player().drawn.delete(read); };
+    p.drawn.add(read);
+    p.invalidate();
+    return () => { p.drawn.delete(read); };
   }, [kind]);
   return (
     <div className="scopes" onPointerDown={(e) => e.stopPropagation()}>

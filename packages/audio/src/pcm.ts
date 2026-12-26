@@ -20,7 +20,6 @@ export const poleFor = (ms: number, rate = RATE): number => 1 - Math.exp(-1 / Ma
 
 export const stereo = (samples: number, sampleRate = RATE): Pcm => ({ sampleRate, channels: [new Float32Array(samples), new Float32Array(samples)] });
 export const frameCount = (pcm: Pcm): number => pcm.channels[0]?.length ?? 0;
-export function slice(pcm: Pcm, from: number, to: number): Pcm { return { sampleRate: pcm.sampleRate, channels: pcm.channels.map((c) => c.slice(from, to)) }; }
 
 /** Fast seeded generator (mulberry32). The same seed gives the same sound on every machine. */
 export class Rng {

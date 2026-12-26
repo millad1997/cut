@@ -178,7 +178,7 @@ async function verifyJoin(file: string, plan: RenderPlan): Promise<void> {
 /** Keeps recent chunks and mixes up to a size limit, oldest out first. Everything here can be made again. */
 export async function pruneCache(projectDir: string, keep: Set<string> = new Set(), limit = CACHE_BYTES): Promise<void> {
   const entries: { path: string; bytes: number; at: number }[] = [];
-  for (const folder of ['chunks', 'mix']) {
+  for (const folder of ['chunks', 'mix', 'sound']) {
     const dir = join(projectDir, 'cache', folder);
     for (const n of await readdir(dir).catch(() => [] as string[])) {
       const path = join(dir, n), s = await stat(path).catch(() => null);

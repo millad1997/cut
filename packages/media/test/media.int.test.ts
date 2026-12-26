@@ -145,6 +145,12 @@ describe('derived files', () => {
     expect(await buildDerived(a, dir)).toEqual(d);
     expect(statSync(join(dir, d.proxy!)).mtimeMs).toBe(t);
   });
+  it('starts over when another recording is put behind the same asset', async () => {
+    const a = await importAsset(await cfr()), first = await buildDerived(a, dir, { only: ['audio', 'proxy'] });
+    const b = { ...(await importAsset(await silent())), id: a.id, derived: first };
+    expect(await buildDerived(b, dir, { only: ['proxy'] })).toEqual({ proxy: first.proxy });
+    expect((await probe(join(dir, first.proxy!))).video!.width).toBe(320);
+  });
   it('stops when cancelled and leaves no partial files', async () => {
     const a = await importAsset(await cfr()), c = new AbortController();
     const p = buildDerived(a, dir, { signal: c.signal, onProgress: () => c.abort() });

@@ -1,8 +1,8 @@
 import { createReadStream } from 'node:fs';
-import { mkdir, open, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdir, open, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { extname, join } from 'node:path';
 import type { Asset } from '@cut/core';
-import { resolveFile } from './asset.ts';
+import { fingerprintFile, resolveFile } from './asset.ts';
 import { BT709_TAGS, toSdr } from './color.ts';
 import { encoderInfo, hardwareArgs } from './encoder.ts';
 import { abortError, isAbort, MediaError } from './errors.ts';
@@ -34,8 +34,8 @@ export async function buildDerived(asset: Asset, projectDir: string, o: DerivedO
   const dir = join(projectDir, 'derived', asset.id), rel = (n: string) => `derived/${asset.id}/${n}`;
   const p = await probeCached(file);
   const want = (k: 'audio' | 'waveform' | 'proxy' | 'thumbs') => !o.only || o.only.includes(k);
-  const out: Asset['derived'] = { ...asset.derived };
   await mkdir(dir, { recursive: true });
+  const out: Asset['derived'] = (await sameSource(dir, file, asset)) ? { ...asset.derived } : {};
   await removeLeftovers(dir);
 
   if (p.kind === 'image') {
@@ -75,13 +75,24 @@ export async function buildDerived(asset: Asset, projectDir: string, o: DerivedO
   return out;
 }
 
+/** Relinking can put a different recording behind the same asset. Everything made from the old one is then thrown away. */
+async function sameSource(dir: string, file: string, asset: Asset): Promise<boolean> {
+  const stamp = join(dir, 'source.json'), s = await stat(file), hash = asset.file.hash && asset.file.size === s.size ? asset.file.hash : await fingerprintFile(file);
+  const known = await readFile(stamp, 'utf8').then((t) => (JSON.parse(t) as { hash?: string }).hash, () => undefined);
+  if (known === hash) return true;
+  if (known !== undefined) for (const n of await readdir(dir)) await rm(join(dir, n), { recursive: true, force: true });
+  await writeFile(stamp, JSON.stringify({ hash }));
+  return known === undefined;
+}
+
 const clamp = (x: number) => Math.min(1, Math.max(0, Number.isFinite(x) ? x : 0));
 const exists = (f: string) => stat(f).then(() => true, () => false);
 
+let serial = 0;
 /** Writes beside the target and renames, so a half-written file is never mistaken for a finished one. */
 async function atomic(target: string, make: (tmp: string) => Promise<unknown>): Promise<void> {
   if (await exists(target)) return;
-  const tmp = `${target.replace(/(\.[^./]+)?$/, '')}.part-${process.pid}${extname(target)}`;
+  const tmp = `${target.replace(/(\.[^./]+)?$/, '')}.part-${process.pid}-${serial++}${extname(target)}`;
   try { await make(tmp); await rename(tmp, target); } catch (e) { await rm(tmp, { force: true, recursive: true }); throw e; }
 }
 async function removeLeftovers(dir: string): Promise<void> {

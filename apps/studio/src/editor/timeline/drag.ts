@@ -3,7 +3,7 @@ import { clipEnd, framesToSec, fpsNumber, snapPoints, sourceTimeAt, type Clip, t
 import { cancelPreview, finishPreview, preview, useEditor, useHead } from '../state.ts';
 import { player } from '../engine/player.ts';
 import { moveClips, onTimeline, pick, roll, slip, trim, withLinks } from '../logic/timeline.ts';
-import type { Hit, Lane } from './layout.ts';
+import { LANE_SCALE, type Hit, type Lane } from './layout.ts';
 
 /** Shown beside the pointer. `guide` is a frame everything has snapped to. */
 export interface Note { text: string; guide: number | null }
@@ -79,6 +79,7 @@ export function trimEdge(seq: Sequence, clip: Clip, edge: 'in' | 'out', from: nu
       const s = snapTo([at], f - from, points), { ripple } = useEditor.getState();
       preview(onTimeline(seq.id, (q, p) => trim(q, p, clip.id, edge, s.delta, { ripple, solo: e.altKey }), { ripple }));
       const now = useEditor.getState().draft?.sequences[seq.id].tracks.flatMap((t) => t.clips).find((c) => c.id === clip.id) ?? clip, moved = now.duration - clip.duration;
+      player().peek(edge === 'in' ? now.start : clipEnd(now) - 1);
       return { text: refused() ?? `${signed(moved)} frames, ${seconds(seq, now.duration)}${e.altKey && clip.linkId ? ', this side only' : ''}${ripple ? ', rippling' : ''}`, guide: s.guide };
     },
     end() { finishPreview(useEditor.getState().ripple ? 'Ripple trim' : 'Trim clip'); }, cancel: cancelPreview,
@@ -92,6 +93,7 @@ export function rollCut(seq: Sequence, left: Clip, right: Clip, from: number): D
       const s = snapTo([at], f - from, points);
       preview(onTimeline(seq.id, (q, p) => roll(q, p, left.id, right.id, s.delta, e.altKey)));
       const now = useEditor.getState().draft?.sequences[seq.id].tracks.flatMap((t) => t.clips).find((c) => c.id === right.id)?.start ?? at;
+      player().peek(now);
       return { text: refused() ?? `Edit point ${signed(now - at)} frames`, guide: s.guide };
     },
     end() { finishPreview('Roll edit'); }, cancel: cancelPreview,
@@ -106,6 +108,7 @@ export function slipSource(seq: Sequence, clip: Clip, from: number): Drag {
       const sec = (-(f - from) / fpsNumber(seq.fps)) * speed;
       preview(onTimeline(seq.id, (q, p) => slip(q, p, clip.id, sec)));
       const now = useEditor.getState().draft?.sequences[seq.id].tracks.flatMap((t) => t.clips).find((c) => c.id === clip.id) ?? clip;
+      player().peek(clip.start);
       const a = sourceTimeAt(now as typeof clip, 0, seq.fps), b = sourceTimeAt(now as typeof clip, clip.duration, seq.fps);
       return { text: refused() ?? `Source ${a.toFixed(2)} to ${b.toFixed(2)} s`, guide: null };
     },
@@ -129,5 +132,5 @@ export function marquee(lanes: Lane[], f0: number, y0: number, add: boolean): Dr
 }
 export function resizeLane(seq: Sequence, trackId: string): { move(dy: number): void; end(): void } {
   const was = seq.tracks.find((t) => t.id === trackId)!.height;
-  return { move(dy) { preview((p) => { p.sequences[seq.id].tracks.find((t) => t.id === trackId)!.height = Math.round(Math.max(34, Math.min(190, was + dy / 0.72))); }); }, end() { finishPreview('Resize track'); } };
+  return { move(dy) { preview((p) => { p.sequences[seq.id].tracks.find((t) => t.id === trackId)!.height = Math.round(Math.max(34, Math.min(190, was + dy / LANE_SCALE))); }); }, end() { finishPreview('Resize track'); } };
 }

@@ -20,8 +20,10 @@ const SHOTS: Record<Shot, { make: (s: sfx.Shape) => Sample; peak: number }> = {
 };
 
 export interface SynthParam { key: string; label: string; min: number; max: number; step: number; /** Missing for a bed's tempo, which defaults to its style's own (see BED_STYLES). */ default?: number; unit?: string }
-const pitch: SynthParam = { key: 'pitch', label: 'Pitch', min: -24, max: 24, step: 1, default: 0, unit: 'semitones' }, bright: SynthParam = { key: 'bright', label: 'Brightness', min: 0, max: 1, step: 0.05, default: 0.5 };
-const decay: SynthParam = { key: 'decay', label: 'Length', min: 0.4, max: 2.5, step: 0.1, default: 1 }, peak: SynthParam = { key: 'peak', label: 'Peak position', min: 0.1, max: 0.9, step: 0.05, default: 0.55 };
+const pitch: SynthParam = { key: 'pitch', label: 'Pitch', min: -24, max: 24, step: 1, default: 0, unit: 'semitones' };
+const bright: SynthParam = { key: 'bright', label: 'Brightness', min: 0, max: 1, step: 0.05, default: 0.5 };
+const decay: SynthParam = { key: 'decay', label: 'Length', min: 0.4, max: 2.5, step: 0.1, default: 1 };
+const peak: SynthParam = { key: 'peak', label: 'Peak position', min: 0.1, max: 0.9, step: 0.05, default: 0.55 };
 /** Controls each generator understands. Beds also take `style`, `key` ('D', 'F#', 'Bb') and `bars`; every generator takes `offset` and `length` (seconds). */
 export const SYNTH_PARAMS: Record<Generator, SynthParam[]> = {
   tap: [pitch, bright, decay], click: [pitch, bright, decay], key: [pitch, bright, decay], tick: [pitch, bright, decay], pop: [pitch, bright, decay],
@@ -37,7 +39,8 @@ function part(params: Params, seconds: number): { offset: number; length: number
 }
 /** Beats of a bed clip in seconds from the clip's start, exactly as `synth('bed', …)` plays them. See `gridOf`. */
 export function bedGrid(params: Params, seconds: number): { bpm: number; beats: number[]; downbeats: number[] } {
-  const { offset, length } = part(params, seconds), g = gridOf(params, length), cut = (list: number[]) => (offset ? list.map((t) => t - offset).filter((t) => t > -1e-6) : list).filter((t) => t < seconds);
+  const { offset, length } = part(params, seconds), g = gridOf(params, length);
+  const cut = (list: number[]) => (offset ? list.map((t) => t - offset).filter((t) => t > -1e-6) : list).filter((t) => t < seconds);
   return { bpm: g.bpm, beats: cut(g.beats), downbeats: cut(g.downbeats) };
 }
 /** True when the sound starts and ends at silence on its own, so the mixer must not soften its edges. */
@@ -69,7 +72,9 @@ export function openSynth(gen: Generator, params: Params, seed: number, seconds:
 }
 
 function shot(gen: Shot, params: Params, seed: number, total: number): [Float32Array, Float32Array] {
-  const spec = SHOTS[gen], num = (key: string): number => { const d = SYNTH_PARAMS[gen].find((p) => p.key === key); return d?.default === undefined ? NaN : readNumber(params, key, d.default, d.min, d.max); }, or = (v: number, d: number): number => (Number.isNaN(v) ? d : v);
+  const spec = SHOTS[gen];
+  const num = (key: string): number => { const d = SYNTH_PARAMS[gen].find((p) => p.key === key); return d?.default === undefined ? NaN : readNumber(params, key, d.default, d.min, d.max); };
+  const or = (v: number, d: number): number => (Number.isNaN(v) ? d : v);
   const made = spec.make({ rng: new Rng(seed * 7919 + gen.length * 31), seconds: total / RATE, pitch: Math.pow(2, or(num('pitch'), 0) / 12), bright: or(num('bright'), 0.5), decay: or(num('decay'), 1), peak: or(num('peak'), 0.5), travel: or(num('travel'), 0) });
   const [l, r] = made instanceof Float32Array ? [made, made.slice()] : made;
   let top = 0;

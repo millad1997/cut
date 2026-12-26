@@ -67,10 +67,11 @@ export const STYLES: Style[] = [
   {
     id: 'clear', label: 'Clear', mood: 'Calm and clean. Glass notes over a soft pulse; suits product walkthroughs.', bpm: 92, key: 2, minor: false, swing: 0.1,
     chords: [[[0, 'maj9'], [9, 'm9'], [5, 'maj9'], [7, 'sus9']], [[5, 'maj9'], [7, 'add9'], [9, 'm9'], [0, 'add9']]], turn: [7, 'sus9'], home: [0, 'maj9'],
-    chordLow: 57, bassLow: 33, pump: 2, room: { decay: 1.9, size: 1.2, damp: 0.45 }, mix: { drums: 0, bass: -1, music: 0, lead: 4 }, trim: -5.7,
+    chordLow: 57, bassLow: 33, pump: 2, room: { decay: 1.9, size: 1.2, damp: 0.45 }, mix: { drums: 0, bass: -1, music: 0, lead: 4 }, trim: -5.6,
     ending: { chord: 'pad', bass: 'sub', lead: 'glass', hit: 'kickSoft', soft: 'wash' },
     play(b) {
-      const arp = b.pick(1, [[0, 2, 4, 3, 1, 4, 2, 3], [0, 3, 2, 4, 3, 5, 2, 1], [4, 2, 0, 3, 1, 2, 4, 5]]), steps = b.pick(2, [[0, 3, 6, 8, 10, 12, 14, 15], [0, 2, 5, 8, 10, 11, 13, 14], [0, 3, 6, 9, 12, 14]]);
+      const arp = b.pick(1, [[0, 2, 4, 3, 1, 4, 2, 3], [0, 3, 2, 4, 3, 5, 2, 1], [4, 2, 0, 3, 1, 2, 4, 5]]);
+      const steps = b.pick(2, [[0, 3, 6, 8, 10, 12, 14, 15], [0, 2, 5, 8, 10, 11, 13, 14], [0, 3, 6, 9, 12, 14]]);
       steps.forEach((s, i) => b.note('glass', b.tone(arp[i % arp.length], 0), s, 3, s % 8 === 0 ? 0.85 : 0.5 + 0.2 * (i % 2), { pan: (i % 2 ? 1 : -1) * 0.35 }));
       if (b.on(0.38)) b.strum('pad', 0, 15.5, 0.6, { spread: 0 });
       if (b.on(0.4)) { b.note('sub', b.root, 0, 7, 0.9); b.note('sub', b.chance(4, 0.4) ? b.root + 7 : b.root, 10, 4.5, 0.7); }
@@ -123,7 +124,7 @@ export const STYLES: Style[] = [
   {
     id: 'skip', label: 'Skip', mood: 'Light on its feet. Two-step drums and organ; suits quick demos with attitude.', bpm: 130, key: 0, minor: true, swing: 0.22,
     chords: [[[0, 'm9'], [8, 'maj9'], [5, 'm9'], [7, 'm7']], [[8, 'maj9'], [10, 'six9'], [0, 'm9'], [0, 'm7']]], turn: [7, 'sus9'], home: [0, 'madd9'],
-    chordLow: 55, bassLow: 31, pump: 2.5, room: { decay: 0.8, size: 0.7, damp: 0.55 }, mix: { drums: 0, bass: -1, music: 3, lead: 1 }, trim: -4.6,
+    chordLow: 55, bassLow: 31, pump: 2.5, room: { decay: 0.8, size: 0.7, damp: 0.55 }, mix: { drums: 0, bass: -1, music: 3, lead: 1 }, trim: -4.5,
     ending: { chord: 'organ', bass: 'sub', lead: 'bell', hit: 'kickPunch', soft: 'wash' },
     play(b) {
       const chops = b.pick(1, [['..x..x....x..x..', 'x..x......x..x..'], ['x..o..x....x....', '..x..x.....x..x.'], ['..x...x..x...x..', '..x...x..x..x...']])[b.index % 2];
@@ -141,7 +142,7 @@ export const STYLES: Style[] = [
   {
     id: 'undercurrent', label: 'Undercurrent', mood: 'Quiet tension. A muted pulse and a low heartbeat; suits documentary and problem-solving.', bpm: 100, key: 4, minor: true, swing: 0,
     chords: [[[0, 'madd9'], [0, 'madd9'], [8, 'maj7'], [10, 'add9']], [[5, 'm9'], [0, 'madd9'], [8, 'maj9'], [7, 'sus4']]], turn: [7, 'sus4'], home: [0, 'madd9'],
-    chordLow: 52, bassLow: 28, pump: 0, room: { decay: 2.6, size: 1.6, damp: 0.6 }, mix: { drums: 1, bass: -1, music: 1, lead: 1 }, trim: -4.9,
+    chordLow: 52, bassLow: 28, pump: 0, room: { decay: 2.6, size: 1.6, damp: 0.6 }, mix: { drums: 1, bass: -1, music: 1, lead: 1 }, trim: -4.7,
     ending: { chord: 'padDark', bass: 'sub', lead: 'piano', hit: 'kickHeart', soft: 'tom' },
     play(b) {
       const order = b.pick(1, [[0, 2, 1, 2, 3, 2, 1, 2], [0, 1, 2, 1, 0, 1, 3, 1], [0, 2, 3, 2, 0, 2, 1, 2]]), sixteenths = b.on(0.75);
@@ -175,7 +176,7 @@ export const STYLES: Style[] = [
   {
     id: 'drift', label: 'Drift', mood: 'Tender and slow. Felt piano with brushes; suits personal stories and long looks.', bpm: 72, key: 3, minor: false, swing: 0.06,
     chords: [[[0, 'add9'], [9, 'm7'], [5, 'maj9'], [7, 'sus4']], [[5, 'maj7'], [7, 'add9'], [4, 'm7'], [9, 'madd9']]], turn: [7, 'sus9'], home: [0, 'add9'],
-    chordLow: 55, bassLow: 34, pump: 0, room: { decay: 2.8, size: 1.5, damp: 0.5 }, mix: { drums: 2, bass: 1, music: 0, lead: 0 }, trim: -5.6,
+    chordLow: 55, bassLow: 34, pump: 0, room: { decay: 2.8, size: 1.5, damp: 0.5 }, mix: { drums: 2, bass: 1, music: 0, lead: 0 }, trim: -5.3,
     ending: { chord: 'piano', bass: 'sub', lead: 'piano', hit: 'kickSoft' },
     play(b) {
       const roll = b.pick(1, [[0, 1, 2, 3, 2, 4, 3, 2], [0, 2, 1, 3, 4, 3, 2, 1], [0, 1, 3, 2, 4, 2, 3, 1]]);
@@ -235,7 +236,7 @@ export const STYLES: Style[] = [
   {
     id: 'sunline', label: 'Sunline', mood: 'Loose and warm. Afrobeats rhythm with plucked guitar; suits travel, movement and joy.', bpm: 104, key: 2, minor: false, swing: 0.12,
     chords: [[[5, 'maj9'], [7, 'add9'], [4, 'm7'], [9, 'm7']], [[2, 'm9'], [7, 'sus9'], [0, 'maj9'], [9, 'm7']]], turn: [7, 'sus9'], home: [0, 'maj9'],
-    chordLow: 57, bassLow: 33, pump: 2, room: { decay: 1.1, size: 0.9, damp: 0.5 }, mix: { drums: 0, bass: 0, music: 1, lead: 1 }, trim: -4.5,
+    chordLow: 57, bassLow: 33, pump: 2, room: { decay: 1.1, size: 0.9, damp: 0.5 }, mix: { drums: 0, bass: 0, music: 1, lead: 1 }, trim: -4.8,
     ending: { chord: 'rhodes', bass: 'log', lead: 'pluck', hit: 'kickSoft', soft: 'wash' },
     play(b) {
       const riff = b.pick(1, [[[0, 2, 0.75], [2, 3, 0.6], [3, 4, 0.7], [6, 3, 0.7], [8, 2, 0.6], [11, 4, 0.75], [14, 3, 0.6]], [[0, 4, 0.75], [3, 3, 0.7], [6, 2, 0.7], [7, 3, 0.5], [10, 4, 0.7], [12, 5, 0.65], [14, 3, 0.55]], [[2, 2, 0.6], [3, 3, 0.7], [6, 4, 0.75], [10, 3, 0.65], [11, 2, 0.6], [14, 4, 0.7]]] as [number, number, number][][]);

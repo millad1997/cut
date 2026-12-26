@@ -33,7 +33,7 @@ export const SOUNDS: Record<string, Kind> = {
   typing: { names: ['Typing', 'Computer keyboard', 'Typewriter'], need: 0.4 },
   bell: { names: ['Bell', 'Bicycle bell', 'Doorbell', 'Ding-dong', 'Chime', 'Ding', 'Telephone', 'Telephone bell ringing', 'Ringtone'], need: 0.4 },
   alarm: { names: ['Alarm', 'Siren', 'Civil defense siren', 'Smoke detector, smoke alarm', 'Fire alarm', 'Buzzer', 'Beep, bleep', 'Alarm clock', 'Car alarm'], need: 0.45 },
-  hum: { names: ['Hum', 'Mains hum', 'Buzz'], need: 0.3 },
+  hum: { names: ['Hum', 'Mains hum', 'Buzz', 'Sine wave', 'Harmonic', 'Dial tone', 'Vibration'], need: 0.28 },
   noise: { names: ['Noise', 'White noise', 'Pink noise', 'Static', 'Environmental noise', 'Wind noise (microphone)', 'Mechanical fan', 'Air conditioning', 'Vacuum cleaner', 'Hair dryer', 'Distortion'], need: 0.4 },
   squeal: { names: ['Squeal', 'Squeak', 'Creak'], need: 0.35 },
   tools: { names: ['Tools', 'Power tool', 'Drill', 'Jackhammer', 'Sawing', 'Sanding', 'Filing (rasp)', 'Chainsaw', 'Blender', 'Sewing machine'], need: 0.4 },
@@ -84,24 +84,33 @@ export function soundEvents(names: string[], rows: number[][], level: number[], 
       if (kind.sharp) out.push(...onsets(level, a - 0.5, b + 0.5).map((t) => ({ label, ...t, score: round3(score) })));
       else {
         // The tagger hears an unwavering tone as music. Real music moves.
-        const tone = label === 'music' ? steadyTone(level, a, b) : null;
+        const tone = label === 'music' || label === 'hum' ? steadyTone(level, a, b) : null;
         out.push(tone ? { label: 'hum', ...tone, score: round3(score) } : { label, ...trim(level, a, b), score: round3(score) });
       }
     }
   }
   // One hit can look like both a click and an impact; the stronger reading wins.
   const weaker = (e: SoundEvent) => SOUNDS[e.label].sharp && out.some((x) => x !== e && SOUNDS[x.label].sharp && Math.abs(x.t0 - e.t0) < 0.03 && x.score > e.score);
-  return out.filter((e) => !weaker(e)).sort((a, b) => a.t0 - b.t0);
+  return joined(out.filter((e) => !weaker(e)).sort((a, b) => a.t0 - b.t0));
+}
+/** Two readings of the same sound become one event. */
+function joined(events: SoundEvent[]): SoundEvent[] {
+  const out: SoundEvent[] = [];
+  for (const e of events) {
+    const same = SOUNDS[e.label].sharp ? undefined : out.findLast((x) => x.label === e.label && e.t0 <= x.t1);
+    if (same) { same.t1 = Math.max(same.t1, e.t1); same.score = Math.max(same.score, e.score); } else out.push(e);
+  }
+  return out;
 }
 
-/** The stretch around the middle of [a, b] whose level hardly changes, if it is most of it. */
+/** The stretch around the middle of [a, b] whose level hardly changes, if it is most of it. Its ends may lie up to 1.5 s outside. */
 function steadyTone(level: number[], a: number, b: number): { t0: number; t1: number } | null {
   const tenth = (k: number) => level.slice(k * 10, k * 10 + 10).reduce((x, y) => x + y, 0) / 10;
-  const lo = Math.ceil(a * 10), hi = Math.min(Math.floor(b * 10), Math.floor(level.length / 10)), mid = Math.floor((lo + hi) / 2), at = tenth(mid);
+  const mid = Math.floor((a + b) * 5), at = tenth(mid);
   let i = mid, j = mid;
-  while (i > lo && Math.abs(tenth(i - 1) - at) < 1.5) i--;
-  while (j < hi && Math.abs(tenth(j) - at) < 1.5) j++;
-  return j - i >= 15 && j - i > (hi - lo) * 0.6 ? { t0: i / 10, t1: j / 10 } : null;
+  while (i > Math.max(0, a * 10 - 15) && Math.abs(tenth(i - 1) - at) < 1.5) i--;
+  while (j < Math.min(b * 10 + 15, Math.floor(level.length / 10)) && Math.abs(tenth(j) - at) < 1.5) j++;
+  return j - i >= 15 && j - i > (b - a) * 6 ? { t0: i / 10, t1: j / 10 } : null;
 }
 
 /** Pulls the ends in over silence. */

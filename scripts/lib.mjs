@@ -84,7 +84,7 @@ export function checkFfmpeg() {
   const has = new Set(Array.from(enc.out.matchAll(/^ [A-Z.]{6} (\S+)/gm), (m) => m[1])), lacks = (o) => Object.keys(o).filter((k) => !has.has(k)).map((k) => `${o[k]} (${k})`);
   const version = /version (\S+)/.exec(v.out)?.[1] ?? 'unknown version', must = lacks(MUST), nice = lacks(NICE);
   const out = [must.length
-    ? { ...base, state: 'missing', detail: `${ffmpeg} cannot write ${must.join(' or ')}.`, fix: MAC ? 'brew install ffmpeg-full' : 'Install a complete build of ffmpeg.' }
+    ? { ...base, state: 'missing', detail: `${ffmpeg} cannot write ${must.join(' or ')}.`, fix: MAC ? 'brew reinstall ffmpeg' : 'Install a complete build of ffmpeg.' }
     : { ...base, state: 'ok', detail: `ffmpeg ${version} at ${ffmpeg}` }];
   if (nice.length) out.push({ id: 'formats', label: 'Export formats', state: 'note', detail: `This ffmpeg cannot write ${nice.join(', ')}. MP4 is not affected.` });
   if (MAC) out.push({ id: 'videotoolbox', label: 'Hardware encoding', state: has.has('h264_videotoolbox') ? 'ok' : 'note', detail: has.has('h264_videotoolbox') ? 'Apple VideoToolbox is available.' : 'This ffmpeg has no VideoToolbox support, so exports use the processor and take longer.' });

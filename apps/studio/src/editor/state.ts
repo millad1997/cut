@@ -15,12 +15,16 @@ interface EditorState {
   seqId: string;
   /** Timelines this one was opened from, outermost first. */
   trail: string[];
+  /** Where the next timeline opens. */
+  enterAt: number;
   selection: string[];
   key: KeyRef | null;
   /** Shown instead of the saved project while something is being dragged. */
   draft: Project | null;
   /** Why the change being dragged is not allowed right now. */
   refused: string | null;
+  /** The timeline explains a refusal beside the pointer; everywhere else it appears over the picture. */
+  onTimeline: boolean;
   range: { in: number | null; out: number | null };
   loop: boolean;
   tool: Tool; snapping: boolean; ripple: boolean; scrubAudio: boolean;
@@ -35,11 +39,11 @@ interface EditorState {
 
 const KEEP = 'cut.editor';
 type Kept = Pick<EditorState, 'loop' | 'snapping' | 'ripple' | 'scrubAudio' | 'leftPanel' | 'rightPanel' | 'timelineHeight' | 'view' | 'overlay' | 'scopes'>;
-const FRESH: Kept = { loop: false, snapping: true, ripple: false, scrubAudio: true, leftPanel: 'transcript', rightPanel: 'inspector', timelineHeight: 320, view: 'fit', overlay: 'none', scopes: false };
+const FRESH: Kept = { loop: false, snapping: true, ripple: false, scrubAudio: true, leftPanel: 'transcript', rightPanel: 'inspector', timelineHeight: 340, view: 'fit', overlay: 'none', scopes: false };
 const kept = (): Partial<Kept> => { try { return JSON.parse(localStorage.getItem(KEEP) ?? '{}') as Partial<Kept>; } catch { return {}; } };
 
 export const useEditor = create<EditorState>((set, get) => ({
-  seqId: '', trail: [], selection: [], key: null, draft: null, refused: null, range: { in: null, out: null }, tool: 'select', scale: 3, left: 0, crop: false, help: false,
+  seqId: '', trail: [], enterAt: 0, selection: [], key: null, draft: null, refused: null, onTimeline: false, range: { in: null, out: null }, tool: 'select', scale: 3, left: 0, crop: false, help: false,
   ...FRESH, ...kept(),
   set(change) {
     set(change);

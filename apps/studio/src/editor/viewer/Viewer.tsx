@@ -18,7 +18,7 @@ const MARGIN = 14;
 export function Viewer() {
   const seq = useSequence(), view = useEditor((s) => s.view), overlay = useEditor((s) => s.overlay), scopes = useEditor((s) => s.scopes);
   const stage = useRef<HTMLDivElement>(null), canvas = useRef<HTMLCanvasElement>(null), room = useSize(stage);
-  useEffect(() => { player().attach(canvas.current); return () => player().attach(null); }, [seq?.id]);
+  useEffect(() => { const p = player(); p.attach(canvas.current); return () => p.attach(null); }, [seq?.id]);
   const size = seq ? sizeOf(seq, view, room) : { w: 0, h: 0 }, k = seq ? size.w / seq.width : 1;
   useEffect(() => { const r = Math.min(2, devicePixelRatio || 1); player().resize(Math.round(size.w * r), Math.round(size.h * r)); }, [size.w, size.h]);
   if (!seq) return null;
@@ -31,9 +31,9 @@ export function Viewer() {
   };
   const edit = () => { const c = seq.tracks.flatMap((t) => t.clips).find((x) => x.id === useEditor.getState().selection[0]); if (c?.kind === 'text' || c?.kind === 'caption') focusField('text'); };
   return (
-    <div className="viewer" id="viewer">
+    <div className="ed-viewer" id="viewer">
       <div className="stage" ref={stage} onPointerDown={pick} onDoubleClick={edit}>
-        <div className={cx('picture', view === 'phone' && 'phone')} style={{ width: size.w, height: size.h }}>
+        <div className={cx('picture', view === 'phone' && 'as-phone')} style={{ width: size.w, height: size.h }}>
           <canvas ref={canvas} data-testid="preview" role="img" aria-label="Preview of the current frame" />
           <SafeAreas seq={seq} overlay={overlay} k={k} />
           <Handles k={k} />
@@ -70,7 +70,7 @@ function AppOverlay({ platform, seq, k }: { platform: Platform; seq: Sequence; k
 }
 
 function StageNotes() {
-  const { waiting, warnings, noProxy, sound, soundProblem } = usePreview(), playing = useHead((s) => s.rate !== 0), refused = useEditor((s) => s.refused);
+  const { waiting, warnings, noProxy, sound, soundProblem } = usePreview(), playing = useHead((s) => s.rate !== 0), refused = useEditor((s) => (s.onTimeline ? null : s.refused));
   const notes = [
     ...(refused ? [refused] : []), ...warnings,
     ...(playing && noProxy.length ? [`${noProxy.length === 1 ? `“${noProxy[0]}” has` : `${noProxy.length} recordings have`} no light copy yet, so playback shows single frames of it. Exports are not affected.`] : []),
@@ -108,14 +108,14 @@ function Transport({ seq, scale }: { seq: Sequence; scale: number }) {
   const guide = useRef<HTMLButtonElement>(null), [guides, setGuides] = useState(false), p = player();
   const tall = seq.height > seq.width;
   return (
-    <div className="transport">
-      <Clock seq={seq} />
-      <div className="transport-side">
-        {sound === 'updating' || sound === 'loading' ? <span className="chip" role="status"><LoaderCircle size={12} className="spin" aria-hidden />{sound === 'loading' ? 'Mixing sound' : 'Updating sound'}</span> : sound === 'failed' ? <span className="chip warn"><VolumeX size={12} aria-hidden />No sound</span> : null}
-        {rate !== 0 && rate !== 1 && <span className="chip mono">{rate}×</span>}
-        {rate !== 0 && quality < 1 && <span className="chip" title="The preview is drawn smaller so playback stays smooth. Exports are always full size.">Preview {Math.round(quality * 100)}%</span>}
+    <div className="ed-transport">
+      <div className="ed-transport-side">
+        <Clock seq={seq} />
+        {sound === 'updating' || sound === 'loading' ? <span className="ed-chip" role="status"><LoaderCircle size={12} className="spin" aria-hidden />{sound === 'loading' ? 'Mixing sound' : 'Updating sound'}</span> : sound === 'failed' ? <span className="ed-chip warn"><VolumeX size={12} aria-hidden />No sound</span> : null}
+        {rate !== 0 && rate !== 1 && <span className="ed-chip mono">{rate}×</span>}
+        {rate !== 0 && quality < 1 && <span className="ed-chip" title="The preview is drawn smaller so playback stays smooth. Exports are always full size.">Preview {Math.round(quality * 100)}%</span>}
       </div>
-      <div className="transport-main">
+      <div className="ed-transport-main">
         <IconButton size="sm" label="Set in point (I)" onClick={setIn} aria-pressed={range.in !== null}><ChevronFirst size={16} /></IconButton>
         <IconButton size="sm" label="Previous edit (Up)" onClick={() => jumpToEdit(-1)}><SkipBack size={14} /></IconButton>
         <IconButton size="sm" label="One frame back (Left)" onClick={() => { p.pause(); p.seek(p.frame - 1); }}><StepBack size={14} /></IconButton>
@@ -124,10 +124,10 @@ function Transport({ seq, scale }: { seq: Sequence; scale: number }) {
         <IconButton size="sm" label="Next edit (Down)" onClick={() => jumpToEdit(1)}><SkipForward size={14} /></IconButton>
         <IconButton size="sm" label="Set out point (O)" onClick={setOut} aria-pressed={range.out !== null}><ChevronLast size={16} /></IconButton>
       </div>
-      <div className="transport-side end">
+      <div className="ed-transport-side end">
         <IconButton size="sm" label="Loop (Shift+Space)" aria-pressed={loop} onClick={() => set({ loop: !loop })}><Repeat size={14} /></IconButton>
         <IconButton size="sm" label="Colour scopes" aria-pressed={scopes} onClick={() => set({ scopes: !scopes })}><ChartNoAxesColumn size={14} /></IconButton>
-        <Button ref={guide} size="sm" tone="plain" aria-pressed={overlay !== 'none'} title="App overlays and safe areas (G)" onClick={() => setGuides((g) => !g)}><Smartphone size={13} />Guides</Button>
+        <Button ref={guide} size="sm" tone="plain" aria-pressed={overlay !== 'none'} title="App overlays and safe areas (G)" onClick={() => setGuides((g) => !g)}><Smartphone size={13} /><span className="when-wide">Guides</span></Button>
         {guides && <Popover anchor={guide} align="end" label="Guides" onClose={() => setGuides(false)}><GuideMenu tall={tall} onDone={() => setGuides(false)} /></Popover>}
         <select className="select sm" aria-label="Preview size" value={String(view)} title={`Showing at ${Math.round(scale * (devicePixelRatio || 1) * 100)}%`} onChange={(e) => set({ view: ['fit', 'phone'].includes(e.target.value) ? (e.target.value as ViewSize) : Number(e.target.value) })}>{VIEWS.map((v) => <option key={v.value} value={v.value}>{v.label}</option>)}</select>
         <IconButton size="sm" label="Full screen (F)" onClick={toggleFullscreen}><Expand size={14} /></IconButton>

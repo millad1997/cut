@@ -1,12 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { keys, splitClip } from '@cut/core';
 import { loudness, mixSequence, mixStream, RATE, type Pcm } from '../src/index.ts';
+import { Rng } from '../src/pcm.ts';
 import { asset, audio, db, fxClip, jump, level, memory, pcm, project, rms, tone } from './helpers.ts';
 
 const F = 1600; // samples per frame at 30 fps
 /** Different at every sample, so any misplacement or gap shows. */
 const ramp = pcm(10, (_t, c, i) => ((i % 4801) / 9602) * (c ? -1 : 1));
-const noise = (sec: number, amp: number): Pcm => { let s = 1; return pcm(sec, () => { s = (Math.imul(s, 1103515245) + 12345) & 0x7fffffff; return (s / 0x3fffffff - 1) * amp; }); };
+const noise = (sec: number, amp: number): Pcm => { const rng = new Rng(1); return pcm(sec, () => rng.bi() * amp); };
 const full = { music: 'full' } as const;
 
 describe('placement', () => {

@@ -17,7 +17,7 @@ export interface Format {
 }
 
 const X264: Record<Quality, { preset: string; crf: number }> = {
-  draft: { preset: 'veryfast', crf: 25 }, standard: { preset: 'faster', crf: 19 }, high: { preset: 'medium', crf: 17 }, max: { preset: 'slow', crf: 14 },
+  draft: { preset: 'veryfast', crf: 25 }, standard: { preset: 'veryfast', crf: 18 }, high: { preset: 'fast', crf: 16 }, max: { preset: 'slow', crf: 14 },
 };
 const VIDEOTOOLBOX: Record<Quality, number> = { draft: 50, standard: 65, high: 75, max: 85 };
 const VP9: Record<Quality, { crf: number; speed: number }> = { draft: { crf: 40, speed: 6 }, standard: { crf: 31, speed: 4 }, high: { crf: 25, speed: 3 }, max: { crf: 19, speed: 2 } };

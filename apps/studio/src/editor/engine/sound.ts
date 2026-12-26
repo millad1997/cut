@@ -2,6 +2,7 @@
  * Plays the finished mix, the same file an export would contain. Short cuts are held in memory, which starts and jumps
  * instantly; long ones stream through an <audio> element that is kept in step with the clock.
  */
+import type { Pcm } from '@cut/audio';
 import { url } from '../../api.ts';
 
 export type SoundState = 'none' | 'loading' | 'ready' | 'updating' | 'failed';
@@ -126,6 +127,16 @@ export class Sound {
     g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(0.9, t + 0.008); g.gain.setValueAtTime(0.9, t + len - 0.02); g.gain.linearRampToValueAtTime(0, t + len);
     node.connect(g).connect(this.#out!);
     node.start(t, Math.max(0, sec), len);
+  }
+  #heard: AudioBufferSourceNode | null = null;
+  /** Lets a sound be heard before it is added. Starting another one stops the last. */
+  async audition(pcm: Pcm): Promise<void> {
+    await this.wake();
+    const ctx = this.#ctx!, b = ctx.createBuffer(2, pcm.channels[0].length, pcm.sampleRate);
+    for (let c = 0; c < 2; c++) b.copyToChannel(Float32Array.from(pcm.channels[c] ?? pcm.channels[0]), c);
+    this.#heard?.stop();
+    const node = (this.#heard = ctx.createBufferSource());
+    node.buffer = b; node.connect(this.#out!); node.start();
   }
   /** Highest level of the last 43 ms per channel, in dBFS. */
   levels(): [number, number] {

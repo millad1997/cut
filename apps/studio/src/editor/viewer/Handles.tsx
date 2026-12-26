@@ -59,7 +59,7 @@ function Move({ p, seq, c, k, frame, blocked }: { p: Project; seq: Sequence; c: 
   return (
     <>
       {guides.x && <i className="guide-line v" />}{guides.y && <i className="guide-line h" />}
-      <div ref={ref} className={blocked ? 'handles blocked' : 'handles'} title={blocked ?? undefined} style={{ ...box, transform: `rotate(${o.rotation}deg)`, transformOrigin: `${(o.ax - x) * k}px ${(o.ay - y) * k}px` }} onPointerDown={blocked ? undefined : move}>
+      <div ref={ref} className={blocked ? 'handles is-blocked' : 'handles'} title={blocked ?? undefined} style={{ ...box, transform: `rotate(${o.rotation}deg)`, transformOrigin: `${(o.ax - x) * k}px ${(o.ay - y) * k}px` }} onPointerDown={blocked ? undefined : move}>
         {!blocked && <>{(['nw', 'ne', 'sw', 'se'] as const).map((n) => <i key={n} className={`handle ${n}`} data-handle={n} onPointerDown={scale} />)}<i className="handle turn" data-handle="turn" onPointerDown={turn} /></>}
       </div>
     </>
@@ -90,7 +90,7 @@ function Reframe({ p, seq, c, k, frame, blocked }: { p: Project; seq: Sequence; 
     follow(e, 'Zoom the framing', (_x, _y, _m, q) => zoom(Math.hypot(q.x - cx, q.y - cy) / d0));
   };
   return (
-    <div className={blocked ? 'reframe blocked' : 'reframe'} title={blocked ?? undefined} style={{ left: box[0] * k, top: box[1] * k, width: box[2] * k, height: box[3] * k, transform: `rotate(${o.rotation}deg)` }} onPointerDown={blocked ? undefined : (e) => follow(e, 'Reframe', (dx, dy) => pan(dx, dy))}>
+    <div className={blocked ? 'reframe is-blocked' : 'reframe'} title={blocked ?? undefined} style={{ left: box[0] * k, top: box[1] * k, width: box[2] * k, height: box[3] * k, transform: `rotate(${o.rotation}deg)` }} onPointerDown={blocked ? undefined : (e) => follow(e, 'Reframe', (dx, dy) => pan(dx, dy))}>
       <i className="third v1" /><i className="third v2" /><i className="third h1" /><i className="third h2" />
       {!blocked && (['nw', 'ne', 'sw', 'se'] as const).map((n) => <i key={n} className={`handle ${n}`} data-handle={n} onPointerDown={corner} />)}
     </div>

@@ -166,7 +166,7 @@ export async function extractLayers(session: SiteSession, o: { capture: Capture;
     const frameMs = 1000 / o.plan.fps;
     const replay: Drive = { glide: true, frameMs, event: () => {}, touch: () => {}, pass: async (ms) => { let any = false; for (let left = ms; left > 1e-6; left -= frameMs) any = (await sp.advance(Math.min(frameMs, left))).moved || any; return any; } };
     for (const st of o.plan.script) await performStep(sp, targets, st, replay);
-    if (sp.view.mobile) await sp.page.mouse.move(-10, -10);
+    if (sp.view.mobile) await sp.mouse.move(-10, -10);
     return await layersFromPage(sp, { projectDir: o.projectDir, captureId: o.capture.id, at: o.capture.durationSec, named: o.capture.anchors.filter((a) => !a.id.startsWith('control-')).map((a) => ({ sel: a.target.selector, label: a.label })), max: o.max });
   } finally { await sp.close(); }
 }

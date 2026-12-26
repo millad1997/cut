@@ -1,4 +1,4 @@
-export { analyzeSite, spotsOf, type AnalyzeOptions, type SiteAnalysis, type SiteModel } from './analyze.ts';
+export { analyzeSite, readModel, spotsOf, type AnalyzeOptions, type SiteAnalysis, type SiteModel } from './analyze.ts';
 export { recapture, compareShots, carryEvidence, type RecaptureOptions, type RecaptureResult, type ShotChange } from './recapture.ts';
 export { SiteError, ShotError, type SiteErrorCode } from './errors.ts';
 export { parseSiteUrl, isLocalHost, classifyControl, decideRequest, robotsAllows, accessProblem, type ControlVerdict, type ControlKind } from './policy.ts';

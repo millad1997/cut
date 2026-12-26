@@ -188,7 +188,8 @@ class Voice {
   private automate(from: number, a: number, b: number, value: (clipFrame: number) => number, apply: (i: number, v: number) => void): void {
     const { at0, perFrame } = this.plan, origin = Math.round(at0);
     for (let i = a; i < b;) {
-      const k = Math.floor((from + i - origin) / CONTROL), next = Math.min(b, (k + 1) * CONTROL + origin - from), v0 = value((k * CONTROL) / perFrame), dv = (value(((k + 1) * CONTROL) / perFrame) - v0) / CONTROL;
+      const k = Math.floor((from + i - origin) / CONTROL), next = Math.min(b, (k + 1) * CONTROL + origin - from), v0 = value((k * CONTROL) / perFrame);
+      const dv = (value(((k + 1) * CONTROL) / perFrame) - v0) / CONTROL;
       for (let j = from + i - origin - k * CONTROL; i < next; i++, j++) apply(i, v0 + dv * j);
     }
   }

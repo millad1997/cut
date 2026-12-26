@@ -14,15 +14,17 @@ import { MODELS } from '../src/models/registry.ts';
 const body = Buffer.from(Array.from({ length: 300_000 }, (_, i) => (i * 31) % 251)), sha256 = createHash('sha256').update(body).digest('hex');
 type Mode = 'ok' | 'drop' | 'stall' | 'changed' | 'missing' | 'no-range';
 let server: Server, url: string, dir: string, mode: Mode, requests: string[], served: Buffer;
+/** The server hangs up only after the client has kept something. */
+let received: number;
 
 beforeEach(async () => {
-  dir = mkdtempSync(join(tmpdir(), 'cut-dl-')); mode = 'ok'; requests = []; served = body;
+  dir = mkdtempSync(join(tmpdir(), 'cut-dl-')); mode = 'ok'; requests = []; served = body; received = 0;
   server = createServer((req, res) => {
     requests.push(req.headers.range ?? 'all');
     if (mode === 'missing') { res.writeHead(404).end(); return; }
     const from = mode === 'no-range' ? 0 : Number(/bytes=(\d+)-/.exec(req.headers.range ?? '')?.[1] ?? 0), rest = served.subarray(from);
     res.writeHead(from ? 206 : 200, { 'Content-Length': rest.length });
-    if (mode === 'drop') { mode = 'ok'; res.write(rest.subarray(0, 100_000)); setTimeout(() => res.destroy(), 60); } else if (mode === 'stall') { mode = 'ok'; res.write(rest.subarray(0, 50_000)); } else res.end(rest);
+    if (mode === 'drop') { mode = 'ok'; res.write(rest.subarray(0, 100_000)); const t = setInterval(() => { if (received) { clearInterval(t); res.destroy(); } }, 5); } else if (mode === 'stall') { mode = 'ok'; res.write(rest.subarray(0, 50_000)); } else res.end(rest);
   });
   await new Promise<void>((ok) => server.listen(0, '127.0.0.1', ok));
   url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/file`;
@@ -33,7 +35,7 @@ const get = (o: object = {}, urls = [url]) => downloadFile(urls, join(dir, 'f'),
 describe('downloadFile', () => {
   it('continues after a dropped connection instead of starting again', async () => {
     mode = 'drop'; const seen: number[] = [];
-    await get({ onProgress: (p: { stage: string; bytes: number }) => { if (p.stage === 'downloading') seen.push(p.bytes); } });
+    await get({ onProgress: (p: { stage: string; bytes: number }) => { if (p.stage === 'downloading') { seen.push(p.bytes); received = p.bytes; } } });
     expect(readFileSync(join(dir, 'f')).equals(body)).toBe(true);
     expect(requests[0]).toBe('all'); expect(requests[1]).toMatch(/^bytes=[1-9]\d*-$/); expect(seen.at(-1)).toBe(body.length);
     expect(existsSync(join(dir, 'f.part'))).toBe(false);

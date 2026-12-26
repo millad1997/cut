@@ -4,18 +4,21 @@ import { at, type AnimContext, type Ease, type Key } from '@cut/core';
 export type Value = number | number[];
 export type Animated = Value | { keys: Key<any>[] } | { expr: string; base?: any };
 
-export const keysOf = (a: unknown): Key<any>[] | null => (a && typeof a === 'object' && 'keys' in a ? (a as { keys: Key<any>[] }).keys : null);
-export const exprOf = (a: unknown): string | null => (a && typeof a === 'object' && 'expr' in a ? (a as { expr: string }).expr : null);
+export const keysOf = (a: unknown): Key<any>[] | null => (a && typeof a === 'object' && Object.hasOwn(a, 'keys') ? (a as { keys: Key<any>[] }).keys : null);
+export const exprOf = (a: unknown): string | null => (a && typeof a === 'object' && Object.hasOwn(a, 'expr') ? (a as { expr: string }).expr : null);
 export const keyAt = (a: unknown, f: number): Key<any> | null => keysOf(a)?.find((k) => Math.abs(k.f - f) < 0.5) ?? null;
 
 /** The value on screen at `f`. A broken expression shows its resting value, the same way the renderer does. */
-export function valueAt<T extends Value>(a: unknown, f: number, ctx: AnimContext, fallback: T): T {
+export function valueAt(a: unknown, f: number, ctx: AnimContext, fallback: number): number;
+export function valueAt(a: unknown, f: number, ctx: AnimContext, fallback: number[]): number[];
+export function valueAt(a: unknown, f: number, ctx: AnimContext, fallback: Value): Value;
+export function valueAt(a: unknown, f: number, ctx: AnimContext, fallback: Value): Value {
   if (a === undefined || a === null) return fallback;
   try {
     const v = at(a as any, f, ctx) as Value;
-    if (Array.isArray(v) ? v.every(Number.isFinite) : Number.isFinite(v)) return v as T;
+    if (Array.isArray(v) ? v.every(Number.isFinite) : Number.isFinite(v)) return v;
   } catch { /* shown next to the expression itself */ }
-  return ((a as { base?: T }).base ?? fallback) as T;
+  return (a as { base?: Value }).base ?? fallback;
 }
 
 const sorted = (keys: Key<any>[]): Animated => ({ keys: [...keys].sort((x, y) => x.f - y.f) });

@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { mkdir, readFile, rm } from 'node:fs/promises';
@@ -7,7 +8,7 @@ import { join } from 'node:path';
 import { createCanvas, loadImage } from '@napi-rs/canvas';
 import { Capture, Evidence, SiteSummary, type Project } from '@cut/core';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { analyzeSite, film, filmDemo, layerTime, PHONE, readShot, recapture, SiteError, SiteSession, type DemoFacts, type ShotPlan, type SiteAnalysis } from '../src/index.ts';
+import { analyzeSite, film, filmDemo, layerTime, PHONE, readModel, readShot, recapture, SiteError, SiteSession, type DemoFacts, type ShotPlan, type SiteAnalysis } from '../src/index.ts';
 import { explore, openReady } from '../src/explore.ts';
 import { understand } from '../src/understand.ts';
 import { layersFromPage } from '../src/layers.ts';
@@ -44,13 +45,15 @@ describe('a page that solves something', () => {
   let r: SiteAnalysis, projectDir: string;
   beforeAll(async () => { projectDir = await dir('solver'); r = await analyzeSite({ url: `${srv.url}/solver/`, projectDir }); });
 
-  it('finds, counts and names what the page does without being told', () => {
+  it('finds, counts and names what the page does without being told', async () => {
     checkFormat(r);
     expect(r.site).toMatchObject({ productName: 'Table for Five', interactive: true });
     const f = facts(r);
     expect(f).toMatchObject({ kind: 'toggles', repeatable: true, inputs: { count: 5, used: 5, many: 'guests', sure: true }, options: { count: 7, many: 'dishes', sure: true }, outcome: { type: 'one', left: 1, of: 7, names: ['Falafel'], consistent: true } });
     expect(f.steps.filter((s) => !/-(on|off)$/.test(s.id)).map((s) => s.left)).toEqual([6, 4, 3, 3, 1]);
     expect(f.contrast?.left).toBeGreaterThan(1);
+    const desk = (await readModel(projectDir, r.site))!.shots.find((s) => s.angle === 'desktop')!;
+    expect(desk.facts, 'the second angle carries its own times').toMatchObject({ angle: 'desktop', outcome: { type: 'one', names: ['Falafel'] } });
     expect(r.evidence.map((e) => e.claim)).toContain('Choosing all 5 guests leaves 1 of 7 dishes: Falafel.');
   });
 
@@ -168,6 +171,15 @@ it('never touches dangerous controls or follows instructions on the page', async
   expect(found.demos[0].outcome.text).toBe('Each of 3 pays 48.30');
 });
 
+it('gives up on a button that hangs the page, and carries on with the rest', async () => {
+  edit = (_p, h) => h.replace('calc.onclick=()=>{', 'calc.onclick=()=>{for(;;);');
+  try {
+    const { found } = await tryOut('trap/');
+    expect(found.tried.find((t) => t.title === 'Calculate again')?.result).toMatch(/^The page stopped responding during "Tap Calculate again"/);
+    expect(found.demos).toHaveLength(1);
+  } finally { edit = (_p, h) => h; }
+});
+
 it('films CSS transitions and frame loops frame by frame', async () => {
   const projectDir = await dir('motion');
   const { site, found } = await tryOut('motion/');
@@ -225,6 +237,24 @@ it('films in real time, and says so, when part of the page cannot be stepped', a
     expect(f.capture.issues[0]).toMatch(/^Filmed in real time because part of the page moves on real time/);
     expect(f.capture.frames.length).toBeGreaterThan(1);
     expect((await readShot(projectDir, 'cap_live'))?.plan.name).toBe('Live');
+  } finally { edit = (_p, h) => h; await session.close(); }
+});
+
+it('steps a playing video with the page instead of giving up exact times', async () => {
+  const projectDir = await dir('video');
+  // The clip shows its own frame number as brightness: 25 pictures a second, 4 grey levels brighter each time.
+  const clip = execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', "color=black:s=64x64:r=25:d=2,format=gray,geq=lum='16+N*4'", '-c:v', 'libvpx', '-g', '1', '-crf', '4', '-b:v', '2M', '-threads', '1', '-f', 'webm', 'pipe:1'], { maxBuffer: 1 << 26 });
+  edit = (_p, h) => h.replace('<main>', `<video id="v" muted autoplay loop playsinline width="200" height="200" style="display:block" src="data:video/webm;base64,${clip.toString('base64')}"></video><main>`);
+  const session = await SiteSession.open({ url: new URL(`${srv.url}/converter/`) });
+  try {
+    const plan: ShotPlan = { captureId: 'cap_video', name: 'Video', url: session.site.href, view: PHONE, kind: 'tour', script: [{ id: 'start', type: 'hold', value: '800', label: 'Wait' }], anchors: [], prelude: [], clockTime: session.clockTime, fps: 25, operated: [], productName: 'x' };
+    const f = await film(session, plan, { projectDir });
+    expect(f.mode).toBe('virtual');
+    const grey = await Promise.all(f.capture.frames.map(async (x) => { const i = await loadImage(join(projectDir, x.file)), c = createCanvas(1, 1); c.getContext('2d').drawImage(i, -300, -300); return c.getContext('2d').getImageData(0, 0, 1, 1).data[0]; }));
+    expect(grey.length).toBeGreaterThan(17);
+    const steps = grey.slice(1).map((g, i) => g - grey[i]).filter((d) => d > 0);
+    expect(steps.length, 'every picture is the next one of the clip, apart from one loop').toBeGreaterThanOrEqual(grey.length - 2);
+    expect(Math.max(...steps)).toBeLessThan(10);
   } finally { edit = (_p, h) => h; await session.close(); }
 });
 

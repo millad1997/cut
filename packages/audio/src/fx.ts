@@ -97,7 +97,8 @@ function compressor(v: Record<string, number>): Fx {
 }
 
 function gate(v: Record<string, number>): Fx {
-  const open = dbToGain(v.threshold), close = open * 0.6, shut = dbToGain(-v.range), att = poleFor(v.attackMs), rel = poleFor(v.releaseMs), fall = poleFor(25), hold = (v.holdMs / 1000) * RATE;
+  const open = dbToGain(v.threshold), close = open * 0.6, shut = dbToGain(-v.range), att = poleFor(v.attackMs), rel = poleFor(v.releaseMs), fall = poleFor(25);
+  const hold = (v.holdMs / 1000) * RATE;
   let env = 0, g = shut, left = 0;
   return { latency: 0, tailSec: 0, process(l, r, n) {
     for (let i = 0; i < n; i++) {
@@ -113,7 +114,8 @@ function gate(v: Record<string, number>): Fx {
 
 /** Turns down the top end only while it is unusually strong next to the rest of the voice, so the clip's level does not matter. */
 function deesser(v: Record<string, number>): Fx {
-  const step = 32, listen = pair(() => new Biquad('highpass', v.freq)), shelf = pair(() => new Biquad()), fast = poleFor(1), fall = poleFor(35), slow = poleFor(120), into = poleFor(1.5, RATE / step), out = poleFor(45, RATE / step);
+  const step = 32, listen = pair(() => new Biquad('highpass', v.freq)), shelf = pair(() => new Biquad()), fast = poleFor(1), fall = poleFor(35), slow = poleFor(120);
+  const into = poleFor(1.5, RATE / step), out = poleFor(45, RATE / step);
   let sharp = 0, body = 1e-4, cut = 0;
   return { latency: 0, tailSec: 0, process(l, r, n) {
     for (let i = 0; i < n; i += step) {
@@ -155,7 +157,8 @@ function telephone(v: Record<string, number>): Fx {
 // ───────────── space ─────────────
 
 function echo(v: Record<string, number>): Fx {
-  const len = Math.round((v.timeMs / 1000) * RATE), bufL = new Float32Array(len), bufR = new Float32Array(len), lp = pair(() => new Biquad('lowpass', 4800, 0.6)), hp = pair(() => new Biquad('highpass', 180, 0.6));
+  const len = Math.round((v.timeMs / 1000) * RATE), bufL = new Float32Array(len), bufR = new Float32Array(len), lp = pair(() => new Biquad('lowpass', 4800, 0.6));
+  const hp = pair(() => new Biquad('highpass', 180, 0.6));
   let at = 0;
   return {
     latency: 0, tailSec: (v.timeMs / 1000) * (v.feedback > 0.01 ? Math.min(20, 1 + Math.log(0.001) / Math.log(v.feedback)) : 1),
@@ -179,9 +182,12 @@ const STEP = 128;
  */
 export class Reverb implements Fx {
   readonly latency = 0; readonly tailSec: number;
-  private lines: Float32Array[]; private at = new Int32Array(8); private gain: Float64Array; private lpf = new Float64Array(8); private damp: number; private mix: number; private dry: number;
-  private pre: [DelayLine, DelayLine]; private aps: { buf: Float32Array; at: number }[]; private tone = [0, 1].map(() => [new Biquad('highpass', 230), new Biquad('lowpass', 9500, 0.54), new Biquad('lowpass', 9500, 1.31)]);
-  private wet: [Float32Array, Float32Array] = [new Float32Array(0), new Float32Array(0)]; private tap = Array.from({ length: 8 }, () => new Float32Array(STEP)); private sum = new Float32Array(STEP); private phase = 0; private last = [0, 0];
+  private lines: Float32Array[]; private at = new Int32Array(8); private gain: Float64Array; private lpf = new Float64Array(8); private damp: number; private mix: number;
+  private dry: number;
+  private pre: [DelayLine, DelayLine]; private aps: { buf: Float32Array; at: number }[];
+  private tone = [0, 1].map(() => [new Biquad('highpass', 230), new Biquad('lowpass', 9500, 0.54), new Biquad('lowpass', 9500, 1.31)]);
+  private wet: [Float32Array, Float32Array] = [new Float32Array(0), new Float32Array(0)]; private tap = Array.from({ length: 8 }, () => new Float32Array(STEP));
+  private sum = new Float32Array(STEP); private phase = 0; private last = [0, 0];
   constructor(v: Record<string, number>, dry = 1) {
     const size = clamp(v.size, 0.2, 2), rate = RATE / 2, pre = Math.round(((v.preDelayMs ?? 0) / 1000) * RATE);
     // Keeps `mix` meaning about the same amount of room whatever its size and length.
@@ -255,7 +261,8 @@ export class SpectralGate implements Fx {
   readonly latency = N; readonly tailSec = 0;
   private floor: number; private sense: number; private fft = new Fft(N); private win = hann(N);
   private inL = new Float32Array(N); private inR = new Float32Array(N); private outL = new Float32Array(N); private outR = new Float32Array(N); private fill = 0;
-  private re = new Float64Array(N); private im = new Float64Array(N); private smooth = new Float64Array(BINS).fill(-1); private noise = new Float64Array(BINS); private gain = new Float64Array(BINS).fill(1); private want = new Float64Array(BINS);
+  private re = new Float64Array(N); private im = new Float64Array(N); private smooth = new Float64Array(BINS).fill(-1); private noise = new Float64Array(BINS);
+  private gain = new Float64Array(BINS).fill(1); private want = new Float64Array(BINS);
   private subs = Array.from({ length: SUBS }, () => new Float64Array(BINS).fill(Infinity)); private past = new Float64Array(BINS); private power = new Float64Array(BINS); private frames = 0;
   constructor(amountDb: number, sensitivity: number) { this.floor = dbToGain(-amountDb); this.sense = sensitivity; }
 

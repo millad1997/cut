@@ -8,7 +8,11 @@ import { classifyControl, neverTouch, readsAsInstruction, sameSite, type Control
 import type { Box, PageControl, PageModel, PageText, Snapshot } from './types.ts';
 
 export type CopyRole = 'headline' | 'heading' | 'lead' | 'body' | 'list' | 'quote' | 'price' | 'label';
-export interface CopyBlock { text: string; role: CopyRole; level: number; rect: Box; selector: string; url: string }
+export interface CopyBlock {
+  text: string; role: CopyRole; level: number; rect: Box; selector: string; url: string;
+  /** What a detail belongs to in a list of terms: "Open" for "10 pm to 4 am". */
+  term?: string;
+}
 export interface SiteControl {
   target: Target; kind: ControlKind; control: PageControl;
   allowed: boolean; reason?: string;
@@ -42,6 +46,9 @@ export function productName(p: Pick<PageModel, 'siteName' | 'appName' | 'structu
   if (p.appName) return tidy(p.appName);
   const ld = p.structured.find((s) => /WebSite|WebApplication|SoftwareApplication|Product|Organization|LocalBusiness/i.test(s.type));
   if (ld) return tidy(ld.name);
+  // "The Night Library, Harrow Lane": the page itself uses the short form.
+  const [first, ...rest] = p.title.split(/,\s+/);
+  if (rest.length && first.length >= 3 && first.length <= 40 && !/[|:]/.test(first) && texts.some((t) => t.includes(first) && !t.includes(p.title))) return tidy(first);
   const parts = p.title.split(/\s+[|–—·•-]\s+|:\s+/).map(clean).filter(Boolean);
   if (parts.length > 1) {
     const page = texts.join('\n').toLowerCase();
@@ -55,7 +62,7 @@ export function productName(p: Pick<PageModel, 'siteName' | 'appName' | 'structu
 }
 
 const CLAIM = /\b(\d+(\.\d+)?\s?(%|x|×|times|hours?|minutes?|seconds?|days?)\b|fast(er|est)|best|easiest|simplest|cheapest|leading|only|first|trusted|loved by|used by|guarantee[ds]?|never|always|every(one|thing)?|instant(ly)?|in seconds|save[sd]?|free|secure|award|no\. ?1|#1|unlimited|automatic(ally)?|without)\b/i;
-const PAIN = /\b(tired of|sick of|struggl\w+|frustrat\w+|hard(er)? to|can't|cannot|never (matched|works?|fits?|agree)|waste[sd]?|too (many|much|long)|no more|stop \w+ing|without the|confus\w+|messy|chaos|problem|annoying|forget|otherwise)\b/i;
+const PAIN = /\b(tired of|sick of|struggl\w+|frustrat\w+|hard(er)? to|can['’]t|cannot|never (matched|works?|fits?|agree)|waste[sd]?|too (many|much|long)|no more|stop \w+ing|without the|confus\w+|messy|chaos|problem|annoying|forget|otherwise)\b/i;
 
 export function findClaims(copy: CopyBlock[]): SiteClaim[] {
   const out: SiteClaim[] = [];
@@ -75,15 +82,19 @@ export function readCopy(s: Snapshot): CopyBlock[] {
   for (const t of [...s.texts].sort((a, b) => a.r[1] - b.r[1] || a.r[0] - b.r[0])) {
     if (t.ofControl || t.field || !t.t || readsAsInstruction(t.t)) continue;
     let role: CopyRole = t.level ? 'heading' : t.tag === 'li' || t.role === 'listitem' ? 'list' : /blockquote/.test(t.k) || t.tag === 'q' ? 'quote' : /^[^\p{L}]*[$£€]\s?\d|\d\s?[$£€]$/u.test(t.t) && t.t.length < 24 ? 'price' : t.t.length < 24 && !/[.!?]$/.test(t.t) ? 'label' : 'body';
+    const term = t.tag === 'dd' ? s.texts.filter((x) => x.tag === 'dt' && x.r[1] <= t.r[1] + 4).sort((a, b) => b.r[1] - a.r[1])[0]?.t : undefined;
+    if (term) role = 'body';
     if (t === head) role = 'headline';
-    else if (role === 'body' && !leadTaken && head && t.r[1] >= head.r[1]) { role = 'lead'; leadTaken = true; }
-    out.push({ text: t.t, role, level: t.level, rect: t.r, selector: t.k, url: s.url });
+    else if (role === 'body' && !term && !leadTaken && head && t.r[1] >= head.r[1]) { role = 'lead'; leadTaken = true; }
+    out.push({ text: t.t, role, level: t.level, rect: t.r, selector: t.k, url: s.url, ...(term ? { term } : {}) });
   }
   return out;
 }
 
 function readAudience(texts: string[]): string {
   for (const t of texts) {
+    const who = /\bfor ((?:people|anyone|those|everyone|teams|parents) (?:who|that|with) [^.!?,;:]{3,50})/i.exec(t);
+    if (who) return clean(who[1]);
     const m = /\b(?:made|built|designed|perfect|ideal|great|tools?|app|planner|software)?\s*for ((?:busy |small |new |home |young )?(?:[a-z-]+ ){0,2}(?:teams|people|friends|families|parents|teachers|students|developers|designers|freelancers|founders|businesses|agencies|creators|runners|cooks|bakers|travellers|travelers|writers|managers|groups|makers|gardeners|musicians|photographers|beginners|kids|couples))\b/i.exec(t);
     if (m && !/^(people|kids|groups|friends)$/i.test(m[1])) return clean(m[1]);
   }
@@ -159,9 +170,9 @@ export async function readStates(sp: SitePage, controls: SiteControl[]): Promise
     c.states = { [name]: parse(at.state) };
     if (c.control.disabled) continue;
     const read = async () => { await sp.lib('tick', 2000); const d = await sp.lib('describe', sel); return d ? parse(d.state) : undefined; };
-    await sp.page.mouse.move(at.box[0] + at.box[2] / 2, at.box[1] + at.box[3] / 2);
+    await sp.mouse.move(at.box[0] + at.box[2] / 2, at.box[1] + at.box[3] / 2);
     c.states.hover = await read();
-    await sp.page.mouse.move(0, 0);
+    await sp.mouse.move(0, 0);
     await sp.page.evaluate((s) => (window as any).__cut.el(s)?.focus({ preventScroll: true }), sel);
     c.states.focus = await read();
     await sp.page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());

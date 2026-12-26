@@ -69,7 +69,7 @@ export function Timeline() {
     }
     if (d?.note) {
       if (d.note.guide !== null) { const g = Math.round(x(d.note.guide)); ctx.fillStyle = k.warn; ctx.fillRect(g, TOP - 4, 1, h); }
-      const bad = useEditor.getState().refused === d.note.text, tw = Math.min(380, measure(ctx, d.note.text));
+      const bad = useEditor.getState().refused === d.note.text, tw = Math.min(480, measure(ctx, d.note.text));
       const nx = Math.max(6, Math.min(w - tw - 18, d.x + 14)), ny = Math.max(TOP + 2, Math.min(h - 26, d.y - 30));
       ctx.fillStyle = bad ? k['warn-dim'] : k['text-1']; ctx.beginPath(); ctx.roundRect(nx, ny, tw + 14, 21, 3); ctx.fill();
       label(ctx, d.note.text, nx + 7, ny + 14, tw + 2, bad ? k.warn : k['on-accent'], 11);
@@ -99,7 +99,7 @@ export function Timeline() {
     const { x, y } = local(e), h = at(x, y), laneY = y - TOP + scrollY;
     (document.activeElement as HTMLElement | null)?.blur?.();
     e.currentTarget.setPointerCapture(e.pointerId);
-    const begin = (d: Drag, now = false) => { drag.current = { d, note: null, x, y, moved: now }; if (now) d.move(h.frame, laneY, e); };
+    const begin = (d: Drag, now = false) => { drag.current = { d, note: null, x, y, moved: now }; set({ onTimeline: true }); if (now) d.move(h.frame, laneY, e); };
     if (h.zone === 'ruler') { begin(h.edge ? markRange(h.frame, h.edge) : e.shiftKey ? markRange(h.frame) : h.marker ? moveMarker(seq, h.marker) : scrub(), !h.edge && !e.shiftKey && !h.marker); return; }
     if (h.zone === 'lock') { if (h.lock) setMenu({ x, y, hit: h }); else begin(scrub(), true); return; }
     if (h.zone === 'lane') { if (!e.shiftKey) cmd.select([]); begin(marquee(lanes, h.frame, laneY, e.shiftKey)); return; }
@@ -139,6 +139,7 @@ export function Timeline() {
     const d = drag.current;
     drag.current = null; last.current = null;
     if (!d) return;
+    set({ onTimeline: false }); player().peek(null);
     e.currentTarget.style.cursor = '';
     if (d.moved) d.d.end();
     else {
@@ -151,7 +152,7 @@ export function Timeline() {
     }
     repaint(); paintOver();
   };
-  const cancel = useCallback(() => { const d = drag.current; if (!d) return false; drag.current = null; d.d.cancel(); cancelPreview(); repaint(); paintOver(); return true; }, [paintOver, repaint]);
+  const cancel = useCallback(() => { const d = drag.current; if (!d) return false; drag.current = null; d.d.cancel(); cancelPreview(); player().peek(null); useEditor.setState({ onTimeline: false }); repaint(); paintOver(); return true; }, [paintOver, repaint]);
   useEffect(() => { // Escape abandons a drag before anything else reacts to it.
     const key = (e: KeyboardEvent) => { if (e.key === 'Escape' && cancel()) { e.preventDefault(); e.stopImmediatePropagation(); } };
     addEventListener('keydown', key, true);

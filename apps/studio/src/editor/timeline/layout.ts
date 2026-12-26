@@ -6,10 +6,11 @@ export const RULER = 26;
 export const LOCKS = 14;
 export const TOP = RULER + LOCKS;
 export const GAP = 2;
-export const HEADER = 176;
+/** Track heights are stored for a roomy window; the timeline shows them tighter so more tracks fit. */
+export const LANE_SCALE = 0.64;
 
 export interface Lane { track: Track; y: number; h: number }
-const heightOf = (t: Track): number => Math.max(24, Math.min(140, Math.round(t.height * 0.72)));
+const heightOf = (t: Track): number => Math.max(24, Math.min(140, Math.round(t.height * LANE_SCALE)));
 /** Top layer first, the way the picture stacks; sound underneath. */
 export function lanesOf(seq: Sequence): Lane[] {
   const order = [...seq.tracks.filter((t) => t.kind !== 'audio').reverse(), ...seq.tracks.filter((t) => t.kind === 'audio')];

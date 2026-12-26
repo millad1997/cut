@@ -8,7 +8,7 @@
  *  - the network runs in real time, but page time waits for it, so loading never costs film time
  */
 import { chromium, type Browser, type BrowserContext, type CDPSession, type Page, type Response, type Route } from 'playwright';
-import { SiteError, explainNavigationError, throwIfAborted } from './errors.ts';
+import { ShotError, SiteError, explainNavigationError, throwIfAborted } from './errors.ts';
 import { guardPage, installPageLib, type PageLib } from './inpage.ts';
 import { accessProblem, decideRequest, isLocalHost, robotsAllows, sameSite } from './policy.ts';
 import type { PageModel, Snapshot } from './types.ts';
@@ -21,6 +21,8 @@ export type StorageState = Exclude<Parameters<Browser['newContext']>[0], undefin
 export interface Blocked { url: string; method: string; reason: string; during: string }
 
 const LOAD_TIMEOUT = 25_000;
+/** No single question to a page takes this long unless its scripts are stuck in a loop. */
+const ANSWER_TIMEOUT = 20_000;
 const CACHE_LIMIT = 96 * 1024 * 1024;
 const CACHED_TYPES = new Set(['script', 'stylesheet', 'font', 'image']);
 
@@ -178,6 +180,17 @@ export class SitePage {
   /** Fractions of a millisecond the page clock cannot represent. */
   private debt = 0;
 
+  /** Input that gives up when the page no longer answers. */
+  readonly mouse = {
+    move: (x: number, y: number, o?: { steps?: number }) => this.answer(this.page.mouse.move(x, y, o)),
+    down: () => this.answer(this.page.mouse.down()),
+    up: () => this.answer(this.page.mouse.up()),
+  };
+  readonly keyboard = {
+    press: (key: string) => this.answer(this.page.keyboard.press(key)),
+    type: (text: string) => this.answer(this.page.keyboard.type(text)),
+  };
+
   constructor(session: SiteSession, page: Page, cdp: CDPSession, view: View, signal?: AbortSignal) {
     this.session = session; this.page = page; this.cdp = cdp; this.view = view; this.signal = signal;
     page.on('request', (r) => { if (!['eventsource', 'websocket', 'media', 'ping'].includes(r.resourceType())) this.inFlight.add(r); });
@@ -188,6 +201,13 @@ export class SitePage {
       const type = r.request().resourceType();
       if (this.collect && r.status() === 200 && ['document', 'stylesheet', 'script', 'font', 'image'].includes(type)) this.resources.set(r.url(), r.body().catch(() => null));
     });
+  }
+
+  /** A page stuck in a loop would otherwise keep CUT waiting for ever. */
+  async answer<T>(work: Promise<T>): Promise<T> {
+    let timer: NodeJS.Timeout | undefined;
+    const late = new Promise<never>((_, no) => { timer = setTimeout(() => no(new ShotError('failed', `The page stopped responding during "${this.doing}", so CUT gave up on that step.`)), ANSWER_TIMEOUT); });
+    try { return await Promise.race([work, late]); } finally { clearTimeout(timer); work.catch(() => {}); }
   }
 
   async close(): Promise<void> {
@@ -248,22 +268,26 @@ export class SitePage {
   async networkIdle(maxMs: number): Promise<boolean> {
     const t0 = Date.now();
     while (this.inFlight.size > 0) {
-      if (Date.now() - t0 > maxMs) return false;
+      if (Date.now() - t0 > maxMs) {
+        // Long polls and streams never end. They are background from now on, or every later wait would last this long too.
+        this.inFlight.clear();
+        return false;
+      }
       await wait(15);
     }
     return true;
   }
 
   /** Calls a method of the page library, installing it first if the page is new. */
-  async lib<K extends keyof PageLib>(method: K, ...args: Parameters<PageLib[K]>): Promise<ReturnType<PageLib[K]>> {
+  async lib<K extends keyof PageLib>(method: K, ...args: Parameters<PageLib[K]>): Promise<Awaited<ReturnType<PageLib[K]>>> {
     for (let attempt = 0; ; attempt++) {
       try {
-        const r = await this.page.evaluate(([m, a]) => {
+        const r = await this.answer(this.page.evaluate(async ([m, a]) => {
           const lib = (window as any).__cut;
-          return lib ? { ok: true, value: lib[m as string](...(a as unknown[])) } : { ok: false, value: null };
-        }, [method, args] as const);
-        if (r.ok) return r.value as ReturnType<PageLib[K]>;
-        await this.page.evaluate(installPageLib);
+          return lib ? { ok: true, value: await lib[m as string](...(a as unknown[])) } : { ok: false, value: null };
+        }, [method, args] as const));
+        if (r.ok) return r.value as Awaited<ReturnType<PageLib[K]>>;
+        await this.answer(this.page.evaluate(installPageLib));
       } catch (e) {
         // A navigation can tear the page away between two calls.
         if (attempt >= 2 || !/context was destroyed|navigat|Cannot find context/i.test(String(e))) throw e;
@@ -282,14 +306,16 @@ export class SitePage {
     this.debt -= whole;
     if (whole <= 0) return { moved: false, endless: false };
     const before = await this.lib('tick', whole);
-    await this.page.clock.runFor(whole);
+    if (before.videos) await this.lib('seekVideos', whole);
+    await this.answer(this.page.clock.runFor(whole));
     const a = await this.lib('activity'), at = `${a.sx},${a.sy}`, slid = at !== this.scrolled;
     this.scrolled = at;
-    return { moved: slid || a.mutations > 0 || a.finite > 0 || before.finite > 0 || this.inFlight.size > 0, endless: a.infinite > 0 || a.playing > 0 };
+    return { moved: slid || a.mutations > 0 || a.finite > 0 || before.finite > 0 || this.inFlight.size > 0, endless: a.infinite > 0 || a.playing > 0 || before.videos > 0 };
   }
 
   /** Hands time back to the page, for content that only runs on real time. */
   async goLive(): Promise<void> {
+    await this.lib('releaseVideos');
     await this.cdp.send('Animation.setPlaybackRate', { playbackRate: 1 });
     await this.page.clock.resume();
     this.paused = false;
@@ -314,9 +340,9 @@ export class SitePage {
 
   /** The viewport, one image pixel per device pixel. `full` takes the whole page without changing its layout; `clip` is in page coordinates. */
   async screenshot(o: { full?: { width: number; height: number }; clip?: [number, number, number, number]; /** One pixel per CSS px: enough to compare, and much faster. */ rough?: boolean } = {}): Promise<Buffer> {
-    const [x, y, width, height] = o.full ? [0, 0, o.full.width, o.full.height] : o.clip ?? [...await this.page.evaluate(() => [scrollX, scrollY] as [number, number]), this.view.width, this.view.height];
+    const [x, y, width, height] = o.full ? [0, 0, o.full.width, o.full.height] : o.clip ?? [...await this.answer(this.page.evaluate(() => [scrollX, scrollY] as [number, number])), this.view.width, this.view.height];
     // Without an explicit scale the browser answers in CSS pixels, whatever the page's own density.
-    const r = await this.cdp.send('Page.captureScreenshot', { format: 'png', optimizeForSpeed: true, clip: { x, y, width, height, scale: o.rough ? 1 : this.view.dpr }, captureBeyondViewport: o.full !== undefined || o.clip !== undefined });
+    const r = await this.answer(this.cdp.send('Page.captureScreenshot', { format: 'png', optimizeForSpeed: true, clip: { x, y, width, height, scale: o.rough ? 1 : this.view.dpr }, captureBeyondViewport: o.full !== undefined || o.clip !== undefined }));
     return Buffer.from(r.data, 'base64');
   }
 }

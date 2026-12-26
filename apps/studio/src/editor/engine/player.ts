@@ -39,8 +39,9 @@ export class Player {
   #lastDrawn = -1;
   #exactTimer = 0;
   #exact = true;
+  #peek: number | null = null;
   #quality = 0;
-  #perf = { draws: 0, ms: 0, dropped: 0, since: 0, calm: 0, ceiling: 0 };
+  #perf = { draws: 0, ms: 0, dropped: 0, calm: 0, ceiling: 0, before: 0, pointless: false };
   #scan = 0;
   #soon: Need[] = [];
   #offs: (() => void)[] = [];
@@ -88,7 +89,7 @@ export class Player {
     await this.sound.wake();
     if (this.rate !== rate) return; // paused again before the sound device answered
     this.stats = { drawn: 0, dropped: 0, avgMs: 0, drift: 0 };
-    this.#perf = { draws: 0, ms: 0, dropped: 0, since: performance.now(), calm: 0, ceiling: 0 };
+    this.#perf = { draws: 0, ms: 0, dropped: 0, calm: 0, ceiling: 0, before: 0, pointless: false };
     this.#scan = 0;
     this.#resound();
   }
@@ -114,6 +115,15 @@ export class Player {
     if (this.rate) this.#resound();
     this.invalidate();
     useHead.setState({ frame: next, settled: next });
+  }
+  /** Shows another frame without moving the playhead: the edit point while it is being trimmed. */
+  peek(frame: number | null): void {
+    if (this.rate || frame === this.#peek) return;
+    this.#peek = frame;
+    clearTimeout(this.#exactTimer);
+    this.#exact = frame === null;
+    if (frame !== null) this.#exactTimer = window.setTimeout(() => { this.#exact = true; this.invalidate(); }, EXACT_AFTER_MS);
+    this.invalidate();
   }
   bounds(seq: Sequence): { from: number; to: number } {
     const { range } = useEditor.getState(), from = Math.min(range.in ?? 0, seq.duration - 1), to = Math.min(range.out ?? seq.duration, seq.duration);
@@ -151,7 +161,7 @@ export class Player {
     const seq = this.seq;
     if (!seq || !this.#canvas) return;
     if (this.rate) this.#advance(seq);
-    else if (this.#dirty) { this.#dirty = false; this.#draw(this.frame, 1); }
+    else if (this.#dirty) { this.#dirty = false; this.#draw(this.#peek ?? this.frame, 1); }
   };
   #advance(seq: Sequence): void {
     const fps = fpsNumber(seq.fps), now = this.sound.now(), { from, to } = this.bounds(seq);
@@ -171,14 +181,20 @@ export class Player {
     this.#adapt(performance.now() - began, 1000 / fps);
     useHead.setState({ frame: f });
   }
-  /** Lowers the drawn size when frames are missed and raises it again after a calm stretch. */
+  /**
+   * Lowers the drawn size when frames are missed, and raises it again after a calm stretch. When a smaller size turns out
+   * not to be faster, the time is going somewhere else and the sharper picture comes back.
+   */
   #adapt(ms: number, budget: number): void {
     const q = this.#perf;
     q.draws++; q.ms += ms;
     this.stats.drawn++; this.stats.avgMs += (ms - this.stats.avgMs) / this.stats.drawn;
     if (q.draws < 24) return;
     const mean = q.ms / q.draws, slow = mean > budget * 0.75 || q.dropped > 3;
-    if (slow && this.#quality < QUALITIES.length - 1) { this.#quality++; q.ceiling = this.#quality; q.calm = 0; }
+    if (q.before) {
+      if (mean > q.before * 0.88 && this.#quality > 0) { this.#quality--; q.pointless = true; }
+      q.before = 0;
+    } else if (slow && !q.pointless && this.#quality < QUALITIES.length - 1) { q.before = mean; this.#quality++; q.ceiling = this.#quality; q.calm = 0; }
     else if (!slow && mean < budget * 0.3 && this.#quality > q.ceiling && ++q.calm > 5) { this.#quality--; q.calm = 0; }
     q.draws = q.ms = q.dropped = 0;
     if (usePreview.getState().quality !== QUALITIES[this.#quality]) usePreview.setState({ quality: QUALITIES[this.#quality] });
@@ -186,7 +202,7 @@ export class Player {
   #draw(frame: number, quality: number): void {
     const p = currentProject(), seq = this.seq, canvas = this.#canvas;
     if (!p || !seq || !canvas || !this.#display.w) return;
-    const f = Math.min(frame, seq.duration - 1);
+    const f = Math.max(0, Math.min(frame, seq.duration - 1));
     this.#prepare(p, seq, f);
     const scale = Math.min(1, this.#display.w / seq.width) * quality, w = Math.max(2, Math.round(seq.width * scale)), h = Math.max(2, Math.round(seq.height * scale));
     if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
@@ -273,7 +289,7 @@ export class Player {
     const fps = p.assets[r.assetId]?.video?.fps ?? 30;
     if (this.rate) {
       const v = this.videos.picture(r.assetId, r.sec, 0.5);
-      if (v) return v;
+      if (v) return this.#light(v);
       const still = this.pictures.get(this.#exactKey(p, r.assetId, r.sec)) ?? this.pictures.get(this.#exactKey(p, r.assetId, Math.floor(r.sec * 2) / 2));
       if (still) return still;
     } else {
@@ -286,6 +302,23 @@ export class Player {
       if (held) return held;
     }
     return this.small.thumb(p, r.assetId, r.sec) ?? this.videos.picture(r.assetId, r.sec, 2);
+  }
+  #lights = new Map<HTMLVideoElement, HTMLCanvasElement>();
+  /**
+   * A moving picture that will be drawn much smaller than it is. The renderer would halve it at full size first, which is
+   * right for stills and exports but costs more than everything else together while playing on a machine without a GPU.
+   */
+  #light(v: HTMLVideoElement): CanvasImageSource {
+    const target = (this.#canvas?.height ?? 0) * 1.3;
+    if (!target || v.videoHeight < target * 1.3) return v;
+    const h = Math.round(target), w = Math.round((v.videoWidth * h) / v.videoHeight);
+    let c = this.#lights.get(v);
+    if (!c) { c = document.createElement('canvas'); this.#lights.set(v, c); if (this.#lights.size > 8) this.#lights.delete(this.#lights.keys().next().value!); }
+    if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
+    const ctx = c.getContext('2d', { alpha: false })!;
+    ctx.imageSmoothingQuality = 'low';
+    ctx.drawImage(v, 0, 0, w, h);
+    return c;
   }
   get debug() { return { pos: this.#pos, playing: this.#playing, soon: this.#soon, videos: this.videos.stats, stats: this.stats, clock: this.sound.now(), quality: QUALITIES[this.#quality] }; }
 }

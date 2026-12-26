@@ -64,7 +64,7 @@ export function narrator(id: string, label: string, voices: Voice[], speak: Spea
       const unheard: string[] = [], timed: NarrationResult['lines'] = [];
       for (let i = 0; i < lines.length; i++) {
         const { t0, t1 } = places[i], text = lines[i].text.trim();
-        const a = takes[i].length ? await timeLine(part, text, t0, t1, signal) : { words: [], unheard: [] };
+        const a = takes[i].length ? await timeLine(part, text, t0, t1, signal) : { words: [], unheard: [], agreement: 1 };
         unheard.push(...a.unheard.map((k) => a.words[k].text));
         timed.push({ id: lines[i].id, text, t0: r3(t0), t1: r3(t1), words: a.words.map((w) => ({ t0: r3(w.t0), t1: r3(w.t1), text: w.text })) });
       }
@@ -139,7 +139,7 @@ function join2(pieces: Float32Array[]): Float32Array {
 
 async function timeLine(wav: string, text: string, t0: number, t1: number, signal?: AbortSignal): Promise<AlignedText> {
   const model = timingModel();
-  if (!model) return { words: fill(spokenWords(text).map((w) => w.text), spokenWords(text).map(() => null), t0, t1), unheard: [] };
+  if (!model) return { words: fill(spokenWords(text).map((w) => w.text), spokenWords(text).map(() => null), t0, t1), unheard: [], agreement: 0 };
   const heard = await recogniseSpan(wav, t0 - 0.12, t1 + 0.12, model, signal);
   return alignText(text, heard.filter((w) => w.t1 > t0 && w.t0 < t1).map((w) => ({ ...w, t0: Math.max(t0, w.t0), t1: Math.min(t1, w.t1) })), t0, t1);
 }

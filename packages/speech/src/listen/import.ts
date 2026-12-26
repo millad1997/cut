@@ -124,8 +124,8 @@ export async function alignTranscript(wav: string, t: Transcript, o: { signal?: 
   throwIfAborted(o.signal);
   const { words: heard } = await recogniseSpeech(wav, { lang: t.lang === 'und' ? undefined : t.lang, signal: o.signal, onProgress: (p) => o.onProgress?.(p.progress ?? 0) });
   const a = alignText(t.words.map((w) => w.text).join(' '), heard, 0, withWav(wav, (w) => w.seconds));
-  const lost = new Set(a.unheard), matched = t.words.length ? 1 - lost.size / t.words.length : 0;
-  if (matched < 0.4) return { transcript: t, matched, problems: [`Only ${Math.round(matched * 100)}% of this text was heard in the recording, so its times were left alone. Check that it belongs to this file.`] };
+  const lost = new Set(a.unheard), matched = a.agreement;
+  if (matched < 0.4 && t.words.length) return { transcript: t, matched, problems: [`Only ${Math.round(matched * 100)}% of this text was heard in the recording, so its times were left alone. Check that it belongs to this file.`] };
   const words = flagWords(settle(t.words.map((w, i) => {
     const flags = (w.flags ?? []).filter((f) => f !== 'uncertain'), { flags: _, ...rest } = w;
     return { ...rest, t0: round3(a.words[i].t0), t1: round3(a.words[i].t1), ...(lost.has(i) ? { flags: [...flags, 'uncertain' as const] } : flags.length ? { flags } : {}) };

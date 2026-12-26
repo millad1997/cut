@@ -1,15 +1,12 @@
 import { createHash } from 'node:crypto';
-import { readFileSync } from 'node:fs';
 import { stat } from 'node:fs/promises';
-import { createRequire } from 'node:module';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
 import { clipEnd, collectDeps, fpsNumber, getSequence, hashJson, stableStringify, walk, type Anim, type Asset, type Clip, type Project, type Rational, type RenderSettings, type SequenceClip, type VideoClip } from '@cut/core';
 import { fingerprintFile, MediaError, resolveFile } from '@cut/media';
 import { RENDERER_VERSION } from '@cut/renderer';
+import { canvasVersion, codeStamp } from './engine.ts';
 import type { Format } from './formats.ts';
 
-/** Bump when chunks made by an older version of this package must not be reused. */
-const CHUNK_VERSION = 1;
 const CHUNK_SEC = 1.5;
 
 export interface Chunk { index: number; /** Output frames, end exclusive. */ from: number; to: number; key: string }
@@ -100,16 +97,6 @@ function pictureScale(a: Asset | undefined, c: VideoClip): number {
   return c.fit === 'contain' ? Math.min(kx, ky) : Math.max(kx, ky);
 }
 
-let engine: string | null = null;
-/** The drawing library's version is part of every key: an upgrade may change antialiasing. */
-function engineVersion(): string {
-  if (!engine) {
-    const entry = createRequire(import.meta.url).resolve('@napi-rs/canvas');
-    engine = `${RENDERER_VERSION}/${(JSON.parse(readFileSync(join(dirname(entry), 'package.json'), 'utf8')) as { version: string }).version}`;
-  }
-  return engine;
-}
-
 const overlaps = (c: Clip, from: number, to: number) => c.start < to && clipEnd(c) > from;
 
 /** Everything in a sequence that can affect the picture between two frames, as plain data. */
@@ -193,7 +180,7 @@ export async function planRender(o: { project: Project; projectDir: string; sequ
 
   // The body must not change when another opening is chosen, so the handoff is always a boundary.
   const marks = seq.openings ? [Math.ceil((seq.openings.handoff - start) / step - 1e-6)] : [];
-  const look = { v: CHUNK_VERSION, engine: engineVersion(), width, height, fps, step, captions: s.captions, alpha: s.alpha, encode: [format.chunkExt, format.pixelFormat, ...format.chunkArgs], seed: p.seed };
+  const look = { engine: [codeStamp(['@cut/renderer', '@cut/export']), canvasVersion()], width, height, fps, step, captions: s.captions, alpha: s.alpha, encode: [format.chunkExt, format.pixelFormat, ...format.chunkArgs], seed: p.seed };
   const chunks = splitFrames(frames, Math.max(8, Math.round(fpsNumber(fps) * CHUNK_SEC)), marks).map(([from, to], index): Chunk => {
     const assets = new Set<string>(), captures = new Set<string>();
     const a = start + from * step, b = start + to * step;

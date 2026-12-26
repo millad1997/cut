@@ -79,7 +79,9 @@ export function toSdr(v: VideoInfo, size: { width: number; height: number }, for
   const matrix = MATRIX[v.colorSpace ?? ''] ?? (v.hdr ? 'bt2020' : Math.max(v.width, v.height) >= 1100 ? 'bt709' : 'bt601');
   const range = v.colorRange === 'pc' || (v.pixFmt ?? '').startsWith('yuvj') ? 'pc' : 'tv';
   const isRgb = /^(rgb|bgr|gbr|argb|abgr|pal8|0rgb|0bgr|x2rgb|x2bgr)/.test(v.pixFmt ?? '');
-  const flags = quality === 'good' ? 'bicubic+accurate_rnd+full_chroma_int' : 'bilinear';
+  // At native size swscale has a direct path that is several times faster and just as exact; the slower flags only matter when resizing.
+  const native = size.width === v.width && size.height === v.height && !v.hdr;
+  const flags = quality === 'fast' ? 'bilinear' : native ? 'bicubic' : 'bicubic+accurate_rnd';
   const from = isRgb ? '' : `:in_color_matrix=${matrix}:in_range=${range}`;
   const to = format === 'yuv420p' ? ':out_color_matrix=bt709:out_range=tv' : '';
   if (v.hdr) {

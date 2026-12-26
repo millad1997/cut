@@ -4,7 +4,7 @@
  */
 import {
   addTrack, assertUnlocked, clearRange, clipEnd, findClip, framesToSec, fpsNumber, insertTime, lockAt, LockedError, makeTrack, mustFindClip, newId, refreshDuration,
-  removeClips, rippleDelete, rollEdit, setSpeed, slipClip, sourceTimeAt, splitClip, trimClip,
+  removeClips, rippleDelete, rollEdit, setSpeed, shiftLocalTimes, slipClip, sourceTimeAt, splitClip, trimClip,
   type Clip, type LockScope, type Project, type Sequence, type SynthClip, type Track,
 } from '@cut/core';
 
@@ -96,8 +96,9 @@ function scopes(c: Clip, what: ChangeOf): LockScope[] {
   if (what === 'words') return [c.kind === 'caption' ? 'captions' : 'all'];
   return [isMusic(c) ? 'music' : c.kind === 'caption' ? 'captions' : 'all'];
 }
-export function assertFree(seq: Sequence, track: Track, clip: Clip, what: ChangeOf): void {
-  for (const s of scopes(clip, what)) assertUnlocked(seq, track, clip, clip.start, clipEnd(clip), s);
+/** `from` and `to` narrow the check to the part of the clip that would change. */
+export function assertFree(seq: Sequence, track: Track, clip: Clip, what: ChangeOf, from = clip.start, to = clipEnd(clip)): void {
+  for (const s of scopes(clip, what)) assertUnlocked(seq, track, clip, from, to, s);
 }
 /** Null when the clip may be changed, otherwise why not. */
 export function lockReason(seq: Sequence, track: Track, clip: Clip, what: ChangeOf): string | null {
@@ -163,12 +164,32 @@ export function moveClips(seq: Sequence, ids: string[], m: Move): string[] {
   return m.copy ? moving.map((c) => c.id) : ids;
 }
 
+/** Frames the edge may move back before the clip runs out of recording. */
+const headroom = (seq: Sequence, c: Clip): number => (c.kind === 'sequence' ? c.sourceIn : (c.kind === 'video' || c.kind === 'audio') && !c.timeMap ? Math.floor((c.sourceIn / c.speed) * fpsNumber(seq.fps) + 1e-6) : Infinity);
+/** Only the stretch the edge passes over has to be unlocked: the rest of the clip stays exactly as it was. */
 export function trim(seq: Sequence, p: Project, id: string, edge: 'in' | 'out', delta: number, o: { ripple?: boolean; solo?: boolean } = {}): void {
   const { track, clip } = mustFindClip(seq, id), group = o.solo ? [{ track, clip }] : withLinks(seq, [id]);
-  for (const g of group) assertFree(seq, g.track, g.clip, 'timing');
   let d = Math.round(delta);
-  if (edge === 'out') for (const g of group) d = Math.min(d, Math.max(0, sourceRoom(p, seq, g.clip) - g.clip.duration));
-  if (d) trimClip(seq, id, edge, d, o);
+  for (const g of group) {
+    const others = g.track.clips.filter((c) => c !== g.clip), end = clipEnd(g.clip);
+    if (edge === 'in') {
+      d = Math.max(Math.min(d, g.clip.duration - 1), -g.clip.start, -headroom(seq, g.clip));
+      if (!o.ripple) d = Math.max(d, Math.max(0, ...others.filter((c) => c.start < g.clip.start).map(clipEnd)) - g.clip.start);
+    } else {
+      d = Math.min(Math.max(d, 1 - g.clip.duration), Math.max(0, sourceRoom(p, seq, g.clip) - g.clip.duration));
+      if (!o.ripple) d = Math.min(d, Math.min(Infinity, ...others.filter((c) => c.start >= end).map((c) => c.start)) - end);
+    }
+  }
+  if (!d) return;
+  for (const g of group) { const at = edge === 'in' ? g.clip.start : clipEnd(g.clip); assertFree(seq, g.track, g.clip, 'timing', Math.min(at, at + d), Math.max(at, at + d)); }
+  if (o.ripple) { trimClip(seq, id, edge, d, o); return; }
+  for (const { clip: c } of group) {
+    c.duration += edge === 'in' ? -d : d;
+    if (edge === 'out') { seq.duration = Math.max(seq.duration, clipEnd(c)); continue; }
+    if (c.kind === 'sequence') c.sourceIn += d; else if ((c.kind === 'video' || c.kind === 'audio') && !c.timeMap) c.sourceIn += framesToSec(d, seq.fps) * c.speed;
+    shiftLocalTimes(c, -d);
+    c.start += d;
+  }
 }
 export function split(seq: Sequence, ids: string[], frame: number): string[] {
   const made: string[] = [], done = new Set<string>();

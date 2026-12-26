@@ -1,0 +1,47 @@
+/** Follows people by their faces and works out which of them is talking, from whose face and hands move while a voice is heard. */
+import { activity, cellsIn, movers, type Box, type FaceTrack, type VisionScan } from '@cut/media';
+import type { Span } from './listen.ts';
+import type { Person } from './types.ts';
+
+const mid = (b: Box): [number, number] => [b[0] + b[2] / 2, b[1] + b[3] / 2];
+/** Links faces from one picture to the next. Steady low scores are usually round objects, so a track has to earn its place. */
+export function followFaces(f: FaceTrack): Person[] {
+  const tracks: { path: { t: number; box: Box; score: number }[] }[] = [], n = f.faces.length;
+  for (const { t, faces } of f.faces) {
+    const free = new Set(tracks);
+    for (const face of [...faces].sort((a, b) => b.score - a.score)) {
+      const [x, y] = mid(face.box), near = [...free].map((k) => { const last = k.path.at(-1)!, [lx, ly] = mid(last.box), gone = t - last.t; return { k, d: Math.hypot(x - lx, y - ly) + Math.abs(Math.log(face.box[3] / last.box[3])) * 0.12, gone }; }).filter((c) => c.d < 0.2 + Math.min(0.15, c.gone * 0.03) && c.gone < 12).sort((a, b) => a.d - b.d)[0];
+      if (near) { near.k.path.push({ t, box: face.box, score: face.score }); free.delete(near.k); } else if (face.score > 0.55) { const k = { path: [{ t, box: face.box, score: face.score }] }; tracks.push(k); }
+    }
+  }
+  const mean = (k: (typeof tracks)[number]) => k.path.reduce((s, p) => s + p.score, 0) / k.path.length, best = Math.max(0, ...tracks.map(mean));
+  return tracks.filter((k) => k.path.length >= Math.max(2, n * 0.04) && (mean(k) >= 0.72 || (best < 0.72 && mean(k) >= 0.6)))
+    .sort((a, b) => b.path.length - a.path.length).slice(0, 6).map((k, i) => ({ id: `p${i + 1}`, seen: Math.round((k.path.length / n) * 100) / 100, path: k.path.map(({ t, box }) => ({ t, box })) }));
+}
+/** The face at a moment: between two sightings it moves evenly, outside them it stays where it was last seen. */
+export function faceAt(p: Person, t: number): Box {
+  const i = p.path.findIndex((k) => k.t > t);
+  if (i <= 0) return (i === 0 ? p.path[0] : p.path[p.path.length - 1]).box;
+  const a = p.path[i - 1], b = p.path[i], k = (t - a.t) / (b.t - a.t);
+  return a.box.map((v, j) => v + (b.box[j] - v) * k) as Box;
+}
+/** Seconds between a moment and the nearest sighting. */
+export const unseen = (p: Person, t: number): number => Math.min(...p.path.map((k) => Math.abs(k.t - t)));
+
+/** Matches voices to people. `turns` are the stretches each speaker talks. Leaves a person without a voice when the picture does not tell. */
+export function matchVoices(people: Person[], turns: Map<string, Span[]>, scan: VisionScan | null): Person[] {
+  if (!scan || !people.length || !turns.size) return people;
+  const voices = [...turns.keys()];
+  if (voices.length === 1 && people.length === 1) return [{ ...people[0], speaker: voices[0] }];
+  // For every voice: how much more does each mouth move while that voice is heard than while the others are?
+  const energy = (p: Person, spans: Span[]) => { let e = 0, n = 0; for (const [a, b] of spans.slice(0, 80)) { const [x, y, w, h] = faceAt(p, (a + b) / 2), cells = cellsIn([x, y + h * 0.35, w, h * 1.1], scan), g = activity(scan, a, b); cells.forEach((on, i) => { if (on) e += g[i] * (b - a); }); n += b - a; } return n ? e / n : 0; };
+  const table = people.map((p) => voices.map((v) => energy(p, turns.get(v)!))), given = new Map<string, string>();
+  const pairs = people.flatMap((p, i) => voices.map((v, j) => { const others = table[i].filter((_, k) => k !== j), rest = others.length ? Math.max(...others) : 0; return { p, v, lift: (table[i][j] + 1) / (rest + 1) }; })).sort((a, b) => b.lift - a.lift);
+  for (const { p, v, lift } of pairs) if (lift > 1.15 && !given.has(p.id) && ![...given.values()].includes(v)) given.set(p.id, v);
+  // Two people, two voices, one match: the other follows.
+  if (people.length === 2 && voices.length === 2 && given.size === 1) { const [id, v] = [...given][0]; given.set(people.find((p) => p.id !== id)!.id, voices.find((x) => x !== v)!); }
+  return people.map((p) => ({ ...p, ...(given.has(p.id) && { speaker: given.get(p.id) }) }));
+}
+
+/** Without faces: where the picture moves while somebody talks. */
+export function talkerBox(scan: VisionScan, a: number, b: number): Box | null { return movers(activity(scan, a, b), scan, 0.1)[0]?.box ?? null; }

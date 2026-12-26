@@ -4,10 +4,13 @@ import { collectDeps, hashJson, type Project } from '@cut/core';
 import * as audio from '@cut/audio';
 import type { Pcm, PcmSource } from '@cut/audio';
 import { buildDerived, ffmpeg, inProject, MediaError, probeCached, resolveFile, wavLayout } from '@cut/media';
+import { codeStamp } from './engine.ts';
 
 const RATE = 48000;
-/** Bump when the mix file format or this package's handling of it changes. */
-const MIX_VERSION = 1;
+
+let serial = 0;
+/** Two jobs may write the same cached file at once, so every attempt gets its own temporary name. */
+const partName = (f: string) => `${f}.part-${process.pid}-${serial++}`;
 
 /** Reads project sound from the 48 kHz working copies, making a copy first if an asset does not have one yet. */
 export class ProjectSound implements PcmSource {
@@ -61,8 +64,9 @@ export class ProjectSound implements PcmSource {
       const s = await stat(path), copy = join(this.#dir, 'cache', 'sound', `${hashJson([path, s.size, s.mtimeMs])}.wav`);
       if (!(await exists(copy))) {
         await mkdir(dirname(copy), { recursive: true });
-        await ffmpeg(['-i', path, '-ac', '2', '-ar', String(RATE), '-c:a', 'pcm_s16le', '-f', 'wav', `${copy}.part-${process.pid}`], { signal: this.#signal });
-        await rename(`${copy}.part-${process.pid}`, copy);
+        const tmp = partName(copy);
+        await ffmpeg(['-i', path, '-ac', '2', '-ar', String(RATE), '-c:a', 'pcm_s16le', '-f', 'wav', tmp], { signal: this.#signal });
+        await rename(tmp, copy);
       }
       path = copy;
       w = await wavLayout(path);
@@ -92,8 +96,7 @@ export function mixHash(o: Pick<MixRequest, 'project' | 'sequenceId' | 'music' |
     };
   });
   const files = [...d.assets].sort().map((id) => p.assets[id]).filter((a) => a?.kind !== 'image').map((a) => a && [a.id, a.file.hash ?? a.file.mtimeMs, a.derived.audioClean]);
-  const engine = (audio as unknown as { AUDIO_VERSION?: string }).AUDIO_VERSION ?? '1';
-  return hashJson({ v: MIX_VERSION, engine, root: o.sequenceId, music: o.music, range: o.range, sequences, files });
+  return hashJson({ engine: codeStamp(['@cut/audio']), root: o.sequenceId, music: o.music, range: o.range, sequences, files });
 }
 
 /** Writes the finished mix as a 48 kHz stereo 24-bit WAV. An hour of sound needs only a few megabytes of memory. */
@@ -103,7 +106,7 @@ export async function mixToFile(o: MixRequest & { outFile: string }): Promise<Mi
   const seq = o.project.sequences[o.sequenceId];
   if (!seq) throw new MediaError('This cut is no longer in the project.');
   const files = new Map<string, WavFile>(), folder = o.stemsDir;
-  const tmp = `${o.outFile}.part-${process.pid}`;
+  const tmp = partName(o.outFile);
   const master = await WavFile.create(tmp);
   try {
     if (folder) await mkdir(folder, { recursive: true });
