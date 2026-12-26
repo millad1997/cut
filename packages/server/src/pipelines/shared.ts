@@ -16,7 +16,12 @@ export interface Kit { store: ProjectStore; services: Services; events: EventHub
 export type StudioId = Studio['id'];
 
 export const plural = (n: number, one: string, many = `${one}s`): string => `${n} ${n === 1 ? one : many}`;
-export const errorText = (e: unknown): string => { const d = describeError(e); return d.hint ? `${d.message} ${d.hint}` : d.message; };
+/** What went wrong, as a sentence for a job that carries on without the part that failed. Nothing else would write down a fault nobody foresaw. */
+export const errorText = (e: unknown, kit: Pick<Kit, 'log'>): string => {
+  const d = describeError(e);
+  if (d.unexpected) kit.log('Part of a job failed.', e);
+  return d.hint ? `${d.message} ${d.hint}` : d.message;
+};
 
 // ── research ──
 
@@ -55,7 +60,7 @@ export async function linkResearch(kit: Kit, t: TaskContext): Promise<void> {
         idea.evergreen = false;
       }
     }, { origin: 'system', undoable: false });
-  } catch (e) { t.warn(`The ideas could not be compared with the research: ${errorText(e)}`); }
+  } catch (e) { t.warn(`The ideas could not be compared with the research: ${errorText(e, kit)}`); }
 }
 
 const FRESH_MS = 12 * 3600_000;
@@ -80,7 +85,7 @@ export async function refreshResearch(kit: Kit, t: TaskContext, stage: string, a
     return true;
   } catch (e) {
     if (t.signal.aborted) throw e;
-    t.warn(`Research did not finish, so ${known ? `the snapshot from ${known.retrievedAt.slice(0, 10)}` : 'evergreen storytelling'} is used: ${errorText(e)}`);
+    t.warn(`Research did not finish, so ${known ? `the snapshot from ${known.retrievedAt.slice(0, 10)}` : 'evergreen storytelling'} is used: ${errorText(e, kit)}`);
     return false;
   }
 }
@@ -140,7 +145,7 @@ export async function proposeIdeas(kit: Kit, t: TaskContext, stage: string, only
       } catch (e) {
         if (t.signal.aborted || studios.length === 1) throw e;
         failure = e;
-        t.warn(`${id === 'combined' ? 'Ideas that combine the website with the footage' : `Ideas from the ${id}`} are missing: ${errorText(e)}`);
+        t.warn(`${id === 'combined' ? 'Ideas that combine the website with the footage' : `Ideas from the ${id}`} are missing: ${errorText(e, kit)}`);
       }
     }
     if (!answered.size) throw failure;

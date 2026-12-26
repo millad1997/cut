@@ -188,7 +188,7 @@ export const voiceoverTask = (kit: Kit): TaskSpec => ({
       const { ffmpeg, importAsset, buildDerived } = await kit.services.use('media', 'ffmpeg', 'importAsset', 'buildDerived');
       const wav = await claimName(join(dir, 'media', 'voiceover'), `${input.name.replace(/\.[^.]+$/, '') || 'voice'}.wav`);
       // A browser recording carries no length and an odd rate; as a plain WAV it behaves like every other sound in the project.
-      await ffmpeg(['-y', '-i', input.file, '-vn', '-ac', '2', '-ar', '48000', '-c:a', 'pcm_s16le', wav], { signal: t.signal }).catch(async (e) => { await rm(wav, { force: true }); if (t.signal.aborted) throw e; await rm(input.file, { force: true }); throw new UserError('This file has no sound that CUT can read.', { hint: errorText(e), retryable: false }); });
+      await ffmpeg(['-y', '-i', input.file, '-vn', '-ac', '2', '-ar', '48000', '-c:a', 'pcm_s16le', wav], { signal: t.signal }).catch(async (e) => { await rm(wav, { force: true }); if (t.signal.aborted) throw e; await rm(input.file, { force: true }); throw new UserError('This file has no sound that CUT can read.', { hint: errorText(e, kit), retryable: false }); });
       const { decodeWav } = await import('@cut/audio'), { loudness } = await import('@cut/audio/loudness.ts'), level = loudness(decodeWav(new Uint8Array(await readFile(wav))));
       if (!(level.integrated > -58)) { await Promise.all([wav, input.file].map((f) => rm(f, { force: true }))); throw new UserError('Nothing can be heard in this recording.', { hint: input.recorded ? 'Check that the right microphone is chosen and allowed for this page, then record again.' : 'Choose another file.', retryable: false }); }
       const made = await importAsset(wav, { origin: 'voiceover', name: input.name.replace(/\.[^.]+$/, '') || 'My voice', projectDir: dir, signal: t.signal });
@@ -212,7 +212,7 @@ export const voiceoverTask = (kit: Kit): TaskSpec => ({
       });
     } catch (e) {
       if (t.signal.aborted) throw e;
-      t.warn(`CUT could not listen to the recording, so it was placed as one piece and the subtitles are unchanged. ${errorText(e)}`);
+      t.warn(`CUT could not listen to the recording, so it was placed as one piece and the subtitles are unchanged. ${errorText(e, kit)}`);
     }
 
     await t.step('place', async () => {

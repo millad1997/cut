@@ -125,6 +125,37 @@ test('a folder is imported recursively, bad files are named and the rest carry o
   expect(allBad).toMatchObject({ state: 'failed', error: { message: expect.stringContaining('bad.mp4 could not be added') } });
 });
 
+test('a recording nobody could listen to says so, and is listened to once that is possible', async () => {
+  let installed = false;
+  const studied: { assets: string[]; before: unknown }[] = [], words = fakeFootage(), dirOf = (id: string) => join(h!.home, 'projects', id);
+  const id = await create({ media: fakeMedia, footage: { ...words, analyzeFootage: async (o) => {
+    const file = (a: string) => join(o.projectDir, 'derived', a, 'analysis.json'), r = await words!.analyzeFootage!(o);
+    studied.push({ assets: o.assets.map((a) => a.name), before: await readFile(file(o.assets[0].id), 'utf8').then(JSON.parse, () => null) });
+    for (const a of o.assets) await mkdir(join(o.projectDir, 'derived', a.id), { recursive: true });
+    const analyses = Object.fromEntries(o.assets.map((a) => [a.id, { done: { sound: '2:x', vision: '1:x' }, skipped: [...(installed ? [] : ['Nothing was transcribed: Transcription is not installed yet.', 'Laughter was not looked for.']), ...(a.name === 'b.mp4' ? ['This clip has no sound.'] : [])] }]));
+    return { ...r, transcripts: installed ? r.transcripts : [], analyses };
+  } } });
+  const files = ['a.mp4', 'b.mp4'].map((n) => join(h!.home, n));
+  for (const f of files) await writeFile(f, f);
+  const first = await run(`/api/projects/${id}/media`, { paths: files });
+  expect(first).toMatchObject({ state: 'done', result: { transcripts: 0 } });
+  expect(first.result!.warnings).toEqual([expect.stringMatching(/^a\.mp4, b\.mp4: Nothing was transcribed: Transcription is not installed yet\. .*Listen again/), 'a.mp4, b.mp4: Laughter was not looked for.']);
+  expect((await project(id)).assets['ast_a.mp4'].meta).toMatchObject({ unheard: true, skipped: ['Nothing was transcribed: Transcription is not installed yet.', 'Laughter was not looked for.'] });
+  expect((await h!.call('POST', `/api/projects/${id}/longform`, {})).body.error).toMatch(/could not listen/);
+
+  installed = true;
+  // Adding the file again and “Listen again” both do it. What was finished stays, except for the sound, whose missing parts are not marked.
+  expect(await run(`/api/projects/${id}/media`, { paths: [files[0]] })).toMatchObject({ state: 'done', result: { transcripts: 1, alreadyThere: 0 } });
+  expect(await run(`/api/projects/${id}/assets/ast_b.mp4/listen`, {})).toMatchObject({ state: 'done', title: 'Listening to b.mp4 again', result: { transcripts: 1 } });
+  expect(studied.map((s) => s.assets)).toEqual([['a.mp4', 'b.mp4'], ['a.mp4'], ['b.mp4']]);
+  expect(studied[1].before).toEqual({ done: { vision: '1:x' }, skipped: [] });
+  const { assets } = await project(id);
+  for (const a of ['ast_a.mp4', 'ast_b.mp4']) { expect(assets[a].meta).toEqual({}); expect(assets[a].transcriptId).toBe(`tr_${a}`); }
+  expect(await run(`/api/projects/${id}/media`, { paths: files })).toMatchObject({ state: 'done', result: { alreadyThere: 2 } });
+  expect(studied).toHaveLength(3);
+  expect(await readFile(join(dirOf(id), 'derived/ast_b.mp4/analysis.json'), 'utf8')).toBeTruthy();
+});
+
 test('uploads stream into the project and are stored by relative path', async () => {
   const id = await create({ media: fakeMedia, footage: fakeFootage() });
   const form = new FormData();
@@ -183,6 +214,14 @@ describe('make', () => {
     expect(job.result!.warnings).toEqual([expect.stringContaining('The shot list is empty.'), expect.stringContaining('The encoder stopped.')]);
     expect(job.stages.map((s) => s.state)).toEqual(['skipped', 'done', 'done', 'failed', 'failed', 'skipped', 'done', 'done']);
     expect((await project(id)).cuts).toHaveLength(2);
+  });
+
+  test('a fault inside CUT is written down with its place in the code, and the page gets a plain sentence', async () => {
+    const id = await setup({ website: { studio: fakeStudio('website', [], async () => { const shot = undefined as unknown as { pad: number }; return shot.pad as never; }) }, exporter: fakeExporter() });
+    const job = await run(`/api/projects/${id}/make`, all);
+    expect(job).toMatchObject({ state: 'failed', error: { message: expect.stringMatching(/^None of the 3 cuts could be made\. TikTok: .*CUT hit a fault of its own\..*cut\.log/) } });
+    expect(JSON.stringify(job)).not.toContain('undefined');
+    expect(h!.logs.filter((l) => l.includes("reading 'pad'"))).toHaveLength(3);
   });
 
   test('with a website and footage together, cuts that use both come first', async () => {

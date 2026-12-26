@@ -189,6 +189,7 @@ POST   /api/projects/:id/site                        { url } → Job
 POST   /api/projects/:id/recapture                   { captureIds? } → Job
 POST   /api/projects/:id/media                       multipart upload, or { paths: string[] } to reference files in place → Job
 POST   /api/projects/:id/assets/:a/relink            { path } → Asset
+POST   /api/projects/:id/assets/:a/listen            studies a recording again, parts that were left out included → Job
 POST   /api/projects/:id/transcripts/:t              { words? | import?: { format, text } } → Transcript
 POST   /api/projects/:id/ideas                       { refresh?: boolean } → Job
 POST   /api/projects/:id/make                        MakeRequest → Job

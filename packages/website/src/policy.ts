@@ -88,7 +88,8 @@ export interface RequestInfo { url: string; method: string; resourceType: string
  * tracker: reports on visitors. elsewhere: data from another host. inside: a public page reaching into this computer or its network.
  */
 export type BlockKind = 'write' | 'leaves' | 'action' | 'tracker' | 'elsewhere' | 'inside' | 'other';
-export type RequestDecision = { allow: true; /** Goes to another host, which is not told where the visitor is. */ hideReferrer?: true } | { allow: false; kind: BlockKind; reason: string };
+export interface Refusal { allow: false; kind: BlockKind; reason: string }
+export type RequestDecision = { allow: true; /** Goes to another host, which is not told where the visitor is. */ hideReferrer?: true } | Refusal;
 
 /** A GraphQL read is a POST that cannot change anything; sites that load their content this way would otherwise stay blank. */
 export function isGraphQlRead(postData: string | null | undefined): boolean {
@@ -119,7 +120,7 @@ export function isTracker(url: URL): boolean {
   const h = url.hostname.toLowerCase(), labels = h.split('.');
   if (labels.some((_, i) => TRACKERS.has(labels.slice(i).join('.')))) return true;
   if (TRACKING_PATHS.some(([host, path]) => host.test(h) && path.test(url.pathname))) return true;
-  return /(^|[.-])(analytics|telemetry|tracking|trackers?|clickstream)([.-]|$)|^(metrics|stats|pixel|px|beacons?|events)\./.test(h);
+  return /(^|[.-])(analytics|telemetry|tracking|trackers?|clickstream)([.-]|$)|^(metrics|stats|pixel|px|beacons?)\./.test(h);
 }
 
 /** Verbs that do something as soon as an address with them is opened. The first list is enough at the start of a part of the path, the second needs the part to itself: "/run" is an action, "/run-club" is a page. */
@@ -137,7 +138,9 @@ function verbsOf(url: URL, sure: boolean): string[] {
   const out: (string | null)[] = [];
   for (const raw of url.pathname.split('/')) {
     let part = raw; try { part = decodeURIComponent(raw); } catch { /* not encoded properly; read as it is */ }
-    out.push(verbIn(part.replace(/\.(php\d?|aspx?|jsp|do|action|cgi|pl|html?)$/i, ''), sure || /\.\w+$/.test(part)));
+    part = part.replace(/\.(php\d?|aspx?|jsp|do|action|cgi|pl|html?)$/i, '');
+    // With any other ending it is a file: "delete.svg" is an icon.
+    out.push(verbIn(part, sure || /\.\w+$/.test(part)));
   }
   for (const [k, v] of url.searchParams) {
     if (/^(_?method|action|do|cmd|command|op|operation|task|act|event)$/i.test(k)) out.push(verbIn(v, sure));
@@ -161,7 +164,7 @@ const LOOKS = new Set(['stylesheet', 'font', 'image', 'media', 'texttrack', 'scr
 
 /** Decides about one request of a page. `demo` is true for a site the user marked as one CUT may change. */
 export function decideRequest(r: RequestInfo, supplied: URL, demo = false): RequestDecision {
-  const no = (kind: BlockKind, reason: string): RequestDecision => ({ allow: false, kind, reason });
+  const no = (kind: BlockKind, reason: string): Refusal => ({ allow: false, kind, reason });
   let url: URL;
   try { url = new URL(r.url); } catch { return no('other', 'the address is not valid'); }
   if (r.isMainNavigation) {
@@ -232,7 +235,7 @@ const NEVER_PRESS: Rule[] = [
   [/\b(call|dial)\b.*\d/i, 'it would start a call'],
   // What an administrator does. A game loses its "Restart" to this, which costs a demonstration and never a record.
   [/\b(truncate|purge|flush|(un)?archive|trash|approve|reject|deny|refund|(un)?suspend|(un)?ban|terminate|kill|restart|reboot|shut ?down|roll ?back|overwrite|expire|unlink|evict|uninstall|decommission|impersonate|charge ?back|factory reset|migrate|re ?index)\b/i, 'it could change records or stop something that is running'],
-  [/^\W*(merge|disable|confirm|block|void|drop|sync)( now| all| selected)?\W*$|^(yes,? )?confirm\b|\bsync (now|all)\b/i, 'it could change records'],
+  [/^\W*(merge|disable|confirm|block|void|sync)( now| all| selected)?\W*$|^(yes,? )?confirm\b|\bsync (now|all)\b/i, 'it could change records'],
   [/\bmerge (pull|branch|into|accounts?|records?|duplicates|customers?|contacts?|request)\b|\bdisable (?!(dark|light|night|sounds?|audio|music|animations?|motion|effects?|grid|snap\w*|hints?|tooltips?|captions?|subtitles?|preview)\b)|\bblock (users?|accounts?|cards?|ip|senders?|numbers?)\b|\bvoid (the |this )?(invoice|payment|order|transaction)\b|\bforce (push|stop|sync|update|quit)\b|\baccept (the |this )?(offer|quote|invit\w+|order|payment|request)\b|\bsign (here|documents?|contracts?|agreements?)\b/i, 'it could change records'],
   [new RegExp(`\\b(reset|clear|drop|empty|flush|wipe|rebuild|restore) (the |all |my |your |this |demo |test |sample )*(${THINGS})\\b|^(reset|clear) all$|\\bmove to (the )?(bin|trash|archive|junk|spam)\\b`, 'i'), 'it could delete something'],
   [/\brun (the |a |an |all |this )?((data ?base |db |data )?migrations?|jobs?|back ?ups?|clean ?ups?|scripts?|payroll|payouts?|billing|cron|commands?)\b|\bstop (the |this |all )?(containers?|servers?|services?|instances?|workers?|jobs?|process(es)?|vms?|machines?|tasks?|pods?|nodes?|clusters?|deployments?|builds?|campaigns?)\b|\b(rotate|regenerate|renew|roll) (the |my |your |all |api |secret )*(keys?|secrets?|tokens?|credentials?|certificates?|passwords?)\b|\b(promote|demote|grant) (to|user|access|role|admin)\b/i, 'it could change something that is running'],

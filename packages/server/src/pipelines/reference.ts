@@ -40,7 +40,7 @@ export const referenceTask = (kit: Kit): TaskSpec => ({
         try {
           done[i] = await t.step(id, () => measureReference(file, { workDir: join(kit.store.root, '..', 'incoming', 'sound'), signal: t.signal, onProgress: (p) => { parts[p.stage] = Math.max(parts[p.stage] ?? 0, p.progress); t.update(id, { state: 'running', progress: Object.entries(SHARE).reduce((a, [k, w]) => a + w * (parts[k] ?? 0), 0), ...(p.stage !== 'sound' && { detail: STAGE[p.stage] }) }); } }));
           t.remember({ measured: done });
-        } catch (e) { if (t.signal.aborted) throw e; failures.push(`${name(i).replace(/^./, (c) => c.toUpperCase())}: ${errorText(e)}`); }
+        } catch (e) { if (t.signal.aborted) throw e; failures.push(`${name(i).replace(/^./, (c) => c.toUpperCase())}: ${errorText(e, kit)}`); }
       }
       const good = done.filter((m) => !!m);
       if (!good.length) throw new UserError(failures[0] ?? 'Nothing could be measured.', { retryable: false });
@@ -102,5 +102,5 @@ export async function finishInLook(kit: Kit, t: TaskContext, project: Project, d
     const facts = await gatherFacts(whole, dir, plan.cut, { colour: look.learned.mix.colour.on, faces: look.learned.mix.framing.on || look.learned.mix.rhythm.on, signal: t.signal }), made = structuredClone(plan), notes = finishPlan(project, made, look, facts);
     if (notes.length) made.cut.direction.shots = [made.cut.direction.shots, ...notes.map((x) => x.text)].filter(Boolean).join(' ');
     return made;
-  } catch (e) { if (t.signal.aborted) throw e; t.warn(`“${plan.cut.name}” follows the look’s general settings only: ${errorText(e)}`); return plan; }
+  } catch (e) { if (t.signal.aborted) throw e; t.warn(`“${plan.cut.name}” follows the look’s general settings only: ${errorText(e, kit)}`); return plan; }
 }

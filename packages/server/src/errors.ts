@@ -50,5 +50,6 @@ export function describeError(e: unknown): Described {
   const status = (e as { statusCode?: unknown } | null)?.statusCode;
   if (typeof status === 'number' && status >= 400 && status < 500) return { status, message: messageOf(e), retryable: false, unexpected: false };
   const programming = e instanceof TypeError || e instanceof ReferenceError || e instanceof RangeError || e instanceof SyntaxError;
-  return { status: 500, message: programming ? `Something went wrong inside CUT: ${messageOf(e)}` : messageOf(e), hint: hintOf(e), retryable: true, unexpected: programming || !hintOf(e) };
+  if (programming) return { status: 500, message: 'CUT hit a fault of its own.', hint: 'What happened is written in cut.log, in the folder where CUT keeps your projects.', retryable: true, unexpected: true };
+  return { status: 500, message: messageOf(e), hint: hintOf(e), retryable: true, unexpected: !hintOf(e) };
 }

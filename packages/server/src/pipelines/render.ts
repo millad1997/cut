@@ -49,7 +49,7 @@ export const openingTask = (kit: Kit): TaskSpec => ({
         t.result({ openings: { ...openings } });
       } catch (e) {
         if (t.signal.aborted) throw e;
-        failures.push(`“${v.label}”: ${errorText(e)}`);
+        failures.push(`“${v.label}”: ${errorText(e, kit)}`);
       }
     }
     if (failures.length === variants.length) throw new UserError(`${plural(failures.length, 'opening')} could not be rendered. ${failures[0]}`);

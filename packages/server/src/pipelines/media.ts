@@ -4,7 +4,7 @@ import { stableStringify, type Asset } from '@cut/core';
 import { applyDraft, draftFromTranscripts, nameTopic } from '../brief.ts';
 import { limiter } from '../cache.ts';
 import { UserError } from '../errors.ts';
-import { exists, isInside, mediaKind, toRelative } from '../files.ts';
+import { exists, isInside, mediaKind, readJson, toRelative, writeAtomic } from '../files.ts';
 import type { TaskContext, TaskSpec } from '../jobs.ts';
 import { errorText, plural, proposeIdeas, refreshResearch, type Kit } from './shared.ts';
 
@@ -13,19 +13,19 @@ const MAX_FILES = 2000;
 const NOT_MEDIA = 'This is not a video, sound or picture file CUT knows.';
 
 /** Lists the media files behind a mix of files and folders. Hidden files and folders are skipped; link loops cannot trap it. */
-export async function expandPaths(paths: string[]): Promise<{ files: string[]; failures: Failure[] }> {
+export async function expandPaths(paths: string[], kit: Pick<Kit, 'log'>): Promise<{ files: string[]; failures: Failure[] }> {
   const files = new Set<string>(), seen = new Set<string>(), failures: Failure[] = [];
   const visit = async (path: string, given: boolean): Promise<void> => {
     let real: string, s: Awaited<ReturnType<typeof stat>>;
     try { real = await realpath(path); s = await stat(real); } catch (e) {
-      if (given) failures.push({ path, name: basename(path), error: (e as NodeJS.ErrnoException).code === 'ENOENT' ? 'This file or folder does not exist any more.' : errorText(e) });
+      if (given) failures.push({ path, name: basename(path), error: (e as NodeJS.ErrnoException).code === 'ENOENT' ? 'This file or folder does not exist any more.' : errorText(e, kit) });
       return;
     }
     if (s.isDirectory()) {
       if (seen.has(real)) return;
       seen.add(real);
       let names: string[];
-      try { names = (await readdir(real)).sort((a, b) => a.localeCompare(b, undefined, { numeric: true })); } catch (e) { failures.push({ path, name: basename(path), error: errorText(e) }); return; }
+      try { names = (await readdir(real)).sort((a, b) => a.localeCompare(b, undefined, { numeric: true })); } catch (e) { failures.push({ path, name: basename(path), error: errorText(e, kit) }); return; }
       for (const n of names) if (!n.startsWith('.')) await visit(join(real, n), false);
     } else if (s.isFile()) {
       if (mediaKind(path)) files.add(path);
@@ -65,13 +65,21 @@ export async function prepareAssets(kit: Kit, t: TaskContext, stage: string, ass
       ready.push({ ...a, derived: { ...a.derived, ...derived } });
     } catch (e) {
       if (t.signal.aborted) throw e;
-      failures.push({ path: a.file.path, name: a.name, error: errorText(e) });
-      await kit.store.change(t.projectId, `Prepare ${a.name}`, (d) => { if (d.assets[a.id]) d.assets[a.id].meta.failed = errorText(e); }, { origin: 'system', undoable: false });
+      failures.push({ path: a.file.path, name: a.name, error: errorText(e, kit) });
+      await kit.store.change(t.projectId, `Prepare ${a.name}`, (d) => { if (d.assets[a.id]) d.assets[a.id].meta.failed = errorText(e, kit); }, { origin: 'system', undoable: false });
     }
     share.set(a.id, 1);
     show(a.name);
   })));
   return assets.map((a) => ready.find((r) => r.id === a.id)).filter((a) => a !== undefined);
+}
+
+/** How the footage studio begins its notes about a recording it could not listen to, and about one with nothing to listen to. */
+const UNHEARD = 'Nothing was transcribed', NO_SOUND = 'This clip has no sound.';
+/** Lets the next study of a recording make the parts again that were left out. The sound counts as studied even when a model for it was missing. */
+async function reopen(file: string): Promise<void> {
+  const x = await readJson<{ skipped?: string[]; done?: Record<string, string> }>(file).catch(() => null);
+  if (x?.done) await writeAtomic(file, JSON.stringify({ ...x, skipped: [], done: { ...x.done, sound: undefined } }));
 }
 
 export const mediaTask = (kit: Kit): TaskSpec => ({
@@ -91,7 +99,7 @@ export const mediaTask = (kit: Kit): TaskSpec => ({
     const added = await t.step('read', async () => {
       const ids = new Set((t.memo.assets as string[] | undefined) ?? []);
       const { importAsset } = await kit.services.use('media', 'importAsset');
-      const list = await expandPaths(t.input.paths as string[]);
+      const list = await expandPaths(t.input.paths as string[], kit);
       const refused = ((t.input.refused as string[] | undefined) ?? []).map((name) => ({ path: name, name, error: NOT_MEDIA }));
       failures = [...refused, ...list.failures];
       report();
@@ -103,7 +111,8 @@ export const mediaTask = (kit: Kit): TaskSpec => ({
         const known = Object.values((await kit.store.read(t.projectId)).project.assets).find((a) => (a.file.scope === 'project' ? join(dir, a.file.path) : a.file.path) === file);
         if (known) {
           const prepared = known.kind === 'image' || known.derived.audio || known.derived.proxy;
-          if (prepared && !ids.has(known.id)) skipped++; else ids.add(known.id);
+          // What could not be looked at before, for example without the speech models, is tried again.
+          if (prepared && !ids.has(known.id) && !known.meta.skipped && !t.input.again) skipped++; else ids.add(known.id);
           continue;
         }
         try {
@@ -114,7 +123,7 @@ export const mediaTask = (kit: Kit): TaskSpec => ({
           t.remember({ assets: [...ids] });
         } catch (e) {
           if (t.signal.aborted) throw e;
-          failures.push({ path: file, name: basename(file), error: errorText(e) });
+          failures.push({ path: file, name: basename(file), error: errorText(e, kit) });
           report();
         }
       }
@@ -149,6 +158,7 @@ export const mediaTask = (kit: Kit): TaskSpec => ({
     await t.step('understand', async (onProgress) => {
       const { analyzeFootage } = await kit.services.use('footage', 'analyzeFootage');
       const { project } = await kit.store.read(t.projectId);
+      for (const a of watchable) if (a.meta.skipped || t.input.again) await reopen(join(dir, `derived/${a.id}/analysis.json`));
       const r = await analyzeFootage({ assets: watchable, project, projectDir: dir, signal: t.signal, onProgress });
       const files = new Map<string, string>();
       for (const [id, analysis] of Object.entries(r.analyses)) {
@@ -156,6 +166,8 @@ export const mediaTask = (kit: Kit): TaskSpec => ({
         if (!(await exists(join(dir, rel)))) await writeFile(join(dir, rel), JSON.stringify(analysis));
         files.set(id, rel);
       }
+      const left = new Map(Object.entries(r.analyses).map(([id, x]) => [id, ((x as { skipped?: string[] }).skipped ?? []).filter((s) => s !== NO_SOUND)]));
+      for (const note of new Set([...left.values()].flat())) t.warn(`${watchable.filter((a) => left.get(a.id)?.includes(note)).map((a) => a.name).join(', ')}: ${note}${note.startsWith(UNHEARD) ? ' Install what is missing in Setup, then choose “Listen again” on the recording.' : ''}`);
       const heard = [...Object.values(project.transcripts).filter((x) => !r.transcripts.some((y) => y.assetId === x.assetId)), ...r.transcripts];
       const draft = await nameTopic(await kit.services.writer(project), heard.flatMap((x) => x.sentences.map((q) => q.text)).join(' '), draftFromTranscripts(heard), [], t.signal);
       await kit.store.change(t.projectId, `Study ${plural(watchable.length, 'recording')}`, (d) => {
@@ -164,6 +176,13 @@ export const mediaTask = (kit: Kit): TaskSpec => ({
         for (const tr of r.transcripts) { d.transcripts[tr.id] = tr; if (d.assets[tr.assetId]) d.assets[tr.assetId].transcriptId = tr.id; }
         for (const e of r.evidence) d.evidence[e.id] = e;
         for (const [id, rel] of files) if (d.assets[id]) d.assets[id].derived.analysis = rel;
+        for (const [id, notes] of left) {
+          const meta = d.assets[id]?.meta;
+          if (!meta) continue;
+          if (notes.length) meta.skipped = notes; else delete meta.skipped;
+          // Nobody may claim that a recording has no speech in it when nobody has listened.
+          if (notes.some((s) => s.startsWith(UNHEARD))) meta.unheard = true; else delete meta.unheard;
+        }
         applyDraft(d, draft);
       }, { origin: 'system', undoable: false });
       t.result({ transcripts: r.transcripts.length, evidence: r.evidence.length });

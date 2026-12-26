@@ -131,7 +131,7 @@ export const versionsTask = (kit: Kit): TaskSpec => ({
         await publishExport(kit, t, record);
         done[c.id] = record.id;
         t.remember({ done });
-      } catch (e) { if (t.signal.aborted) throw e; failures.push(`“${c.name}”: ${errorText(e)}`); }
+      } catch (e) { if (t.signal.aborted) throw e; failures.push(`“${c.name}”: ${errorText(e, kit)}`); }
     }
     if (failures.length === cuts.length) throw new UserError(`${plural(failures.length, 'version')} could not be made. ${failures[0]}`);
     for (const f of failures) t.warn(f);

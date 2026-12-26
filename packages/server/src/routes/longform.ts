@@ -18,6 +18,7 @@ export function longformRoutes(app: App): void {
   // ── a longer piece from several recordings ──
   http.post<Params<'id'>>('/api/projects/:id/longform', async (req) => {
     const b = read(z.object({ size: Size.default({ width: 1920, height: 1080 }), quality: Quality.default('draft'), targetSec: z.union([z.number().positive().max(7200).transform((n): [number, number] => [Math.round(n * 0.75), Math.round(n * 1.2)]), Range]).optional(), assetIds: z.array(z.string()).max(400).optional(), topic: z.string().trim().max(120).optional(), render: z.boolean().default(true) }), req.body), { project } = await store.read(req.params.id), talk = spoken(project);
+    if (!talk.length && Object.values(project.assets).some((a) => a.meta.unheard)) throw new UserError('CUT could not listen to this footage, so there are no words to make a story from.', { status: 409, hint: 'Install what is missing in Setup, then choose “Listen again” on the recordings.' });
     if (!talk.length) throw new UserError('Nobody speaks in this footage yet, so there is no story to put in order.', { status: 409, hint: 'Add recordings with speech, or wait until CUT has listened to them.' });
     const own = b.assetIds?.length ? talk.filter((a) => b.assetIds!.includes(a.id)) : talk, seconds = own.reduce((n, a) => n + (a.audio?.durationSec ?? 0), 0);
     const targetSec = b.targetSec ?? ([Math.min(120, seconds * 0.4), Math.min(900, Math.max(60, seconds * 0.6))] as [number, number]), { render, size, quality, assetIds, topic } = b;

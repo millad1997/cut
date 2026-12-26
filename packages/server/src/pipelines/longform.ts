@@ -89,8 +89,8 @@ const shortsTask = (kit: Kit): TaskSpec => ({
             await kit.store.change(t.projectId, `Make ${w.name}`, (d) => insertExcerpt(d, done, s.id, l), { origin: 'director' });
             w.cutId = done.cut.id; save();
           });
-        } catch (e) { if (t.signal.aborted) throw e; failed.push(`${w.name}: ${errorText(e)}`); if (input.render) t.skip(id(w).render, 'It could not be directed'); continue; }
-        if (input.render && !w.rendered) { videos = videos.then(() => render(w)).catch((e) => { if (t.signal.aborted) throw e; failed.push(`${w.name}: ${errorText(e)}`); }); videos.catch(() => undefined); }
+        } catch (e) { if (t.signal.aborted) throw e; failed.push(`${w.name}: ${errorText(e, kit)}`); if (input.render) t.skip(id(w).render, 'It could not be directed'); continue; }
+        if (input.render && !w.rendered) { videos = videos.then(() => render(w)).catch((e) => { if (t.signal.aborted) throw e; failed.push(`${w.name}: ${errorText(e, kit)}`); }); videos.catch(() => undefined); }
       }
     } finally { await videos.catch(() => undefined); }
     await videos;

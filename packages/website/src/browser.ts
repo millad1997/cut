@@ -2,15 +2,22 @@
  * The isolated browser. Every page gets its own throw-away context (no cookies, history or sign-ins of the user),
  * the safety policy on every request, and a clock that only CUT moves.
  *
+ * The policy holds in three places. `handle` decides about each request of a page and knows what CUT was doing when it was made.
+ * The gate (gate.ts) stands behind it for what no page answers for. The guard (guard.ts) runs in the page, for sockets.
+ *
  * Virtual time has three parts, stepped together by `advance`:
  *  - page.clock drives Date, timers and requestAnimationFrame
  *  - the document timeline is stopped, and CSS animations, transitions and Web Animations are moved by hand
  *  - the network runs in real time, but page time waits for it, so loading never costs film time
  */
-import { chromium, type Browser, type BrowserContext, type CDPSession, type Page, type Response, type Route } from 'playwright';
-import { ShotError, SiteError, explainNavigationError, throwIfAborted } from './errors.ts';
+import { randomBytes } from 'node:crypto';
+import { browserOptions } from '@cut/media';
+import { chromium, type Browser, type CDPSession, type Frame, type Page, type Request, type Response, type Route } from 'playwright';
+import { isCrash, PageCrash, ShotError, SiteError, explainNavigationError, throwIfAborted } from './errors.ts';
+import { Gate, type Guest } from './gate.ts';
+import { guardFor, guardScript, readReport } from './guard.ts';
 import { guardPage, installPageLib, type PageLib } from './inpage.ts';
-import { accessProblem, decideRequest, LEAVES_SITE, isLocalHost, robotsAllows, sameSite } from './policy.ts';
+import { accessProblem, decideRequest, isDemo, isLocalHost, robotsAllows, sameSite, type BlockKind, type MayChange } from './policy.ts';
 import type { PageModel, Snapshot } from './types.ts';
 
 export interface View { width: number; height: number; dpr: number; mobile: boolean }
@@ -18,7 +25,8 @@ export const PHONE: View = { width: 402, height: 874, dpr: 3, mobile: true };
 export const DESKTOP: View = { width: 1280, height: 800, dpr: 2, mobile: false };
 
 export type StorageState = Exclude<Parameters<Browser['newContext']>[0], undefined>['storageState'];
-export interface Blocked { url: string; method: string; reason: string; during: string }
+/** Something the page tried to send and CUT refused. `method` is "message" for one on an open socket. */
+export interface Blocked { url: string; method: string; reason: string; during: string; /** Missing in models written before CUT told them apart. */ kind?: BlockKind }
 
 const LOAD_TIMEOUT = 25_000;
 /** No single question to a page takes this long unless its scripts are stuck in a loop. */
@@ -27,19 +35,20 @@ const CACHE_LIMIT = 96 * 1024 * 1024;
 const CACHED_TYPES = new Set(['script', 'stylesheet', 'font', 'image']);
 
 export async function launchBrowser(): Promise<Browser> {
-  const args = ['--disable-background-networking', '--force-color-profile=srgb', '--disable-lcd-text', '--font-render-hinting=none'];
+  const options = { ...browserOptions(), args: ['--disable-background-networking', '--force-color-profile=srgb', '--disable-lcd-text', '--font-render-hinting=none'] };
   try {
-    return await chromium.launch({ args });
+    return await chromium.launch(options);
   } catch (first) {
     // Installed Chrome is a fair substitute: Playwright still gives it a new, empty profile.
-    try { return await chromium.launch({ args, channel: 'chrome' }); } catch { /* report the first problem */ }
+    try { return await chromium.launch({ ...options, channel: 'chrome' }); } catch { /* report the first problem */ }
     const text = first instanceof Error ? first.message : String(first);
+    if (/no usable sandbox|sandbox_host_linux|setuid sandbox|user namespace/i.test(text)) throw new SiteError('browser', 'The browser could not start, because this system does not let Chromium use its sandbox. CUT does not open websites without that protection.', 'Allow unprivileged user namespaces for Chromium, or install Google Chrome, then try again.');
     if (/Executable doesn't exist|playwright install/i.test(text)) throw new SiteError('browser', 'The browser CUT films with is not installed yet.', 'Run "npm run setup", then try again.');
     throw new SiteError('browser', `The browser could not start: ${text.split('\n')[0]}`, 'Run "npm run doctor" to check the installation.');
   }
 }
 
-export interface SessionOptions { url: URL; storageState?: StorageState; signal?: AbortSignal; /** Fixed page date, so a reshoot sees the same "today". */ clockTime?: number; browser?: Browser }
+export interface SessionOptions { url: URL; /** Local sites the user marked as demos that may change. Everything else is only read. */ mayChange?: MayChange; storageState?: StorageState; signal?: AbortSignal; /** Fixed page date, so a reshoot sees the same "today". */ clockTime?: number; browser?: Browser }
 
 /** One run against one site: a browser, the policy, and what the policy stopped. */
 export class SiteSession {
@@ -48,6 +57,14 @@ export class SiteSession {
   readonly blocked: Blocked[] = [];
   readonly notes: string[] = [];
   readonly local: boolean;
+  /** The user marked this site as a demo CUT may change, so its own writes pass. */
+  readonly demo: boolean;
+  /** Writes that went through to a marked demo. */
+  written = 0;
+  /** Marks what CUT puts into pages of this session. */
+  private readonly token = `cut${randomBytes(9).toString('hex')}`;
+  private readonly pages = new Set<SitePage>();
+  private readonly guest: Guest;
   private readonly browser: Browser;
   private readonly ownsBrowser: boolean;
   private readonly storageState?: StorageState;
@@ -55,21 +72,31 @@ export class SiteSession {
   private readonly cache = new Map<string, { status: number; headers: Record<string, string>; body: Buffer }>();
   private cacheBytes = 0;
   private robots = '';
-  private readonly contexts = new Set<BrowserContext>();
 
   private constructor(browser: Browser, o: SessionOptions) {
     this.browser = browser;
     this.ownsBrowser = !o.browser;
     this.site = o.url;
     this.local = isLocalHost(o.url.hostname);
+    this.demo = isDemo(o.url, o.mayChange);
     this.storageState = o.storageState;
     this.signal = o.signal;
     this.clockTime = o.clockTime ?? new Date().setHours(10, 0, 0, 0);
+    const pageOf = (frameId: string) => [...this.pages].find((p) => p.frameId === frameId);
+    this.guest = {
+      token: this.token, script: guardScript(guardFor(this.site, this.demo, this.token)),
+      decide: (r) => decideRequest(r, this.site, this.demo),
+      refused: (r, why, frameId) => this.refuse(r.url, r.method, why, pageOf(frameId) ?? [...this.pages].at(-1)),
+      isPage: (frameId) => pageOf(frameId) !== undefined,
+      crashed: (frameId, status) => pageOf(frameId)?.died(status),
+    };
   }
 
   static async open(o: SessionOptions): Promise<SiteSession> {
     throwIfAborted(o.signal);
-    return new SiteSession(o.browser ?? await launchBrowser(), o);
+    const s = new SiteSession(o.browser ?? await launchBrowser(), o);
+    try { await (await Gate.of(s.browser)).join(s.guest); } catch (e) { await s.close(); throw e; }
+    return s;
   }
 
   /** A new page in its own empty context. `seed` drives Math.random in the page. */
@@ -84,17 +111,24 @@ export class SiteSession {
       userAgent: `Mozilla/5.0 (${platform}) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${version} ${view.mobile ? 'Mobile ' : ''}Safari/537.36 CUT/0.1`,
       ...(this.storageState ? { storageState: this.storageState } : {}),
     });
-    this.contexts.add(context);
+    await context.addInitScript({ content: this.guest.script });
     await context.addInitScript(guardPage, o.seed ?? 1);
     const page = await context.newPage();
     const cdp = await context.newCDPSession(page);
-    const sp = new SitePage(this, page, cdp, view, this.signal);
+    const sp = new SitePage(this, page, cdp, view, (await cdp.send('Page.getFrameTree')).frameTree.frame.id, this.signal);
+    this.pages.add(sp);
     await context.route('**/*', (route) => this.handle(route, sp));
     context.on('page', (p) => { if (p !== page) { this.note('The page tried to open another window; CUT closed it.'); p.close().catch(() => {}); } });
     page.on('download', (d) => { this.note(`The page started a download (${d.suggestedFilename().slice(0, 80)}); CUT did not keep it.`); d.cancel().catch(() => {}); });
     page.on('dialog', (d) => { this.note(`The page showed a message box: "${d.message().slice(0, 160)}". CUT dismissed it.`); d.dismiss().catch(() => {}); });
     // Listening switches off the native file chooser; nothing is ever chosen.
     page.on('filechooser', () => this.note('The page asked for a file; CUT did not give it one.'));
+    page.on('console', (m) => {
+      const r = m.type() === 'debug' ? readReport(m.text(), this.token) : null;
+      if (!r || r.dev) return;
+      const d = r.what === 'connect' ? decideRequest({ url: r.url, method: 'GET', resourceType: 'websocket', isMainNavigation: false }, this.site) : null;
+      this.refuse(r.url, r.what === 'message' ? 'message' : 'socket', d && !d.allow ? d : { kind: 'write', reason: 'messages on an open connection could change something' }, sp);
+    });
     await cdp.send('Animation.enable');
     await cdp.send('Animation.setPlaybackRate', { playbackRate: 0 });
     await page.clock.install({ time: this.clockTime });
@@ -102,33 +136,58 @@ export class SiteSession {
   }
 
   async close(): Promise<void> {
-    await Promise.all([...this.contexts].map((c) => c.close().catch(() => {})));
+    await Promise.all([...this.pages].map((p) => p.close()));
+    await (await Gate.of(this.browser).catch(() => null))?.leave(this.guest);
     if (this.ownsBrowser) await this.browser.close().catch(() => {});
   }
 
   /** For pages CUT finds by itself: on this site, and not refused by robots.txt. */
   mayVisit(url: URL): boolean { return sameSite(url, this.site) && (this.local || robotsAllows(this.robots, url.pathname + url.search)); }
-  forget(context: BrowserContext): void { this.contexts.delete(context); }
+  forget(page: SitePage): void { this.pages.delete(page); }
   note(text: string): void { if (!this.notes.includes(text)) this.notes.push(text); }
 
+  /** Query strings can carry tokens, so they are left out of the record. */
+  private refuse(url: string, method: string, why: { kind: BlockKind; reason: string }, sp: SitePage | undefined): void {
+    let where = url;
+    try { const u = new URL(url); where = `${u.protocol}//${u.host}${u.pathname}`; } catch { /* keep as is */ }
+    this.blocked.push({ url: where.slice(0, 200), method, reason: why.reason, during: sp?.doing ?? '', kind: why.kind });
+  }
+
   private async handle(route: Route, sp: SitePage): Promise<void> {
-    const req = route.request();
-    const main = req.isNavigationRequest() && req.frame() === sp.page.mainFrame();
-    const verdict = decideRequest({ url: req.url(), method: req.method(), resourceType: req.resourceType(), isMainNavigation: main, postData: req.postData() }, this.site);
+    const req = route.request(), at = frameOf(req), main = req.isNavigationRequest() && at === sp.page.mainFrame();
+    // A page has one window here. What another one would open is not even asked for.
+    const popup = req.isNavigationRequest() && at?.page() !== sp.page;
+    const verdict = popup ? { allow: false as const, kind: 'other' as const, reason: 'it opens another window' } : decideRequest({ url: req.url(), method: req.method(), resourceType: req.resourceType(), isMainNavigation: main, postData: req.postData() }, this.site, this.demo);
     try {
       if (!verdict.allow) {
-        let where = req.url();
-        try { const u = new URL(where); where = u.origin + u.pathname; } catch { /* keep as is */ }
-        // Query strings can carry tokens, so they are left out of the record.
-        this.blocked.push({ url: where.slice(0, 200), method: req.method(), reason: verdict.reason, during: sp.doing });
+        this.refuse(req.url(), req.method(), verdict, sp);
         // An aborted navigation leaves the visitor where they were; any other error would put an error page in the picture.
         await route.abort(main ? 'aborted' : 'blockedbyclient');
         return;
       }
+      if (this.demo && !/^(GET|HEAD|OPTIONS)$/.test(req.method())) this.written++;
       const hit = req.method() === 'GET' ? this.cache.get(req.url()) : undefined;
       if (hit) await route.fulfill(hit); else await route.continue();
     } catch { /* the page went away while the request was being decided */ }
   }
+
+  /**
+   * Work that begins with a fresh page. When the page's process dies on the way, a second page gets one more try, because memory is
+   * often free again a moment later. After that the truth is that this computer cannot show the page right now.
+   */
+  async withFreshPage<T>(work: () => Promise<T>): Promise<T> {
+    for (let again = false; ; again = true) {
+      try { return await work(); }
+      catch (e) {
+        throwIfAborted(this.signal);
+        if (!isCrash(e)) throw e;
+        if (again) throw new PageCrash(`The browser page crashed twice in a row, ${/oom|killed/i.test(this.ended) ? 'because' : 'most likely because'} this computer ran out of memory for it.`);
+        await wait(1500);
+      }
+    }
+  }
+  /** How the last page that crashed ended, in Chromium's word. */
+  ended = '';
 
   /** Remembers static files of a remote site, so trying ten interactions does not download it ten times. */
   remember(res: Response): void {
@@ -161,12 +220,17 @@ export class SiteSession {
   }
 }
 
+/** Null for a page that is only being opened: Playwright does not know its frame yet. */
+function frameOf(req: Request): Frame | null { try { return req.frame(); } catch { return null; } }
+
 export interface SettleResult { stable: boolean; tookMs: number }
 
 export class SitePage {
   readonly page: Page;
   readonly cdp: CDPSession;
   readonly view: View;
+  /** Chromium's name for the page's own frame. */
+  readonly frameId: string;
   /** What CUT is doing right now, for the record of blocked requests. */
   doing = 'opening the page';
   readonly resources = new Map<string, Promise<Buffer | null>>();
@@ -180,6 +244,9 @@ export class SitePage {
   private scrolled = '';
   /** Fractions of a millisecond the page clock cannot represent. */
   private debt = 0;
+  private fail: (e: Error) => void = () => {};
+  /** Fails as soon as the page's process is gone, so that nothing waits for an answer that cannot come. */
+  private readonly gone = new Promise<never>((_, no) => { this.fail = no; });
 
   /** Input that gives up when the page no longer answers. */
   readonly mouse = {
@@ -192,8 +259,10 @@ export class SitePage {
     type: (text: string) => this.answer(this.page.keyboard.type(text)),
   };
 
-  constructor(session: SiteSession, page: Page, cdp: CDPSession, view: View, signal?: AbortSignal) {
-    this.session = session; this.page = page; this.cdp = cdp; this.view = view; this.signal = signal;
+  constructor(session: SiteSession, page: Page, cdp: CDPSession, view: View, frameId: string, signal?: AbortSignal) {
+    this.session = session; this.page = page; this.cdp = cdp; this.view = view; this.frameId = frameId; this.signal = signal;
+    this.gone.catch(() => {});
+    page.on('crash', () => this.died(''));
     page.on('request', (r) => { if (!['eventsource', 'websocket', 'media', 'ping'].includes(r.resourceType())) this.inFlight.add(r); });
     page.on('requestfinished', (r) => this.inFlight.delete(r));
     page.on('requestfailed', (r) => this.inFlight.delete(r));
@@ -204,17 +273,24 @@ export class SitePage {
     });
   }
 
+  /** The site this page belongs to. */
+  get site(): URL { return this.session.site; }
+
+  died(status: string): void {
+    this.session.ended = status || this.session.ended;
+    this.fail(new PageCrash(`The browser page crashed during "${this.doing}".`));
+  }
+
   /** A page stuck in a loop would otherwise keep CUT waiting for ever. */
   async answer<T>(work: Promise<T>): Promise<T> {
     let timer: NodeJS.Timeout | undefined;
     const late = new Promise<never>((_, no) => { timer = setTimeout(() => no(new ShotError('failed', `The page stopped responding during "${this.doing}", so CUT gave up on that step.`)), ANSWER_TIMEOUT); });
-    try { return await Promise.race([work, late]); } finally { clearTimeout(timer); work.catch(() => {}); }
+    try { return await Promise.race([work, late, this.gone]); } finally { clearTimeout(timer); work.catch(() => {}); }
   }
 
   async close(): Promise<void> {
-    const ctx = this.page.context();
-    this.session.forget(ctx);
-    await ctx.close().catch(() => {});
+    this.session.forget(this);
+    await this.page.context().close().catch(() => {});
   }
 
   /** Opens an address, waits for it to be ready, then stops time. */
@@ -225,7 +301,7 @@ export class SitePage {
     let res: Response | null = null;
     const before = this.session.blocked.length;
     const leaving = () => {
-      const b = this.session.blocked.slice(before).find((x) => x.reason === LEAVES_SITE);
+      const b = this.session.blocked.slice(before).find((x) => x.kind === 'leaves');
       return b ? new SiteError('redirected', `${this.session.site.host} sends visitors to another site (${new URL(b.url).host}).`, 'Paste that address instead if it is the site you mean.') : null;
     };
     try {
@@ -234,6 +310,7 @@ export class SitePage {
       await this.page.waitForLoadState('load', { timeout: 12_000 }).catch(() => this.session.note('Some files of the page never finished loading. CUT went on without them.'));
     } catch (e) {
       throwIfAborted(this.signal);
+      if (isCrash(e)) throw e;
       throw leaving() ?? explainNavigationError(e, url) ?? new SiteError('unreachable', `${new URL(url).host} could not be opened: ${e instanceof Error ? e.message.split('\n')[0] : String(e)}`);
     }
     const landed = new URL(this.page.url());

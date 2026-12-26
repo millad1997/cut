@@ -186,11 +186,11 @@ async function produce(kit: Kit, t: TaskContext, request: MakeRequest, work: Wor
     for (const w of work) {
       if (!w.cutId) try { await direct(w); } catch (e) {
         if (t.signal.aborted) throw e;
-        undirected.push(`${w.name}: ${errorText(e)}`);
+        undirected.push(`${w.name}: ${errorText(e, kit)}`);
         t.skip(rendering(w), 'It could not be directed');
         continue;
       }
-      if (!w.rendered) videos = videos.then(() => render(w)).catch((e) => { if (t.signal.aborted) throw e; unrendered.push(`${w.name}: ${errorText(e)}`); });
+      if (!w.rendered) videos = videos.then(() => render(w)).catch((e) => { if (t.signal.aborted) throw e; unrendered.push(`${w.name}: ${errorText(e, kit)}`); });
       videos.catch(() => undefined); // awaited below; this only stops Node from calling it unhandled meanwhile
     }
   } finally { await videos.catch(() => undefined); }

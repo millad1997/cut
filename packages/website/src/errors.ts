@@ -1,7 +1,7 @@
 /** Why a site could not be used. `message` is a sentence the user can act on; `code` is for the interface. */
 export type SiteErrorCode =
   | 'bad-url' | 'unreachable' | 'timeout' | 'tls' | 'http-error' | 'not-a-page'
-  | 'login-required' | 'access-denied' | 'bot-check' | 'robots' | 'redirected' | 'browser' | 'cancelled';
+  | 'login-required' | 'access-denied' | 'bot-check' | 'robots' | 'redirected' | 'browser' | 'crashed' | 'cancelled';
 
 export class SiteError extends Error {
   readonly code: SiteErrorCode;
@@ -25,6 +25,13 @@ export class ShotError extends Error {
     this.stepId = stepId;
   }
 }
+
+/** The process behind a page ended by itself. Nearly always there was no memory left for it. */
+export class PageCrash extends ShotError {
+  constructor(message: string, stepId?: string) { super('failed', message, stepId); this.name = 'PageCrash'; }
+}
+/** Playwright words the same thing in its own way when a page dies between two questions. */
+export const isCrash = (e: unknown): boolean => e instanceof PageCrash || (e instanceof Error && /\b(page|target) crashed\b/i.test(e.message));
 
 export function throwIfAborted(signal: AbortSignal | undefined): void {
   if (signal?.aborted) throw new SiteError('cancelled', 'Stopped before the site was finished.');

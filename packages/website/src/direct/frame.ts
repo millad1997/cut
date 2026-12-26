@@ -252,9 +252,9 @@ export class Framer {
     const wide: Vec3 = [round(x), round(fr.close ? fr.view[1] : top + (w * tall) / 2), round(w)], wrong = slicedBy(this.cam.at(sec), this.visible({ ...fr, view: wide }), ['left', 'right']).some(looksWrong), from: Vec3 = wrong && page > w ? [page / 2, round(fr.close ? fr.view[1] : top + (page * tall) / 2), page] : wide;
     return [{ t: 0, view: from, ease: 'outCubic' }, { t: Math.min(0.7, until * 0.4), view: fr.view }];
   }
-  /** Page area that a framing shows, without what the app covers at the bottom. */
-  visible(fr: Pick<Framing, 'box' | 'view'>): Rect {
-    const box = fr.box ?? (this.wide && this.bleed ? this.beside : this.b.layout.picture), px = box[2] / fr.view[2], high = Math.max(40, Math.min(box[1] + box[3], this.wide ? Infinity : this.bottom) - box[1]);
+  /** Page area that a framing shows, without what the app covers at the bottom, or all of it. */
+  visible(fr: Pick<Framing, 'box' | 'view'>, all = false): Rect {
+    const box = fr.box ?? (this.wide && this.bleed ? this.beside : this.b.layout.picture), px = box[2] / fr.view[2], high = Math.max(40, Math.min(box[1] + box[3], this.wide || all ? this.b.height : this.bottom) - box[1]);
     return [fr.view[0] - fr.view[2] / 2, fr.view[1] - box[3] / px / 2, fr.view[2], high / px];
   }
 
@@ -265,8 +265,8 @@ export class Framer {
   }
 }
 
-/** A mark people can see where it is drawn: on a dark panel of a pale page it has to be light. */
-export const markColour = (seen: Pick<Seen, 'rows'>, r: Rect, look: Recipe['look']): string => pointerColour(seen.rows[Math.min(seen.rows.length - 1, Math.max(0, Math.round(r[1] + r[3] / 2)))].color, look);
+/** A mark people can see where it is drawn, judged by the ground just above it: on a dark panel of a pale page it has to be light. */
+export const markColour = (seen: Pick<Seen, 'rows'>, r: Rect, look: Recipe['look']): string => pointerColour(seen.rows[Math.min(seen.rows.length - 1, Math.max(0, Math.round(r[1] - 4)))].color, look);
 /** A finger people can see: the first colour that stands out from the page it moves over. */
 export function pointerColour(page: string, look: Recipe['look']): string {
   const { accent, ink, panel } = look.palette;

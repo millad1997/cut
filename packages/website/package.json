@@ -10,6 +10,7 @@
   "dependencies": {
     "@cut/core": "*",
     "@cut/director": "*",
+    "@cut/media": "*",
     "@napi-rs/canvas": "^1.2.1",
     "playwright": "^1.63.0"
   }

@@ -98,7 +98,8 @@ function ClipRow({ project, asset, preparing, onView }: { project: Project; asse
   const transcript = asset.transcriptId ? project.transcripts[asset.transcriptId] : undefined;
   const ready = asset.kind === 'image' || !!(asset.derived.proxy ?? asset.derived.waveform);
   const replaced = !!asset.changed && !asset.offline;
-  const state = asset.offline ? 'Missing' : replaced ? 'Replaced on disk' : !ready ? (preparing ? 'Getting ready' : 'Not prepared yet') : transcript ? plural(transcript.words.length, 'word') : '';
+  const state = asset.offline ? 'Missing' : replaced ? 'Replaced on disk' : !ready ? (preparing ? 'Getting ready' : 'Not prepared yet') : transcript ? plural(transcript.words.length, 'word') : asset.meta.unheard ? 'Not listened to' : '';
+  const left = (asset.meta.skipped as string[] | undefined) ?? [];
   const picture = !asset.offline && (asset.kind === 'video' ? url.assetFrame(project.id, asset.id, Math.min(1, (asset.video?.durationSec ?? 0) / 4), 160) : asset.kind === 'image' ? url.original(project.id, asset.id) : null);
   const blank = asset.kind === 'audio' ? <AudioLines size={16} aria-hidden /> : <ImageIcon size={16} aria-hidden />;
   const importWords = async (file: File) => {
@@ -110,6 +111,7 @@ function ClipRow({ project, asset, preparing, onView }: { project: Project; asse
       toast(`Added the transcript to ${asset.name}.`, problems?.length ? 'warn' : 'ok', { detail: problems?.join(' ') || undefined, ms: problems?.length ? 12_000 : undefined });
     } catch (e) { toastError(e, 'The transcript was not added.'); }
   };
+  const listen = async () => { try { useJobs.getState().put(await api.listen(project.id, asset.id)); } catch (e) { toastError(e, 'CUT did not listen to it again.'); } };
   const remove = () => {
     const keep = whyKeepAsset(project, asset.id);
     if (keep) { toast(`${asset.name} was not removed.`, 'warn', { detail: keep }); return; }
@@ -131,6 +133,7 @@ function ClipRow({ project, asset, preparing, onView }: { project: Project; asse
       </button>
       {asset.offline && <Button size="sm" onClick={() => setFinding(true)}><FileSearch size={13} />Find it</Button>}
       {replaced && <Button size="sm" title="Cuts keep their times, so check that they still line up" onClick={() => void relink(asset.file.path, true)}>Use new version</Button>}
+      {left.length > 0 && !asset.offline && !replaced && <Button size="sm" disabled={preparing} title={left.join('\n')} onClick={() => void listen()}>{asset.meta.unheard ? 'Listen again' : 'Study again'}</Button>}
       <Menu label={`More for ${asset.name}`} size="sm" className="icon clip-more" trigger={<Ellipsis size={16} />} items={[
         ...(asset.kind !== 'image' ? [{ label: transcript ? 'Replace transcript…' : 'Add a transcript…', icon: <Captions size={14} />, note: 'SRT, VTT', run: () => subtitles.current?.click() }] : []),
         { label: replaced ? 'Find the old version…' : 'Use another file…', icon: <FileSearch size={14} />, run: () => setFinding(true) },

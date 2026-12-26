@@ -105,6 +105,8 @@ export const api = {
   upload: uploadMedia,
   /** `accept` allows a different recording of the same kind; CUT refuses one otherwise. */
   relink: (id: string, assetId: string, path: string, accept = false) => post<Asset>(at(id, `/assets/${enc(assetId)}/relink`), { path, accept }),
+  /** Studies a recording again where parts were left out before. */
+  listen: (id: string, assetId: string) => post<Job>(at(id, `/assets/${enc(assetId)}/listen`)),
   /** Corrects words, or imports a subtitle file. Without a transcript yet, pass the asset's id instead. `problems` lists what was wrong with the file. */
   transcript: (id: string, transcriptId: string, change: { words: Word[] } | { import: { format: 'srt' | 'vtt' | 'txt' | 'json'; text: string } }) =>
     post<Transcript & { problems?: string[] }>(at(id, `/transcripts/${enc(transcriptId)}`), change),

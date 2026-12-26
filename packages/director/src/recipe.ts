@@ -88,6 +88,10 @@ export function recipeFor(dest: Destination, idea: StoryIdea, ctx: Pick<StudioCo
   if (brief.voice !== 'auto') { voice = brief.voice; because('voice', VOICE[voice], 'Set in your brief.'); }
   else if (spoken || heard) { voice = 'source'; because('voice', VOICE.source, spoken ? 'The recording already says it better than a narrator could.' : 'The real sound is the proof.'); }
   else if (col === 'reels') { voice = 'captions'; because('voice', VOICE.captions, 'The reveal is visual, so words stay out of its way and the sound design does the talking.'); }
+  else if (filmed && evidence.some((e) => ctx.project.assets[e.source.assetId ?? '']?.meta.unheard)) {
+    voice = 'captions'; because('voice', VOICE.captions, 'CUT could not listen to these recordings, so the picture leads and a few words on screen say what was measured.');
+    warnings.push('Nothing that is said in these recordings was used, because CUT could not listen to them. Choose “Listen again” on the recording, then make this cut again.');
+  }
   else if (filmed) { voice = 'captions'; because('voice', VOICE.captions, 'Nobody speaks in these recordings, so the picture leads and a few words on screen say what was measured.'); }
   else if (narrator) { voice = 'narration'; because('voice', VOICE.narration, col === 'tiktok' ? 'Says the premise in the first second while the picture is already moving.' : 'A clear spoken explanation answers the question while the screen shows it.'); }
   else { voice = 'captions'; because('voice', VOICE.captions, 'No narrator is installed, so the words are on screen.'); }

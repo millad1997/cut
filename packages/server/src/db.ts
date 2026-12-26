@@ -1,4 +1,4 @@
-import { chmodSync, mkdirSync, statSync } from 'node:fs';
+import { chmodSync, mkdirSync, statfsSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -35,11 +35,17 @@ export function openDatabase(home: string): DatabaseSync {
 export function lockHome(home: string): () => void {
   mkdirSync(join(home, 'projects'), { recursive: true });
   const lock = new DatabaseSync(join(home, 'server.lock'));
-  try { lock.exec('PRAGMA locking_mode=EXCLUSIVE; BEGIN EXCLUSIVE'); } catch (e) {
-    lock.close();
-    throw new UserError(`CUT is already running with the folder ${home}.`, { status: 409, hint: 'Use the window that is already open, or stop the other copy first.', cause: e });
-  }
+  try { lock.exec('PRAGMA locking_mode=EXCLUSIVE; BEGIN EXCLUSIVE'); } catch (e) { lock.close(); throw whyNot(home, e); }
   return () => lock.close();
+}
+
+/** Why CUT's databases could not be opened, in words. SQLite puts the kind of problem in the lowest byte of its code. */
+export function whyNot(home: string, e: unknown): unknown {
+  const kind = ((e as { errcode?: number } | null)?.errcode ?? 0) & 0xff, BUSY = 5, LOCKED = 6, IOERR = 10, FULL = 13;
+  if (kind === BUSY || kind === LOCKED) return new UserError(`CUT is already running with the folder ${home}.`, { status: 409, hint: 'Use the window that is already open, or stop the other copy first.', cause: e });
+  const disk = kind === IOERR ? statfsSync(home) : null;
+  if (kind === FULL || (disk && disk.bavail * disk.bsize < 1e6)) return new UserError(`The disk with the folder ${home} is full.`, { status: 507, hint: `Free some space, then start CUT again. Inside that folder, “trash” holds deleted projects, and the “cache” folder of each project can be deleted without losing work.`, cause: e });
+  return e;
 }
 
 export class Prefs {

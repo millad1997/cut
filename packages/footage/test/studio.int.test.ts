@@ -89,8 +89,9 @@ describe('a conversation', () => {
     expect(ideas.find((i) => /asked to leave/.test(i.rejectedReason ?? ''))).toBeTruthy();
     expect(Object.values(analyses)[0].people.map((p) => p.speaker).sort()).toEqual(['s1', 's2']);
     const t = Object.values(ctx.project.transcripts)[0], private_ = t.sentences.filter((x) => /business partner|owes me/.test(x.text)), from = private_[0].t0, to = private_.at(-1)!.t1;
-    for (const i of good) for (const destination of ['tiktok', 'reels', 'shorts'] as const) {
+    for (const i of good) { const looks: string[] = []; for (const destination of ['tiktok', 'reels', 'shorts'] as const) {
       const p = await studio.direct(ctx, i, { destination });
+      looks.push(p.cut.look);
       for (const c of p.sequences.flatMap((q) => q.tracks.flatMap((x) => x.clips))) if (c.kind === 'audio' || c.kind === 'video') { const last = c.kind === 'video' && c.timeMap ? Math.max(...c.timeMap.map((k) => k.s)) : c.sourceIn + (c.duration / 30) * c.speed; expect(last <= from + 0.05 || c.sourceIn >= to - 0.05).toBe(true); }
       // Two pictures that share the frame arrive and leave together, held frames included.
       for (const q of p.sequences) { const v = q.tracks.flatMap((x) => x.clips).filter((c) => c.kind === 'video'); for (const x of v) for (const y of v) if (x.start === y.start) expect(clipEnd(x)).toBe(clipEnd(y)); }
@@ -106,6 +107,8 @@ describe('a conversation', () => {
       const main = p.sequences[0], sounds = main.tracks.flatMap((x) => x.clips).filter((c) => c.kind === 'audio');
       for (const v of main.tracks.flatMap((x) => x.clips)) if (v.kind === 'video') expect(sounds.some((a) => a.kind === 'audio' && a.start < clipEnd(v) && clipEnd(a) > v.start && Math.abs((v.sourceIn - v.start / 30) - (a.sourceIn - a.start / 30)) < 0.05)).toBe(true);
     }
+    // One idea made for three places never comes out in the same clothes twice.
+    expect(new Set(looks).size, `${i.archetype}: ${looks.join(', ')}`).toBe(3); }
   });
   it('writes the words that were said, not the ones that were misheard', async () => {
     const { ctx, good, analyses } = await study('interview'), t = Object.values(ctx.project.transcripts)[0].words.map((w) => w.text).join(' ');

@@ -1,7 +1,7 @@
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import type { Job } from '@cut/core';
-import { afterEach, expect, test } from 'vitest';
+import { afterEach, expect, test, vi } from 'vitest';
 import { harness, quiet, tempHome, type Harness } from './helpers.ts';
 
 let h: Harness;
@@ -19,6 +19,14 @@ test('folders are listed with only what CUT can use', async () => {
   expect((await h.call('GET', '/api/browse?path=/no/such/place')).status).toBe(404);
   expect((await h.call('GET', `/api/browse?path=${encodeURIComponent(join(dir, 'talk.srt'))}`)).status).toBe(400);
   expect((await h.call('GET', '/api/browse?path=relative')).status).toBe(400);
+});
+
+test('what goes wrong is kept in cut.log beside the projects', async () => {
+  h = await harness({ services: { ...quiet, speech: { ...quiet.speech, MODELS: undefined as never } }, log: undefined });
+  const say = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+  h.server.app.log('Drawing failed.', new TypeError("Cannot read properties of undefined (reading 'pad')"));
+  say.mockRestore();
+  expect(await readFile(join(h.home, 'cut.log'), 'utf8')).toMatch(/^\d{4}-.*Z  Drawing failed\.\nTypeError: Cannot read .*'pad'\)\n {4}at .*system\.test\.ts/s);
 });
 
 test('models report their state and download as a job with measured progress', async () => {

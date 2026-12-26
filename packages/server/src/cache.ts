@@ -1,5 +1,5 @@
 /** Composed frames, kept under a hash of everything that affects them. Safe to delete at any time. */
-import { mkdir, readdir, rm, stat, utimes } from 'node:fs/promises';
+import { mkdir, readdir, readFile, rm, stat, utimes } from 'node:fs/promises';
 import { join } from 'node:path';
 import { collectDeps, hashJson, type Project } from '@cut/core';
 import { notFound, UserError } from './errors.ts';
@@ -90,5 +90,21 @@ export class FileCache {
         if (s && Date.now() - s.mtimeMs > DAY) await rm(join(dir, folder, name), { recursive: true, force: true });
       }
     }
+    await tidyShots(dir);
   }
+}
+
+/** Removes the pictures of website readings that were interrupted. Whatever the project, an undo step or a version mentions stays. */
+async function tidyShots(dir: string): Promise<void> {
+  const at = join(dir, 'captures'), left = new Set<string>();
+  for (const d of await readdir(at, { withFileTypes: true }).catch(() => [])) {
+    if (d.isDirectory() && Date.now() - (await stat(join(at, d.name))).mtimeMs > DAY) left.add(d.name);
+  }
+  if (!left.size) return;
+  const notes = async (folder: string) => (await readdir(join(dir, folder)).catch(() => [] as string[])).filter((n) => /\.(cut|jsonl?)$/.test(n)).map((n) => join(dir, folder, n));
+  for (const file of [...await notes('.'), ...await notes('versions')]) {
+    const text = await readFile(file, 'utf8');
+    for (const id of left) if (text.includes(id)) left.delete(id);
+  }
+  for (const id of left) await rm(join(at, id), { recursive: true, force: true });
 }

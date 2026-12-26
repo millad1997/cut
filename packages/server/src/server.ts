@@ -7,11 +7,12 @@ import Fastify, { type FastifyInstance } from 'fastify';
 import type { App } from './app.ts';
 import { stayAwake } from './awake.ts';
 import { FileCache } from './cache.ts';
-import { defaultHome, lockHome, makeHome, openDatabase, Prefs } from './db.ts';
+import { defaultHome, lockHome, makeHome, openDatabase, Prefs, whyNot } from './db.ts';
 import { describeError, messageOf, UserError } from './errors.ts';
 import { EventHub } from './events.ts';
 import { ExportShelf } from './exports.ts';
 import { JobQueue, type Lane } from './jobs.ts';
+import { logTo } from './log.ts';
 import { pageRoutes } from './pages.ts';
 import { allTasks } from './pipelines/index.ts';
 import type { Kit } from './pipelines/shared.ts';
@@ -54,11 +55,11 @@ export interface CutServer { http: FastifyInstance; app: App; home: string; /** 
 /** Builds a server without listening yet, so tests can call it directly. */
 export async function createServer(o: ServerOptions = {}): Promise<CutServer> {
   const home = resolve(o.home ?? process.env.CUT_HOME ?? defaultHome());
-  const log = o.log ?? ((message, error) => { console.error(`[cut] ${message}`, ...(error === undefined ? [] : [error])); });
+  const log = o.log ?? logTo(home);
   makeHome(home);
   const unlock = lockHome(home);
   let db: ReturnType<typeof openDatabase>;
-  try { db = openDatabase(home); } catch (e) { unlock(); throw e; }
+  try { db = openDatabase(home); } catch (e) { unlock(); throw whyNot(home, e); }
 
   const events = new EventHub(), exports = new ExportShelf(), prefs = new Prefs(db), services = new Services(o.services ?? {}, log), cache = new FileCache();
   const store = new ProjectStore({ home, events, saveDelayMs: o.saveDelayMs, log });

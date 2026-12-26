@@ -111,6 +111,8 @@ function lookFor(r: Recipe, ctx: StudioContext, idea: StoryIdea, s: Story, o: Di
   let out = r;
   if (free && wide && r.look.framing.layout !== 'bleed' && s.assetIds.every((id) => { const v = ctx.project.assets[id]?.video; return across(v?.width, v?.height); })) out = other(take % 2 ? 'creator' : 'documentary', 'The footage is as wide as the film, so it fills the frame.');
   else if (free && !wide && o.destination === 'shorts' && s.archetype === 'tutorial' && r.look.framing.layout === 'page') out = other('fast-tutorial', 'Each piece of advice gets a number and stays up long enough to be used.');
+  // The Short of a lesson has the numbered look, so its TikTok starts with the filmed one and offers the numbered one as another take.
+  else if (free && !wide && o.destination === 'tiktok' && s.archetype === 'tutorial' && (r.look.id === 'fast-tutorial' || r.look.id === 'creator')) out = other(r.look.id === 'creator' ? 'fast-tutorial' : 'creator', r.look.id === 'creator' ? 'Numbered steps, as another take on the same lesson.' : 'It looks filmed by a person, which suits advice between two people.');
   if (wide || out.look.framing.layout !== 'page') return out;
   const [, top, , high] = out.layout.safe, look = { ...out.look, framing: { ...out.look.framing, split: Math.min(0.61, (top + high) / out.layout.height - 0.165) } };
   return { ...out, look, layout: layoutFor(look, o.destination, o.size, out.hookPlacement) };

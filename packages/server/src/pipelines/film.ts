@@ -60,7 +60,7 @@ export const filmTask = (kit: Kit): TaskSpec => ({
       }
       let set: StillSet | null = null;
       if (withStills) {
-        try { set = await film.thumbnails(ctx, look); } catch (e) { if (t.signal.aborted || !makesFilm) throw e; t.warn(`The film is being made without campaign stills: ${errorText(e)}`); }
+        try { set = await film.thumbnails(ctx, look); } catch (e) { if (t.signal.aborted || !makesFilm) throw e; t.warn(`The film is being made without campaign stills: ${errorText(e, kit)}`); }
         for (const w of set?.warnings ?? []) if (!plan?.cut.warnings.includes(w)) t.warn(w);
       }
       const insert = (d: Project) => { if (plan) insertPlans(d, [plan], project); if (set) insertStills(d, set); };

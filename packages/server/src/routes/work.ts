@@ -50,6 +50,12 @@ export function workRoutes(app: App): void {
     const input = req.isMultipart() ? await receive(req, join(dir, 'media', 'uploads')) : read(z.object({ paths: z.array(z.string().min(1)).min(1, 'Choose at least one file or folder.').max(5000) }), req.body);
     return start(req.params.id, 'media', 'media', input.paths.length === 1 ? `Adding ${basename(input.paths[0])}` : `Adding ${plural(input.paths.length, 'item')}`, input);
   });
+  /** Studies a recording again where parts were left out, for example because the speech models were not installed yet. */
+  http.post<Params<'id' | 'a'>>('/api/projects/:id/assets/:a/listen', async (req) => {
+    const { project, dir } = await store.read(req.params.id), a = project.assets[req.params.a];
+    if (!a) throw notFound('That recording');
+    return start(req.params.id, 'media', 'media', `Listening to ${a.name} again`, { paths: [a.file.scope === 'project' ? join(dir, a.file.path) : a.file.path], again: true });
+  });
   http.post<Params<'id' | 'a'>>('/api/projects/:id/assets/:a/relink', async (req) => {
     const { path, accept } = read(z.object({ path: z.string().min(1), accept: z.boolean().default(false) }), req.body);
     const r = await relink(app, req.params.id, req.params.a, path, accept);

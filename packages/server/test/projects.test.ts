@@ -1,8 +1,10 @@
-import { appendFile, readdir, readFile, stat, writeFile } from 'node:fs/promises';
+import { appendFile, mkdir, readdir, readFile, stat, utimes, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { edit, makeSequence, makeTrack, type Project, type ProjectPayload, type VersionInfo } from '@cut/core';
 import { afterEach, beforeEach, expect, test } from 'vitest';
-import { asset, evidence, harness, idea, text, type Harness } from './helpers.ts';
+import { whyNot } from '../src/db.ts';
+import { asset, capture, evidence, harness, idea, text, type Harness } from './helpers.ts';
 
 let h: Harness, p: ProjectPayload;
 const url = (rest = '') => `/api/projects/${p.project.id}${rest}`;
@@ -203,6 +205,33 @@ test('a damaged project file is reported, not replaced, and can be recovered fro
 test('two servers cannot use the same folder', async () => {
   const { createServer } = await import('../src/index.ts');
   await expect(createServer({ home: h.home })).rejects.toThrow(/already running/);
+});
+
+test('a full disk is not taken for a second copy of CUT', () => {
+  const full = new DatabaseSync(':memory:');
+  full.exec('CREATE TABLE t (a); PRAGMA max_page_count = 2;');
+  let error: unknown;
+  try { for (;;) full.exec(`INSERT INTO t VALUES ('${'x'.repeat(4000)}')`); } catch (e) { error = e; }
+  expect(whyNot(h.home, error)).toMatchObject({ message: expect.stringMatching(/disk with the folder .* is full/), hint: expect.stringMatching(/trash.*cache/) });
+  const other = Object.assign(new Error('file is not a database'), { errcode: 26 });
+  expect(whyNot(h.home, other)).toBe(other);
+});
+
+test('pictures of an interrupted website reading go away in time, and nothing a version or an undo step shows does', async () => {
+  const { id } = p.project, dir = join(h.home, 'projects', id, 'captures'), store = h.server.app.store;
+  const names = ['cap_used', 'cap_undone', 'cap_version', 'cap_lost', 'cap_new'], put = (n: string) => store.change(id, `Film ${n}`, (d) => { d.captures[n] = capture(n); }, { origin: 'user' });
+  for (const n of names) { await mkdir(join(dir, n), { recursive: true }); await writeFile(join(dir, n, '0.png'), n); }
+  await put('cap_version');
+  await store.addVersion(id, 'Before', false);
+  await store.change(id, 'Remove', (d) => { delete d.captures.cap_version; }, { origin: 'system', undoable: false });
+  await put('cap_used');
+  await put('cap_undone');
+  await h.call('POST', `/api/projects/${id}/undo`);
+  const old = new Date(Date.now() - 2 * 86_400_000);
+  for (const n of names.slice(0, 4)) await utimes(join(dir, n), old, old);
+  await h.restart();
+  await h.project(id);
+  await expect.poll(async () => (await readdir(dir)).sort()).toEqual(['cap_new', 'cap_undone', 'cap_used', 'cap_version']);
 });
 
 test('correcting a transcript keeps ids of sentences that did not move', async () => {
