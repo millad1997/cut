@@ -48,7 +48,7 @@ export const evidenceOf = (idea: StoryIdea, role: string): string | undefined =>
 // ───────────────────────────── pictures ─────────────────────────────
 
 export interface Shot {
-  at: number; spans: SourceSpan[];
+  at: number; spans: SourceSpan[]; /** The lower part runs in its own time. */ underSpans?: SourceSpan[];
   /** Camera keys from the shot's start; otherwise the framing itself, with an optional slow push. */ keys?: ViewKey[]; drift?: number;
   highlights?: HighlightSpec[]; /** False when nothing is touched in this shot. */ finger?: boolean; transition?: Transition | 'accent' | 'cut' | null;
   beat?: string; evidenceId?: string;
@@ -57,7 +57,7 @@ export interface Shot {
 export function shoot(j: Job, b: CutBuilder, cam: Cam, fr: Framing, o: Shot): CaptureClip {
   const { at, spans, beat, evidenceId, highlights } = o, look = { matte: fr.matte, sounds: false, beat, evidenceId, at, spans, pointer: o.finger === false ? { style: 'none' as const } : { color: pointerColour(fr.matte, j.recipe.look) } };
   const clip = b.captureClip(cam.capture.id, { ...look, box: fr.box, ...(o.keys ? { viewKeys: o.keys } : { view: fr.view, drift: fr.under ? 0 : o.drift }), highlights, transition: o.transition ?? null });
-  if (fr.under) b.captureClip(cam.capture.id, { ...look, role: 'detail', box: fr.under.box, view: fr.under.view, transition: null });
+  if (fr.under) b.captureClip(cam.capture.id, { ...look, ...(o.underSpans && { spans: o.underSpans, pointer: { style: 'none' as const } }), role: 'detail', box: fr.under.box, view: fr.under.view, transition: null });
   band(j, b, at, at + spans.reduce((n, s) => n + (s.dur ?? s.to - s.from), 0), fr.ground);
   return clip;
 }

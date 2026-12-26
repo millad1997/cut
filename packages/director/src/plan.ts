@@ -7,7 +7,7 @@ import { checkCut } from './check.ts';
 import { factsFrom } from './facts.ts';
 import { assembleOpenings, type OpeningSpec } from './openings.ts';
 import { directionOf, type Recipe } from './recipe.ts';
-import { postCopy, testPlan } from './writing.ts';
+import { postCopy, testPlan, type PostOptions } from './writing.ts';
 
 export interface FinishOptions {
   idea: StoryIdea; recipe: Recipe; builder: CutBuilder;
@@ -17,6 +17,8 @@ export interface FinishOptions {
   evidence?: Evidence[];
   covers?: { at: number; label: string }[];
   name?: string; warnings?: string[];
+  /** What the studio knows that belongs in the post: the product's name, a detail, phrases from the source. */
+  post?: PostOptions;
 }
 /** Short id scope for a cut: same project, idea, destination and take always give the same ids. */
 export const cutScope = (ctx: Pick<StudioContext, 'project'>, idea: StoryIdea, destination: string, variation = 0): string => hashJson([ctx.project.seed, ctx.project.id, idea.id, destination, variation]).replace(/[^a-z0-9]/gi, '').slice(0, 7);
@@ -37,7 +39,7 @@ export async function finishCut(ctx: StudioContext, o: FinishOptions): Promise<C
   const covers = (o.covers?.map((c) => ({ frame: Math.min(main.duration - 1, b.frame(c.at)), label: c.label })) ?? [{ frame: Math.min(main.duration - 1, b.frame(0.8)), label: 'Hook' }, ...(promise ? [{ frame: Math.min(main.duration - 1, promise.paidAtFrame + b.frame(0.4)), label: 'Payoff' }] : [])]);
   const cut: Cut = {
     id: `cut_${b.scope}`, ideaId: idea.id, destination: recipe.destination, sequenceId: main.id, name: o.name ?? `${idea.title} (${name})`, look: recipe.look.id, direction: directionOf(recipe),
-    post: await postCopy(ctx, idea, recipe.destination, facts, { voice: recipe.voice, evidence: used }), covers,
+    post: await postCopy(ctx, idea, recipe.destination, facts, { voice: recipe.voice, evidence: used, ...o.post }), covers,
     testPlan: testPlan({ idea, destination: recipe.destination, goal: ctx.project.brief.goal, openings: main.openings, handoffSec: main.openings ? b.sec(main.openings.handoff) : undefined }),
     ...(promise && { promise }), warnings: [], approved: false, createdAt: new Date().toISOString(),
   };

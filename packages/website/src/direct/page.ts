@@ -1,148 +1,154 @@
 /**
- * Cuts from a page with nothing to operate. The camera reads: it settles on one line at a time, large enough for a phone, marks it
- * as the eye goes along, and gives it the time it takes to read. Our own words only point; the page does the talking.
+ * Cuts from a page with nothing to operate. A line the page sets large is read there; a line it sets small is quoted in our own
+ * type, next to something else from the site: its picture, or the heading the line answers to. The page's own words come last, as
+ * the source. A voice, where there is one, tells all of it.
  */
-import type { CutPlan, DirectOptions, Rect, StoryIdea, StudioContext, Vec3 } from '@cut/core';
-import { CutBuilder, cutScope, finishCut, readingSec, unionRect, type HighlightSpec, type OpeningSpec, type Recipe } from '@cut/director';
+import type { CutPlan, DirectOptions, Rect, StoryIdea, StudioContext } from '@cut/core';
+import { CutBuilder, cutScope, finishCut, readingSec, unionRect, type HighlightSpec, type OpeningSpec, type Recipe, type ViewKey } from '@cut/director';
 import { blocksOf, type Block } from '../story/pages.ts';
 import { shapeOf, siteName } from '../story/propose.ts';
 import { bare } from '../story/say.ts';
 import { described, withSubtitles } from './direct.ts';
-import { Framer, type Framing } from './frame.ts';
-import { breath, closingSec, flourish, headline, kicker, lengthOf, nextBeat, numbered, readable, signOff, type Job } from './job.ts';
-import { inkLines, pageColour } from './look.ts';
+import { Cam, Framer, type Framing } from './frame.ts';
+import { reviewed } from './review.ts';
+import { breath, closingSec, flourish, ground, handoffAt, headline, lengthOf, nextBeat, numbered, readable, shoot, signOff, type Job } from './job.ts';
+import { inkLines, pictureOn } from './look.ts';
 import { held } from './time.ts';
 import { Voice, type Said } from './voice.ts';
 
 interface Panel {
-  rect: Rect; lines: Rect[]; text: string; role: string; evidenceId?: string;
-  /** What our type shows next to it, one after another: a few words of ours, or the line itself, sentence by sentence, when the page sets it too small for a phone. */
-  words: { text: string; sec: number }[]; framing: Framing;
+  id: string; rect: Rect; lines: Rect[]; text: string; role: string; evidenceId?: string;
+  /** What our type shows, one after another. Empty when the page itself is large enough to read. */
+  words: { text: string; sec: number }[]; framing: Framing; /** The picture is the line itself, so it may be marked. */ own: boolean;
 }
-/** Seconds at the end of an opening for coming back to the first picture. */
-const APART = 0.55;
 /** Page type smaller than this on a 1080-wide canvas is repeated in our own. */
 const LEGIBLE = 84;
 const same = (a: string, b: string) => { const k = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]/gu, ''); return !!a && !!b && (k(a) === k(b) || k(b).includes(k(a)) && k(a).length > 12); };
+const strip = (s: string) => s.trim().replace(/^["“”]+|["“”]+$/g, '');
+/** Whole sentences, two short ones together. */
+function pieces(text: string): string[] {
+  const out: string[] = [];
+  for (const s of (text.match(/[^.!?]+[.!?]*["”’]?\s*/g) ?? [text]).map((x) => x.trim()).filter(Boolean)) { const last = out.at(-1); if (last && last.length + s.length < 44) out[out.length - 1] = `${last} ${s}`; else out.push(s); }
+  return out;
+}
+/** The part of a listed detail that sets something up: "Open: 10 pm to 4 am" out of a longer line. */
+const opener = (s: string): string => { const at = s.indexOf(','); return s.length > 30 && at > 8 ? `${s.slice(0, at)}…` : s; };
 
-export async function directPage(ctx: StudioContext, idea: StoryIdea, base: Recipe, o: DirectOptions): Promise<CutPlan> {
+export async function directPage(ctx: StudioContext, idea: StoryIdea, recipe: Recipe, o: DirectOptions): Promise<CutPlan> {
   const { project: p } = ctx, dir = ctx.projectDir, all = blocksOf(p), used = idea.beats.filter((b) => b.evidenceId), find = (id?: string) => all.find((b) => b.e.id === id);
-  const list = p.evidence[used[0]?.evidenceId ?? ''], opener = find(used[0]?.evidenceId), capture = opener?.capture ?? p.captures[list?.source.captureId ?? ''];
+  const list = p.evidence[used[0]?.evidenceId ?? ''], start = find(used[0]?.evidenceId), capture = start?.capture ?? p.captures[list?.source.captureId ?? ''];
   if (!capture) throw new Error('The page this idea was told from is no longer in the project. Read the site again, then choose an idea.');
-  const items = opener ? undefined : (list?.data.itemRects as Rect[] | undefined), names = (list?.data.set as { names?: string[] } | undefined)?.names ?? [];
-  const recipe = base, first: Rect = opener?.rect ?? unionRect(items!), site = siteName(p);
-
+  const items = start ? undefined : (list?.data.itemRects as Rect[] | undefined), names = (list?.data.set as { names?: string[] } | undefined)?.names ?? [], site = siteName(p);
   const b = new CutBuilder({ project: p, recipe, name: idea.title, scope: cutScope(ctx, idea, o.destination, o.variation), size: o.size });
-  const cam = { capture, ground: await pageColour(dir, capture, 0, Math.max(2, first[1] - 6)), foot: await pageColour(dir, capture, 0, capture.viewport.height - 6) }, f = new Framer(b, recipe, cam), button = idea.beats.find((x) => x.role === 'button')?.line || `${site}.`;
-  // Only our own remarks are spoken. The page is quoted on screen, where people read it for themselves.
-  const said: Said[] = [{ id: 'hook', text: idea.hook }, { id: 'button', text: button }], voice = await Voice.record(ctx, said, recipe.voice === 'narration', 1);
-  const beat = b.useBeat(), j: Job = { ctx, idea, shape: shapeOf(idea) ?? 'rule', o, recipe, b, cam, second: null, f, voice, shown: null, site, length: lengthOf(o.targetSec), more: [], quiet: [], bare: [], beat: beat ? 60 / beat.bpm : 0.6, evidence: [], covers: [] };
-  voice.attach(b);
+  const cam = await Cam.of(dir, capture, []), f = new Framer(b, recipe, cam), button = idea.beats.find((x) => x.role === 'button')?.line || `${site}.`, take = recipe.destination === 'reels', at0 = { sec: 0 };
 
-  // The crop above a line may not cut into the line before it.
-  const airAbove = (r: Rect): number => Math.min(14, Math.max(3, r[1] - Math.max(0, ...capture.anchors.flatMap((a) => { const q = a.track[0]?.rect; return q && q[1] + q[3] <= r[1] + 2 ? [q[1] + q[3]] : []; })) - 1));
-  const shared = f.shared(first, { pad: airAbove(first) }), take = recipe.destination === 'reels';
+  // What there is to look at besides the lines themselves.
+  const art = items ? null : await pictureOn(dir, capture), first: Rect = start?.rect ?? unionRect(items!), room = f.roomFor([0, 0, capture.viewport.width, 1], 0) + (f.bleed ? 100 : 0);
+  /** A heading or a headline together with the picture under it, when one frame holds both. */
+  const scene = (r: Rect): Rect => { const both = art && art[1] > r[1] ? unionRect([r, art]) : null; return both && both[3] < room ? both : r; };
+  const beatsUsed = items ? [] : used.flatMap((x) => { const block = find(x.evidenceId); return block?.capture.id === capture.id ? [{ x, block }] : []; });
+  const shared = f.shared(scene(first), at0);
   f.settle(shared);
-  /** A line or two under a quote of it. Cuts may move the split for that; one travelling camera keeps the picture where it is. */
-  const short = (rect: Rect): boolean => !take && f.bleed && !f.wide && !items && rect[3] < 70;
-  /** The line itself is the main thing then, so it is set larger and stands right on top of the original. */
-  const big = (rect: Rect, text: string) => (short(rect) && text.startsWith('“') ? { v: 1 as const, size: 1.25 } : {});
-  /** With words of ours the two share the frame; without, a full-bleed look gives the line all of it. */
-  const frame = (rect: Rect, words: string): Framing => (words || !f.bleed ? f.shared(rect, { pad: airAbove(rect), ...(short(rect) ? { low: true } : { like: shared }) }) : f.close(rect, { pad: 16 }));
-  const panel = async (rect: Rect, text: string, own: string, role: string, evidenceId?: string, label = ''): Promise<Panel> => {
-    const lines = (await inkLines(dir, capture, 0, [rect[0] - 4, rect[1] - 4, rect[2] + 8, rect[3] + 8])).filter((l) => l.fill > 0.06 && l.fill < 0.62 && l.rect[3] > 5).map((l) => l.rect);
-    const near = f.close(rect, { pad: 16 }), size = (Math.max(0, ...lines.map((l) => l[3])) * b.width) / near.view[2], small = size / b.layout.k < LEGIBLE;
-    const quote = small && role !== 'hook' ? (text.match(/[^.!?]+[.!?]*["”’]?\s*/g) ?? [text]).map((x, i) => `“${!i && label ? `${label}: ` : ''}${x.trim().replace(/^["“”]+|["“”]+$/g, '')}”`) : [];
-    // The hook is said in our type unless the page already says the same thing large.
-    const shown = items ? [] : quote.length ? quote : own && (small || !same(own, text)) ? [own] : [];
-    return { rect, lines, text, words: shown.map((t) => ({ text: t, sec: Math.max(1.05, readable(j, t)) })), role, evidenceId, framing: frame(rect, shown[0] ?? (items ? 'step' : '')) };
-  };
-  const whole = (x: Block): Rect => (x.labelRect ? unionRect([x.rect, x.labelRect]) : x.rect);
-  const panels: Panel[] = [];
-  if (items) for (const [i, r] of items.slice(0, 5).entries()) panels.push(await panel(r, `${names[i]}`, '', i === Math.min(5, items.length) - 1 ? 'payoff' : 'step', list.id));
-  else for (const x of used) { const block = find(x.evidenceId); if (block?.capture.id === capture.id) panels.push(await panel(whole(block), block.text, x.role === 'hook' ? idea.hook : x.line, x.role, x.evidenceId, block.label)); }
-  if (!panels.length) throw new Error('None of the lines this idea quotes are on the page any more. Read the site again.');
-  const open: Panel = items ? { ...panels[0], rect: first, words: [{ text: idea.hook, sec: 0 }], framing: frame(first, idea.hook) } : panels.shift()!, hookWords = open.words[0]?.text ?? '', asks = /^guess\b/i.test(idea.hook);
+  const size = async (rect: Rect) => { const lines = (await inkLines(dir, capture, 0, [rect[0] - 4, rect[1] - 4, rect[2] + 8, rect[3] + 8])).filter((l) => l.fill > 0.06 && l.fill < 0.62 && l.rect[3] > 5).map((l) => l.rect), near = f.close(rect, { ...at0, pad: 16, like: take ? shared : undefined }); return { lines, near, px: (Math.max(0, ...lines.map((l) => l[3])) * b.width) / near.view[2] / b.layout.k }; };
+  const said: Said[] = [{ id: 'hook', text: idea.hook }], drafts: Omit<Panel, 'words'>[] = [], shown: string[][] = [];
+  if (items) for (const [i, r] of items.slice(0, 5).entries()) {
+    const { lines } = await size(r); drafts.push({ id: `line${i}`, rect: r, lines, text: names[i], role: i === Math.min(5, items.length) - 1 ? 'payoff' : 'step', evidenceId: list.id, framing: f.shared(first, { ...at0, like: take ? shared : undefined }), own: true }); shown.push([names[i]]);
+  } else for (const [i, { x, block }] of beatsUsed.entries()) {
+    const rect = block.labelRect ? unionRect([block.rect, block.labelRect]) : block.rect, { lines, near, px } = await size(rect), hook = !i, small = px < LEGIBLE, text = strip(block.text), full = block.label ? `${block.label}: ${text}` : text;
+    const quotes = hook || !small ? [] : (x.role === 'setup' ? [opener(full)] : pieces(full)).map((q) => `“${q}”`), own = hook && (small || !same(idea.hook, text)) ? [idea.hook] : quotes;
+    // A quoted line is not shown twice at once: the picture, or the heading it answers to, stands next to it.
+    const heading = all.find((h) => h.role === 'heading' && h.text === block.section && h.capture.id === capture.id), beside = quotes.length ? (art && !hook ? art : heading && i < beatsUsed.length ? heading.rect : null) : null;
+    const framing = hook ? (own.length ? shared : scene(rect) === rect ? near : shared) : beside ? f.shared(beside === art ? closer(art, drafts.length, beatsUsed.length) : beside, { ...at0, like: take ? shared : undefined, low: beside !== art }) : quotes.length ? f.shared(rect, { ...at0, like: take ? shared : undefined, low: true }) : near;
+    drafts.push({ id: `line${i}`, rect, lines, text, role: x.role, evidenceId: x.evidenceId, framing, own: !beside }); shown.push(own);
+  }
+  if (!drafts.length) throw new Error('None of the lines this idea quotes are on the page any more. Read the site again.');
+  const hookWords = items ? idea.hook : shown[0][0] ?? '', lead = items ? null : drafts[0], body = items ? drafts : drafts.slice(1), bodyWords = items ? shown : shown.slice(1);
+  body.forEach((x, i) => (bodyWords[i].length ? bodyWords[i] : [x.text]).forEach((t, n) => said.push({ id: `${x.id}:${n}`, text: strip(t).replace(/…$/, '.') })));
+  said.push({ id: 'button', text: button });
+  const voice = await Voice.record(ctx, said, recipe.voice === 'narration', 1.04), beat = b.useBeat();
+  const j: Job = { ctx, idea, shape: shapeOf(idea) ?? 'rule', o, recipe, b, cam, second: null, f, voice, shown: null, site, length: lengthOf(o.targetSec), more: [], quiet: [], grounds: new Map(), beat: beat ? 60 / beat.bpm : 0.6, evidence: [], covers: [] };
+  voice.attach(b);
+  const timed = (x: Omit<Panel, 'words'>, texts: string[]): Panel => ({ ...x, words: texts.map((t, n) => ({ text: t, sec: Math.max(0.95, readable(j, t), voice.spoken ? voice.sec(`${x.id}:${n}`) + 0.18 : 0) })) });
+  const panels = body.map((x, i) => timed(x, bodyWords[i])), asks = /^guess\b/i.test(idea.hook);
 
   // The opening that starts on the line itself: quoted when it is short enough, and never the words the body begins with.
-  const paid = panels.find((x) => x.role === 'payoff') ?? panels[0], quote = panels.length > 1 ? paid.words[0] : paid.words.length > 1 ? paid.words.at(-1) : undefined, brief = !!quote && readable(j, quote.text, true) + APART < 3.2, teaser = brief ? quote!.text : 'This is on their website.';
-  const handoff = nextBeat(j, Math.max(2, readable(j, idea.hook, true), readable(j, teaser, true) + APART, voice.spoken ? voice.sec('hook') + 0.1 : 0), j.beat > 0.8 ? 0.5 : 1);
+  const paid = panels.find((x) => x.role === 'payoff') ?? panels[0], quote = panels.length > 1 ? paid.words[0] : paid.words.length > 1 ? paid.words.at(-1) : undefined, teaser = quote && readable(j, quote.text, true) < 2.3 ? quote.text : 'This is on their website.';
+  const handoff = handoffAt(j, Math.max(1.8, hookWords ? readable(j, idea.hook, true) : 0, readable(j, teaser, true), voice.spoken ? voice.sec('hook') + 0.08 : readingSec(lead?.text ?? '') * 0.8));
   b.openingUntil(handoff);
-  const move = Math.min(0.8, recipe.look.motion.camera), color = recipe.look.palette.accent, shot = { matte: f.foot, sounds: false, pointer: { style: 'none' as const } };
+  const move = Math.min(0.7, recipe.look.motion.camera), color = recipe.look.palette.accent, openFraming = lead?.framing ?? shared;
   let at = handoff;
   // A question gets a moment to be answered in the head before the page answers it.
-  if (asks) { const go = nextBeat(j, at + Math.max(readable(j, idea.hook), j.beat * 2)); b.captureClip(capture.id, { ...shot, at, spans: held(0, at, go), box: open.framing.box, view: open.framing.view, transition: null, beat: 'A guess', evidenceId: open.evidenceId }); if (hookWords) headline(j, b, hookWords, open.framing, { at, to: go, on: true }); for (let t = at; t < go - 0.05; t += j.beat) b.sfx('tick', { at: t, gain: 4 }); at = go; }
-  const began = at, times = panels.map((x) => { const from = at, read = items ? readable(j, x.text) : x.words.length ? x.words.reduce((n, w) => n + w.sec, 0) : readingSec(x.text) * 0.85, to = nextBeat(j, from + Math.max(1.5, read + (x.role === 'payoff' ? 0.6 : 0.1)) + (take ? move * 0.6 : 0)); at = to; return { from, to, read }; });
-  /** When each piece of our type is up, so the marks on the page can keep step with it. */
-  const cues = (x: Panel, from: number, to: number) => { const spare = Math.max(0, to - from - x.words.reduce((n, w) => n + w.sec, 0)); let t = from; return x.words.map((w, n) => { const start = t; t = n === x.words.length - 1 ? to : t + w.sec + (spare * 0.3) / x.words.length; return { text: w.text, at: start, to: t }; }); };
-  /** A mark under each sentence as it comes up; rows of a list are lit instead. */
-  const marks = (x: Panel, from: number, to: number, zero: number): HighlightSpec[] => {
-    if (items || (x.lines.length < 2 && x.text.length < 60)) return [{ rect: x.rect, style: 'spotlight', from: from + 0.2 - zero, to: to - zero, pad: 5 }];
-    const said = cues(x, from, to), parts = said.length > 1 ? said : [{ text: x.text, at: from, to }], chars = parts.reduce((n, q) => n + q.text.length, 0), long = x.lines.reduce((n, l) => n + l[2], 0);
+  if (asks) { const go = nextBeat(j, at + Math.max(readable(j, idea.hook) - 0.5, j.beat * 2)); shoot(j, b, cam, openFraming, { at, spans: held(0, at, go), finger: false, beat: 'A guess', evidenceId: lead?.evidenceId }); if (hookWords) headline(j, b, hookWords, openFraming, { at, to: go, on: true }); for (let t = at; t < go - 0.05; t += j.beat) b.sfx('tick', { at: t, gain: 4 }); at = go; }
+  const began = at, times = panels.map((x) => { const from = at, read = x.words.length ? x.words.reduce((n, w) => n + w.sec, 0) : Math.max(readingSec(x.text) * 0.85, voice.spoken ? voice.sec(`${x.id}:0`) + 0.2 : 0), to = nextBeat(j, from + Math.max(1.3, read + (x.role === 'payoff' ? 0.35 : 0.05)) + (take ? move * 0.5 : 0), 0.5); at = to; return { from, to }; });
+  /** When each piece of our type is up, so voice and marks can keep step with it. */
+  const cues = (x: Panel, from: number, to: number) => { let t = from; return x.words.map((w, n) => { const start = t; t = n === x.words.length - 1 ? to : t + w.sec; return { text: w.text, at: start, to: t }; }); };
+  /** A line under each sentence of the page as it is read; rows of a list are lit instead. */
+  const marks = (x: Pick<Panel, 'rect' | 'lines' | 'text'>, from: number, to: number, zero: number): HighlightSpec[] => {
+    if (items || (x.lines.length < 2 && x.text.length < 60)) return [{ rect: x.rect, style: items ? 'spotlight' : 'underline', color, from: from + 0.2 - zero, to: to - zero, pad: items ? 5 : 1 }];
+    const long = x.lines.reduce((n, l) => n + l[2], 0), span = Math.min(1.4, (to - from) * 0.55);
     let done = 0;
-    return parts.flatMap((q) => {
-      // Letters are close enough to equally wide to find a sentence inside its lines.
-      const a = (done / chars) * long, z = ((done += q.text.length) / chars) * long; let at = 0;
-      return x.lines.slice(0, 7).flatMap((l): HighlightSpec[] => { const p = Math.max(a, at) - at, r = Math.min(z, at + l[2]) - at, start = q.at + 0.15 + (Math.max(0, at + p - a) / Math.max(1, z - a)) * Math.min(1.6, (q.to - q.at) * 0.6); at += l[2]; return r - p > 6 ? [{ rect: [l[0] + p, l[1], r - p - 2, l[3]], style: 'underline', color, from: start - zero, to: to - zero, pad: 1 }] : []; });
-    });
+    return x.lines.slice(0, 7).map((l): HighlightSpec => { const start = from + 0.15 + (done / long) * span; done += l[2]; return { rect: l, style: 'underline', color, from: start - zero, to: to - zero, pad: 1 }; });
   };
   if (take) {
-    const keys: { t: number; view: Vec3 }[] = [{ t: 0, view: open.framing.view }], ease = recipe.look.motion.ease;
-    panels.forEach((x, i) => { const t = times[i].from - began; keys.push({ t, view: keys.at(-1)!.view }, { t: t + move, view: x.framing.view }); });
-    b.captureClip(capture.id, { ...shot, at: began, spans: held(0, began, at), box: shared.box, viewKeys: keys.map((k) => ({ ...k, ease })), transition: null, beat: 'Reading the page', evidenceId: panels.at(-1)!.evidenceId, highlights: panels.flatMap((x, i) => marks(x, times[i].from + move * 0.5, times[i].to, began)) });
+    const ease = recipe.look.motion.ease, keys: ViewKey[] = [{ t: 0, view: openFraming.view }];
+    panels.forEach((x, i) => { const t = times[i].from - began; keys.push({ t, view: keys.at(-1)!.view, ease }, { t: t + move, view: x.framing.view, ease: 'linear' }, { t: times[i].to - began - 0.01, view: [x.framing.view[0], x.framing.view[1], x.framing.view[2] * 0.975] }); });
+    shoot(j, b, cam, shared, { at: began, spans: held(0, began, at), keys, finger: false, beat: 'Reading the page', evidenceId: panels.at(-1)!.evidenceId, highlights: panels.flatMap((x, i) => (x.own ? marks(x, times[i].from + move * 0.5, times[i].to, began) : [])) });
   } else panels.forEach((x, i) => {
     const { from, to } = times[i];
-    b.captureClip(capture.id, { ...shot, at: from, spans: held(0, from, to), box: x.framing.box, viewKeys: [{ t: 0, view: f.approach(x.framing, 1.03), ease: 'linear' }, { t: to - from, view: x.framing.view }], transition: x.role === 'payoff' ? flourish(j, true) : i ? 'cut' : null, beat: x.role === 'payoff' ? 'The line' : 'Setting it up', evidenceId: x.evidenceId, highlights: marks(x, from, to, from) });
+    shoot(j, b, cam, x.framing, { at: from, spans: held(0, from, to), drift: 0.03, finger: false, transition: x.role === 'payoff' ? flourish(j, true) : i ? 'cut' : null, beat: x.role === 'payoff' ? 'The line' : 'Setting it up', evidenceId: x.evidenceId, highlights: x.own ? marks(x, from, to, from) : [] });
   });
   panels.forEach((x, i) => {
-    const { from, to } = times[i], shift = take ? move * 0.5 : 0;
+    const { from, to } = times[i], shift = take ? move * 0.4 : 0;
     b.beat(x.role === 'payoff' ? 'The line' : 'Setting it up', from);
-    if (items) numbered(j, b, i + 1, bare(x.text), from + shift, Math.min(to + shift, at), shared);
-    else cues(x, from + shift, to).forEach((c, n) => { headline(j, b, c.text, x.framing, { at: c.at, to: c.to, ...big(x.rect, c.text) }); if (n) b.sfx('tick', { at: c.at, gain: 2 }); });
+    if (items) numbered(j, b, i + 1, bare(x.text), from + shift, Math.min(to + shift, at), take ? shared : x.framing);
+    else cues(x, from + shift, to).forEach((c, n) => { headline(j, b, c.text, take ? shared : x.framing, { at: c.at, to: c.to, ...(x.framing.box && f.bleed ? { v: 1 as const, size: 1.15 } : {}) }); if (voice.spoken) voice.say(b, `${x.id}:${n}`, c.at + 0.1); if (n) b.sfx('tick', { at: c.at, gain: 2 }); });
+    if (voice.spoken && (items || !x.words.length)) voice.say(b, `${x.id}:0`, from + 0.12);
     if (x.role === 'payoff') b.accent('reveal', from + shift); else b.sfx('tick', { at: from + shift, gain: 2 });
   });
   const k = Math.max(0, panels.findIndex((x) => x.role === 'payoff'));
   b.payoff({ at: times[k].from + (take ? move : 0.1), text: idea.payoff, evidenceId: panels[k].evidenceId });
   j.covers.push({ at: Math.min(times[k].to - 0.1, times[k].from + move + 0.3), label: 'The line' });
 
-  // Where all this comes from.
-  const home = all.find((x) => x.role === 'headline' && x.capture.id === capture.id), last = f.shared(home?.rect ?? first, { pad: 18, like: shared }), need = closingSec(j) + (take ? move * 0.5 : 0);
-  b.captureClip(capture.id, { ...shot, at, spans: held(0, at, at + need), box: last.box, ...(take ? { viewKeys: [{ t: 0, view: panels.at(-1)!.framing.view, ease: recipe.look.motion.ease }, { t: move, view: last.view }] } : { view: last.view }), transition: null, beat: 'The source' });
+  // Where it says so: the line itself on the page, marked. A line that was read there already gives way to the headline.
+  const home = all.find((x) => x.role === 'headline' && x.capture.id === capture.id), proof = !items && !panels[k].own ? panels[k] : null, last = f.shared(proof ? proof.rect : scene(home?.rect ?? first), { ...at0, pad: proof ? 10 : 18, like: take ? shared : undefined, low: !!proof }), need = closingSec(j) + (take ? move * 0.5 : 0);
+  shoot(j, b, cam, take ? shared : last, { at, spans: held(0, at, at + need), ...(take ? { keys: [{ t: 0, view: panels.at(-1)!.framing.view.map((v, i) => (i === 2 ? v * 0.975 : v)) as [number, number, number], ease: recipe.look.motion.ease }, { t: move, view: last.view }] } : {}), finger: false, beat: 'The source', highlights: proof ? marks(proof, at + (take ? move : 0.1), at + need, at) : [] });
   b.beat('The source', at);
   voice.say(b, 'button', at + 0.15);
-  signOff({ ...j, site: same(button, site) ? '' : site }, at + (take ? move * 0.5 : 0), b.endOnBar(1), shared);
+  signOff({ ...j, site: same(button, site) ? '' : site }, at + (take ? move * 0.5 : 0), b.endOnBar(0.8), take ? shared : last);
   j.quiet.push({ from: Math.max(handoff, times[k].from - 0.7), to: times[k].from });
   breath(j);
 
-  const openings = openingsOf(j, { open, teaser, payoff: panels[k], home, shared, frame, big }), built: CutBuilder[] = [b];
-  f.paint(b, b.now);
+  const openings = openingsOf(j, { open: { rect: lead?.rect ?? first, own: hookWords, framing: openFraming }, teaser, payoff: panels[k], home, shared, scene }), built: CutBuilder[] = [b];
+  ground(j, b, b.now);
   b.room();
-  const plan = await finishCut(ctx, { idea, recipe, builder: b, openings: openings.map((x) => ({ ...x, build: (q: CutBuilder, sec: number) => { built.push(q); x.build(q, sec); } })), covers: [{ at: 0, label: 'First frame' }, ...j.covers] });
+  const plan = await finishCut(ctx, { idea, recipe, builder: b, covers: [{ at: 0, label: 'First frame' }, ...j.covers], openings: openings.map((x) => ({ ...x, build: (q: CutBuilder, sec: number) => { built.push(q); x.build(q, sec); ground(j, q, sec); } })) });
   const quoted = panels.some((x) => x.words.some((w) => w.text.startsWith('“')));
-  return withSubtitles(ctx, described(plan, recipe, openings[0], {
-    shots: `${take ? 'One camera that glides' : 'Cuts'} from line to line of the real page, each one large enough to read and marked as it is read.`,
-    text: quoted ? 'Lines the page sets small are quoted next to it, word for word and in quotation marks.' : 'The page does the talking. Our own words only point.',
-    ending: `“${button}” over the headline the story started from.`,
-  }), voice, built);
+  return reviewed(ctx, withSubtitles(ctx, described(plan, recipe, openings[0], {
+    shots: `${take ? 'One camera that glides' : 'Cuts'} ${items ? 'from step to step of the real page, each one lit as it is read' : art ? 'between the page and the picture on it' : 'between the page and its own words, set large'}.`,
+    text: quoted ? 'Lines the page sets small are quoted word for word, in quotation marks, and shown on the page itself at the end.' : 'The page does the talking. Our own words only point.',
+    ending: `“${button}” over ${proof ? 'the line where the page says it' : 'the headline the story started from'}.`,
+  }), voice, built), cam);
 }
+/** Another part of the same picture for each line: all of it first, then closer to its brighter half. */
+function closer(r: Rect, n: number, of: number): Rect { const z = of > 2 && n > 1 ? 0.72 : 1; return [r[0] + (r[2] * (1 - z)) * 0.4, r[1] + (r[3] * (1 - z)) * 0.2, r[2] * z, r[3] * z]; }
 
-/** Three ways onto the page, all arriving at the same line. */
-function openingsOf(j: Job, o: { open: Panel; teaser: string; payoff: Panel; home?: Block; shared: Framing; frame(r: Rect, words: string): Framing; big(r: Rect, text: string): { v?: 1; size?: number } }): OpeningSpec[] {
-  const { f, cam: { capture } } = j, shot = { matte: f.foot, sounds: false, pointer: { style: 'none' as const }, transition: null }, ease = j.recipe.look.motion.ease, end = o.open.framing;
-  const from = (rect: Rect, own: string, spoken: boolean) => (b: CutBuilder, sec: number) => {
-    const near = o.frame(rect, own), still = near.view.every((v, i) => Math.abs(v - end.view[i]) < 4), apart = JSON.stringify(near.box) !== JSON.stringify(end.box), cut = b.sec(b.frame(sec - APART)), [x, y, w] = near.view;
-    f.paint(b, sec);
-    if (still) b.captureClip(capture.id, { ...shot, at: 0, spans: held(0, 0, sec), box: end.box, viewKeys: f.arrive(end, sec, 1.3), beat: 'Opening' });
-    else if (apart) { b.captureClip(capture.id, { ...shot, at: 0, spans: held(0, 0, cut), box: near.box, viewKeys: f.arrive(near, cut, 1.3), beat: 'Opening' }); b.captureClip(capture.id, { ...shot, spans: held(0, cut, sec), box: end.box, view: end.view, beat: 'Opening' }); }
-    else b.captureClip(capture.id, { ...shot, at: 0, spans: held(0, 0, sec), box: end.box, viewKeys: [...f.arrive(near, cut).slice(0, 2), { t: cut, view: [x, y, w * 0.98], ease }, { t: sec - 0.04, view: end.view }], beat: 'Opening' });
-    if (own) headline(j, b, own, near, { at: 0, to: apart ? cut : sec, ...o.big(rect, own) }); else if (!f.bleed || near.box) kicker(j, b, 0, sec, o.shared);
+/** Three ways onto the page, all arriving at the same picture. */
+function openingsOf(j: Job, o: { open: { rect: Rect; own: string; framing: Framing }; teaser: string; payoff: Panel; home?: Block; shared: Framing; scene(r: Rect): Rect }): OpeningSpec[] {
+  const { f, cam } = j, end = o.open.framing, rest = 0.98, slow = (fr: Framing, sec: number): ViewKey[] => [{ t: 0, view: fr.view, ease: 'linear' }, { t: sec, view: [fr.view[0], fr.view[1], fr.view[2] * rest] }];
+  const from = (fr: Framing, own: string, spoken: boolean, mark?: Panel) => (b: CutBuilder, sec: number) => {
+    const here = fr === end, cut = here ? sec : b.sec(b.frame(sec - 0.5)), until = [fr.view[0], fr.view[1], fr.view[2]].join();
+    shoot(j, b, cam, fr, { at: 0, spans: held(0, 0, cut), keys: here ? slow(end, sec) : slow(fr, cut), finger: false, beat: 'Opening', highlights: mark?.own ? [{ rect: mark.rect, style: 'underline', color: j.recipe.look.palette.accent, from: 0.3, to: cut, pad: 1 }] : [] });
+    if (!here) shoot(j, b, cam, end, { at: cut, spans: held(0, cut, sec), keys: [{ t: 0, view: [end.view[0], end.view[1], end.view[2]] }, { t: sec - cut, view: [end.view[0], end.view[1], end.view[2] * rest] }], finger: false, beat: 'Opening' });
+    void until;
+    if (own) headline(j, b, own, fr, { at: 0, to: here || JSON.stringify(fr.words) !== JSON.stringify(end.words) ? cut : sec });
     if (spoken) j.voice.say(b, 'hook', 0.05);
   };
-  const { home, open, payoff } = o, top = home && !same(home.text, open.text) ? home : null;
+  const { home, open, payoff } = o, top = home && !same(home.text, idea(j)) ? home : null, line = payoff.own ? f.shared(payoff.rect, { sec: 0, low: true, like: f.page ? o.shared : undefined }) : payoff.framing;
   return [
-    { label: 'The idea’s own line', hypothesis: 'The most specific line should hold more people than the name of the place.', build: from(open.rect, open.words[0]?.text ?? '', true) },
-    { label: 'The line itself first', hypothesis: 'Showing the odd detail before any context should raise early watch time if curiosity is the draw.', build: from(payoff.rect, o.teaser, false) },
-    top ? { label: 'The headline of the page', hypothesis: 'The site’s own headline should attract people who already have this need.', build: from(top.rect, '', false) }
-      : { label: 'Who is speaking', hypothesis: 'Naming the place first should lose more viewers early, and keep the ones who would go.', build: from(open.rect, `${j.site}.`, false) },
+    { label: 'The idea’s own line', hypothesis: 'The most specific line should hold more people than the name of the place.', build: from(end, open.own, true) },
+    { label: 'The line itself first', hypothesis: 'Showing the odd detail before any context should raise early watch time if curiosity is the draw.', build: from(line, o.teaser, false, payoff) },
+    top && JSON.stringify(o.scene(top.rect)) !== JSON.stringify(open.rect) ? { label: 'The headline of the page', hypothesis: 'The site’s own headline should attract people who already have this need.', build: from(f.shared(o.scene(top.rect), { sec: 0, like: f.page ? o.shared : undefined }), `${j.site}.`, false) }
+      : { label: 'Who is speaking', hypothesis: 'Naming the place first should lose more viewers early, and keep the ones who would go.', build: from(end, `${j.site}.`, false) },
   ];
 }
+const idea = (j: Job) => j.idea.hook;

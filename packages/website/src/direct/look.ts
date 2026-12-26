@@ -99,3 +99,24 @@ export async function captionAbove(projectDir: string, c: Capture, sec: number, 
   const own = lines.filter((l) => isType(l) && l.rect[3] < reach * 0.8 && l.rect[1] > strip[1] + 3.5);
   return own.length === lines.length && own.length ? union(own.map((l) => l.rect)) : null;
 }
+/** The largest illustration or photograph on a page: a stretch without text that has several colours in it. Null when there is none. */
+export async function pictureOn(projectDir: string, c: Capture): Promise<Rect | null> {
+  const w = c.viewport.width, text = c.anchors.flatMap((a) => (a.track[0]?.rect ? [a.track[0].rect] : [])).sort((a, b) => a[1] - b[1]);
+  let best: Rect | null = null, from = 0;
+  for (const next of [...text, [0, c.viewport.height, w, 0] as Rect]) {
+    const gap: Rect = [0, from + 4, w, next[1] - from - 8];
+    from = Math.max(from, next[1] + next[3]);
+    if (gap[3] < 90) continue;
+    const found = await once('picture', projectDir, c, 0, gap, async () => pictureWithin((await pixels(projectDir, c, 0, gap)), gap));
+    if (found && (!best || found[2] * found[3] > best[2] * best[3])) best = found;
+  }
+  return best;
+}
+function pictureWithin({ d, w, h, k }: { d: Uint8ClampedArray; w: number; h: number; k: number }, at: Rect): Rect | null {
+  const shade = (x: number, y: number) => { const i = (y * w + x) * 4; return ((d[i] >> 4) << 8) | ((d[i + 1] >> 4) << 4) | (d[i + 2] >> 4); }, step = Math.max(1, Math.round(k * 2)), n = new Map<number, number>(), ground = shade(1, 0), busy: number[] = [];
+  let total = 0;
+  for (let y = 0; y < h; y += step) { let other = 0; for (let x = 0; x < w; x += step) { const s = shade(x, y); n.set(s, (n.get(s) ?? 0) + 1); total++; if (s !== ground) other++; } if (other > (w / step) * 0.15) busy.push(y); }
+  const colours = [...n.values()].filter((v) => v / total > 0.004).length;
+  if (colours < 5 || busy.length * step < 80 * k) return null;
+  return [at[0], at[1] + busy[0] / k, at[2], (busy.at(-1)! - busy[0] + step) / k];
+}

@@ -17,6 +17,9 @@ export function isWord(s: string): boolean {
   return w.split(/[-/]/).every((x) => x.length < 3 || d.has(x) || d.has(x.replace(/'(?:s|re|ve|ll|d|m|t)$/, '')) || d.has(x.replace(/s'$/, 's')) || (/(?:s|ed|ing|er|ly)$/.test(x) && (d.has(x.replace(/(?:es|ed|ing|er|ly|s)$/, '')) || d.has(x.replace(/(?:ed|ing|er)$/, 'e')))));
 }
 
+/** 2 for everyday words up to 14 for rare ones and 16 for names; null when no dictionary has it. */
+export const commonness = (s: string): number | null => lexicon().get(letters(s))?.rank ?? null;
+
 /** Rough English spelling to sound, for words no dictionary has. */
 const SPELL: [string, string][] = [['tion', 'SH AH N'], ['sion', 'ZH AH N'], ['eigh', 'EY'], ['igh', 'AY'], ['tch', 'CH'], ['qu', 'K W'], ['ch', 'CH'], ['sh', 'SH'], ['th', 'TH'], ['ph', 'F'], ['wh', 'W'], ['ck', 'K'], ['ng', 'NG'], ['kn', 'N'], ['wr', 'R'], ['ee', 'IY'], ['ea', 'IY'], ['oo', 'UW'], ['ou', 'AW'], ['ow', 'OW'], ['oa', 'OW'], ['ai', 'EY'], ['ay', 'EY'], ['ei', 'IY'], ['ie', 'IY'], ['oi', 'OY'], ['oy', 'OY'], ['au', 'AO'], ['aw', 'AO'], ['ew', 'UW'], ['er', 'ER'], ['ir', 'ER'], ['ur', 'ER'], ['or', 'AO R'], ['ar', 'AA R'], ['ce', 'S'], ['ci', 'S IH'], ['cy', 'S IY'], ['ge', 'JH'],
   ['a', 'AA'], ['b', 'B'], ['c', 'K'], ['d', 'D'], ['e', 'EH'], ['f', 'F'], ['g', 'G'], ['h', 'HH'], ['i', 'IH'], ['j', 'JH'], ['k', 'K'], ['l', 'L'], ['m', 'M'], ['n', 'N'], ['o', 'AA'], ['p', 'P'], ['q', 'K'], ['r', 'R'], ['s', 'S'], ['t', 'T'], ['u', 'AH'], ['v', 'V'], ['w', 'W'], ['x', 'K S'], ['y', 'IY'], ['z', 'Z']];

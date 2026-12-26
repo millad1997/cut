@@ -90,7 +90,7 @@ export async function hearAgain(t: Transcript, wav: string, o: { signal?: AbortS
       // Only listens that heard the same two words here can say how they are joined.
       const seen = views.flatMap(({ h, at }) => (at[k] >= 0 && at[k + 1] === at[k] + 1 && letters(h[at[k]].text) === letters(x.text) ? [mark(h[at[k]].text)] : [])), voted = seen.filter(Boolean).length * 2 >= seen.length ? most(seen.filter(Boolean)) : '';
       // Without a pause to go by, a mark has to be heard by everybody.
-      if (gap < 0.1 && (seen.length < 2 || seen.filter((s) => s && s === voted).length < seen.length * (SHORT_ANSWER.test(letters(x.text)) ? 0.6 : 1))) continue;
+      if (gap < 0.1 && (seen.length < 2 || seen.filter((s) => s && s === voted).length < seen.length * (SHORT_ANSWER.test(letters(x.text)) ? 0.5 : 1))) continue;
       const full = voted === '.' || voted === '?' || voted === '!';
       let put = had;
       if (!had && voted) put = voted; else if (had === ',' && full && gap >= 0.15 && seen.filter((s) => s === voted).length * 2 > seen.length) put = voted;

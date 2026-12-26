@@ -113,6 +113,7 @@ export class CutBuilder {
   private bedClip: SynthClip | null = null;
   /** The bed has no end of its own: build() stretches it to the cut. */
   private bedFills = false;
+  private bedLevel = false;
   private clear: Area[] = [];
   private paid: { frame: number; text: string; evidenceId?: string } | null = null;
 
@@ -438,13 +439,14 @@ export class CutBuilder {
   /** First bar line at or after a time. */
   nextBar(sec: number): number { const d = this.grid?.downbeats.find((x) => x >= sec - 0.02); return d === undefined ? sec : this.sec(this.frame(d)); }
   /** Music made by CUT, for the whole cut unless told otherwise. */
-  bed(o: { style?: string | null; gain?: number; at?: number; to?: number; params?: SynthClip['params'] } = {}): SynthClip | null {
+  bed(o: { style?: string | null; gain?: Anim<number>; /** The gain already makes room for voices, so the music does not dip a second time. */ level?: boolean; at?: number; to?: number; params?: SynthClip['params'] } = {}): SynthClip | null {
     const style = o.style === undefined ? (this.recipe ? this.recipe.bed : this.look.sound.beds[0] ?? null) : o.style;
     if (!style) return null;
     this.useBeat(style, o.params);
     const start = this.frame(o.at ?? 0), end = o.to === undefined ? start + 1 : this.frame(o.to);
     const clip = this.bedClip = this.parse<SynthClip>({ id: this.id('clip'), kind: 'synth', name: `Bed: ${style}`, start, duration: Math.max(1, end - start), generator: 'bed', params: { style, ...this.tempo(), ...o.params }, seed: this.nextSeed(), gain: o.gain ?? this.look.sound.bedGain, bus: 'music' });
     this.bedFills = o.to === undefined;
+    this.bedLevel = !!o.level;
     this.place('music', clip);
     return clip;
   }
@@ -591,12 +593,18 @@ export class CutBuilder {
     if (role === 'picture' && t) {
       const prev = (this.lanes.get('picture') ?? []).flat().find((c) => clipEnd(c) === clip.start);
       // An opening ends exactly on the handoff, so the body always starts with a straight cut.
-      if (prev && prev.kind !== 'sequence') {
+      if (prev && prev.kind !== 'sequence' && this.staysInside(t, prev, clip)) {
         const frames = Math.min(t.frames, Math.floor(clip.duration / 2), Math.floor(prev.duration / 2));
         if (frames > 0) { clip.in = { ...t, frames }; this.extend(prev, frames, false); }
       }
     }
     this.place(role, clip);
+  }
+  /** A zoom or a whip moves more than the picture: around a framed one it would spill over the words. Between frames of different size only a dissolve leaves nothing standing behind the next picture. Every other join is a straight cut. */
+  private staysInside(t: Transition, prev: Clip, clip: Clip): boolean {
+    if (!('box' in prev) || !('box' in clip) || !prev.box || !clip.box) return true;
+    const same = prev.box[0] === clip.box[0] && prev.box[1] === clip.box[1] && prev.transform.y === clip.transform.y && prev.transform.x === clip.transform.x, fills = clip.box[0] >= this.width && clip.box[1] >= this.height;
+    return same ? fills || (t.type !== 'zoom' && t.type !== 'whip') : t.type === 'dissolve';
   }
   /** A look that blends only some joins spreads them evenly instead of blending the first few. */
   private takesCut(clip: Clip): boolean {
@@ -699,6 +707,8 @@ export class CutBuilder {
       c.text = breakText(c.text.replace(/\s+/g, ' '), now, 2 * Math.min(right - this.width / 2, this.width / 2 - margin) - 2 * (now.box?.padX ?? 0));
     }
   }
+  /** Where headlines, labels and steps are, in canvas pixels and seconds, for a studio that places its own subtitles. */
+  get written(): { y0: number; y1: number; from: number; to: number }[] { return this.textAreas().map((a) => ({ ...a, from: this.sec(a.from), to: this.sec(a.to) })); }
   private textAreas(): Area[] {
     return [...(this.lanes.get('hook') ?? []), ...(this.lanes.get('graphics') ?? [])].flat().filter((c): c is TextClip => c.kind === 'text').map((c) => {
       const h = measureText(c.text, c.style, c.maxWidth, c.maxLines).height, pad = c.style.box?.padY ?? 0, top = (c.transform.y as number) - h * c.transform.anchor[1];
@@ -732,7 +742,8 @@ export class CutBuilder {
     const has = (r: Role) => (this.lanes.get(r) ?? []).some((l) => l.length > 0);
     const duck = this.look.framing.layout === 'bleed' ? -11 : -9;
     for (const b of buses) {
-      if (b.id === 'music') b.duck = { by: has('voice') || !has('source') ? 'voice' : 'source', amount: duck, attackMs: 60, releaseMs: 900, threshold: -38, holdMs: 1800 };
+      if (b.id === 'music' && this.bedLevel) delete b.duck;
+      else if (b.id === 'music') b.duck = { by: has('voice') || !has('source') ? 'voice' : 'source', amount: duck, attackMs: 60, releaseMs: 900, threshold: -38, holdMs: 1800 };
       if (b.id === 'source' && has('voice') && has('source')) b.duck = { by: 'voice', amount: -12, attackMs: 80, releaseMs: 300, threshold: -38, holdMs: 250 };
     }
     return buses;

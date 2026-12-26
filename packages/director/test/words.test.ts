@@ -57,6 +57,11 @@ describe('post copy and test plan', () => {
     const p = await postCopy({ project: project(), writer: null, signal, research: null }, idea(), 'shorts', facts, { voice: 'narration' });
     expect(p.title.length).toBeLessThanOrEqual(100); expect(p.caption.length).toBeLessThanOrEqual(100); expect(p.searchPhrases).toEqual([]); expect(p.hashtags).toEqual([]); expect(p.disclosure).toMatch(/computer-generated/);
   });
+  it('never runs separate topic words together into one tag', async () => {
+    const p = project(); p.brief.topic = 'weekends, friends, group trips';
+    const tags = (await postCopy({ project: p, writer: null, signal, research: null }, idea(), 'tiktok', facts, {})).hashtags;
+    expect(tags).toEqual(['#weekends', '#friends', '#grouptrips']);
+  });
   it('drops an outcome the source no longer shows', async () => {
     const none = factsFrom([evidence('e1', 'Six friends and 8 weekends are listed.'), evidence('e2', '0 weekends work for all six friends.', { roles: ['payoff'] })]);
     const p = await postCopy({ project: project(), writer: null, signal, research: null }, idea({ hook: 'Six friends. Eight weekends.' }), 'reels', none);

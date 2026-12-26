@@ -7,6 +7,7 @@ import { FilmStarter } from '../films/FilmStarter.tsx';
 import { LongformStarter } from '../films/LongformStarter.tsx';
 import { isFilm } from '../films/model.ts';
 import { LooksHost } from '../looks/index.tsx';
+import { to } from '../router.ts';
 import { useJobs } from '../state/jobs.ts';
 import { useLongform } from '../state/longform.ts';
 import { useProject } from '../state/project.ts';
@@ -70,6 +71,7 @@ export function MakeBar({ project, jobs, picks, onClear }: { project: Project; j
         {(kinds.web || (kinds.film && longform)) && <div className="longer">
           {kinds.web && <button type="button" className="film-button" aria-expanded={longer === 'film'} onClick={() => setLonger((l) => (l === 'film' ? null : 'film'))}><strong>Make a film</strong><span>Launch film, teaser, loop or stills</span></button>}
           {kinds.film && longform && <button type="button" className="film-button" aria-expanded={longer === 'piece'} onClick={() => setLonger((l) => (l === 'piece' ? null : 'piece'))}><strong>Make a longer piece</strong><span>One story from your recordings</span></button>}
+          {kinds.film && longform && <a className="film-button" href={to.long(project.id)} style={{ textDecoration: 'none' }}><strong>Long recordings</strong><span>Selects, full version, angles</span></a>}
         </div>}
       </div>
       {longer === 'film' && kinds.web && <FilmStarter project={project} onStarted={() => setLonger(null)} />}

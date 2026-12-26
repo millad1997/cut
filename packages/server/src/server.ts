@@ -18,6 +18,7 @@ import { pictureRoutes } from './routes/pictures.ts';
 import { filmRoutes } from './routes/films.ts';
 import { insightsRoutes } from './routes/insights.ts';
 import { liveRoutes } from './routes/live.ts';
+import { longformRoutes } from './routes/longform.ts';
 import { projectRoutes } from './routes/projects.ts';
 import { referenceRoutes } from './routes/reference.ts';
 import { chatRoutes } from './routes/chat.ts';
@@ -92,6 +93,7 @@ export async function createServer(o: ServerOptions = {}): Promise<CutServer> {
   referenceRoutes(app);
   insightsRoutes(app);
   filmRoutes(app);
+  longformRoutes(app);
   voiceRoutes(app);
   researchRoutes(app);
   liveRoutes(app, o.liveDir ?? join(REPO, 'apps/live/dist'));

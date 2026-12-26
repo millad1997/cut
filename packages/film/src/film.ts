@@ -175,6 +175,16 @@ export async function plan(ctx: StudioContext, o: FilmOptions): Promise<CutPlan>
   return { cut, sequences, assets };
 }
 
+/** Shot names as someone would say them, for the card under the film. */
+const SAID: Record<string, string> = {
+  signpost: 'The words stand beside what they name', aside: 'a person states the problem', skim: 'a close pass follows the hand', work: 'the wide view counts along', glide: 'a slow pass over the page',
+  lean: 'the camera leans in for the deciding step', separate: 'the page comes apart and closes again', reveal: 'the view pulls back to the device', sway: 'one slow movement around the working screen',
+};
+function told(names: string[]): string {
+  const words = names.map((n) => SAID[n]).filter((w, i, all) => w && all.indexOf(w) === i), text = words.length > 1 ? `${words.slice(0, -1).join(', ')}, then ${words.at(-1)!}` : words[0] ?? '';
+  return text && `${text[0].toUpperCase()}${text.slice(1)}.`;
+}
+
 function cutFor(ctx: StudioContext, p: Prepared, kind: FilmKind, sequenceId: string, scope: string, laid: Laid, warnings: string[]): Cut {
   const { m, look, lines } = p, shots = laid.shots.map((s) => s.clip), at = (name: string, share: number) => { const c = shots.find((x) => x.name === name) as Scene3DClip | undefined; return c ? Math.round(c.start + c.duration * share) : null; };
   const covers = ([['The turn', at('Lean in', 0.8)], ['The page apart', at('Separate', 0.42)], ['The device', at('Reveal', 0.85)], ['Loop', at('Sway', 0)]] as const).flatMap(([label, frame]) => (frame === null ? [] : [{ frame, label }]));
@@ -182,7 +192,7 @@ function cutFor(ctx: StudioContext, p: Prepared, kind: FilmKind, sequenceId: str
     id: `cut_${scope}`, ideaId: `film:${kind}`, destination: 'web', sequenceId, name: `${m.product}: ${{ launch: 'launch film', 'hero-loop': 'hero loop', teaser: 'teaser' }[kind]}`, look: LOOKS[look.id] ? look.id : look.base.id,
     direction: {
       opening: kind === 'hero-loop' ? 'Starts and ends on the same frame, so it plays without a seam.' : laid.said ? `Opens on ${laid.said.asset.name}, with its own sound, in the same room as the product.` : `Opens on the page itself with “${lines.premise[0]}” standing beside what it names.`,
-      shots: laid.shots.map((s) => s.name).join(', '), sound: kind === 'hero-loop' ? 'A quiet bed that loops in whole bars.' : 'Composed for this film. The deciding action lands where the music returns, and it ends on its own last chord.',
+      shots: told(laid.shots.map((s) => s.name)), sound: kind === 'hero-loop' ? 'A quiet bed that loops in whole bars.' : 'Composed for this film. The deciding action lands where the music returns, and it ends on its own last chord.',
       text: 'Type stands in the scene and only says what was seen on the page or written there.', ending: kind === 'hero-loop' ? 'Loops.' : 'Pulls back from the working screen to the device and the name.', voice: laid.said ? 'source' : 'captions',
     },
     post: { caption: [lines.outcome, lines.close].filter(Boolean).join(' '), title: m.product, searchPhrases: [], hashtags: [] }, covers,

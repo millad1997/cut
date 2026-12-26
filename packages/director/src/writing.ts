@@ -105,17 +105,23 @@ function rank(text: string, spec: LineSpec, facts: string[]): number {
 
 // ───────────────────────────── post copy ─────────────────────────────
 
-export interface PostOptions { voice?: Cut['direction']['voice']; /** For testAsset or AI disclosures. */ evidence?: Evidence[]; productName?: string }
+export interface PostOptions { voice?: Cut['direction']['voice']; /** For testAsset or AI disclosures. */ evidence?: Evidence[];
+  /** Named once in the caption, so someone who wants it knows what to look for. */ productName?: string;
+  /** A fact worth a caption when the idea's own line has no name, number or quotation in it. */ detail?: string;
+  /** Search phrases in the source's own words, used after those research found. `why` has to say where they come from. */ phrases?: PostCopy['searchPhrases'];
+  /** Plain nouns this is about, for hashtags. */ tags?: string[];
+}
 export async function postCopy(ctx: Pick<StudioContext, 'writer' | 'project' | 'signal' | 'research'>, idea: StoryIdea, dest: Destination, facts: string[], o: PostOptions = {}): Promise<PostCopy> {
-  const share = sentence(idea.shareLine), payoff = sentence(idea.payoff), hook = sentence(idea.hook);
-  const safe = (s: string) => (s && guardLine(s, facts).ok && !styleProblems(s).length ? s : '');
-  // The first supported line wins; the hook itself is on screen already, so the caption adds the share line where there is one.
-  const first = safe(share) || safe(payoff) || hook;
-  const second = safe(payoff) && safe(payoff) !== first ? safe(payoff) : '';
+  const share = sentence(idea.shareLine), payoff = sentence(idea.payoff), hook = sentence(idea.hook), seen = [idea.title, idea.hook].map(plainly);
+  // The title and the hook are read with the caption, so nothing in it repeats them.
+  const safe = (s: string) => (s && guardLine(s, facts).ok && !styleProblems(s).length && !seen.some((x) => x.length > 8 && (x.includes(plainly(s)) || plainly(s) === x)) ? s : '');
+  const first = safe(share) || safe(payoff) || hook, extra = CONCRETE.test(first) ? '' : safe(sentence(o.detail ?? '')) || safe(payoff);
+  const second = safe(payoff) && safe(payoff) !== first ? safe(payoff) : '', name = o.productName && !plainly(first).includes(plainly(o.productName)) ? `Filmed on ${o.productName}.` : '';
+  const join = (list: string[], by = ' ') => list.filter((x, i, a) => x && a.indexOf(x) === i).join(by);
   const base: Record<string, { caption: string; purpose: string; max: number }> = {
-    tiktok: { caption: first, purpose: 'TikTok caption: one casual sentence that adds something the video does not say', max: 140 },
-    reels: { caption: [first, second].filter(Boolean).join('\n\n'), purpose: 'Instagram caption: the thought someone would send to a friend with this video, one or two short sentences', max: 180 },
-    shorts: { caption: [hook, second || first].filter((x, i, a) => x && a.indexOf(x) === i).join(' '), purpose: 'YouTube Shorts description: one sentence that says what the video shows', max: 160 },
+    tiktok: { caption: join([first, extra, name]), purpose: 'TikTok caption: one casual sentence that adds something the video does not say', max: 140 },
+    reels: { caption: join([first, join([second, name])], '\n\n'), purpose: 'Instagram caption: the thought someone would send to a friend with this video, one or two short sentences', max: 180 },
+    shorts: { caption: join([second || first, name]), purpose: 'YouTube Shorts description: one sentence that says what the video shows', max: 160 },
   };
   const b = base[dest] ?? base.shorts;
   const written = await writeLines(ctx, { facts, idea, candidates: 2, lines: [
@@ -124,11 +130,14 @@ export async function postCopy(ctx: Pick<StudioContext, 'writer' | 'project' | '
   ] });
   const caption = written.report[0].engine === 'rules' ? b.caption : written[0];
   const limit = isPlatform(dest) ? PLATFORMS[dest].captionLimit : 4000;
-  const phrases = searchPhrases(ctx, idea, dest, facts);
+  const found = searchPhrases(ctx, idea, dest, facts), phrases = [...found, ...(isPlatform(dest) ? o.phrases ?? [] : []).filter((x) => x.phrase.length <= 80 && !found.some((y) => y.phrase.toLowerCase() === x.phrase.toLowerCase()))].slice(0, 4);
   const disclosures: string[] = [];
   if (o.voice === 'narration') disclosures.push('The narration is a computer-generated voice. Turn on the platform’s AI label if its rules ask for it.');
-  return { caption: clip(caption, limit), title: clip(written[1], isPlatform(dest) && PLATFORMS[dest].titleLimit ? PLATFORMS[dest].titleLimit! : 100), searchPhrases: phrases, hashtags: hashtags(phrases, ctx.project.brief.topic, dest), ...(disclosures.length && { disclosure: disclosures.join(' ') }) };
+  return { caption: clip(caption, limit), title: clip(written[1], isPlatform(dest) && PLATFORMS[dest].titleLimit ? PLATFORMS[dest].titleLimit! : 100), searchPhrases: phrases, hashtags: hashtags([...(o.tags ?? []).map((phrase) => ({ phrase })), ...phrases], ctx.project.brief.topic, dest), ...(disclosures.length && { disclosure: disclosures.join(' ') }) };
 }
+const plainly = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+/** A number, a name in the middle of a sentence, or someone's own words: what makes a caption about this and nothing else. */
+const CONCRETE = /\d|[“"]|\b(?:two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\b|(?<=\p{Ll} )\p{Lu}\p{Ll}/u;
 const sentence = (s: string) => { const t = tidyLine(s); return t && !/[.?…"”]$/.test(t) ? `${t}.` : t; };
 function clip(s: string, max: number): string {
   const t = s.trim();
@@ -145,10 +154,11 @@ function searchPhrases(ctx: Pick<StudioContext, 'research' | 'project'>, idea: S
 }
 const STOP = new Set('the and for with that this from your you are was were how what why when who can all not but its our have has does did into out one two'.split(' '));
 const contentStems = (s: string): string[] => [...new Set((s.toLowerCase().match(/[\p{L}\p{N}]{3,}/gu) ?? []).filter((w) => !STOP.has(w)).map(stem))];
-function hashtags(phrases: PostCopy['searchPhrases'], topic: string, dest: Destination): string[] {
+function hashtags(phrases: { phrase: string }[], topic: string, dest: Destination): string[] {
   if (!isPlatform(dest)) return [];
   const make = (s: string) => { const w = s.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []; return w.length && w.length <= 3 ? `#${w.join('')}` : ''; };
-  return [...new Set([topic, ...phrases.map((p) => p.phrase)].map(make).filter((t) => t.length > 3 && t.length <= 30))].slice(0, 3);
+  // CUT's own guess at a topic is a list of words, "weekends, friends"; each stands alone, because run together they mean nothing.
+  return [...new Set([...topic.split(/[,;/]/), ...phrases.map((p) => p.phrase)].map(make).filter((t) => t.length > 3 && t.length <= 30))].slice(0, 3);
 }
 
 // ───────────────────────────── test plan ─────────────────────────────

@@ -21,6 +21,14 @@ export interface Draft extends Pick<StoryIdea, 'title' | 'archetype' | 'hook' | 
 /** What the page asks about itself, or the problem it names. */
 export interface Asked { text: string; evidence: Evidence; asks: boolean }
 
+/** What goes with a post besides the film: a detail for the caption, and phrases people could search for, in the page's own words. */
+export interface PostNotes { detail?: string; phrases: { phrase: string; why: string }[]; tags: string[] }
+export function postNotes(s: Shown | null, headline: string | null, howTo?: string): PostNotes {
+  const n = s && narrowingOf(s), unknown = 'How many people search for it was not measured.', low = (t: string) => bare(t).replace(/[?“”"]/g, '').trim().toLowerCase();
+  const phrases = [...(headline && headline.split(' ').length <= 9 ? [{ phrase: low(headline), why: `The headline of the page. ${unknown}` }] : []), ...(n?.options.sure ? [{ phrase: `how to find ${aOr(n.options.one)} for ${n.inputs.sure ? n.inputs.many : 'a group'}`, why: `What the video shows, in the page's own words. ${unknown}` }] : howTo ? [{ phrase: low(howTo), why: `What the page explains. ${unknown}` }] : [])];
+  return { phrases, tags: n ? [n.options, n.inputs].filter((x) => x.sure).map((x) => x.many) : [], ...(n && n.prev !== n.left ? { detail: `It came down to ${called(n.last.name, n.people)}` } : {}) };
+}
+
 const beat = (role: string, e: Evidence | undefined, line = '', note = ''): Beat => ({ role, ...(e ? { evidenceId: e.id } : {}), line, note });
 const ids = (...e: (Evidence | undefined | null)[]) => [...new Set(e.filter((x): x is Evidence => !!x).map((x) => x.id))];
 /** People are called by name; anything else is a label on the page and is quoted. */
@@ -59,7 +67,7 @@ export function narrowingStories(s: Shown): Draft[] {
 
   const watch = `${Many(n.of, O)}. Count what's left.`;
   out.push({ ...base, shape: 'countdown', archetype: 'challenge', title: `${Many(n.of, O)}, ${who}`, hook: watch, firstFrame: `All ${many(n.of, O)} still open, with the count on screen`,
-    shareLine: people ? `Our group would not make it past the second tap` : `Watch how fast ${all} disappear`, whyWatch: `The number of ${all} left changes as each ${oneOf(I, 'choice')} goes in. ${survives}`, beats: arc(watch).flatMap((b) => (b.role === 'attempt' ? [beat('count', undefined, '', `The count goes ${[n.of, ...n.steps.map((x) => x.left)].join(', ')}`), b] : [b])), evidence: ids(s.setup, s.main, s.turn), bonus: 0.04, ...(!counts ? { reject: 'The page does not say what is being counted, so a countdown would be vague.' } : {}) });
+    shareLine: `${cap(say(n.steps.length))} taps took ${many(n.of, O)} down to ${left ? say(left) : 'none'}`, whyWatch: `The number of ${all} left changes as each ${oneOf(I, 'choice')} goes in. ${survives}`, beats: arc(watch).flatMap((b) => (b.role === 'attempt' ? [beat('count', undefined, '', `The count goes ${[n.of, ...n.steps.map((x) => x.left)].join(', ')}`), b] : [b])), evidence: ids(s.setup, s.main, s.turn), bonus: 0.04, ...(!counts ? { reject: 'The page does not say what is being counted, so a countdown would be vague.' } : {}) });
 
   const twist = `${Many(prev, O)} left. ${then}`;
   const blame = !people ? (left === 0 ? 'That was one too many.' : sign) : left === 1 ? `So ${n.last.name} decides.` : left === 0 ? `Sorry, ${n.last.name}.` : `That one is on ${n.last.name}.`;
@@ -156,6 +164,12 @@ function measureIn(said: string): string | null {
   return unit && new Set(all.filter((m) => m[2] === unit).map((m) => m[1])).size > 1 ? unit : null;
 }
 
+/** "1.44 against 1.12 per 100 g": the two amounts behind a verdict, when the page puts them side by side. */
+export function amountsIn(said: string): string | null {
+  const unit = measureIn(said), all = unit ? [...said.matchAll(/(\d[\d.,]*)\s*(?:\/|per)\s*((?:\d+ ?)?\p{L}{1,8})\b/gu)].filter((m) => m[2] === unit).map((m) => m[1]) : [];
+  return all.length === 2 ? `${all[0]} against ${all[1]} per ${unit}.` : null;
+}
+
 export function answerStories(s: Shown, asked: Asked | null): Draft[] {
   const f = s.facts, trials = trialsOf(f), steps = mainSteps(f), key = f.demoId;
   if (!trials.length || s.narrows) return [];
@@ -190,7 +204,7 @@ export function answerStories(s: Shown, asked: Asked | null): Draft[] {
 
   const boxes = [...new Set(first.steps.map((x) => field(x, steps).box).filter(Boolean))];
   const guess = o && first.left !== undefined ? `${Many(o.count, o)}. ${sentence(bare(askLine(first, 0, steps)))} How many are left?` : boxes.length === 2 ? `${cap(boxes[0])} or ${lower(boxes[1])}? Guess first.` : asked?.asks ? `${sentence(asked.text)} Guess first.` : 'Guess before the page answers.';
-  out.push({ ...base, payoff: scoped, shape: 'guess', archetype: 'challenge', title: boxes.length === 2 ? `${cap(boxes[0])} or ${lower(boxes[1])}?` : asked?.asks ? `${bare(asked.text)} Guess first` : 'Guess first', hook: guess, firstFrame: 'Everything is filled in but the last value, and there is no answer yet', shareLine: boxes.length === 2 ? `Most of us would guess before we read it` : 'Guess first, then watch', whyWatch: `You make a guess before you see the result, so you stay to check it.${runs}`,
+  out.push({ ...base, payoff: scoped, shape: 'guess', archetype: 'challenge', title: boxes.length === 2 ? `${cap(boxes[0])} or ${lower(boxes[1])}?` : asked?.asks ? `${bare(asked.text)} Guess first` : 'Guess first', hook: guess, firstFrame: 'Everything is filled in but the last value, and there is no answer yet', shareLine: `${askLine(first, 0, steps)} Guess before the page answers`, whyWatch: `You make a guess before you see the result, so you stay to check it.${runs}`,
     beats: [beat('hook', s.setup, guess), beat('attempt', early, askLine(first, 0, steps)), beat('payoff', early, here), beat('button', undefined, /\d/.test(heads[0] ?? '') || first.left !== undefined ? 'Were you close?' : 'Did you get it right?')], evidence: ids(s.setup, early, s.main), bonus: first.steps.length > 1 || o ? 0.09 : 0, ...unread, ...small, ...(HIDDEN.has(f.kind) ? { reject: 'There is nothing to guess: the page only shows a note.' } : {}) });
 
   const flip = what === 'the slider' ? 'Move the slider, and the answer moves.' : `Change ${what ?? 'one thing'}, and the answer changes.`;

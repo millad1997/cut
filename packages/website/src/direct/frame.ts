@@ -40,10 +40,10 @@ export class Cam {
 /** More enlargement than this turns the page's type soft. */
 const SHARP = 1.7;
 /** Breathing room that has to be left between the edge of the picture and a line of type, as a share of its width. */
-const MARGIN = 0.025;
-interface Weights { top: number; bottom: number; /** Page row from which on the app's own interface covers the picture: what is cut there matters less. */ covered?: number }
+const MARGIN = 0.035;
+export interface Weights { top: number; bottom: number; /** Page row from which on the app's own interface covers the picture: what is cut there matters less. */ covered?: number }
 /** How bad a crop looks: a line of type cut through is worst, a shape that just misses the edge comes next, tight margins last. */
-function price(seen: Seen, [x0, y0, w, h]: Rect, k: Weights): number {
+export function price(seen: Seen, [x0, y0, w, h]: Rect, k: Weights): number {
   const x1 = x0 + w, y1 = y0 + h, m = w * 0.012, l = x0 <= 0 ? x0 : x0 + m, r = x1 >= seen.width ? x1 : x1 - m;
   let n = 0;
   for (const { rect: [x, y, tw, th], kind } of seen.things) {
@@ -133,8 +133,8 @@ export class Framer {
       const last = this.bottom - 262 * k, splits = o.like?.box ? [o.like.box[3]] : steps(Math.min(last, b.height * 0.6), last, 14 * k), ws = this.widths(r, W, pad, o.least ?? 0, seen, r[1], r[1] + r[3]), want = ws[0];
       for (const split of splits) for (const w of ws) for (const x of this.lefts(r, w, pad, page)) {
         const px = W / w, h = r[3] * px, over = Math.max(0, h + 24 * k - (split - this.head)), ideal = this.head + Math.max(0, (split - this.head - h) * 0.42);
-        for (const top of steps(this.head, Math.max(this.head, Math.min(ideal + 180 * k, split - h - 12 * k)), 10 * k)) {
-          const y = r[1] - top / px, cost = price(seen, [x, y, w, split / px], { top: 0.5, bottom: 1 }) + wider(w, want) + aside(x, w) + over / 50 + Math.abs(top - ideal) / (150 * k);
+        for (const top of steps(this.head - 40 * k, Math.max(this.head, Math.min(ideal + 180 * k, split - h - 12 * k)), 10 * k)) {
+          const y = r[1] - top / px, cost = price(seen, [x, y, w, split / px], { top: 0.9, bottom: 1 }) + wider(w, want) + aside(x, w) + over / 50 + Math.abs(top - ideal) / (150 * k);
           keep(cost, () => ({ box: [0, 0, W, Math.round(split)], view: this.view(x, y, w, [0, 0, W, Math.round(split)]), words: this.wordsUnder(split), ground: this.recipe.look.palette.ground, matte: this.sideColour(seen, r[1]) }));
         }
       }
@@ -169,6 +169,19 @@ export class Framer {
     }
     const least = this.safeTop + 340 * k, split = Math.round(Math.min(this.safeTop + 500 * k, Math.max(least, this.bottom - high - low - 20 * k))), first: Rect = [0, split, W, Math.round(high)], y2 = split + first[3], second: Rect = [0, y2, W, b.height - y2];
     return { box: first, view: this.view(0, a0, w, first), words: [this.margin, this.safeTop + 40 * k, W - 2 * this.margin, split - this.safeTop - 64 * k], ground: seen.rows[a0].color, matte: this.sideColour(seen, a0), under: { box: second, view: this.view(0, z0, w, second) } };
+  }
+
+  /** The same picture in two parts that meet at a page row nothing crosses, so that each can run in its own time. Null where the look rounds its picture. */
+  parted(fr: Framing, above: Rect, below: Rect, sec: number): Framing | null {
+    if (fr.under) return fr;
+    if (!fr.box || !(this.bleed || this.page)) return null;
+    const seen = this.cam.at(sec), from = Math.ceil(above[1] + above[3]) + 1, to = Math.floor(below[1]) - 1, middle = (from + to) / 2;
+    const rows = steps(from, to, 1).filter((y) => seen.rows[y]?.share > 0.985 && !seen.things.some(({ rect: t }) => t[3] > 3 && t[1] < y && t[1] + t[3] > y)).sort((a, b) => Math.abs(a - middle) - Math.abs(b - middle)), y = rows[0];
+    if (y === undefined) return null;
+    const [bx, by, bw, bh] = fr.box, px = bw / fr.view[2], top = fr.view[1] - bh / px / 2, high = Math.round((y - top) * px);
+    if (high < 40 || high > bh - 40) return null;
+    const one: Rect = [bx, by, bw, high], two: Rect = [bx, by + high, bw, bh - high], x = fr.view[0] - fr.view[2] / 2;
+    return { ...fr, box: one, view: this.view(x, top, fr.view[2], one), under: { box: two, view: this.view(x, top + high / px, fr.view[2], two) } };
   }
 
   /** One thing, as large as it stays sharp, in the middle of the clear part of the frame. */

@@ -4,7 +4,7 @@
  */
 import type { Transcript, Word } from '@cut/core';
 import { quantities, stem } from '@cut/director';
-import type { Line } from '@cut/footage/lines.ts';
+import { spoken, type Line } from '@cut/footage/lines.ts';
 
 /** A number in a sentence and what it counts. `kind` is null when the sentence does not say. */
 export interface Count { value: number; kind: string | null; noun: string; /** Index into the words of the line. */ at: number }
@@ -17,6 +17,8 @@ export interface Speech {
   tense: 'past' | 'now' | 'none';
   /** "Watch", "here", "when I": the speaker is pointing at something. */
   points: boolean;
+  /** "It took three weeks", "They all said no": the sentence names nothing that says what it is about, so it needs the one before it. */
+  leans: boolean;
 }
 export interface Spelling { t: number; heard: string; site: string }
 
@@ -69,19 +71,38 @@ const DID = /\b(?:was|were|had|went|came|took|made|got|did|said|sent|bought|spen
 const NOW = /\b(?:now|here|just|watch|look|see|this|these|when (?:i|you)|if (?:i|you)|there (?:is|are)|there's|you (?:can|just)|left|is|are|it's)\b/;
 const POINTS = /\b(?:watch|look|see (?:this|that|how|what)|here|like this|right there|when i|if i|let me|let's|now (?:you|i|it|we|add|change|tap|type|press|pick|move|set|try)|you (?:just|can|simply)|check (?:this|it))\b/;
 
+const NAMELESS = /^(?:it|it's|it'll|it'd|that|that's|this|they|they're|they've|them|he|he's|she|she's|him|her|those|these)$/;
+/** Words that can follow "that" or "this" only when it stands alone: "that was the week", but "that week" names its thing. */
+const ALONE = /^(?:is|was|were|are|has|had|took|takes|went|goes|made|makes|did|does|didn't|doesn't|will|would|could|can|should|means|meant|happened|worked|works|turned|cost|costs|gave|kept|almost|never|still|all|just|only|really)$/;
+const FILLER = /^(?:so|now|and|but|then|okay|ok|well|right|anyway|also|because|yeah|oh|we|i|you|us|me|did|do|just|really|even|all|have|had|got|get|was|were|is|be|been|went|took|made|said|booked|did|like|love|loved|hated|tried|gave|sent)$/;
+/** Whether a pronoun comes before anything it could stand for. "It turns out" and "it is hard to" stand for nothing. */
+export function leansOn(tokens: string[]): boolean {
+  const w = tokens.map(bare).filter(Boolean);
+  if (/^(?:(?:so|and|but|well|then|now) )?(?:it turns out|it(?:'s| is| was) (?:hard|easy|easier|harder|possible|impossible|time|only when|about))\b/.test(w.join(' '))) return false;
+  for (let i = 0; i < w.length; i++) {
+    if (NAMELESS.test(w[i])) return !/^(?:that|this|those|these|her)$/.test(w[i]) || !w[i + 1] || ALONE.test(w[i + 1]);
+    if (!FILLER.test(w[i])) return false;
+  }
+  return false;
+}
+
 export function readSpeech(line: Line, all: Word[]): Speech {
   const words = all.slice(line.w0, line.w1), tokens = words.map((w) => w.text), s = tokens.join(' ').toLowerCase().replace(/[‘’]/g, "'"), counts = countsIn(tokens), past = PAST.test(s) || (DID.test(s) && !NOW.test(s));
   const correction = correctionIn(tokens, counts);
-  return { line, words, tokens, text: line.text, counts: correction ? counts.map((c) => (c.at === correction.right.at ? correction.right : c)).filter((c) => c.at !== correction.wrong.at) : counts, correction, tense: past ? 'past' : NOW.test(s) ? 'now' : 'none', points: POINTS.test(s) };
+  return { line, words, tokens, text: words.some((w) => w.original !== undefined) ? spoken(words) : line.text, counts: correction ? counts.map((c) => (c.at === correction.right.at ? correction.right : c)).filter((c) => c.at !== correction.wrong.at) : counts, correction, tense: past ? 'past' : NOW.test(s) ? 'now' : 'none', points: POINTS.test(s), leans: leansOn(tokens) };
 }
-/** The sentence with the mistake left out: "There are eight." Null when the words around it are too close together to cut cleanly. */
-export function corrected(s: Speech): Speech | null {
+/**
+ * The sentence with the mistake left out: "There are eight weekends." `why` says when that cannot be done: the words around the
+ * mistake are too close together to cut, or the thing that was counted would go with it and leave "There are eight."
+ */
+export function corrected(s: Speech): { speech: Speech; why?: undefined } | { speech: null; why: 'close' | 'bare' } {
   const c = s.correction;
-  if (!c) return s;
+  if (!c) return { speech: s };
   const { words } = s, before = words[c.from - 1], gap = (a?: Word, b?: Word) => (a && b ? b.t0 - a.t1 : 1);
-  if (gap(before, words[c.from]) < 0.06 || gap(words[c.to - 1], words[c.to]) < 0.06) return null;
+  if (gap(before, words[c.from]) < 0.06 || gap(words[c.to - 1], words[c.to]) < 0.06) return { speech: null, why: 'close' };
   const kept = [...words.slice(0, c.from), ...words.slice(c.to)], tokens = kept.map((w) => w.text), text = tokens.join(' ');
-  return { ...s, words: kept, tokens, text: text.charAt(0).toUpperCase() + text.slice(1), correction: null, counts: s.counts.map((x) => ({ ...x, at: kept.indexOf(words[x.at]) })).filter((x) => x.at >= 0) };
+  if (c.right.noun && !tokens.some((w) => stem(bare(w)) === stem(c.right.noun))) return { speech: null, why: 'bare' };
+  return { speech: { ...s, words: kept, tokens, text: text.charAt(0).toUpperCase() + text.slice(1), correction: null, counts: s.counts.map((x) => ({ ...x, at: kept.indexOf(words[x.at]) })).filter((x) => x.at >= 0) } };
 }
 
 /** "One. One weekend left for all six of us." is one thought: a number on its own goes with the sentence that repeats it. */
@@ -114,6 +135,14 @@ export function mend(t: Transcript, names: string[]): { transcript: Transcript; 
     const next = t.words[i + 1], quiet = w.t0 - (t.words[i - 1]?.t1 ?? 0) > 0.6;
     if (x.flags?.includes('repeat') && quiet && numberOf(w.text) !== null && next && numberOf(next.text) === numberOf(w.text)) x.flags = x.flags.filter((f) => f !== 'repeat');
     return x;
+  });
+  // The answer alone, a beat, and then the whole of it. The recogniser hears a comma; the voice made a full stop.
+  words.forEach((w, i) => {
+    const next = words[i + 1], alone = !words[i - 1] || w.t0 - words[i - 1].t1 > 0.25 || /[.!?]$/.test(words[i - 1].text);
+    if (!next || !alone || numberOf(w.text) === null || numberOf(next.text) !== numberOf(w.text) || next.t0 - w.t1 < 0.18 || w.flags?.includes('repeat')) return;
+    const cap = (x: string) => x.charAt(0).toUpperCase() + x.slice(1);
+    if (!/[.!?]$/.test(w.text)) { w.original ??= w.text; w.text = `${cap(w.text.replace(/[,;:]+$/, ''))}.`; }
+    if (cap(next.text) !== next.text) { next.original ??= next.text; next.text = cap(next.text); }
   });
   return { transcript: { ...t, words }, spellings };
 }

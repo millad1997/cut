@@ -40,6 +40,9 @@ export function checkCut(p: Project, cut: Cut): string[] {
 
   const facts = evidence.length ? [...factsFrom(evidence), ...p.sites.flatMap((s) => [s.productName, s.title]), p.brand.name].filter(Boolean) : null;
   const fast: { text: string; cps: number }[] = [];
+  // A line that returns, or stays up across a cut, has to be readable once and not every time.
+  const longest = new Map<string, number>();
+  for (const { clip } of sequencesOf(p, cut).flatMap(wordsOf)) longest.set(clip.text, Math.max(longest.get(clip.text) ?? 0, clip.duration));
   for (const seq of sequencesOf(p, cut)) {
     const where = seq === main ? '' : `Opening “${main.openings?.variants.find((v) => v.sequenceId === seq.id)?.label ?? seq.name}”: `;
     for (const t of seq.tracks) structure(p, seq, t, (s) => say(where + s), at);
@@ -49,7 +52,7 @@ export function checkCut(p: Project, cut: Cut): string[] {
       const sec = clip.duration / fps;
       if (clip.kind === 'caption') { const cps = clip.text.length / sec; if (cps > MAX_CPS) fast.push({ text: clip.text, cps }); } else {
         const need = readingSec(clip.text) * 0.85, shown = sec - ((clip.animIn?.frames ?? 0) / 2 + (clip.animOut?.frames ?? 0)) / fps;
-        if (shown < need && clip.text.length > 2) say(`${where}${quote} at ${at(clip.start)} is readable for ${shown.toFixed(1)} s and needs about ${need.toFixed(1)} s.`);
+        if (shown < need && clip.text.length > 2 && longest.get(clip.text)! / fps < need + 0.25) say(`${where}${quote} at ${at(clip.start)} is readable for ${shown.toFixed(1)} s and needs about ${need.toFixed(1)} s.`);
       }
       const rect = clipBounds(p, seq.id, clip.id, frame, measuringHost());
       if (rect) {

@@ -28,8 +28,10 @@ export interface Beat {
   /** Clicks and knocks in source seconds. */
   hits?: number[];
   note?: string;
+  /** Known, and left out on purpose: why. It is listed with everything else that was taken out. */
+  skip?: string;
 }
-export interface Insert { assetId: string; /** Before anything moves in it, while it moves, and after. */ still: [number, number] | null; change: [number, number]; after: [number, number] | null; evidenceId: string; of: { assetId: string; t0: number; t1: number } }
+export interface Insert { assetId: string; /** Before anything moves in it, while it moves, and after. */ still: [number, number] | null; change: [number, number]; after: [number, number] | null; evidenceId: string; /** Where in this clip it happens. */ box?: [number, number, number, number]; of: { assetId: string; t0: number; t1: number } }
 export interface Story {
   /** Stable for the same file and place. */
   key: string;
@@ -174,7 +176,7 @@ const evidenceKey = (r: Reel, shape: string, t: number) => `${shape}:${r.asset.f
 function moverIn(r: Reel, a: number, b: number): Beat['box'] { const x = r.analysis.vision; return x ? movingBox(x, a, b) ?? undefined : undefined; }
 function work(r: Reel, x: Action, role: BeatRole, need: Beat['need'], keep: Keep, attempt?: number): Beat {
   const where = x.box[0] + x.box[2] / 2 < 0.4 ? 'left' : x.box[0] + x.box[2] / 2 > 0.6 ? 'right' : 'middle';
-  const id = keep(evidence(r.asset, { kind: 'action', claim: `Something is worked on in the ${where} of the picture${x.hits.length > 2 ? ', with a run of clicks' : x.hits.length ? ', with a click' : ''}.`, basis: 'observed', roles: ROLE[role], t0: x.t0, t1: x.t1, strength: 0.7, data: { box: x.box } }));
+  const id = keep(evidence(r.asset, { kind: 'action', claim: `Something is worked on in the ${where} of the picture${x.hits.length > 2 ? ', with a run of clicks' : x.hits.length ? ', with a click' : ''}.`, basis: 'observed', roles: ROLE[role], t0: x.t0, t1: x.t1, strength: 0.7, data: { box: x.box, ...(role === 'turn' && { subject: true }) } }));
   return { role, kind: 'do', assetId: r.asset.id, t0: x.t0, t1: x.t1, lines: [], evidenceId: id, need, box: x.box, hits: x.hits, attempt };
 }
 /** Clips that look like a nearer view of work in this story. */
@@ -182,9 +184,9 @@ function insertsFor(r: Reel, beats: Beat[], all: Reel[], keep: Keep): Insert[] {
   return all.flatMap((c): Insert[] => {
     const near = c.analysis.closeup;
     if (!near || near.of !== r.asset.id || !beats.some((b) => b.kind === 'do' && Math.min(b.t1, near.t1) - Math.max(b.t0, near.t0) > 0.3)) return [];
-    const moves = c.analysis.motion, a = moves[0]?.from ?? 0, b = moves.at(-1)?.to ?? c.analysis.durationSec;
-    const id = keep(evidence(c.asset, { kind: 'visual', claim: `“${c.asset.name}” looks like a nearer view of the same work. This match is a guess.`, basis: 'observed', roles: ['turn'], t0: a, t1: b, strength: Math.min(0.8, 0.4 + near.score * 0.5), context: [{ assetId: r.asset.id, t0: near.t0, t1: near.t1 }], data: { why: near.why } }));
-    return [{ assetId: c.asset.id, still: a > 0.8 ? [0.1, a - 0.05] : null, change: [a, b], after: c.analysis.durationSec - b > 0.6 ? [b, c.analysis.durationSec - 0.05] : null, evidenceId: id, of: { assetId: r.asset.id, t0: near.t0, t1: near.t1 } }];
+    const moves = c.analysis.motion, a = moves[0]?.from ?? 0, b = moves.at(-1)?.to ?? c.analysis.durationSec, box = c.analysis.vision ? movingBox(c.analysis.vision, a, b) ?? undefined : undefined;
+    const id = keep(evidence(c.asset, { kind: 'visual', claim: `“${c.asset.name}” looks like a nearer view of the same work. This match is a guess.`, basis: 'observed', roles: ['turn'], t0: a, t1: b, strength: Math.min(0.8, 0.4 + near.score * 0.5), context: [{ assetId: r.asset.id, t0: near.t0, t1: near.t1 }], data: { why: near.why, ...(box && { box, subject: true }) } }));
+    return [{ assetId: c.asset.id, still: a > 0.8 ? [0.1, a - 0.05] : null, change: [a, b], after: c.analysis.durationSec - b > 0.6 ? [b, c.analysis.durationSec - 0.05] : null, evidenceId: id, ...(box && { box }), of: { assetId: r.asset.id, t0: near.t0, t1: near.t1 } }];
   });
 }
 
@@ -242,11 +244,14 @@ function exchange(r: Reel, u: Unit, all: Line[], keep: Keep): Story | null {
 const referredTo = (l: Line, next?: Line) => !!next && next.speaker === l.speaker && (PRONOUN_START.test(norm(next.text)) || /\b(?:it|them|that one)\b/.test(norm(next.text))) && overlap(l.stems, next.stems) === 0;
 /** "And then?" means nothing without the sentence before it. */
 const asksAbout = (q: Line | undefined, l: Line) => !!q && q.speaker !== l.speaker && q.tags.has('question') && q.stems.size <= 1;
-/** How the recording itself introduces the guest, without the name when it was not heard clearly. */
+/** How the recording itself describes the guest. Names are left to the owner: a misheard one on screen is worse than none. */
 function whoIs(r: Reel): string | undefined {
   for (const l of r.lines) {
     const m = /\b(?:with|is|meet) ([\p{Lu}][\p{L}'-]+),? who ((?:runs|makes|builds|owns|teaches|writes|repairs|designs|works|grows|leads|started|founded|cooks|bakes|plays|studies)\b[^.!?]{4,60})/u.exec(l.text);
-    if (m && !l.off) return l.unsure.some((w) => w.startsWith(m[1])) ? m[2].charAt(0).toUpperCase() + m[2].slice(1) : `${m[1]} ${m[2]}`;
+    if (!m || l.off) continue;
+    // "The size of a parking space." "It is actually smaller." What the other person puts right is not repeated on screen.
+    const reply = r.lines.slice(l.index + 1, l.index + 3).filter((x) => x.speaker !== l.speaker);
+    return reply.some((x) => /\b(?:actually|no|not|well|more like|used to|smaller|bigger|wrong)\b/.test(norm(x.text))) ? undefined : m[2].charAt(0).toUpperCase() + m[2].slice(1);
   }
   return undefined;
 }
@@ -255,7 +260,7 @@ function whoIs(r: Reel): string | undefined {
 
 /** "Watch what happens when I add this" promises the next sentence. */
 const RAISES = /\b(?:(?:watch|look|guess|see) (?:what|this|how)|watch|listen|here(?:'s| is) (?:why|how|what|the)|the (?:reason|trick|problem|thing) is)\b/;
-const raises = (l?: Line) => !!l && (l.tags.has('question') || RAISES.test(norm(l.text)));
+export const raises = (l?: Line): boolean => !!l && (l.tags.has('question') || RAISES.test(norm(l.text)));
 const MOST = 55, LEAST = 14;
 /** The parts of a long talk that can stand alone, best first, none sharing a sentence. A short talk is one part. */
 function parts(lines: Line[]): [number, number][] {
@@ -290,7 +295,9 @@ function monologue(r: Reel, own: Line[], keep: Keep): Story | null {
     // Told in one breath, a story is a chain. A slip and what it corrects go together, and are the first to go.
     const slipped = slip(l) || (own[i + 1] && slip(own[i + 1]) && /^(?:no|sorry|wait)\b/.test(norm(own[i + 1].text)));
     const held = chain || l === lead || l === last || l === paid || l === strongest || l.tags.has('instruction') || l.tags.has('negation') || raises(l) || raises(own[i - 1]) || referredTo(l, own[i + 1]);
-    return say(r, l === lead ? 'setup' : l === paid ? 'payoff' : l === last ? 'button' : 'turn', [l], slipped ? 3 : held ? 1 : 2, keep, { strength: 0.5 + punch(l) * 0.45, context: own.slice(Math.max(0, i - 1), i) });
+    const beat = say(r, l === lead ? 'setup' : l === paid ? 'payoff' : l === last ? 'button' : 'turn', [l], slipped ? 3 : held ? 1 : 2, keep, { strength: 0.5 + punch(l) * 0.45, context: own.slice(Math.max(0, i - 1), i) });
+    if (slipped && l !== lead && !own.slice(i + 1, i + 3).some((n) => PRONOUN_START.test(norm(n.text)))) beat.skip = 'A slip of the tongue and its correction. Nothing after it depends on it.';
+    return beat;
   });
   return { key: evidenceKey(r, 'talk', lead.t0), shape: 'exchange', archetype: own.filter((l) => l.tags.has('instruction')).length >= 2 ? 'tutorial' : 'moment', assetIds: [r.asset.id], title: plain(strongest.text), beats, premise: lead.text, suspects: [], inserts: [], payoffId: beats[own.indexOf(paid)].evidenceId, strength: Math.min(1, 0.35 + punch(strongest) * 0.3 + Math.min(0.2, words * 0.01)), weak: span < 6 || own.length < 2 ? 'There is not enough said here for a clip.' : undefined };
 }

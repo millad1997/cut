@@ -2,7 +2,7 @@
  * Virtual camera over recorded picture. It holds still while the subject stays inside a dead zone, and otherwise makes one
  * eased move to where the subject is going to be, so a vertical frame follows a person without drifting or twitching.
  */
-import type { Ease, Vec4 } from '@cut/core';
+import { ease, type Ease, type Vec4 } from '@cut/core';
 import { activity, movers, pathOf, union, type Box } from '@cut/media';
 import { faceAt, unseen } from './people.ts';
 import type { FootageAnalysis, Person } from './types.ts';
@@ -84,7 +84,28 @@ export function frame(a: FootageAnalysis, src: Frame, s: Subject, from: number, 
     keys.push({ t: t1, crop: n.crop });
   }
   if (keys.length === 1 && o.push) { const [x, y, w, h] = keys[0].crop, k = o.push; return { crop: [{ t: 0, crop: keys[0].crop, ease: 'inOut' }, { t: len, crop: [r4(x + (w * k) * at[0]), r4(y + (h * k) * at[1]), r4(w * (1 - k)), r4(h * (1 - k))] }], fill, moves: 0, first: keys[0].crop }; }
+  const kept = face && fill < 0.7 ? keepInside(keys, g, size, len) : null;
+  if (kept) return { crop: kept, fill, moves: Math.max(1, moves), first: kept[0].crop };
   return { crop: keys.length === 1 ? keys[0].crop : keys, fill, moves, first: keys[0].crop };
+}
+/**
+ * A face, hair included, never touches the edge of the picture. Where the planned camera would let that happen it goes along
+ * with the face instead, starting early enough to be gentle. Null when the plan already keeps its distance.
+ */
+function keepInside(keys: { t: number; crop: Vec4; ease?: Ease }[], g: Goal[], [w, h]: [number, number], len: number): { t: number; crop: Vec4; ease?: Ease }[] | null {
+  const step = 0.1, n = Math.ceil(len / step), margin = 0.08 * w, at = (t: number): Vec4 => { const i = Math.max(0, keys.findLastIndex((k) => k.t <= t)), a = keys[i], b = keys[i + 1]; return !b || a.ease === 'hold' ? a.crop : a.crop.map((v, j) => v + (b.crop[j] - v) * ease(a.ease ?? 'linear', (t - a.t) / Math.max(1e-6, b.t - a.t))) as Vec4; };
+  const planned = Array.from({ length: n + 1 }, (_, i) => at(Math.min(len, i * step))), limits = planned.map((_, i): [number, number] => {
+    const t = i * step, k = Math.min(g.length - 1, Math.floor(t / 0.2)), a = g[k], b = g[Math.min(g.length - 1, k + 1)], p = Math.min(1, (t - k * 0.2) / 0.2), left = a.box[0] + (b.box[0] - a.box[0]) * p, wide = a.box[2] * 1.16, x = left - a.box[2] * 0.08;
+    // The crop may start between these two places: any further and one side of the face is in the margin.
+    return [Math.max(0, Math.min(1 - w, x + wide + margin - w)), Math.max(0, Math.min(1 - w, x - margin))];
+  });
+  const off = planned.map((c, i) => (c[0] < limits[i][0] - 1e-4 ? limits[i][0] - c[0] : c[0] > limits[i][1] + 1e-4 ? limits[i][1] - c[0] : 0));
+  if (Math.max(...off.map(Math.abs)) < 0.004 * w) return null;
+  // The correction is spread over the second around it, then held to the limits.
+  const spread = off.map((_, i) => { let s = 0, m = 0; for (let j = -7; j <= 7; j++) { const v = off[i + j]; if (v === undefined) continue; const q = Math.exp(-(j * j) / 18); s += Math.abs(v) > 0 ? v * q * 1.6 : 0; m += q; } return s / m; });
+  let xs = planned.map((c, i) => Math.min(limits[i][1], Math.max(limits[i][0], c[0] + spread[i])));
+  for (let pass = 0; pass < 6; pass++) xs = xs.map((x, i) => Math.min(limits[i][1], Math.max(limits[i][0], (xs[Math.max(0, i - 1)] + 2 * x + xs[Math.min(n, i + 1)]) / 4)));
+  return xs.map((x, i) => ({ t: Math.min(len, i * step), crop: [r4(x), planned[i][1], w, h].map(r4) as Vec4, ease: 'linear' as const }));
 }
 /** A point on the path, averaged over about half a second on both sides. */
 function soft(path: [number, number][], i: number): [number, number] {

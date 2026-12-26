@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import type { Vec4 } from '@cut/core';
 import { quietest, trim } from '../src/assemble.ts';
-import { commonLength, fit, imperative, whyQuestion, type Opener, type Scene } from '../src/direct.ts';
+import { commonLength, fit, type Opener, type Scene } from '../src/direct.ts';
+import { whyQuestion } from '../src/direct-arc.ts';
+import { imperative } from '../src/direct-talk.ts';
 import { humOf, loudSpans } from '../src/listen.ts';
 import { readLines } from '../src/lines.ts';
 import { cropSize, frame } from '../src/reframe.ts';

@@ -2,7 +2,9 @@
 import type { Archetype, Destination, Evidence, Platform, StoryIdea, Studio, StudioContext } from '@cut/core';
 import { hashString } from '@cut/core';
 import { dedupeIdeas, factsFrom, guardLine, writeLines } from '@cut/director';
-import { direct, imperative, quote, whyQuestion } from './direct.ts';
+import { direct, quote } from './direct.ts';
+import { whyQuestion } from './direct-arc.ts';
+import { imperative } from './direct-talk.ts';
 import { clock, materialOf, plain, upper } from './material.ts';
 import { findStories, punch, type Found, type Story } from './stories.ts';
 

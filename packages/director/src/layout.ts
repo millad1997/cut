@@ -94,7 +94,7 @@ export function layoutFor(look: Look, dest: Destination, size: { width: number; 
   }
 
   if (kind === 'page') {
-    const split = Math.round(h * 0.505);
+    const split = Math.round(h * (look.framing.split ?? 0.505));
     const y0 = split + 52 * k, y1 = bottom - 12 * k;
     const x1 = rightLimit(dest, w, h, y0, y1, m);
     const hook = spot(m, y0, x1, y1 - y0, 3, 0);

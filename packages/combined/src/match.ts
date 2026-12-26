@@ -3,7 +3,6 @@
  * only nearly fits is left alone, and one that says something else than the film shows is reported and never shown over it.
  */
 import type { Evidence } from '@cut/core';
-import { factsFrom, guardLine } from '@cut/director';
 import type { FactStep } from '@cut/website';
 import { mainSteps, trialsOf, type Shown } from '@cut/website/story/demo.ts';
 import type { Line } from '@cut/footage';
@@ -23,7 +22,8 @@ export type Trouble =
   | { kind: 'contradicts'; speech: Speech; moment: Moment; said: string; shown: string }
   /** Points at something the film does not have. */
   | { kind: 'unshown'; speech: Speech; why: string }
-  | { kind: 'corrected'; speech: Speech; wrong: string; right: string; usable: boolean };
+  /** `joined` is the sentence with the mistake cut out. Without it the sentence can only be used whole, correction and all. */
+  | { kind: 'corrected'; speech: Speech; wrong: string; right: string; joined: Speech | null; why?: 'close' | 'bare' };
 
 /** Below this a sentence is not put together with a picture. */
 export const ENOUGH = 0.55;
@@ -130,13 +130,13 @@ export interface Alignment { shown: Shown; moments: Moment[]; matches: Match[]; 
 
 /** Finds the reading of the recording that follows the film: later sentences belong to later moments. */
 export function align(lines: Line[], words: Parameters<typeof readSpeech>[1], shown: Shown): Alignment {
-  const moments = momentsOf(shown), troubles: Trouble[] = [], out = new Set<Speech>(), facts = factsFrom([shown.setup, shown.main, shown.turn, shown.contrast, ...shown.trials].filter((e): e is Evidence => !!e));
+  const moments = momentsOf(shown), troubles: Trouble[] = [], out = new Set<Speech>();
   const speech = lines.filter((l) => !l.off).flatMap((l): Speech[] => {
     const s = readSpeech(l, words);
     if (!s.correction) return [s];
-    const fixed = corrected(s), c = s.correction, name = (n: typeof c.right) => `${n.value}${n.noun ? ` ${n.noun}` : ''}`;
-    troubles.push({ kind: 'corrected', speech: s, wrong: name(c.wrong), right: name(c.right), usable: !!fixed });
-    return fixed ? [fixed] : [];
+    const { speech: joined, why } = corrected(s), c = s.correction, name = (n: typeof c.right) => `${n.value}${n.noun ? ` ${n.noun}` : ''}`;
+    troubles.push({ kind: 'corrected', speech: s, wrong: name(c.wrong), right: name(c.right), joined, ...(why && { why }) });
+    return [joined ?? s];
   });
   const all = speech.flatMap((s) => moments.map((m) => ({ s, m, ...compare(s, m, shown) })));
   for (const x of all) if (x.differs && x.score >= ENOUGH) {
@@ -145,14 +145,16 @@ export function align(lines: Line[], words: Parameters<typeof readSpeech>[1], sh
     const stage = x.m.kind === 'answer' && moments.some((m) => m.kind === 'run' && m.steps.some((st) => `${st.left} left` === x.differs!.said)) && !/\ball\b/i.test(x.s.text);
     if (stage) continue;
     out.add(x.s);
-    if (!troubles.some((t) => t.speech === x.s)) troubles.push({ kind: 'contradicts', speech: x.s, moment: x.m, said: x.differs.said, shown: x.differs.shown });
+    if (!troubles.some((t) => t.speech === x.s && t.kind !== 'corrected')) troubles.push({ kind: 'contradicts', speech: x.s, moment: x.m, said: x.differs.said, shown: x.differs.shown });
   }
-  // What is said after the outcome may lean on it: "We booked it" after a page that found nothing.
+  // Whatever is said after an outcome is about that outcome: "We booked it that night. Sam still has not replied." After a page
+  // that found nothing both would be about something that never happened, although only the first of them says so.
   const settled = troubles.find((t) => t.kind === 'contradicts' && t.moment.kind === 'answer');
-  if (settled) for (const s of speech) {
-    if (out.has(s) || s.line.index <= settled.speech.line.index) continue;
-    const g = guardLine(s.text, facts);
-    if (!g.ok && g.problems.some((p) => /worked out|succeeded|shows a result/.test(p))) { out.add(s); troubles.push({ kind: 'unshown', speech: s, why: 'It follows from a result the page no longer shows.' }); }
+  if (settled) for (let i = speech.findIndex((s) => s.line.index > settled.speech.line.index); i >= 0 && i < speech.length; i++) {
+    const s = speech[i];
+    if (s.line.gap > 6 || s.line.tags.has('farewell')) break;
+    if (out.has(s) || all.some((x) => x.s === s && !x.differs && x.score >= ENOUGH)) continue;
+    out.add(s); troubles.push({ kind: 'unshown', speech: s, why: 'It follows from a result the page no longer shows.' });
   }
   const usable = all.filter((x) => !out.has(x.s) && !x.differs), good = usable.filter((x) => x.score >= ENOUGH);
   const matches = chain(good.map((x): Match => ({ speech: x.s, moment: x.m, score: x.score, reasons: x.reasons, cue: x.cue })));

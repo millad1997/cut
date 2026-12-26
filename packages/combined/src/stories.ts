@@ -10,7 +10,7 @@ import { Many, allOf, aOr, many, oneOf, say } from '@cut/website/story/say.ts';
 import { askedOn } from '@cut/website/story/propose.ts';
 import { narrowingOf } from '@cut/website/story/shapes.ts';
 import { evidenceOfSpeech, keyOf, matchesOf, troublesOf, type Bond } from './bond.ts';
-import { bare, type Speech } from './speech.ts';
+import { bare, kindOf, type Speech } from './speech.ts';
 
 export type Shape = 'answer' | 'show' | 'test' | 'punch' | 'react' | 'product' | 'person';
 export const SHAPES: Shape[] = ['answer', 'show', 'test', 'punch', 'react', 'product', 'person'];
@@ -28,6 +28,15 @@ export function clause(s: Speech): string {
   return `${upper(own.join(' ').replace(/[,;:.!?]+$/, ''))}${/\?$/.test(own.at(-1)!) ? '?' : '.'}`;
 }
 export const LEADS = /^(?:so|now|and|but|then|okay|ok|well|right|anyway|also)$/;
+
+/** What a sentence that names nothing is about, short enough to stand above it: "Six friends, one weekend." Null when that cannot be said in a few words. */
+export function contextOf(b: Bond, s: Speech): string | null {
+  const before = b.speech.find((x) => x.line.index === s.line.index - 1), n = narrowingOf(b.shown);
+  if (!before) return null;
+  const kinds = new Set([...before.tokens.map((w) => kindOf(bare(w))), ...before.counts.flatMap((c) => (c.kind ? [c.kind] : []))]);
+  if (n?.inputs.sure && n.options.sure && kinds.has(kindOf(n.options.one)) && (n.people || kinds.has(kindOf(n.inputs.one)))) return `${Many(n.inputs.used, n.inputs)}, one ${oneOf(n.options)}.`;
+  return !before.leans && before.text.length <= 34 ? before.text : null;
+}
 
 export interface Outcome { /** "One weekend works for all six friends: Feb 6–7". */ paid: string; /** Short enough for a headline. */ short: string; people: boolean; none: boolean; /** The deciding choice, when there is one. */ last: string | null; /** Asks the question the film answers. */ dare: string; /** The moment before it is decided. */ twist: string; viewer: string; share: string; /** What settles it: a tap, a number, a change. */ by: string }
 export function outcomeOf(b: Bond, asked: string | null = null): Outcome {
@@ -58,25 +67,26 @@ export function checks(b: Bond): { speech: Speech; said: string; shown: string }
 interface Draft extends Pick<StoryIdea, 'title' | 'archetype' | 'hook' | 'firstFrame' | 'viewer' | 'payoff' | 'shareLine' | 'whyWatch'> { shape: Shape; beats: { role: string; e?: Evidence | null; line?: string; note?: string }[]; bonus: number; reject?: string; variationOf?: Shape }
 
 export function ideasOf(p: Project, b: Bond): { ideas: StoryIdea[]; bonus: Map<string, number> } {
-  const { roles: r, shown, site } = b, asks = askedOn(p), o = outcomeOf(b, asks?.asks ? asks.text : null), ev = (s: Speech | null | undefined) => (s ? evidenceOfSpeech(p, b, s) : null), said = (s: Speech) => (b.shown.narrows || s ? quote(s.text) : ''), first = r.problem[0], cost = r.problem.at(-1), how = r.told[0], main = shown.main, start = shown.setup ?? shown.main;
+  const { roles: r, shown, site } = b, asks = askedOn(p), o = outcomeOf(b, asks?.asks ? asks.text : null), ev = (s: Speech | null | undefined) => (s ? evidenceOfSpeech(p, b, s) : null), said = (s: Speech) => (b.shown.narrows || s ? quote(s.text) : ''), first = r.problem[0], cost = r.problem.at(-1), about = cost?.leans ? contextOf(b, cost) : null, how = r.told[0], main = shown.main, start = shown.setup ?? shown.main;
   const wrong = troublesOf(b, 'contradicts')[0], checked = checks(b), name = r.who?.split(',')[0];
   const base = { viewer: o.viewer, payoff: o.paid, shareLine: o.share }, drafts: Draft[] = [];
   const told = r.told.map((s) => { const kinds = matchesOf(b, s).map((m) => m.moment.kind), last = s === r.proof || (s === r.turn && !r.proof); return { role: s === r.proof ? 'payoff' : s === r.turn ? 'turn' : 'attempt', e: ev(s), line: s.text, note: kinds.includes('answer') ? shown.main.claim : '', last }; });
   const pay = { role: 'payoff', e: main, line: o.short, note: main.claim }, close = r.punch ? [{ role: 'button', e: ev(r.punch), line: r.punch.text }] : [];
   const noProblem = 'The recording never says what the problem was, so there is nothing for the product to answer.';
 
-  drafts.push({ ...base, shape: 'answer', archetype: 'founder', title: cost ? plain(cost.text) : 'The problem, then the answer', hook: cost ? said(cost) : o.dare, firstFrame: 'The person who had the problem, already talking', whyWatch: 'Somebody who had the problem tells it, and the product works out the answer in front of you',
+  drafts.push({ ...base, shape: 'answer', archetype: 'founder', title: cost ? plain(cost.text) : 'The problem, then the answer', hook: first ? quote(r.problem.map((s) => s.text).join(' ')) : o.dare, firstFrame: 'The person who had the problem, already talking', whyWatch: 'Somebody who had the problem tells it, and the product works out the answer in front of you',
     beats: [...r.problem.map((s, i) => ({ role: i ? 'problem' : 'hook', e: ev(s), line: s.text })), ...told, pay, ...close], bonus: 0, ...(!first ? { reject: noProblem } : {}) });
 
-  drafts.push({ ...base, shape: 'show', archetype: 'demonstration', title: `${site}, said and shown`, hook: how ? `${clause(how)}` : o.dare, firstFrame: 'The first sentence, with the page doing it', shareLine: 'Easier to show you than to explain', whyWatch: 'Every sentence is carried out on screen while it is being said',
-    beats: [...(r.count ? [{ role: 'setup', e: ev(r.count), line: r.count.text, note: start.claim }] : []), ...told, pay], bonus: -0.03, ...(r.told.length < 2 ? { reject: `Only one sentence matches something ${site} was filmed doing.` } : {}) });
+  drafts.push({ ...base, shape: 'show', archetype: 'demonstration', title: `${site}, said and shown`, hook: cost && about ? `${about} ${said(cost)}` : how ? clause(how) : o.dare, firstFrame: 'The first sentence, with the page doing it', shareLine: 'Easier to show you than to explain', whyWatch: 'Every sentence is carried out on screen while it is being said',
+    beats: [...(cost && about ? r.problem.map((s) => ({ role: 'hook', e: ev(s), line: s.text })) : []), ...(r.count && !r.count.correction ? [{ role: 'setup', e: ev(r.count), line: r.count.text, note: start.claim }] : []), ...told, pay], bonus: -0.03, ...(r.told.length < 2 ? { reject: `Only one sentence matches something ${site} was filmed doing.` } : {}) });
 
   drafts.push({ ...base, shape: 'test', archetype: 'challenge', title: 'Said on camera, checked on screen', hook: 'Said on camera. Then checked.', firstFrame: 'The claim, in the speaker’s own words', shareLine: 'Checking what people say about their own product', payoff: o.paid, whyWatch: `Each claim is held against the page: ${checked.map((c) => `${c.said}, ${c.shown}`).join('; ')}`,
     beats: [...checked.map((c, i) => ({ role: i ? 'proof' : 'attempt', e: ev(c.speech), line: c.speech.text, note: c.shown })), { ...pay }], bonus: -0.08 + checked.length * 0.02 - (wrong ? 0.15 : 0), ...(checked.length < 2 ? { reject: 'Fewer than two statements in the recording can be checked on the page.' } : {}) });
 
-  const dry = r.punch && r.punch.line.gap >= 0.45;
-  drafts.push({ ...base, shape: 'punch', archetype: 'funny', title: r.punch ? plain(r.punch.text) : 'The last word', hook: o.twist || (r.turn ? said(r.turn) : o.dare), firstFrame: o.last ? `The person, just before ${o.last} is chosen` : 'The person, mid-sentence', shareLine: o.people && o.last && r.punch?.text.includes(o.last) ? `Every group has ${aOr(o.last)}` : r.punch ? said(r.punch) : o.share, whyWatch: `One ${o.by} settles it, and the last line is drier than the rest`,
-    beats: [...(first ? [{ role: 'hook', e: ev(first), line: first.text }] : []), ...told.filter((x) => x.role !== 'attempt'), pay, ...close], bonus: -0.05 + (dry ? 0.04 : 0) + (o.last && r.punch?.text.includes(o.last) ? 0.06 : 0), ...(!r.punch ? { reject: 'Nothing is said after the result, so there is no last line to return to.' } : !r.turn ? { reject: 'No sentence announces the deciding step, so the last line would come out of nowhere.' } : {}) });
+  // A name everybody will recognise somebody in. It stands by itself, unlike a line about how many are left.
+  const dry = r.punch && r.punch.line.gap >= 0.45, one = o.people && o.last && r.punch?.text.includes(o.last) ? `Every group has ${aOr(o.last)}.` : null, gone = b.troubles.some((t) => t.kind === 'contradicts' && t.moment.kind === 'answer');
+  drafts.push({ ...base, shape: 'punch', archetype: 'funny', title: r.punch ? plain(r.punch.text) : 'The last word', hook: one ?? (r.turn ? said(r.turn) : o.dare), firstFrame: o.last ? `The person, just before ${o.last} is chosen` : 'The person, mid-sentence', shareLine: r.punch ? said(r.punch) : o.share, whyWatch: `One ${o.by} settles it, and the last line is drier than the rest`,
+    beats: [...(first ? [{ role: 'hook', e: ev(first), line: first.text }] : []), ...told.filter((x) => x.role !== 'attempt'), pay, ...close], bonus: -0.05 + (dry ? 0.04 : 0) + (one ? 0.06 : 0), ...(!r.punch ? { reject: gone ? `What was said after the result is about a result ${site} no longer shows, so there is no last line to return to.` : 'Nothing is said after the result, so there is no last line to return to.' } : !r.turn ? { reject: 'No sentence announces the deciding step, so the last line would come out of nowhere.' } : {}) });
 
   // The wait has to be in the recording: a reaction that was cut together is not a reaction.
   const wait = r.turn ? r.turn.line.after : 0, next = r.turn && r.proof && r.proof.line.index === r.turn.line.index + 1;

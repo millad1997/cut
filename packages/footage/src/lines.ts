@@ -108,7 +108,7 @@ function mentions(l: Line, phrase: string): boolean {
 }
 export const spoken = (words: Word[]): string => { const s = words.map((w) => w.text).join(' '); return s.charAt(0).toUpperCase() + s.slice(1); };
 
-function lineOf(t: Transcript, words: Word[], w0: number, w1: number, index: number): Line {
+function lineOf(t: Pick<Transcript, 'assetId' | 'id'>, words: Word[], w0: number, w1: number, index: number): Line {
   const own = words.slice(w0, w1), said = own.filter((w) => !w.flags?.some((f) => f === 'filler' || f === 'repeat' || f === 'false-start')), text = spoken(said.length ? said : own), s = norm(text), tags = new Set<Tag>();
   for (const [tag, re] of RULES) if (re.test(s)) tags.add(tag);
   if (/\?["”’)]?$/.test(text)) tags.add('question');
@@ -126,6 +126,11 @@ function lineOf(t: Transcript, words: Word[], w0: number, w1: number, index: num
   return { id: `${t.assetId}:${own[0].t0.toFixed(2)}`, assetId: t.assetId, transcriptId: t.id, index, w0, w1, t0: own[0].t0, t1: own[own.length - 1].t1, text, speaker: own[0].speaker, gap: 0, after: 0, tags, stems: stems(text), unsure, ...(not ? { not: not[1] } : is && !tags.has('question') ? { is: is[1] } : one ? { is: one[1] } : {}) };
 }
 
+/** Part of a sentence as a line of its own, read afresh, with the silence that is really around it. */
+export function partOf(l: Line, words: Word[], w0: number, w1: number): Line {
+  const x = lineOf({ assetId: l.assetId, id: l.transcriptId }, words, w0, w1, l.index);
+  return { ...x, gap: w0 === l.w0 ? l.gap : Math.max(0, words[w0].t0 - words[w0 - 1].t1), after: w1 === l.w1 ? l.after : Math.max(0, words[w1].t0 - words[w1 - 1].t1) };
+}
 /** "So today we have, um... Sorry. Let me start again." Everything since the last real break goes. */
 function markAbandoned(lines: Line[], words: Word[]): void {
   lines.forEach((l, i) => {

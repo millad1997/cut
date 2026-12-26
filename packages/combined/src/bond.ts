@@ -54,7 +54,7 @@ export function rolesIn(a: Alignment, reel: Reel, site: string): Roles {
   let best = 0.62;
   for (let i = 0; i < before.length; i++) for (const own of [before.slice(i, i + 1), before.slice(i, i + 2)]) {
     if (own.length === 2 && own[1].line.index !== own[0].line.index + 1) continue;
-    const sec = secondsOf(own), v = own.reduce((n, s) => n + punchOf(s.line) + (s.line.tags.has('problem') ? 0.2 : 0) + (s.tense === 'past' ? 0.15 : 0), 0) / Math.sqrt(own.length) - Math.max(0, sec - 6) * 0.2 - (i ? 0 : 0.01);
+    const sec = secondsOf(own), v = own.reduce((n, s) => n + punchOf(s.line) + (s.line.tags.has('problem') ? 0.2 : 0) + (s.tense === 'past' ? 0.15 : 0), 0) / Math.sqrt(own.length) - Math.max(0, sec - 6) * 0.2 - (i ? 0 : 0.01) - (own[0].leans ? 0.4 : 0);
     if (sec >= 1.2 && sec <= 9 && v > best) { best = v; roles.problem = own; }
   }
   // Sentences that were left out because the page contradicts them still count as places in the recording.

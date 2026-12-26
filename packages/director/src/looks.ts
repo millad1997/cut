@@ -30,6 +30,8 @@ export interface Look {
   framing: {
     /** bleed: the picture is the canvas. page: picture above, words below. inset: words above a panel that runs off the bottom. card: a panel under a title row. print: a photograph lying on paper. */
     layout: 'bleed' | 'page' | 'inset' | 'card' | 'print';
+    /** Page only: the part of the height the picture takes. */
+    split?: number;
     radius: number; device: CaptureClip['device']; rotate: number;
     shadow: { color: string; opacity: number; blur: number; y: number } | null;
     border: { color: string; width: number } | null;
