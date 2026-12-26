@@ -19,11 +19,11 @@ export function roomFor(d: Destination, field: 'caption' | 'title', length: numb
 }
 
 export function Post({ cut }: { cut: Cut }) {
-  const [editing, setEditing] = useState(false);
-  return editing ? <PostEditor cut={cut} onDone={() => setEditing(false)} /> : <PostText cut={cut} onEdit={() => setEditing(true)} />;
+  const [editing, setEditing] = useState<boolean | null>(null); // null until it was opened once, so the focus is only moved for somebody who comes back
+  return editing ? <PostEditor cut={cut} onDone={() => setEditing(false)} /> : <PostText cut={cut} back={editing === false} onEdit={() => setEditing(true)} />;
 }
 
-function PostText({ cut, onEdit }: { cut: Cut; onEdit(): void }) {
+function PostText({ cut, back, onEdit }: { cut: Cut; back: boolean; onEdit(): void }) {
   const { caption, title, searchPhrases, hashtags, disclosure } = cut.post, tags = showTags(hashtags);
   return (
     <dl className="facts post">
@@ -32,7 +32,7 @@ function PostText({ cut, onEdit }: { cut: Cut; onEdit(): void }) {
       {disclosure && <div><dt>Disclosure</dt><dd>{disclosure}</dd></div>}
       <div><dt>Search phrases</dt><dd>{searchPhrases.length ? <ul>{searchPhrases.map((s) => <li key={s.phrase}><button type="button" className="link" title="Copy" onClick={() => void copyText(s.phrase, 'phrase')}>{s.phrase}</button><small>{s.why}</small></li>)}</ul> : 'None. Nothing in the source or research supports a specific phrase.'}</dd></div>
       {tags && <div><dt>Hashtags</dt><dd>{tags}</dd><CopyRow text={tags} what="hashtags" /></div>}
-      <div><Button size="sm" className="post-edit" onClick={onEdit}><Pencil size={12} />Edit post text</Button></div>
+      <div><Button size="sm" className="post-edit" autoFocus={back} onClick={onEdit}><Pencil size={12} />Edit post text</Button></div>
       {cut.testPlan.length > 0 && <div><dt>After posting</dt><dd><ol>{cut.testPlan.map((t) => <li key={t}>{t}</li>)}</ol></dd></div>}
     </dl>
   );
@@ -46,7 +46,7 @@ function PostEditor({ cut, onDone }: { cut: Cut; onDone(): void }) {
   const add = () => { const phrase = adding.trim(); if (phrase && !post.searchPhrases.some((p) => p.phrase.toLowerCase() === phrase.toLowerCase())) phrases('Add a search phrase', (l) => [...l, { phrase, why: OWN }]); setAdding(''); };
   return (
     <form className="post-editor" onSubmit={(e) => { e.preventDefault(); add(); }}>
-      <PostField label="Title" value={post.title} room={(n) => roomFor(cut.destination, 'title', n)} onSave={(title) => save('Change the title', { title })} />
+      <PostField autoFocus label="Title" value={post.title} room={(n) => roomFor(cut.destination, 'title', n)} onSave={(title) => save('Change the title', { title })} />
       <PostField label="Caption" rows={4} value={post.caption} room={(n) => roomFor(cut.destination, 'caption', n)} onSave={(caption) => save('Change the caption', { caption })} />
       <PostField label="Hashtags" value={showTags(post.hashtags)} placeholder="#weekend #groupchat" onSave={(v) => save('Change the hashtags', { hashtags: parseTags(v) })} />
       <PostField label="Disclosure" value={post.disclosure ?? ''} placeholder="Ad, gifted, or made with AI voices" onSave={(v) => save('Change the disclosure', { disclosure: v || undefined })} />
@@ -69,11 +69,11 @@ function PostEditor({ cut, onDone }: { cut: Cut; onDone(): void }) {
 }
 
 /** Saves on Enter or when the field is left, so each change is one step in the undo list. */
-function PostField({ label, value, rows, placeholder, room, bare, quiet, onSave }: { label: string; value: string; rows?: number; placeholder?: string; room?(length: number): { limit: number; over: boolean } | null; bare?: boolean; quiet?: boolean; onSave(v: string): void }) {
+function PostField({ label, value, rows, placeholder, room, bare, quiet, autoFocus, onSave }: { autoFocus?: boolean; label: string; value: string; rows?: number; placeholder?: string; room?(length: number): { limit: number; over: boolean } | null; bare?: boolean; quiet?: boolean; onSave(v: string): void }) {
   const id = useId(), [draft, setDraft] = useState(value), [from, setFrom] = useState(value);
   if (from !== value) { setFrom(value); setDraft(value); }
   const save = () => { if (draft.trim() !== value) onSave(draft.trim()); }, r = room?.(draft.length);
-  const shared = { id, value: draft, placeholder, onBlur: save, onChange: (e: { target: { value: string } }) => setDraft(e.target.value), ...(bare && { 'aria-label': label }) };
+  const shared = { id, value: draft, placeholder, autoFocus, onBlur: save, onChange: (e: { target: { value: string } }) => setDraft(e.target.value), ...(bare && { 'aria-label': label }) };
   const field = rows ? <textarea className="textarea" rows={rows} {...shared} /> : <input className={cx('input', quiet && 'quiet')} {...shared} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); save(); } }} />;
   if (bare) return field;
   return <div className="field"><label className="field-label" htmlFor={id}>{label}{r && <span className={cx('mono', r.over && 'over')}>{draft.length}/{r.limit}<span className="sr-only">{r.over ? ' characters, too long for this app' : ' characters'}</span></span>}</label>{field}</div>;

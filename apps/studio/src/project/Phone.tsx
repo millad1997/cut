@@ -15,7 +15,7 @@ export interface Mark { sec: number; label: string }
 export function Phone({ id, src, poster, label, destination, aspect, seconds, marks = [], children, ref }: {
   id: string; src?: string; poster?: string; label: string; destination: Destination; aspect: number; /** Expected length, shown until the file has loaded. */ seconds: number; marks?: Mark[]; children?: ReactNode; ref?: Ref<PhoneHandle>;
 }) {
-  const video = useRef<HTMLVideoElement>(null);
+  const video = useRef<HTMLVideoElement>(null), transport = useRef<HTMLDivElement>(null);
   const [playing, setPlaying] = useState(false), [now, setNow] = useState(0), [measured, setLength] = useState(0), [failed, setFailed] = useState(false);
   const { sounding, setSounding, guides } = usePlayback();
   const loud = sounding === id, length = measured || seconds;
@@ -39,12 +39,12 @@ export function Phone({ id, src, poster, label, destination, aspect, seconds, ma
             onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)} onEnded={() => setPlaying(false)} onLoadedMetadata={(e) => setLength(e.currentTarget.duration)} onError={() => setFailed(true)} />
         ) : poster ? <Picture src={poster} alt={`First frame of ${label}`} /> : null}
         {guides && isPlatform(destination) && aspect < 1 && <Guides platform={destination} />}
-        {src && !failed && !playing && <button type="button" className="phone-play" aria-label={`Play ${label}`} onClick={toggle}><Play size={22} fill="currentColor" /></button>}
+        {src && !failed && !playing && <button type="button" className="phone-play" aria-label={`Play ${label}`} onClick={() => { toggle(); transport.current?.querySelector('button')?.focus({ preventScroll: true }); /* this button goes away while it plays */ }}><Play size={22} fill="currentColor" /></button>}
         {failed && <p className="phone-message">This file could not be played. It may have been moved or deleted.</p>}
         {children}
       </div>
       {src && (
-        <div className="transport" role="group" aria-label={label}>
+        <div ref={transport} className="transport" role="group" aria-label={label}>
           <IconButton size="sm" label={playing ? 'Pause' : 'Play'} onClick={toggle}>{playing ? <Pause size={14} fill="currentColor" /> : <Play size={14} fill="currentColor" />}</IconButton>
           <span className="scrub">
             <input type="range" min={0} max={length || 1} step={1 / 30} value={Math.min(now, length || 1)} aria-label={`Position in ${label}`} aria-valuetext={clock(now)} onChange={(e) => seek(Number(e.target.value))} style={{ '--at': `${length ? (now / length) * 100 : 0}%` } as React.CSSProperties} />

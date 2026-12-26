@@ -199,6 +199,12 @@ GET    /api/projects/:id/assets/:a/original          the original, with Range
 POST   /api/projects/:id/chat                        { text, sequenceId } → ChatProposal
 POST   /api/projects/:id/research                    { action: 'now' | 'freeze' | 'unfreeze' | 'import' | 'off', ... } → Job
 GET    /api/projects/:id/research                    ResearchSnapshot
+GET    /api/projects/:id/live/suggestions?sequenceId=    moments where a viewer could take over
+POST   /api/projects/:id/live                        { sequenceId, exportId?, checkpoints?, publicDemo? } → Job; player at /live/<id>/
+POST   /api/projects/:id/references                  learn a look from one to three videos → Job
+POST   /api/projects/:id/looks/:l/apply              style an undoable copy of a cut
+GET    /api/looks   PUT | DELETE /api/looks/:l       the look library
+GET    /api/insights/*   POST /api/projects/:id/insights/{levels,alternate,versions}
 GET    /api/jobs?project=                            Job[]
 POST   /api/jobs/:id/cancel | resume | pause
 GET    /api/browse?path=                             folders and media files, for the local file picker
