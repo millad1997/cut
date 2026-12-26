@@ -1,7 +1,7 @@
 import { applyChange, createProject, LockedError, makeSequence, makeTrack, TextClip, type PatchRequest, type Project, type ProjectPayload, type ServerEvent } from '@cut/core';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { api, ApiFailure } from '../src/api.ts';
-import { connectEvents } from '../src/state/events.ts';
+import { connectEvents, useConnection } from '../src/state/events.ts';
 import { useProject } from '../src/state/project.ts';
 import { useUi } from '../src/state/ui.ts';
 
@@ -68,6 +68,13 @@ describe('project store', () => {
     server.rev = 1;
     tell({ type: 'project', projectId: 'p1', rev: 1, origin: 'director' });
     await vi.waitFor(() => expect(store().payload!.project.name).toBe('from a job'));
+  });
+
+  it('catches up on what happened before the server could be heard for the first time', async () => {
+    server.project = { ...server.project, name: 'changed right after loading' };
+    server.rev = 1;
+    useConnection.setState({ state: 'live' });
+    await vi.waitFor(() => expect(store().payload!.project.name).toBe('changed right after loading'));
   });
 
   it('keeps edits while the server is away and sends them when it is back', async () => {

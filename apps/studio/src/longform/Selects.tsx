@@ -19,6 +19,7 @@ import { EdgeWords, Words } from './Words.tsx';
 export function Selects({ project, assetId, jobs }: { project: Project; assetId: string; jobs: Job[] }) {
   const list = longform(project).selects, all = useMemo(() => inOrder(project), [project.settings.longform]), here = useMemo(() => all.filter((s) => s.assetId === assetId), [all, assetId]), currentId = useLong((s) => s.current), current = all.find((s) => s.id === currentId) ?? null;
   const t = transcriptOf(project, assetId), asset = project.assets[assetId], master = Object.values(longform(project).masters).find((m) => m.assetId === assetId);
+  const aside = useMemo(() => list?.aside.filter((a) => a.assetId === assetId), [list?.aside, assetId]);
   const choose = (id: string) => { const s = all.find((x) => x.id === id); if (!s) return; useLong.getState().set({ current: id, ...(s.assetId !== assetId && { assetId: s.assetId }) }); if (s.assetId === assetId) player.seek(s.t0); };
   useEffect(() => { if (!current && here[0]) useLong.getState().set({ current: here[0].id }); }, [here, current]);
   useKeys(project, choose);
@@ -41,7 +42,7 @@ export function Selects({ project, assetId, jobs }: { project: Project; assetId:
           {current && current.assetId === assetId && <Detail project={project} s={current} list={list!} edge={edge} />}
           {!list && <p className="quiet lf-tip">Play the recording, or ask for selects on the left. CUT has already listened to all {clock(lengthOf(asset))}, so the answer comes at once.</p>}
         </section>
-        <Words transcript={t} selects={here} current={current?.assetId === assetId ? current : null} aside={list?.aside.filter((a) => a.assetId === assetId)} onEdge={current ? edge : undefined} onPick={(q) => { let id = ''; if (change('Choose a passage', (d) => { id = addOwn(d, assetId, q.t0, q.t1).id; }) && id) useLong.getState().set({ current: id }); }} />
+        <Words transcript={t} selects={here} current={current?.assetId === assetId ? current : null} aside={aside} onEdge={current ? edge : undefined} onPick={(q) => { let id = ''; if (change('Choose a passage', (d) => { id = addOwn(d, assetId, q.t0, q.t1).id; }) && id) useLong.getState().set({ current: id }); }} />
       </div>
       <Batch project={project} list={list} jobs={jobs} />
     </div>

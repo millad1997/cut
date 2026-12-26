@@ -1,7 +1,7 @@
 import { clipEnd, createProject, framesToSec, LockedError, Project, type AudioClip, type CaptionClip, type VideoClip } from '@cut/core';
 import { describe, expect, test } from 'vitest';
 import { applyCleanup, insertMaster, planCleanup, planMaster } from '../../src/long/master.ts';
-import { chapterTimes, editLongform, frameOf, keepPart, keptParts, longform, nextBest, nudgeSelect, putBack, secondAt, setStatus, swapSelect, takeOut, type Select } from '../../src/long/model.ts';
+import { addOwn, chapterTimes, compareExcerpt, editLongform, frameOf, keepPart, keptParts, longform, nextBest, nudgeSelect, putBack, sameMusic, secondAt, setStatus, swapSelect, takeOut, type Select } from '../../src/long/model.ts';
 import { reels } from '../../src/material.ts';
 import { findStories } from '../../src/stories.ts';
 import { talk } from '../helpers.ts';
@@ -72,4 +72,15 @@ describe('selects', () => {
   test('swapping takes the next best that does not use the same seconds', () => { const { p, id } = list(); expect(nextBest(longform(p).selects!, 'one')!.id).toBe('twin'); setStatus(p, 'one', 'approved'); expect(p.sequences[id].markers.some((m) => m.data?.select === 'one' && m.label.startsWith('Approved'))).toBe(true); expect(swapSelect(p, 'one').id).toBe('twin'); expect(swapSelect(p, 'twin').id).toBe('two'); expect(() => swapSelect(p, 'two')).toThrow(/nothing else/); });
   test('an end moves by whole words and never into one', () => { const { p } = list(), w = p.transcripts.tr_a.words, s = () => longform(p).selects!.items[0]; const t0 = s().t0; nudgeSelect(p, 'one', 'in', 'word', 1); expect(s().t0).toBeGreaterThan(t0); expect(w.some((x) => s().t0 > x.t0 && s().t0 < x.t1)).toBe(false); nudgeSelect(p, 'one', 'out', 'sentence', 1); const last = w.findLast((x) => x.t1 <= s().t1)!; expect(last.text).toMatch(/[.?!]$/); });
   test('holding subtitles holds the edit points under them', () => { const { p, id } = project(); keepPart(p, id, 'captions', true); expect(keptParts(p.sequences[id])).toEqual(['trims', 'captions']); keepPart(p, id, 'trims', false); expect(keptParts(p.sequences[id])).toEqual([]); });
+  test('a passage chosen by hand is approved, but not one that somebody asked to leave out', () => {
+    const { p } = list(); expect(addOwn(p, 'a', 1, 6)).toMatchObject({ status: 'approved', own: true, cautions: [] });
+    expect(addOwn(p, 'a', 10, 14, 'The speaker asked to leave this out.')).toMatchObject({ status: 'proposed', cautions: ['The speaker asked to leave this out.'] });
+    const n = longform(p).selects!.items.length; addOwn(p, 'a', 1, 6); expect(longform(p).selects!.items).toHaveLength(n);
+  });
+  test('approved music counts as kept when only its length follows the cut, and as changed when it is another piece', () => {
+    const { p, id } = project(), bed = (seq: Project['sequences'][string], duration: number, gain: number) => { const like = seq.tracks.find((t) => t.kind === 'audio')!, c = like.clips[0] as AudioClip; seq.tracks.push({ ...structuredClone(like), id: 'trk_music', clips: [{ ...structuredClone(c), id: 'clp_music', bus: 'music', linkId: undefined, start: 0, duration, gain }] }); };
+    const shorter = structuredClone(p), other = structuredClone(p); bed(p.sequences[id], 300, -20); bed(shorter.sequences[id], 200, -20); bed(other.sequences[id], 300, -14);
+    expect(compareExcerpt(p, shorter, id).music).toBe('changed'); expect(sameMusic(p.sequences[id], shorter.sequences[id])).toBe(true);
+    expect(compareExcerpt(p, other, id)).toEqual({ trims: 'same', captions: 'same', framing: 'same', music: 'changed' }); expect(sameMusic(p.sequences[id], other.sequences[id])).toBe(false);
+  });
 });

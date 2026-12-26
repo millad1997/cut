@@ -66,28 +66,36 @@ export class Film {
   // ── camera ──
 
   private crops = new Map<string, Crop>();
-  private frame(place: Place, must: Rect, sec: number, also?: Rect): Crop {
-    const key = [place.box, place.clear, must, sec, also ?? []].flat().map((v) => Math.round(v * 10)).join();
+  private frame(place: Place, must: Rect, sec: number, also?: Rect, far?: number): Crop {
+    const key = [place.box, place.clear, must, sec, also ?? [], far ?? 0].flat().map((v) => Math.round(v * 10)).join();
     let c = this.crops.get(key);
-    if (!c) this.crops.set(key, (c = crop(this.cam.at(sec), this.c.viewport.dpr, place, { must, also })));
+    if (!c) this.crops.set(key, (c = crop(this.cam.at(sec), this.c.viewport.dpr, place, { must, also, far })));
     return c;
   }
-  /** The choices and their answer in one still picture, when it can hold them at a size people can read. */
-  private all(place: Place): Crop | null { const c = this.frame(place, this.whole, this.ready); return c.whole && c.view[2] <= Math.max(this.c.viewport.width, this.whole[2] + 16) * 1.3 ? c : null; }
+  /** The width at which the page fills the picture, times `n`. */
+  private far(n: number): number { return Math.max(this.c.viewport.width, this.whole[2] + 16) * n; }
+  /**
+   * The choices and their answer in one still picture, when it can hold them at a size people can read. Where the picture goes
+   * on behind the app's own caption, smaller would only mean emptier.
+   */
+  private all(place: Place): Crop | null { const c = this.frame(place, this.whole, this.ready, undefined, this.far(place.box[3] - place.clear[1] - place.clear[3] > 60 ? 1.2 : 1.36)); return c.whole ? c : null; }
   private control(t: Tap): Rect { return [t.rect[0], t.top, t.rect[2], t.rect[1] + t.rect[3] - t.top]; }
   /** One control with the answer it changes, as large as both fit; the control alone where they stand too far apart. */
   private around(place: Place, tap: Tap): Crop {
-    const { whole } = this, area = tap.answer?.area ?? this.answer, sec = tap.rest, row = this.control(tap), own: Rect = [whole[0], row[1], whole[2], row[3]];
+    const { whole } = this, area = tap.answer?.area ?? this.answer, sec = tap.rest, row = this.control(tap), own: Rect = [whole[0], row[1], whole[2], row[3]], far = this.far(1.14);
     // Every picture of the run has the page at nearly one size: a camera that zooms from tap to tap only makes people nervous.
-    const far = Math.max(this.c.viewport.width, whole[2] + 16) * 1.14;
-    for (const must of [unionRect([own, area]), unionRect([own, tap.answer?.type ?? this.headline])]) { const c = this.frame(place, must, sec, whole); if (c.whole && c.view[2] <= far) return c; }
-    return this.frame(place, own, sec, this.board);
+    // Only the step that settles it may be seen from further away, because its answer has to be there whole.
+    const both = this.frame(place, unionRect([own, area]), sec, whole, far);
+    if (both.whole) return both;
+    if (tap === this.last) { const c = this.frame(place, unionRect([own, area]), sec, whole, this.far(1.36)); if (c.whole) return c; }
+    const said = this.frame(place, unionRect([own, tap.answer?.type ?? this.headline]), sec, whole, far);
+    return said.whole ? said : this.frame(place, own, sec, this.board, far);
   }
   private on(place: Place, tap: Tap): Crop {
     const close = this.around(place, tap);
     if (this.within(close, place, tap.answer?.area ?? this.answer)) return close;
     // An answer that is taller than the picture is shown by the words that say it.
-    const { area, type } = tap.answer ?? { area: this.answer, type: this.headline }, c = this.frame(place, area, tap.rest, this.whole);
+    const { area, type } = tap.answer ?? { area: this.answer, type: this.headline }, c = this.frame(place, area, tap.rest, this.whole, this.far(1.36));
     return c.whole ? c : this.frame(place, type, tap.rest, area);
   }
   private within(c: Crop, place: Place, r: Rect): boolean { const px = place.box[2] / c.view[2], top = c.view[1] - place.box[3] / px / 2 + place.clear[1] / px; return r[1] >= top - 2 && r[1] + r[3] <= c.ends + 2; }
@@ -95,18 +103,22 @@ export class Film {
   shows(place: Place, tap: Tap): boolean { return !!this.all(place) || this.within(this.around(place, tap), place, tap.answer?.type ?? this.headline); }
   crop(scene: Scene, place: Place, tap = this.last): Crop {
     const all = this.all(place);
-    // Before anything is chosen the camera already stands where the first choice is going to be made.
-    if (scene === 'start' || scene === 'follow') return all ?? this.around(place, scene === 'start' ? this.taps[0] ?? tap : tap);
+    if (scene === 'follow') return all ?? this.around(place, tap);
+    // What can be counted on the page stands at the top of the choices.
+    if (scene === 'start') return all ?? this.frame(place, [this.whole[0], this.board[1], this.whole[2], Math.min(this.board[3], 90)], 0, this.board, this.far(1.14));
     // The deciding step is seen from nearer, unless that would only be a nudge.
     const near = scene === 'last' ? this.around(place, tap) : this.on(place, tap);
     return all && moveSize(all.view, near.view) < 0.2 ? all : near;
   }
   view(scene: Scene, place: Place, tap = this.last): Vec3 { return this.crop(scene, place, tap).view; }
-  /** The camera walks down with the finger. Steps too small to notice are not taken. */
+  /** The camera walks down with the finger, and stays where it is as long as the next control and its answer can be seen from there. */
   follow(place: Place, taps: { tap: Tap; at: number }[], from: number): CameraStop[] {
-    const out: CameraStop[] = [];
-    for (const { tap, at } of taps) { const view = this.view('follow', place, tap), last = out.at(-1); if (!last || Math.abs(view[1] - last.view[1]) > 26 || Math.abs(view[2] - last.view[2]) > 12) out.push({ view, at: out.length ? Math.max(0.2, at - from + 0.05) : 0, hold: 0.1 }); }
-    return out.length ? out : [{ view: this.view('start', place), at: 0 }];
+    const out: { crop: Crop; stop: CameraStop }[] = [];
+    for (const { tap, at } of taps) {
+      const best = this.crop('follow', place, tap), last = out.at(-1), area = tap.answer?.area ?? this.answer, shows = (c: Crop) => this.within(c, place, this.control(tap)) && (this.within(c, place, area) || !this.within(best, place, area));
+      if (!last || !shows(last.crop)) out.push({ crop: best, stop: { view: best.view, at: last ? Math.max(0.2, at - from + 0.05) : 0, hold: 0.1 } });
+    }
+    return out.length ? out.map((x) => x.stop) : [{ view: this.view('start', place), at: 0 }];
   }
   /** The page under (or beside) a headline: before anything is chosen, or with the outcome. */
   titled(scene: Scene): Framing {

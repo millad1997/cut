@@ -1,4 +1,5 @@
 /** Files, frames and sound for the browser. */
+import { stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
@@ -84,8 +85,10 @@ export function pictureRoutes(app: App): void {
     const asset = project.assets[assetId];
     if (!asset) throw notFound('That file');
     const file = asset.file.scope === 'project' ? await insideFolder(dir, asset.file.path) : asset.file.path;
-    if (!(await exists(file))) throw new UserError(`“${asset.name}” is not where it used to be.`, { status: 404, hint: 'Reconnect its disk, or relink the file.' });
-    // The copy on disk is another file by now; the working copy still shows the one the project was made from.
-    return { asset, file: asset.changed && asset.derived.proxy ? join(dir, asset.derived.proxy) : file, dir };
+    const s = await stat(file).catch(() => null), { size, mtimeMs } = asset.file;
+    if (!s) throw new UserError(`“${asset.name}” is not where it used to be.`, { status: 404, hint: 'Reconnect its disk, or relink the file.' });
+    // Another file may lie there by now; the working copy still shows the one the project was made from.
+    const doubtful = asset.changed || (size !== undefined && mtimeMs !== undefined && (s.size !== size || s.mtimeMs !== mtimeMs));
+    return { asset, file: doubtful && asset.derived.proxy ? join(dir, asset.derived.proxy) : file, dir };
   }
 }

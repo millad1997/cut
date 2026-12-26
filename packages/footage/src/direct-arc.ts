@@ -1,6 +1,6 @@
 /** Directs something that is tried until it works: what was wrong, the wrong guesses, the real cause, the difference, the reaction. */
 import { guardLine, type OpeningSpec } from '@cut/director';
-import { STILL, type Cutter, type Framing, type Placed } from './cutter.ts';
+import { grow, STILL, type Cutter, type Framing, type Placed } from './cutter.ts';
 import { asSpecs, budgetFor, commonLength, finishSound, fit, hookOn, mostFor, numberIn, overLength, quote, spoken, voiceLevel, wayOpener, type Directing, type Opener, type Scene } from './direct.ts';
 import { BEAT } from './direct-talk.ts';
 import type { Line } from './lines.ts';
@@ -146,7 +146,7 @@ export function directArc(d: Directing): OpeningSpec[] {
 
   // ── ways in ──
   const openers: Opener[] = [], useful = usefulLine(d, [...(ruled ? [ruled] : []), ...(cause ? [cause] : []), ...say('attempt'), ...say('failure')], saidHere), asks = dest === 'shorts' && q;
-  const wideShot = (t: number): Framing => (dest === 'reels' && thing ? { type: 'reveal', tight: thing, wide: { type: 'boxes', boxes: [thing, ...faceBox(r, t)] } } : both(t, t + 2));
+  const wideShot = (t: number): Framing => (dest === 'reels' && thing ? { type: 'reveal', tight: thing, wide: { type: 'boxes', boxes: [thing, ...faceBox(r, t).map((f) => grow(f, 0.12))] } } : both(t, t + 2));
   if (trouble) openers.push({ kind: 'problem', label: 'The problem, heard first', hypothesis: 'Hearing what is wrong before any explanation should keep more people past two seconds than a spoken introduction.', min: 1.6, max: trouble.t1 - trouble.t0 - 0.1, build: (o, sec) => {
     const f = dest === 'reels' ? wideShot(trouble.t0) : both(trouble.t0, trouble.t0 + sec);
     o.hear(r.asset.id, trouble.t0 + 0.02, trouble.t0 + 0.02 + sec, f, { beat: 'The problem', evidenceId: trouble.evidenceId });

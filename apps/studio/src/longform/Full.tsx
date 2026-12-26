@@ -1,6 +1,6 @@
 /** The whole recording as one film: what was taken out and why, chapters, subtitles, and the excerpts that came from it. */
 import { DEFAULT_RENDER, framesToSec, type Job, type Project } from '@cut/core';
-import { chapterTimes, editLongform, excerptsOf, mastersOf, putBack, syncFlags, takeOut, type MasterInfo, type Removal, type RemovalKind } from '@cut/footage/long/model.ts';
+import { chapterTimes, editLongform, excerptsOf, mastersOf, putBack, syncFlags, takeOut, type MasterInfo, type Removal, type RemovalKind, type Select } from '@cut/footage/long/model.ts';
 import { Copy, Download, Play, Scissors, Undo2, X } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { api, url } from '../api.ts';
@@ -22,7 +22,7 @@ import { Words } from './Words.tsx';
 
 const LEVELS = [{ value: 'none' as const, label: 'As recorded' }, { value: 'light' as const, label: 'Light', title: 'Hesitations, restarts, and only the long pauses' }, { value: 'tight' as const, label: 'Tight', title: 'Also shortens ordinary pauses' }];
 const KINDS: Record<RemovalKind, string> = { asked: 'Asked to leave out', restart: 'Restarts', take: 'Earlier takes', 'false-start': 'False starts', hesitation: 'Hesitations', repeat: 'Said twice', pause: 'Pauses' };
-const ORDER = Object.keys(KINDS) as RemovalKind[];
+const ORDER = Object.keys(KINDS) as RemovalKind[], NONE: Select[] = [];
 
 export function Full({ project, assetId, jobs }: { project: Project; assetId: string; jobs: Job[] }) {
   const own = mastersOf(project).filter((m) => m.info.assetId === assetId).sort((a, b) => Number(!!b.info.groupId) - Number(!!a.info.groupId)), [chosen, setChosen] = useState<string | null>(null), m = own.find((x) => x.sequence.id === chosen) ?? own[0], [busy, setBusy] = useState(''), t = transcriptOf(project, assetId), asset = project.assets[assetId];
@@ -52,7 +52,7 @@ export function Full({ project, assetId, jobs }: { project: Project; assetId: st
           <Subtitles project={project} seqId={seq.id} jobs={jobs} />
           <Excerpts project={project} seqId={seq.id} />
         </section>
-        {t && <Words transcript={t} selects={[]} current={null} removals={m.info.removals} />}
+        {t && <Words transcript={t} selects={NONE} current={null} removals={m.info.removals} />}
       </div>
     </div>
   );
@@ -81,7 +81,7 @@ function Removals({ seqId, info }: { seqId: string; info: MasterInfo }) {
       {kind !== 'all' && <div className="lf-kind-do">{shown.some((r) => r.out) && <Button size="sm" onClick={() => all(kind, false)}><Undo2 size={13} />Put all of these back</Button>}{shown.some((r) => !r.out) && <Button size="sm" onClick={() => all(kind, true)}>Take all of these out</Button>}</div>}
       <ul className="lf-removals">{shown.slice(0, most).map((r) => (
         <li key={r.id} className={cx(!r.out && 'back')}>
-          <button type="button" className="mono" title="Listen to it as it was recorded" onClick={() => { player.skips([]); player.play(Math.max(0, r.from - 1.5), r.to + 1.5); }}><Play size={11} />{clockTenths(r.from)}</button>
+          <button type="button" className="mono" title="Listen to it as it was recorded" onClick={() => player.play(Math.max(0, r.from - 1.5), r.to + 1.5)}><Play size={11} />{clockTenths(r.from)}</button>
           <span>{r.text ? <>“{r.text.length > 90 ? `${r.text.slice(0, 88)}…` : r.text}”</> : r.why}{r.text && r.kind !== 'hesitation' && <small>{r.why.length > 70 ? KINDS[r.kind] : r.why}</small>}</span>
           <span className="mono quiet">{(r.to - r.from).toFixed(1)} s</span>
           <Button size="sm" tone="plain" onClick={() => toggle(r)}>{r.out ? 'Put back' : 'Take out'}</Button>

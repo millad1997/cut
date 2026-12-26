@@ -87,7 +87,7 @@ const FIT: Record<'tiktok' | 'reels' | 'shorts', Partial<Record<Shape, number>>>
 };
 /** Numbered steps have a look made for them. Everything else follows the director's own choice for the destination. */
 export const lookFor = (shape: Shape | null, dest: Destination): { look: string; why: string } | null => (shape === 'howto' && dest === 'shorts' ? { look: 'fast-tutorial', why: 'Numbered steps and tight crops of the control being used.' } : null);
-const FAMILY: Record<Shape, string> = { predicament: 'race', countdown: 'race', lastone: 'turn', sides: 'turn', flip: 'turn', outcome: 'answer', howto: 'teach', question: 'answer', guess: 'race', found: 'teach', rule: 'detail', callback: 'detail', whole: 'detail', claim: 'none' };
+const FAMILY: Record<Shape, string> = { predicament: 'race', countdown: 'race', lastone: 'turn', sides: 'turn', flip: 'turn', outcome: 'turn', howto: 'teach', question: 'answer', guess: 'race', found: 'teach', rule: 'detail', callback: 'detail', whole: 'detail', claim: 'none' };
 
 /** What is filmed after the opening, and how: two cuts with the same answer here are one cut in two dresses. */
 function bodyOf(p: Project, idea: StoryIdea, dest: Destination): string {

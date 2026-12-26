@@ -123,7 +123,10 @@ const againTask = (kit: Kit): TaskSpec => ({
       };
       const trial = structuredClone(project);
       put(trial);
-      const compared = l.compareExcerpt(project, openProject(JSON.parse(JSON.stringify(trial))), seq.id), broken = r.kept.filter((k) => compared[k] === 'changed' && !(k === 'music' && !r.kept.includes('trims')));
+      const after = openProject(JSON.parse(JSON.stringify(trial))), compared = l.compareExcerpt(project, after, seq.id);
+      // Approved music under new edit points is the same piece, fitted to the new length.
+      if (r.kept.includes('music') && l.sameMusic(project.sequences[seq.id], after.sequences[seq.id])) compared.music = 'same';
+      const broken = r.kept.filter((k) => compared[k] === 'changed');
       if (broken.length) throw new UserError(`CUT stopped, because this would have changed something you approved: ${broken.map((k) => l.PART_NAME[k].toLowerCase()).join(', ')}.`, { retryable: false });
       await kit.store.addVersion(t.projectId, `Before making “${cut.name}” again`, true);
       await kit.store.change(t.projectId, `Make “${cut.name}” again`, put, { origin: 'user' });

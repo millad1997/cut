@@ -9,7 +9,7 @@ import { applyChange, assertLocksKept, edit as makeChange, LockedError, newId, t
 import { create } from 'zustand';
 import { api, ApiFailure } from '../api.ts';
 import { plural } from '../lib/format.ts';
-import { onReconnect, onServerEvent } from './events.ts';
+import { onReconnect, onServerEvent, useConnection } from './events.ts';
 import { toast, toastError } from './ui.ts';
 
 export type Recipe = (draft: Project) => void;
@@ -259,3 +259,5 @@ onServerEvent((e) => {
   if (!sending && e.rev > confirmed.rev) refreshSoon();
 });
 onReconnect(() => { if (queue.length) void send(); else refreshSoon(); });
+// Nobody told this page what happened between loading the project and the first word from the server, such as a file found missing.
+const listening = useConnection.subscribe((s) => { if (s.state === 'live') { listening(); refreshSoon(); } });

@@ -148,7 +148,9 @@ export function addOwn(d: Project, assetId: string, t0: number, t1: number, caut
   const l = editLongform(d), a = d.assets[assetId], t = a?.transcriptId ? d.transcripts[a.transcriptId] : undefined;
   if (!t?.words.length) throw new Error('This recording has no transcript to choose from.');
   const [first, last] = wordRange(t.words, t0, t1), lines = linesIn(t, t.words[first].t0, t.words[last].t1), from = round(inBefore(t.words, first)), to = round(outAfter(t.words, last, a.audio?.durationSec)), id = newId('sel');
-  const s: Select = { id, key: `own:${Math.round(from * 10)}:${Math.round(to * 10)}`, assetId, t0: from, t1: to, found: [from, to], title: (lines[0]?.text ?? t.words[first].text).replace(/[.!]$/, ''), opens: lines[0]?.text ?? '', pays: lines.at(-1)?.text ?? '', why: ['You chose this passage yourself.'], cautions: caution ? [caution] : [], strength: 0.6, status: 'approved', about: [], cutIds: [], own: true };
+  const same = l.selects?.items.find((x) => x.own && x.assetId === assetId && Math.abs(x.t0 - from) < 0.05 && Math.abs(x.t1 - to) < 0.05);
+  if (same) return same;
+  const s: Select = { id, key: `own:${Math.round(from * 10)}:${Math.round(to * 10)}`, assetId, t0: from, t1: to, found: [from, to], title: (lines[0]?.text ?? t.words[first].text).replace(/[.!]$/, ''), opens: lines[0]?.text ?? '', pays: lines.at(-1)?.text ?? '', why: ['You chose this passage yourself.'], cautions: caution ? [caution] : [], strength: 0.6, /* What somebody asked to leave out is approved on purpose, never in passing. */ status: caution ? 'proposed' : 'approved', about: [], cutIds: [], own: true };
   l.selects ??= { request: { count: 5, targetSec: [25, 60], exclude: [], avoid: [], assetIds: [] }, foundAt: new Date().toISOString(), items: [], bench: [], aside: [], strong: 0, note: [] };
   l.selects.items.push(s);
   syncFlags(d);
@@ -481,8 +483,16 @@ function contentOf(seq: Sequence, part: ExcerptPart): unknown[] {
 }
 /** Compares two versions of an excerpt part by part, openings included. */
 export function compareExcerpt(a: Project, b: Project, seqId: string): Record<ExcerptPart, 'same' | 'changed'> {
-  const whole = (p: Project, k: ExcerptPart) => { const s = p.sequences[seqId]; return JSON.stringify(s ? [s, ...(s.openings?.variants ?? []).map((v) => p.sequences[v.sequenceId])].map((x) => x && contentOf(x, k)) : null); };
+  const whole = (p: Project, k: ExcerptPart) => { const s = p.sequences[seqId], all = s ? [s, ...(s.openings?.variants ?? []).map((v) => p.sequences[v.sequenceId])].map((x) => x && contentOf(x, k)) : null;
+    // Another opening without music is not another piece of music.
+    return JSON.stringify(k === 'music' && all ? all.filter((x) => x?.length) : all); };
   return Object.fromEntries(EXCERPT_PARTS.map((k) => [k, whole(a, k) === whole(b, k) ? 'same' : 'changed'])) as Record<ExcerptPart, 'same' | 'changed'>;
+}
+
+/** True when the music is the same piece at the same level, however long the cut under it became. */
+export function sameMusic(a: Sequence, b: Sequence): boolean {
+  const of = (s: Sequence) => JSON.stringify(contentOf(s, 'music').map((c) => ({ ...(c as object), duration: 0 })));
+  return of(a) === of(b);
 }
 
 /** Sentences of a transcript inside a stretch, for showing what is said. */

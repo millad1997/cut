@@ -10,12 +10,12 @@ import type { Place } from './stage.ts';
 /** More enlargement than this turns the page's type soft. */
 export const SHARP = 1.7;
 /** Past its own width the page goes on in its own colour, up to this much. */
-const WIDER = 1.32;
+const WIDER = 1.36;
 export interface Wanted {
   /** Has to be in the picture whole. */ must: Rect;
   /** Fills the picture up as far as there is room: the rest of the board, whatever stands around an answer. */ also?: Rect;
   /** Page on both sides of the subject, CSS px. */ pad?: number;
-  /** The width a camera already has, when this picture follows straight on from another. */ like?: number;
+  /** No wider than this, even when the subject does not fit then. */ far?: number;
 }
 export interface Crop { view: Vec3; /** Share of the visible height, top and bottom together, in which the page has nothing. */ blank: number; /** The subject is whole. */ whole: boolean; /** Page pixels at which the clear part of the picture ends, and where its last content ends. */ ends: number; filled: number }
 
@@ -42,12 +42,12 @@ function torn(seen: Seen, y: number, [x, , w]: Rect): number {
 
 export function crop(seen: Seen, dpr: number, place: Pick<Place, 'box' | 'clear'>, o: Wanted): Crop {
   const { must, also } = o, [, , bw, bh] = place.box, [cx, cy, cw, ch] = place.clear, pad = o.pad ?? 8, page = seen.width, share = cw / bw, runsOn = bh - cy - ch > 60;
-  const least = Math.max(bw / dpr / SHARP, (must[2] + pad * 2) / share), plain = seen.rows.slice(Math.max(0, Math.floor(must[1])), Math.ceil(must[1] + must[3])).every((r) => r.edge !== null), most = Math.max(Math.min(least, page), plain ? page * WIDER : page);
+  const least = Math.max(bw / dpr / SHARP, (must[2] + pad * 2) / share), plain = seen.rows.slice(Math.max(0, Math.floor(must[1])), Math.ceil(must[1] + must[3])).every((r) => r.edge !== null), most = Math.min(o.far ?? Infinity, Math.max(Math.min(least, page), plain ? page * WIDER : page));
   // Behind the app's own header, at the very edge of the frame, it matters less what the picture cuts.
   // As close as the subject allows, and no further away than it takes to see all of it.
   const want = Math.min(most, Math.max(least, ((must[3] + pad * 2) * bw) / ch));
   let best: { cost: number; crop: Crop } | null = null;
-  const across = o.like ? [o.like] : Array.from({ length: Math.floor((most - want) / 4) + 1 }, (_, i) => want + i * 4);
+  const across = Array.from({ length: Math.floor((most - want) / 4) + 1 }, (_, i) => want + i * 4);
   for (const w of across) {
     const px = bw / w, h = bh / px, high = ch / px, mid = must[0] + must[2] / 2 - (cx + cw / 2 - bw / 2) / px;
     const x = (w >= page ? page / 2 : Math.min(page - w / 2, Math.max(w / 2, mid))) - w / 2;

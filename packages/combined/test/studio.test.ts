@@ -6,7 +6,8 @@ import { onWords, slice } from '../src/page.ts';
 import { studio } from '../src/index.ts';
 import { shapeOf } from '../src/stories.ts';
 import { withPlans } from './bench.ts';
-import { invented, NONE, TALK } from './invented.ts';
+import type { Choosing } from '../../website/test/studio-project.ts';
+import { invented, NONE, ONE, TALK } from './invented.ts';
 
 const FPS = 30;
 const good = (l: StoryIdea[]) => l.filter((i) => i.status !== 'rejected');
@@ -89,6 +90,15 @@ describe('the cut', () => {
       expect(x - left, name).toBeGreaterThan(8); expect(left + clip.box[0] - x - w, name).toBeGreaterThan(8); expect(Math.abs((x - left) - (left + clip.box[0] - x - w)), name).toBeLessThan(6);
       expect(y, name).toBeGreaterThanOrEqual(top); expect(y + h, name).toBeLessThanOrEqual(top + clip.box[1]);
       expect(s.tracks.find((t) => t.name === 'Person')!.clips.some((c) => c.name === 'Beside the page' && c.start <= f && c.start + c.duration > f), name).toBe(true);
+    }
+  });
+  it('never steps back from the outcome, on a longer page too', async () => {
+    const six: Choosing = { ...ONE, inputs: ['volunteer', 'volunteers', ['Nadia', 'Piotr', 'Wen', 'Ada', 'Boris', 'Ollie']], allows: [[0, 1, 2, 4], [1, 2, 4], [1, 2, 3, 4], [1, 2], [0, 1, 2], [2]] };
+    const talk = TALK.map(([s, t, g]) => [s, t.replace(/four/g, 'six'), g]) as typeof TALK, ctx = await invented({ site: six, talk });
+    for (const [shape, destination] of [['answer', 'reels'], ['show', 'shorts'], ['person', 'tiktok'], ['product', 'reels']] as const) {
+      const p = await cut(ctx, shape, { destination }), s = p.sequences[0], paid = p.cut.promise!.paidAtFrame + 14, press = pressesIn(s, ctx.project.captures).find((x) => x.name === 'Ollie')!.seen;
+      const at = (f: number) => { const clip = s.tracks.flatMap((t) => t.clips).find((c): c is CaptureClip => c.kind === 'capture' && c.start <= f && c.start + c.duration > f)!, r = captureRect(clip, { rect: [14, 600, 374, 110] }, undefined, f - clip.start, FPS)!, top = (clip.transform.y as number) - clip.box[1] / 2; return { wide: r[2], whole: r[1] >= top && r[1] + r[3] <= top + clip.box[1] }; };
+      expect(at(paid).whole, shape).toBe(true); expect(at(press).whole, `${shape} at the press`).toBe(true); expect(at(paid).wide, shape).toBeGreaterThan(at(press).wide * 0.98);
     }
   });
   it('puts one line at a time on the first seconds, and says what it quotes', async () => {

@@ -13,7 +13,7 @@ import { frame, personFor } from '../reframe.ts';
 import { punch, type Beat, type Story } from '../stories.ts';
 import { ideasFrom } from '../studio.ts';
 import { readFor, type Reading } from './scenes.ts';
-import { compareExcerpt, EXCERPT_PARTS, frameNear, keptParts, longform, masterFor, PART_NAME, sourceSpan, toAngle, toEvent, type ExcerptPart, type Select } from './model.ts';
+import { compareExcerpt, EXCERPT_PARTS, frameNear, keptParts, longform, masterFor, PART_NAME, sameMusic, sourceSpan, toAngle, toEvent, type ExcerptPart, type Select } from './model.ts';
 
 const within = (l: Pick<Line, 't0' | 't1'>, t0: number, t1: number) => (l.t0 + l.t1) / 2 >= t0 && (l.t0 + l.t1) / 2 <= t1;
 /** The approved passage as a story: beats that were found stay what they are, sentences somebody added are kept for certain. */
@@ -108,7 +108,7 @@ export async function regenerate(ctx: StudioContext, cutId: string, s: Select, o
   /** What is really different, read from the two timelines and not from the plan. */
   const differs = (now: Sequence[]): string[] => {
     const q: Project = { ...p, sequences: { ...p.sequences, ...Object.fromEntries(now.map((x) => [x.id, x])) } }, c = compareExcerpt(p, q, old.id), words = (y: Project) => JSON.stringify([y.sequences[old.id], ...(y.sequences[old.id].openings?.variants ?? []).map((v) => y.sequences[v.sequenceId])].flatMap((x) => x?.tracks.flatMap((t) => t.clips.flatMap((k) => (k.kind === 'text' ? [[k.text, k.style, k.start, k.duration]] : []))) ?? []));
-    return [...EXCERPT_PARTS.filter((k) => c[k] === 'changed').map((k) => PART_NAME[k].toLowerCase()), ...(words(p) !== words(q) ? ['words on screen'] : []), ...(fresh.cut.look !== cut.look ? ['look'] : [])];
+    return [...EXCERPT_PARTS.filter((k) => c[k] === 'changed' && !(k === 'music' && kept.includes('music') && sameMusic(old, q.sequences[old.id]))).map((k) => PART_NAME[k].toLowerCase()), ...(words(p) !== words(q) ? ['words on screen'] : []), ...(fresh.cut.look !== cut.look ? ['look'] : [])];
   };
   if (!kept.includes('trims')) {
     const main: Sequence = { ...next, id: old.id, name: old.name, locks: [] };

@@ -79,7 +79,7 @@ export class Cutter {
     const out: VideoClip[] = [], own = (c: VideoClip) => { if (o.linkId) c.linkId = o.linkId; out.push(c); this.shown.push(c); return c; };
     const put = (id: string, a: number, span: number, box: Rect, crop: Vec4 | { t: number; crop: Vec4; ease?: Ease }[] | undefined, role: 'picture' | 'detail', speed = 1, name?: string, transition: typeof base.transition = base.transition) => {
       const len = this.reel(id).asset.video!.durationSec, start = Math.max(0, Math.min(a, len - 0.05)), end = Math.min(len, start + span * speed), hold = Math.max(0, span - (end - start) / speed);
-      return own(b.videoClip(id, { ...base, transition: role === 'detail' ? null : transition, from: start, to: end, speed, hold: hold > 0.02 ? hold : 0, box, role, crop, name, radius: this.sameBox(box) ? undefined : this.b.look.framing.radius && box[2] < this.b.width ? 18 : 0 }).picture);
+      return own(b.videoClip(id, { ...base, transition: role === 'detail' ? null : transition, from: start, to: end, speed, hold: hold > 0.02 ? hold : 0, box, role, crop, name, radius: this.sameBox(box) ? this.b.look.framing.radius : this.b.look.framing.radius && box[2] < this.b.width ? 18 : 0 }).picture);
     };
     if (f.type === 'insert') {
       const { insert: x, part } = f, [a, z] = x[part] ?? x.change, size = this.src(x.assetId), aspect = this.box[2] / this.box[3];
@@ -127,10 +127,10 @@ export class Cutter {
   /** Moves a close view of a thing sideways until its edge no longer cuts through somebody's face, as far as the thing stays in it. */
   private clearOfFaces(a: Reel['analysis'], [x, y, w, h]: Vec4, thing: Box, t: number): Vec4 {
     for (const p of a.people) {
-      const [fx, , fw] = faceAt(p, t), l = fx - fw * 0.35, r = fx + fw * 1.35;
+      const [fx, , fw] = faceAt(p, t), l = fx - fw * 0.28, r = fx + fw * 1.28;
       if (unseen(p, t) > 2) continue;
-      if (x + w > l && x + w < r && l - w >= 0 && l >= thing[0] + thing[2]) x = l - w;
-      else if (x > l && x < r && r + w <= 1 && r <= thing[0]) x = r;
+      if (x + w > l && x + w < r && l - w >= 0 && l >= thing[0] + thing[2] - 0.03) x = l - w;
+      else if (x > l && x < r && r + w <= 1 && r <= thing[0] + 0.03) x = r;
     }
     return [x, y, w, h];
   }

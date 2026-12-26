@@ -58,7 +58,7 @@ export async function direct(ctx: StudioContext, idea: StoryIdea, options: Direc
   // The caption adds something to the video. Only for a before and after is the ending itself worth writing down.
   const plan = await finishCut(known, { idea: idea.archetype === 'comparison' && story.shape === 'arc' ? idea : { ...idea, payoff: '' }, recipe, builder: b, openings, evidence: missing.filter((e) => idea.evidence.includes(e.id) || story.beats.some((x) => x.evidenceId === e.id)), covers: [{ at: 0.4, label: 'Opening' }, { at: b.sec(payoff) + 0.5, label: 'Payoff' }], warnings: d.warnings });
   // The plain ground was chosen on purpose and is explained above.
-  if (c.bare) plan.cut.warnings = plan.cut.warnings.filter((w) => !/The screen is empty|Only the background is showing/.test(w));
+  if (c.bare) plan.cut.warnings = plan.cut.warnings.filter((w) => !/screen is empty|Only the background is showing/.test(w));
   // What somebody with the same fault would type. The recording itself supplies the thing and what it does.
   const ask = story.shape === 'arc' ? whyQuestion(story.premise) : null, typed = ask && /^Why was (?:this|that|the|my|our) (.+?) (\p{L}+ing)\?$/u.exec(ask);
   if (typed && !plan.cut.post.searchPhrases.length) plan.cut.post.searchPhrases = [{ phrase: `why is my ${typed[1]} ${typed[2]}`, why: 'The question somebody with this fault would type, in the words of the recording. How often it is searched is not known.' }];

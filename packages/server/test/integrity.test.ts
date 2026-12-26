@@ -152,6 +152,8 @@ describe('the recording behind an asset', () => {
   test('that was replaced on disk is noticed, and the person decides', async () => {
     const { id, file, now, idle } = await withClip();
     await writeFile(file, 'blue'); await h.restart(); await now();
+    // Pictures come from the working copy at once, even before anybody looked inside the file.
+    expect((await h.call('GET', `/api/projects/${id}/assets/ast/original`)).raw.toString()).toBe('red');
     await until(async () => (await now()).changed === true);
     expect(await now()).toMatchObject({ offline: false, file: { hash: 'red' }, derived: { proxy: 'derived/ast/red/proxy.mp4' } });
     // The old file comes back: nothing to decide any more. A new date alone means nothing either.
