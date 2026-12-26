@@ -1,11 +1,13 @@
 import { clipEnd, createProject, framesToSec, Project, type VideoClip } from '@cut/core';
 import { expect, test } from 'vitest';
+import { throughAngles } from '../../src/long/excerpt.ts';
+import { readAll } from '../../src/long/scenes.ts';
 import { planAngles } from '../../src/long/angles/master.ts';
 import { replan } from '../../src/long/angles/switch.ts';
 import { applyCleanup, insertMaster, planCleanup } from '../../src/long/master.ts';
 import { cutByHand, longform, putBack, secondAt, setAngle, toAngle, type Angle, type AngleGroup } from '../../src/long/model.ts';
 import { reels } from '../../src/material.ts';
-import { asset, talk } from '../helpers.ts';
+import { analysis, asset, talk } from '../helpers.ts';
 
 const LINES: [string, string, number?][] = Array.from({ length: 14 }, (_, i) => [i % 3 ? 'g' : 'h', i % 3 ? 'And then I walked the whole way back along the river to find the other shoe.' : 'What did you do when the boat was gone?', i % 4 ? 0.5 : 2.4]);
 function project() {
@@ -36,4 +38,15 @@ test('all angles keep their sync through planning, cleaning up, choosing by hand
   replan(p, id); inStep(p, id); expect(longform(p).groups.grp.overrides).toHaveLength(1);
   expect(() => setAngle(p, id, 0, 40, 'c')).toThrow(/was not recording/);
   pics(p, id)[0].duration -= 3; expect(cutByHand(p.sequences[id], m())).toBe(true);
+});
+
+test('an excerpt takes the nearer camera at the same moment of the event, and leaves a frame with two people alone', () => {
+  const { p, id } = project(), g = longform(p).groups.grp, like = pics(p, id)[0], face = (at: number, speaker: string) => ({ id: `p_${speaker}`, seen: 1, speaker, path: [{ t: 0, box: [at - 0.05, 0.3, 0.1, 0.2] as [number, number, number, number] }] });
+  const read = readAll({ assets: p.assets, transcripts: p.transcripts, analyses: { a: analysis('a', { people: [face(0.25, 'h'), face(0.75, 'g')] }), b: analysis('b', { people: [] }), c: analysis('c', { people: [face(0.5, 'g')] }) }, brief: { exclude: [], topic: '', cleanup: 'light' } });
+  const shot = (cid: string, start: number, crop: [number, number, number, number]): VideoClip => ({ ...structuredClone(like), id: cid, assetId: 'a', start, duration: 60, sourceIn: 20 + start / 25, speed: 1, crop, box: [1080, 1920], linkId: undefined } as VideoClip);
+  const seq = structuredClone(p.sequences[id]); seq.tracks = [{ ...seq.tracks[0], clips: [shot('guest', 0, [0.6, 0, 0.3, 1]), shot('host', 60, [0.1, 0, 0.3, 1]), shot('both', 120, [0, 0, 1, 1])] }];
+  g.angles[0].shows.g = 0.2; g.angles[2].shows.g = 0.5;
+  expect(throughAngles(p, read, 'a', [seq])).toEqual(['c']);
+  const [guest, host, both] = seq.tracks[0].clips as VideoClip[]; expect([guest, host, both].map((c) => c.assetId)).toEqual(['c', 'a', 'a']);
+  for (const f of [0, 59]) expect(guest.sourceIn + (f / 25) * guest.speed).toBeCloseTo(toAngle(g.angles[2], 20 + f / 25), 6);
 });

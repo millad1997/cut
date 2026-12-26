@@ -193,7 +193,7 @@ function insertsFor(r: Reel, beats: Beat[], all: Reel[], keep: Keep): Insert[] {
 
 // ───────────────────────────── two people talk ─────────────────────────────
 
-/** "Ten weekends. No, sorry, eight." A slip of the tongue put right at once: true, but nobody's best line. */
+/** "Thirty wheels. No, sorry, thirteen." A slip of the tongue put right at once: true, but nobody's best line. */
 export const slip = (l: Line): boolean => l.not === undefined && l.tags.has('correction') && l.tags.has('number');
 const PRONOUN_START = /^(?:he|she|they|it|that|this|those|these|him|her|them)\b/;
 /** How well a sentence stands on its own as a hook: concrete, short, with something at stake. */
@@ -250,7 +250,7 @@ function whoIs(r: Reel): string | undefined {
   for (const l of r.lines) {
     const m = /\b(?:with|is|meet) ([\p{Lu}][\p{L}'-]+),? who ((?:runs|makes|builds|owns|teaches|writes|repairs|designs|works|grows|leads|started|founded|cooks|bakes|plays|studies)\b[^.!?]{4,60})/u.exec(l.text);
     if (!m || l.off) continue;
-    // "The size of a parking space." "It is actually smaller." What the other person puts right is not repeated on screen.
+    // "She repairs forty clocks a week." "It is more like four." What the other person puts right is not repeated on screen.
     const reply = r.lines.slice(l.index + 1, l.index + 3).filter((x) => x.speaker !== l.speaker);
     return reply.some((x) => /\b(?:actually|no|not|well|more like|used to|smaller|bigger|wrong)\b/.test(norm(x.text))) ? undefined : m[2].charAt(0).toUpperCase() + m[2].slice(1);
   }

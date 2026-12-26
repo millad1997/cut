@@ -423,7 +423,9 @@ function opening(j: Job, s: Scene, wide: Framing, start: Start, id: OpeningId, s
   const spans = (from: number, to: number) => (start.coming ? arriving(s.cam.capture, start.at, from, to) : held(start.at, from, to));
   /** Marks what a word names while it is said, or one thing after another in a silent cut. */
   const named = (marks: { word: RegExp; rect: Rect }[], sec: number): HighlightSpec[] => {
-    const words = j.voice.words(said), now = s.cam.at(start.at);
+    const words = j.voice.words(said), now = s.cam.at(start.at), [, top, , high] = s.f.visible(framing);
+    // What lies outside the picture cannot be pointed at.
+    marks = marks.filter(({ rect: r }) => r[1] >= top - 2 && r[1] + r[3] <= top + high + 2);
     return marks.map(({ word, rect }, i) => { const k = words?.findIndex((w) => word.test(w.text)) ?? -1, from = k >= 0 ? words![k].t0 : 0.2 + i * 0.75; return { rect, style: 'box' as const, color: markColour(now, rect, j.recipe.look), pad: 3, from: Math.max(0.1, from), to: Math.min(sec, from + 0.85) }; });
   };
   const noun = (w: string) => new RegExp(`^${w.split(' ').at(-1)}`, 'i'), people = unionRect(s.taps.map((t) => t.label)), things = s.offered;

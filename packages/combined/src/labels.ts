@@ -38,7 +38,7 @@ export function music(j: Job, b: CutBuilder, from: number, until: number, punch:
 }
 /** What was said, held against the page: a small label once the page has settled it, beside the answer and never on it. */
 export function verdicts(j: Job, b: CutBuilder, clips: CaptureClip[], heard: Heard[], items: Item[], acts: Act[]): void {
-  const { film, bond } = j, f = bond.shown.facts;
+  const { bond } = j, f = bond.shown.facts;
   heard.forEach((h, i) => {
     const ms = matchesOf(bond, items[i].speech), drop = ms.find((m) => m.moment.kind === 'drop'), end = ms.find((m) => m.moment.kind === 'answer'), tap = drop && acts.flatMap((a) => a.taps).filter((t) => t.at < h.to).at(-1);
     if (drop && tap && f.options && tap.tap.left !== undefined) stamp(j, b, clips, tap.at + tap.tap.shown - tap.tap.t0 + 0.3, h.to + 1.1, acts);

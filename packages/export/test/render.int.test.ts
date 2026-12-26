@@ -1,4 +1,4 @@
-import { copyFileSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, truncateSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { activateOpening, DEFAULT_RENDER, type Project, type RenderSettings } from '@cut/core';
@@ -156,6 +156,30 @@ describe('resuming and reuse', () => {
     expect(killed).toBe(true);
     expect(r.frames).toBe(300);
   });
+  it('draws parts again that a power cut left incomplete, and only those', async () => {
+    const p = make(), chunks = join(dir, 'cache', 'chunks'), box = (n: number) => shape(0, n, 120, 120, '#1c5e3a');
+    p.sequences.main.background = '#223344';
+    const before = new Set(readdirSync(chunks));
+    await run(p, 'cut-off.mp4');
+    const mine = readdirSync(chunks).filter((n) => !before.has(n)).map((n) => join(chunks, n));
+    truncateSync(mine[0], Math.floor(statSync(mine[0]).size * 0.6));
+    writeFileSync(mine[1], Buffer.alloc(statSync(mine[1]).size));
+    const again: RenderProgress[] = [], r = await run(p, 'cut-off.mp4', {}, { onProgress: (x) => again.push(x) });
+    expect(r).toMatchObject({ frames: 300, chunks: { total: 7, reused: 5 } });
+    expect((await inspectExport(r.file, { width: 360, height: 640, fps: 30, durationSec: 10, audio: true, container: 'mp4' })).filter((c) => c.status === 'fail')).toEqual([]);
+    expect((await run(p, 'cut-off.mp4')).chunks.reused).toBe(7);
+
+    // GIFs and picture sequences have parts too, and would come out short or with half a picture without a word.
+    const q = project({ width: 120, height: 120, duration: 90, visual: [[box(90)], [text('Hi', 0, 45, 120, 120)]] });
+    for (const container of ['gif', 'png'] as const) {
+      const had = new Set(readdirSync(chunks)), first = await run(q, `short-${container}`, { container });
+      const [part] = readdirSync(chunks).filter((n) => !had.has(n)), file = container === 'png' ? join(chunks, part, readdirSync(join(chunks, part))[3]) : join(chunks, part);
+      truncateSync(file, Math.floor(statSync(file).size * 0.6));
+      const second = await run(q, `short-${container}-2`, { container });
+      expect(second.chunks, container).toEqual({ total: first.chunks.total, reused: first.chunks.total - 1 });
+      expect(second.bytes, container).toBe(first.bytes);
+    }
+  });
   it('switches encoder when the first one fails, and says so', async () => {
     const p = make(), s = set(), good = await chooseFormat(s, { num: 30, den: 1 });
     p.sequences.main.duration = 60;
@@ -223,6 +247,19 @@ describe('formats', () => {
     const r = await run(p, 'loop.gif', { container: 'gif', fps: 15 });
     const qa = await inspectExport(r.file, { width: 320, height: 320, fps: 15, durationSec: r.durationSec, audio: false, container: 'gif' });
     expect(qa.filter((c) => c.status === 'fail')).toEqual([]);
+  });
+  it('gif without holding every picture in memory', async () => {
+    const { execFile } = await import('node:child_process');
+    let most = 0, done = false;
+    const watch = (async () => { while (!done) await new Promise<void>((ok) => { execFile('ps', ['-A', '-o', 'rss=,ppid=,command='], (_e, out) => { for (const l of String(out).split('\n')) { const [rss, ppid] = l.trim().split(/\s+/).map(Number); if (ppid === process.pid && l.includes('palette')) most = Math.max(most, rss / 1024); } setTimeout(ok, 20); }); }); })();
+    // 300 pictures of 480×480 take 276 MB.
+    const r = await run(project({ width: 480, height: 480, duration: 300, visual: [[shape(0, 300, 200, 200, '#e04030', { transform: { x: { keys: [{ f: 0, v: 80 }, { f: 299, v: 400, ease: 'linear' }] }, y: 160, scale: 1, rotation: 0, anchor: [0.5, 0.5], opacity: 1 } })]] }), 'long.gif', { container: 'gif' });
+    done = true;
+    await watch;
+    expect(r.frames).toBe(300);
+    expect(most).toBeGreaterThan(10);
+    expect(most).toBeLessThan(180);
+    expect(readdirSync(dir).filter((n) => n.includes('.part-'))).toEqual([]);
   });
   it('png sequence', async () => {
     const r = await run(p, 'pictures', { container: 'png', alpha: true, scale: 0.5 });

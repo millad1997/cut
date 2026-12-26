@@ -110,7 +110,7 @@ export async function hearAgain(t: Transcript, wav: string, o: { signal?: AbortS
   const flagged = keepBeats(flagWords(w.map(({ flags, ...x }) => { const kept = flags?.filter((f) => f === 'edited' || f === 'uncertain'); return kept?.length ? { ...x, flags: kept } : x; })));
   return { transcript: { ...t, words: flagged, sentences: toSentences(flagged) }, doubts };
 }
-/** "One. One weekend left": said twice on purpose, after a silence and with a stop between. A stumble has neither. */
+/** "One. One boat left": said twice on purpose, after a silence and with a stop between. A stumble has neither. */
 export function keepBeats(w: Word[]): Word[] {
   return w.map((x, i) => {
     if (!x.flags?.includes('repeat') || !STOPS.test(x.text) || !i || x.t0 - w[i - 1].t1 < 0.5) return x;

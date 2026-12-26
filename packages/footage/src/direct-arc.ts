@@ -16,7 +16,7 @@ export function whyQuestion(problem: string): string | null {
   const w = /^((?:this|that|the|my|our) (?:[\p{L}'-]+ ){0,2}?[\p{L}'-]+) (?:won't|doesn't|does not|didn't|will not) ([\p{L}]+)\b/iu.exec(problem);
   return w ? `Why won’t ${w[1].toLowerCase()} ${w[2].toLowerCase()}?` : null;
 }
-/** Said with a finger on it, it is "this ground wire"; written over the picture, "The ground wire". */
+/** Said with a finger on it, it is "this little valve"; written over the picture, "The little valve". */
 export const named = (s: string): string => upper(s.replace(/^(?:this|that|my|our|your)\b/i, 'the'));
 
 export function directArc(d: Directing): OpeningSpec[] {

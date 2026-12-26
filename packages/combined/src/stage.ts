@@ -23,7 +23,7 @@ export interface Stage {
 export interface Fill { rect: Rect; page: number }
 
 export function stageFor(b: CutBuilder, recipe: Recipe, fill: Fill, /** Gives the person half the frame instead of a tile, for when their face is the point. */ halves = false): Stage {
-  const l = b.layout, { width: W, height: H, k } = l, look = recipe.look, bleed = look.framing.layout === 'bleed', wide = W > H * 1.15, [px, py, pw, ph] = l.picture, [sx, sy, sw, sh] = l.safe, bottom = sy + sh;
+  const l = b.layout, { width: W, height: H, k } = l, look = recipe.look, bleed = look.framing.layout === 'bleed', wide = W > H * 1.15, [px, py] = l.picture, [sx, sy, sw, sh] = l.safe, bottom = sy + sh;
   const own = (clear: Rect): Place => ({ box: l.picture, own: true, clear }), inBox = ([x, y, w, h]: Rect): Rect => [x - px, y - py, w, h], cap = look.type.caption, line = cap.size * cap.lineHeight * k;
   const half = (n: number, scale = 1) => (n * line * scale) / 2 + (cap.box?.padY ?? 0) * k, seen0 = inBox([l.stage[0], l.stage[1], Math.min(l.stage[2], l.stage[0] + l.stage[2] > W ? W - 26 * k - l.stage[0] : Infinity), l.stage[3]]), whole = own(seen0), radius = look.framing.radius ? Math.round(Math.max(14, look.framing.radius * 0.6) * k) : 0;
   /** Canvas height in which the board and its answer can be seen together at a size people can still read. */

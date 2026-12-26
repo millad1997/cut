@@ -150,6 +150,12 @@ describe('directing', () => {
       expect((await slicedAt({ project, projectDir: dir }, s, 0)).length, `${shape} ${d} ${s.name}`).toBe(0);
     }
   });
+  it('marks only what is in the picture', async () => {
+    for (const shape of ['predicament', 'countdown', 'lastone', 'outcome', 'howto']) for (const d of ['tiktok', 'reels', 'shorts'] as const) for (const s of (await make(shape, d)).sequences) for (const c of s.tracks.flatMap((t) => t.clips)) if (c.kind === 'capture') for (const h of c.highlights) {
+      const [x, y, w] = Array.isArray(c.view) ? c.view : 'keys' in c.view ? c.view.keys.findLast((k) => k.f <= h.from + 6)!.v : [0, 0, 1], tall = (w * c.box[1]) / c.box[0], [rx, ry, rw, rh] = h.rect!;
+      expect(rx + rw / 2 > x - w / 2 && rx + rw / 2 < x + w / 2 && ry + rh / 2 > y - tall / 2 && ry + rh / 2 < y + tall / 2, `${shape} ${d} ${s.name} ${c.beat}`).toBe(true);
+    }
+  });
   it('keeps the answer in the second half and names the product in every caption', async () => {
     for (const d of ['tiktok', 'reels', 'shorts'] as const) { const p = await make('predicament', d); expect(pacing(p.sequences[0], p.cut.promise!.paidAtFrame).after, d).toBeLessThan(0.5); expect(p.cut.post.caption).toContain('Roster'); expect(p.cut.post.searchPhrases.every((x) => /not measured/.test(x.why))).toBe(true); }
   });

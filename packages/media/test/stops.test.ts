@@ -31,14 +31,17 @@ describe('a reader that never comes back', () => {
   it('is given up after a while, with advice', async () => {
     await expect(ffprobe([clip], { limitMs: 200 })).rejects.toMatchObject({ message: expect.stringContaining('took too long'), hint: expect.stringContaining('iCloud') });
   });
-  it('does not outlive CUT', async () => {
-    writeFileSync(pidFile, '');
-    const code = `const { ffprobe } = await import(${JSON.stringify(resolve(import.meta.dirname, '../src/ffmpeg.ts'))}); void ffprobe(['x']); process.stdin.once('data', () => process.exit(0));`;
-    const cut = spawn(process.execPath, ['--disable-warning=ExperimentalWarning', '--input-type=module', '-e', code], { stdio: ['pipe', 'ignore', 'inherit'] });
-    const p = await pid();
-    expect(alive(p)).toBe(true);
-    cut.stdin.write('stop\n');
-    expect(await gone(p)).toBe(true);
+  it('does not outlive CUT, even when CUT is killed', async () => {
+    // A first one that has ended already must be off the list of what to stop.
+    const code = `const { ffprobe, waitFor } = await import(${JSON.stringify(resolve(import.meta.dirname, '../src/ffmpeg.ts'))}); const { spawn } = await import('node:child_process'); await waitFor(spawn('true')); void ffprobe(['x']); process.stdin.once('data', () => process.exit(0));`;
+    for (const end of ['stop', 'kill']) {
+      writeFileSync(pidFile, '');
+      const cut = spawn(process.execPath, ['--disable-warning=ExperimentalWarning', '--input-type=module', '-e', code], { stdio: ['pipe', 'ignore', 'inherit'] });
+      const p = await pid();
+      expect(alive(p)).toBe(true);
+      if (end === 'kill') cut.kill('SIGKILL'); else cut.stdin.write('stop\n');
+      expect(await gone(p), end).toBe(true);
+    }
   });
 });
 

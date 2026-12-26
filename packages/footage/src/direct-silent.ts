@@ -18,7 +18,7 @@ export function directTries(d: Directing): OpeningSpec[] {
   b.useBeat();
   if (!attempts.length) return montage(d);
   const motionOf = (x: Beat) => { const a = reel.get(x.assetId)!.analysis; return a.motion.length ? { from: a.motion[0].from, to: a.motion.at(-1)!.to, box: union(a.motion.map((m) => m.box)) } : { from: 0, to: a.durationSec, box: [0, 0, 1, 1] as Box }; };
-  const length = (x: Beat) => reel.get(x.assetId)!.asset.video!.durationSec, last = attempts[attempts.length - 1], prev = attempts[attempts.length - 2] ?? last, nearer = s.inserts[0], hit = d.hit ?? paid.t0, name = (x: Beat) => `Try ${x.attempt}`;
+  const length = (x: Beat) => reel.get(x.assetId)!.asset.video!.durationSec, last = attempts[attempts.length - 1], prev = attempts[attempts.length - 2] ?? last, hit = d.hit ?? paid.t0, name = (x: Beat) => `Try ${x.attempt}`;
   const follow: Framing = { type: 'one', subject: { type: 'action' } };
   if (paid.box) c.things = [{ assetId: paid.assetId, box: paid.box }];
 
@@ -66,11 +66,14 @@ export function directTries(d: Directing): OpeningSpec[] {
     c.shown.push(shot); c.things.push({ assetId: change.assetId, box });
     line(final ? 'This is all that changed.' : 'This is what changed.', t0 + 0.08, b.now - 0.05, change.evidenceId);
   } });
-  /** The hit on a bar line, everything before it in one run without a jump, and a look at what it did. */
+  /**
+   * The hit on a bar line, everything before it in one run without a jump, and a look at what it did. A closer clip of the same
+   * thing is not cut in: nothing tells at which moment of the run it was filmed, and what moves would seem to jump back.
+   */
   const finale = (x: Beat, sec: number) => add({ name: 'finale', need: 1, sec, least: 4.4, lay: (n) => {
     const t0 = b.now, m = motionOf(x), most = hit - m.from - 0.05, goal = strong(b, t0 + Math.min(most, Math.max(2.4, n - 2.4)), t0 + most, t0 + 2), from = hit - (goal - t0), at = (t: number) => from + (t - t0);
-    const pre = Math.max(t0 + 0.7, b.snap(goal - 0.75)), close = nearer && dest !== 'shorts' && pre - t0 > 3 ? [b.snap(t0 + (pre - t0) * 0.42), b.snap(t0 + (pre - t0) * 0.42 + 1.3)] : null, shoot = (p: number, q: number, f: Framing) => { if (q - p > 0.05) c.shoot(x.assetId, at(p), q - p, f, { at: p, beat: name(x), evidenceId: x.evidenceId }); };
-    if (close && close[1] > close[0] + 0.5 && close[1] < pre - 0.4) { shoot(t0, close[0], follow); c.shoot(x.assetId, 0, close[1] - close[0], { type: 'insert', insert: nearer, part: 'change' }, { at: close[0], beat: 'Closer', evidenceId: nearer.evidenceId }); shoot(close[1], pre, follow); } else { const mid = b.snap((t0 + pre) / 2); shoot(t0, mid, follow); shoot(mid, pre, follow); }
+    const pre = Math.max(t0 + 0.7, b.snap(goal - 0.75)), close = pre - t0 > 3 ? [b.snap(t0 + (pre - t0) * 0.42), b.snap(t0 + (pre - t0) * 0.42 + 1.3)] : null, shoot = (p: number, q: number, f: Framing) => { if (q - p > 0.05) c.shoot(x.assetId, at(p), q - p, f, { at: p, beat: name(x), evidenceId: x.evidenceId }); };
+    if (close && close[1] > close[0] + 0.5 && close[1] < pre - 0.4) { shoot(t0, close[0], follow); shoot(close[0], close[1], { ...follow, zoom: 0.62 }); shoot(close[1], pre, follow); } else { const mid = b.snap((t0 + pre) / 2); shoot(t0, mid, follow); shoot(mid, pre, follow); }
     line(`${name(x)}.`, t0 + 0.08, t0 + 1.5, x.evidenceId);
     const end = Math.min(beat(goal + 2.2, goal + 1.6), goal + length(paid) - hit);
     c.shoot(paid.assetId, at(pre), end - pre, near(paid.box), { at: pre, beat: 'The result', evidenceId: paid.evidenceId });

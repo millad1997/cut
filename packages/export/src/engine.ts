@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
+import type { Project } from '@cut/core';
 
 const require = createRequire(import.meta.url);
 
@@ -27,3 +28,6 @@ export function codeStamp(packages: string[]): string {
 
 /** The drawing library's version matters too: an upgrade may change antialiasing. */
 export const canvasVersion = (): string => (JSON.parse(readFileSync(join(dirname(require.resolve('@napi-rs/canvas')), 'package.json'), 'utf8')) as { version: string }).version;
+
+/** What goes to the processes that draw and mix; the parts of a project they never read can be large. */
+export const slim = (p: Project): Project => ({ ...p, transcripts: {}, evidence: {}, ideas: [], cuts: [], comments: [], sites: [] });

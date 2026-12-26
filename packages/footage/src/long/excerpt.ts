@@ -64,7 +64,7 @@ export async function directSelect(ctx: StudioContext, s: Select, o: { destinati
   return { ...plan, idea };
 }
 /** When another camera at the same event was closer to whoever is in a shot, the shot is taken from that camera at the same moment. Returns the cameras that were used. */
-function throughAngles(p: Project, r: Reading, assetId: string, sequences: Sequence[]): string[] {
+export function throughAngles(p: Project, r: Reading, assetId: string, sequences: Sequence[]): string[] {
   const g = Object.values(longform(p).groups).find((x) => x.soundId === assetId), own = r.reels.get(assetId), used = new Set<string>();
   if (!g || !own) return [];
   const sound = g.angles.find((a) => a.assetId === assetId);

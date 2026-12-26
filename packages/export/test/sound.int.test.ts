@@ -1,4 +1,4 @@
-import { mkdirSync, rmSync } from 'node:fs';
+import { mkdirSync, readFileSync, rmSync, truncateSync, writeFileSync } from 'node:fs';
 import { readdir, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { beforeAll, describe, expect, it } from 'vitest';
@@ -39,6 +39,35 @@ describe('project sound', () => {
     expect(Math.abs(Number(/I:\s+(-?[\d.]+) LUFS/.exec(stderr)![1]) - r.lufs)).toBeLessThan(0.3);
     expect(r.truePeak).toBeLessThanOrEqual(-0.9);
     expect((await readdir(join(dir, 'stems'))).sort()).toEqual(expect.arrayContaining(['music.wav', 'source.wav']));
+  });
+  it('leaves the server free to answer while it mixes, and stops at once when asked', async () => {
+    const p = project({ width: 100, height: 100, duration: 5400, visual: [[]], audio: [[synth('bed', 0, 5400, { bus: 'music', params: { bpm: 100 } })]] }), o = { project: p, projectDir: dir, sequenceId: 'main', music: 'full' as const, outFile: join(dir, 'long.wav') };
+    let last = performance.now(), worst = 0;
+    const beat = setInterval(() => { const now = performance.now(); worst = Math.max(worst, now - last); last = now; }, 10), seen: number[] = [];
+    expect((await probe((await mixToFile({ ...o, onProgress: (f) => seen.push(f) }), o.outFile))).audio!.durationSec).toBeCloseTo(180, 3);
+    clearInterval(beat);
+    expect(worst).toBeLessThan(800); // three minutes of music in one go take several seconds
+    expect(seen).toEqual([...seen].sort((a, b) => a - b));
+    expect(seen.at(-1)).toBeGreaterThan(0.98);
+    const stop = new AbortController(), cancelled = mixToFile({ ...o, outFile: join(dir, 'stopped.wav'), signal: stop.signal });
+    setTimeout(() => stop.abort(), 700);
+    await expect(cancelled).rejects.toMatchObject({ name: 'AbortError' });
+    expect((await readdir(dir)).filter((n) => n.startsWith('stopped'))).toEqual([]);
+  });
+  it('says what is wrong in words, with the advice that belongs to it', async () => {
+    const a = await importAsset(await flashBeep());
+    a.name = 'Interview'; a.file.path = '/nowhere/interview.mp4'; a.derived = {};
+    const p = project({ width: 100, height: 100, duration: 30, assets: [a], audio: [[sound(a.id, 0, 30)]] });
+    await expect(mixToFile({ project: p, projectDir: dir, sequenceId: 'main', music: 'full', outFile: join(dir, 'gone.wav') })).rejects.toMatchObject({ message: expect.stringMatching(/“Interview”.*\/nowhere\/interview\.mp4/), hint: expect.stringContaining('relink') });
+  });
+  it('makes a mix again when its file or its note was left incomplete', async () => {
+    const o = { project: project({ width: 100, height: 100, duration: 45, visual: [[]], audio: [[synth('tap', 10, 10)]] }), projectDir: dir, sequenceId: 'main', music: 'full' as const };
+    const first = await cachedMix(o), whole = readFileSync(first.file), note = first.file.replace(/\.wav$/, '.json');
+    for (const text of ['', '{"lufs":-1', 'null']) { writeFileSync(note, text); expect(await cachedMix(o)).toEqual(first); }
+    truncateSync(first.file, 1000);
+    expect(await cachedMix(o)).toEqual(first);
+    expect(readFileSync(first.file).equals(whole)).toBe(true);
+    expect((await readdir(join(dir, 'cache', 'mix'))).filter((n) => n.includes('.part-'))).toEqual([]);
   });
   it('reuses a mix until something audible changes', async () => {
     const p = project({ width: 100, height: 100, duration: 60, visual: [[]], audio: [[synth('tap', 10, 10)]] });

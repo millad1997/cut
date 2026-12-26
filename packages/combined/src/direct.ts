@@ -112,7 +112,7 @@ function lay(j: Job, b: CutBuilder, items: Item[], from: number): Body {
   if (!known) closing(j, b, bond.site, own ? at + read : at, until, kind);
   music(j, b, from, until, punch);
   b.endAt(until);
-  const answered = sw.find((x) => x.scene === 'answer'), paid = answered ? answered.at + 0.1 : landed ? landed.at + film.last.shown - film.last.t0 + 0.1 : heard.find((h, i) => items[i].role === 'proof')?.first ?? from, before = heard.at(-2), pause = punch ? punch.first - (before?.said ?? from) : 0;
+  const answered = sw.find((x) => x.scene === 'answer'), paid = answered ? answered.at + 0.1 : landed ? landed.at + film.last.shown - film.last.t0 + 0.1 : heard.find((_, i) => items[i].role === 'proof')?.first ?? from, before = heard.at(-2), pause = punch ? punch.first - (before?.said ?? from) : 0;
   const total = (kind: Kind) => Math.round(shots.filter((x) => x.kind === kind).reduce((n, x) => n + x.to - x.from, 0)), up = total('both') + total('page'), cams = clips.length;
   return {
     until, words, promise: { at: Math.min(paid, until - 0.7), text: j.idea.payoff, evidenceId: bond.shown.main.id },

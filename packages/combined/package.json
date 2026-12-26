@@ -11,6 +11,7 @@
     "@cut/core": "*",
     "@cut/director": "*",
     "@cut/footage": "*",
+    "@cut/renderer": "*",
     "@cut/website": "*"
   }
 }

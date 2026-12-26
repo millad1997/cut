@@ -5,7 +5,7 @@
 import type { Evidence, Project, StoryIdea } from '@cut/core';
 import { hashJson } from '@cut/core';
 import { clock, plain, upper } from '@cut/footage/material.ts';
-import { arePeople, trialsOf } from '@cut/website/story/demo.ts';
+import { trialsOf } from '@cut/website/story/demo.ts';
 import { Many, allOf, aOr, many, oneOf, say } from '@cut/website/story/say.ts';
 import { askedOn } from '@cut/website/story/propose.ts';
 import { narrowingOf } from '@cut/website/story/shapes.ts';

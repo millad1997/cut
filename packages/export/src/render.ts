@@ -1,9 +1,10 @@
-import { copyFile, mkdir, readdir, rename, rm, stat, statfs, unlink, utimes, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, open, readdir, rename, rm, stat, statfs, utimes, writeFile } from 'node:fs/promises';
 import { cpus } from 'node:os';
 import { basename, dirname, extname, join } from 'node:path';
 import { fpsNumber, getSequence, type Project, type RenderSettings } from '@cut/core';
 import { abortError, ffmpeg, ffmpegHas, ffprobe, MediaError } from '@cut/media';
 import { chooseFormat, clock, workerCount, type Format } from './formats.ts';
+import { slim } from './engine.ts';
 import { contentHash, planRender, type Chunk, type RenderPlan } from './plan.ts';
 import { EncoderError, renderChunks } from './pool.ts';
 import { cachedMix } from './sound.ts';
@@ -74,10 +75,10 @@ async function render(o: RenderOptions, format: Format): Promise<RenderResult> {
   }
   tell(todo.length ? 'Drawing frames' : 'Putting it together', ready);
 
-  const workers = Math.min(workerCount(), todo.length), started = performance.now(), recent: [number, number][] = [];
   const { chunks: _chunks, ...shared } = plan;
-  if (todo.length) {
-    warnings.push(...await renderChunks(todo, {
+  const draw = async (list: Chunk[]) => {
+    const workers = Math.min(workerCount(), list.length), started = performance.now(), recent: [number, number][] = [];
+    warnings.push(...await renderChunks(list, {
       init: { type: 'init', project: slim(project), projectDir, plan: shared, format, threads: Math.max(1, Math.floor(cpus().length / workers)), quality: settings.quality === 'draft' ? 'fast' : 'good' },
       workers, signal: o.signal, outFor,
       onFrames: (done) => {
@@ -88,14 +89,25 @@ async function render(o: RenderOptions, format: Format): Promise<RenderResult> {
         tell('Drawing frames', Math.min(plan.frames, ready + done), now > t0 ? ((done - d0) * 1000) / (now - t0) : 0);
       },
     }));
-  }
+  };
+  if (todo.length) await draw(todo);
   if (o.signal?.aborted) throw abortError();
   tell('Putting it together', plan.frames);
 
   const tmp = join(dirname(o.outFile), `.${basename(o.outFile, extname(o.outFile))}.part-${process.pid}${extname(o.outFile)}`);
   try {
-    if (pictures) await collectPictures(plan, outFor, tmp);
-    else await assemble(plan, format, plan.chunks.map(outFor), mix?.file ?? null, tmp, settings, o.signal);
+    const put = () => (pictures ? collectPictures(plan, outFor, tmp) : assemble(plan, format, plan.chunks.map(outFor), mix?.file ?? null, tmp, settings, o.signal));
+    try { await put(); } catch (e) {
+      // A power cut can leave a part of an earlier render incomplete. Such parts are drawn again; anything else is a real problem.
+      const broken: Chunk[] = [];
+      if (!o.signal?.aborted && !pictures) for (const c of plan.chunks) if (!todo.includes(c) && await packets(outFor(c)) !== c.to - c.from) broken.push(c);
+      if (!broken.length) throw e;
+      for (const c of broken) await rm(outFor(c), { force: true });
+      todo.push(...broken);
+      ready = broken.reduce((n, c) => n - (c.to - c.from), plan.frames);
+      await draw(broken);
+      await put();
+    }
     if (pictures) await rm(o.outFile, { recursive: true, force: true });
     await rename(tmp, o.outFile);
   } catch (e) {
@@ -110,14 +122,16 @@ async function render(o: RenderOptions, format: Format): Promise<RenderResult> {
   };
 }
 
-/** Workers draw pictures; the parts of a project they never read can be large. */
-function slim(p: Project): Project { return { ...p, transcripts: {}, evidence: {}, ideas: [], cuts: [], comments: [], sites: [] }; }
-
 async function isFinished(path: string, c: Chunk, pictures: boolean): Promise<boolean> {
   if (!pictures) return stat(path).then((s) => s.size > 0, () => false);
   const have = new Set(await readdir(path).catch(() => [] as string[]));
-  for (let n = c.from; n < c.to; n++) if (!have.has(pictureName(n))) return false;
+  for (let n = c.from; n < c.to; n++) if (!have.has(pictureName(n)) || !(await isWholePng(join(path, pictureName(n))))) return false;
   return true;
+}
+/** Every PNG ends with the same marker, so one that was cut off can be told without decoding it. */
+async function isWholePng(file: string): Promise<boolean> {
+  const f = await open(file, 'r');
+  try { const { size } = await f.stat(), end = Buffer.alloc(8); return size > 8 && (await f.read(end, 0, 8, size - 8)).bytesRead === 8 && end.toString('latin1', 0, 4) === 'IEND'; } finally { await f.close(); }
 }
 const touch = async (f: string) => { const now = new Date(); await utimes(f, now, now).catch(() => undefined); };
 async function sizeOf(path: string): Promise<number> {
@@ -146,13 +160,17 @@ const listLine = (f: string) => `file '${f.replace(/'/g, "'\\''")}'`;
 
 /** Joins finished chunks without re-encoding the picture, and adds the sound. */
 async function assemble(plan: RenderPlan, format: Format, files: string[], mix: string | null, out: string, settings: RenderSettings, signal?: AbortSignal): Promise<void> {
-  const list = `${out}.txt`, { timescale, ticks } = clock(plan.fps), sec = (frames: number) => (frames * plan.fps.den) / plan.fps.num;
+  const list = `${out}.txt`, palette = `${out}.palette.png`, { timescale, ticks } = clock(plan.fps), sec = (frames: number) => (frames * plan.fps.den) / plan.fps.num;
   await writeFile(list, `ffconcat version 1.0\n${plan.chunks.map((c, i) => `${listLine(files[i])}\nduration ${sec(c.to - c.from).toFixed(9)}`).join('\n')}\n`);
   const input = ['-f', 'concat', '-safe', '0', '-i', list];
   try {
     if (format.container === 'gif') {
-      const colours = settings.quality === 'draft' ? 128 : 256, dither = settings.quality === 'draft' ? 'bayer:bayer_scale=4' : 'sierra2_4a';
-      await ffmpeg([...input, '-an', '-filter_complex', `[0:v]settb=1/${timescale},setpts=N*${ticks},split[a][b];[a]palettegen=max_colors=${colours}:stats_mode=diff${settings.alpha ? ':reserve_transparent=1' : ':reserve_transparent=0'}[p];[b][p]paletteuse=dither=${dither}:diff_mode=rectangle${settings.alpha ? ':alpha_threshold=128' : ''}`, '-loop', '0', '-f', 'gif', out], { signal });
+      // A GIF may leave out pictures that repeat, so its parts are counted instead of the result.
+      if ((await Promise.all(files.map(packets))).some((n, i) => n !== plan.chunks[i].to - plan.chunks[i].from)) throw new MediaError('A part of this GIF is incomplete.', { hint: 'Export it again.' });
+      const colours = settings.quality === 'draft' ? 128 : 256, dither = settings.quality === 'draft' ? 'bayer:bayer_scale=4' : 'sierra2_4a', timed = `settb=1/${timescale},setpts=N*${ticks}`;
+      // In two passes: choosing the colours and using them at once would keep every picture in memory until the last one has been seen.
+      await ffmpeg([...input, '-an', '-vf', `${timed},palettegen=max_colors=${colours}:stats_mode=diff:reserve_transparent=${settings.alpha ? 1 : 0}`, '-frames:v', '1', '-update', '1', '-f', 'image2', palette], { signal });
+      await ffmpeg([...input, '-i', palette, '-an', '-filter_complex', `[0:v]${timed}[v];[v][1:v]paletteuse=dither=${dither}:diff_mode=rectangle${settings.alpha ? ':alpha_threshold=128' : ''}`, '-loop', '0', '-f', 'gif', out], { signal });
       return;
     }
     // The concat reader adds up chunk lengths in microseconds; writing times from frame numbers keeps every frame exact.
@@ -163,7 +181,7 @@ async function assemble(plan: RenderPlan, format: Format, files: string[], mix: 
     const muxer = { mp4: ['-movflags', '+faststart', '-video_track_timescale', String(timescale), '-f', 'mp4'], mov: ['-movflags', '+faststart', '-video_track_timescale', String(timescale), '-f', 'mov'], webm: [...(settings.alpha ? ['-metadata:s:v:0', 'alpha_mode=1'] : []), '-f', 'webm'] }[format.container as 'mp4' | 'mov' | 'webm'];
     await ffmpeg([...input, ...sound, '-c:v', 'copy', '-bsf:v', times, '-map_metadata', '-1', ...muxer, out], { signal });
     await verifyJoin(out, plan);
-  } finally { await unlink(list).catch(() => undefined); }
+  } finally { for (const f of [list, palette]) await rm(f, { force: true }); }
 }
 
 /** Counts packets and checks that they are evenly spaced. A damaged cache file must never become a delivered video. */
@@ -172,7 +190,11 @@ async function verifyJoin(file: string, plan: RenderPlan): Promise<void> {
   const times = stdout.split('\n').filter(Boolean).map((l) => Number(l.split(',')[0])).sort((a, b) => a - b), step = plan.fps.den / plan.fps.num;
   const uneven = times.findIndex((t, i) => Math.abs(t - times[0] - i * step) > 0.0021);
   if (times.length === plan.frames && uneven < 0) return;
-  throw new MediaError(times.length !== plan.frames ? `The finished file has ${times.length} frames instead of ${plan.frames}.` : `The finished file has an uneven frame at ${uneven}.`, { hint: 'Clear the render cache for this project, then render again.' });
+  throw new MediaError(times.length !== plan.frames ? `The finished file has ${times.length} frames instead of ${plan.frames}.` : `The finished file has an uneven frame at ${uneven}.`, { hint: 'Render again. If that does not help, choose another size or frame rate.' });
+}
+/** Pictures in one part of the video; 0 when it cannot be read. */
+async function packets(file: string): Promise<number> {
+  return ffprobe(['-select_streams', 'v:0', '-count_packets', '-show_entries', 'stream=nb_read_packets', '-of', 'csv=p=0', file]).then((r) => parseInt(r.stdout, 10) || 0, () => 0);
 }
 
 /** Keeps recent chunks and mixes up to a size limit, oldest out first. Everything here can be made again. */

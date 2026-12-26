@@ -1,5 +1,6 @@
 import { spawn, type ChildProcess, type StdioOptions } from 'node:child_process';
-import { Readable } from 'node:stream';
+import type { Socket } from 'node:net';
+import { Readable, type Writable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { abortError, MediaError } from './errors.ts';
 import { tools } from './tools.ts';
@@ -93,16 +94,43 @@ export async function ffprobe(args: string[], o: { signal?: AbortSignal; /** Giv
   return { stdout: Buffer.concat(out).toString('utf8'), stderr };
 }
 
-/** Helpers at work. None may outlive CUT, however CUT ends its own process. */
+/** Helpers at work. None may outlive CUT, however CUT ends. */
 const running = new Set<ChildProcess>();
 process.once('exit', () => { for (const c of running) c.kill('SIGKILL'); });
 
+/**
+ * After a crash or a forced stop CUT cannot end them itself. This small shell script is told about every helper through a pipe. The
+ * system closes that pipe whatever happens to CUT, and the script then stops the helpers that are still on its list.
+ */
+const GUARD = `live=' '
+while read -r op pid; do
+  case $op in
+    +) live="$live$pid " ;;
+    -) live="\${live%% $pid *} \${live#* $pid }" ;;
+  esac
+done
+kill -9 $live 2>/dev/null`;
+let guard: Writable | undefined;
+function tellGuard(op: '+' | '-', pid: number): void {
+  if (!guard) {
+    // In a session of its own, so that Ctrl+C in the terminal does not end it before CUT.
+    const sh = spawn('/bin/sh', ['-c', GUARD], { stdio: ['pipe', 'ignore', 'ignore'], detached: true });
+    sh.on('error', () => undefined).unref();
+    sh.stdin.on('error', () => undefined);
+    (sh.stdin as Socket).unref();
+    guard = sh.stdin;
+  }
+  guard.write(`${op} ${pid}\n`);
+}
+
 /** Resolves once the process has gone. Aborting stops it, harder if it does not listen. */
 export function waitFor(child: ChildProcess, signal?: AbortSignal): Promise<{ code: number | null; signal: NodeJS.Signals | null }> {
+  const { pid } = child;
   running.add(child);
+  if (pid) tellGuard('+', pid);
   return new Promise((resolve, reject) => {
     const stop = () => { child.kill('SIGTERM'); setTimeout(() => child.kill('SIGKILL'), 1500).unref(); };
-    const over = () => { running.delete(child); signal?.removeEventListener('abort', stop); };
+    const over = () => { if (pid && running.delete(child)) tellGuard('-', pid); signal?.removeEventListener('abort', stop); };
     signal?.addEventListener('abort', stop, { once: true });
     child.once('error', (e) => { over(); reject(new MediaError(`Could not start ${child.spawnfile}: ${e.message}`, { cause: e })); });
     child.once('close', (code, sig) => { over(); resolve({ code, signal: sig }); });

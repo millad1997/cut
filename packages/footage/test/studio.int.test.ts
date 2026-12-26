@@ -145,11 +145,14 @@ describe('a silent folder', () => {
     const { ctx, good } = await study('marbles');
     const idea: StoryIdea = good[0], p = await studio.direct(ctx, idea, { destination: 'tiktok' }), q = withPlan(ctx.project, p);
     const used = p.sequences[0].tracks.flatMap((t) => t.clips).filter((c) => c.kind === 'video').map((c) => ('assetId' in c ? q.assets[c.assetId].name : ''));
-    expect([...new Set(used)].filter((n) => !/5$/.test(n))).toEqual(['DSC_0102', 'DSC_0103', 'DSC_0104']);
+    expect([...new Set(used)]).toEqual(['DSC_0102', 'DSC_0103', 'DSC_0104']);
     const said = Object.values(q.evidence).map((e) => e.claim).join(' ') + p.sequences.flatMap((s) => s.tracks.flatMap((t) => t.clips)).map((c) => ('text' in c ? c.text : '')).join(' ');
     expect(said).not.toMatch(/marble(?!s: )|\bbell\b|success|failed|\bring/i);
     expect(p.sequences[0].tracks.flatMap((t) => t.clips).some((c) => c.kind === 'audio')).toBe(false);
     expect(p.cut.direction.ending).toMatch(/Every cut falls on the beat, and the hit on the first beat of a bar/);
+    // The last try is one run: what moves is never seen further back than it was a moment before.
+    const run = clipsOf(p.sequences[0]).filter((c) => c.kind === 'video' && q.assets[c.assetId].name === 'DSC_0104').sort((x, y) => x.start - y.start);
+    for (let i = 1; i < run.length; i++) { const x = run[i - 1], y = run[i]; if (x.kind === 'video' && y.kind === 'video') { expect(y.start).toBe(clipEnd(x)); expect(Math.abs(y.sourceIn - x.sourceIn - x.duration / 30)).toBeLessThan(0.05); } }
   });
   it('runs both tries side by side until the later one is done, without going back', async () => {
     const { ctx, good } = await study('marbles'), p = await studio.direct(ctx, good.find((i) => i.archetype === 'comparison')!, { destination: 'reels' }), name = (id: string) => ctx.project.assets[id].name;

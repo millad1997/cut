@@ -1,10 +1,12 @@
+import { fork } from 'node:child_process';
 import { mkdir, open, readFile, rename, rm, stat, writeFile, type FileHandle } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { collectDeps, hashJson, type Project } from '@cut/core';
 import * as audio from '@cut/audio';
 import type { Pcm, PcmSource } from '@cut/audio';
-import { buildDerived, ffmpeg, inProject, MediaError, probeCached, resolveFile, wavLayout } from '@cut/media';
-import { codeStamp } from './engine.ts';
+import { abortError, buildDerived, ffmpeg, inProject, MediaError, probeCached, resolveFile, waitFor, wavLayout } from '@cut/media';
+import { codeStamp, slim } from './engine.ts';
 
 const RATE = 48000;
 
@@ -74,7 +76,8 @@ export class ProjectSound implements PcmSource {
     return { handle: await open(path, 'r'), start: w.dataStart, samples: Math.floor(w.dataBytes / 4) };
   }
 }
-const exists = (f: string) => stat(f).then(() => true, () => false);
+const sizeOf = (f: string) => stat(f).then((s) => s.size, () => null);
+const exists = async (f: string) => (await sizeOf(f)) !== null;
 
 export interface MixInfo { lufs: number; truePeak: number; warnings: string[] }
 export interface MixRequest {
@@ -99,18 +102,43 @@ export function mixHash(o: Pick<MixRequest, 'project' | 'sequenceId' | 'music' |
   return hashJson({ engine: codeStamp(['@cut/audio']), root: o.sequenceId, music: o.music, range: o.range, sequences, files });
 }
 
-/** Writes the finished mix as a 48 kHz stereo 24-bit WAV. An hour of sound needs only a few megabytes of memory. */
-export async function mixToFile(o: MixRequest & { outFile: string }): Promise<MixInfo> {
-  const source = new ProjectSound(o.project, o.projectDir, o.signal);
-  await mkdir(dirname(o.outFile), { recursive: true });
-  const seq = o.project.sequences[o.sequenceId];
-  if (!seq) throw new MediaError('This cut is no longer in the project.');
-  const files = new Map<string, WavFile>(), folder = o.stemsDir;
-  const tmp = partName(o.outFile);
-  const master = await WavFile.create(tmp);
+export type MixOrder = Omit<MixRequest, 'signal' | 'onProgress'> & { outFile: string };
+export type FromMixer = { type: 'progress'; fraction: number } | { type: 'done'; info: MixInfo } | { type: 'error'; message: string; hint?: string; detail?: string };
+const ENTRY = fileURLToPath(new URL('./mixer.ts', import.meta.url));
+
+/**
+ * Writes the finished mix as a 48 kHz stereo 24-bit WAV. An hour of sound needs only a few megabytes of memory. It runs in a process of
+ * its own: making music takes seconds of uninterrupted work, and the server would answer nobody meanwhile, not even to a Cancel.
+ */
+export async function mixToFile({ signal, onProgress, outFile, ...o }: MixRequest & { outFile: string }): Promise<MixInfo> {
+  if (signal?.aborted) throw abortError();
+  if (!o.project.sequences[o.sequenceId]) throw new MediaError('This cut is no longer in the project.');
+  await mkdir(dirname(outFile), { recursive: true });
+  const tmp = partName(outFile), order: MixOrder = { ...o, project: slim(o.project), outFile: tmp };
+  const child = fork(ENTRY, [], { execArgv: ['--disable-warning=ExperimentalWarning'], serialization: 'advanced', stdio: ['ignore', 'ignore', 'pipe', 'ipc'] }), gone = waitFor(child, signal);
+  let answer: FromMixer | undefined, stderr = '';
+  child.stderr!.setEncoding('utf8').on('data', (s: string) => { stderr = (stderr + s).slice(-4096); });
+  child.on('message', (m: FromMixer) => { if (m.type === 'progress') onProgress?.(m.fraction); else answer = m; });
+  child.send(order, () => undefined); // when this fails the process has ended, which is noticed below
+  try {
+    const { code, signal: by } = await gone;
+    if (signal?.aborted) throw abortError();
+    if (answer?.type === 'error') throw new MediaError(answer.message, { hint: answer.hint, detail: answer.detail });
+    if (answer?.type !== 'done') throw new MediaError(`The process that mixes the sound stopped unexpectedly (${by ?? `exit ${code}`}).`, { hint: 'Try again. If it repeats, close other apps to free memory.', detail: stderr });
+    await rename(tmp, outFile);
+    return answer.info;
+  } catch (e) {
+    await rm(tmp, { force: true });
+    throw e;
+  }
+}
+
+/** The work itself, inside that process. */
+export async function writeMix(o: MixOrder, onProgress: (fraction: number) => void): Promise<MixInfo> {
+  const source = new ProjectSound(o.project, o.projectDir), files = new Map<string, WavFile>(), folder = o.stemsDir, master = await WavFile.create(o.outFile);
   try {
     if (folder) await mkdir(folder, { recursive: true });
-    const r = await audio.mixStream(o.project, o.sequenceId, source, { music: o.music, range: o.range, stems: Boolean(folder), signal: o.signal, onProgress: o.onProgress }, async (m, stems) => {
+    const r = await audio.mixStream(o.project, o.sequenceId, source, { music: o.music, range: o.range, stems: Boolean(folder), onProgress }, async (m, stems) => {
       await master.add(m);
       for (const [bus, pcm] of Object.entries(stems)) {
         let f = files.get(bus);
@@ -120,22 +148,19 @@ export async function mixToFile(o: MixRequest & { outFile: string }): Promise<Mi
     });
     await master.finish();
     for (const f of files.values()) await f.finish();
-    await rename(tmp, o.outFile);
     return { lufs: r.lufs, truePeak: r.truePeak, warnings: [...source.warnings, ...r.warnings] };
-  } catch (e) {
-    await master.abandon();
-    await rm(tmp, { force: true });
-    throw e;
   } finally { await source.close(); }
 }
 
 /** The mix for a render, reused while nothing audible has changed. */
 export async function cachedMix(o: MixRequest): Promise<MixInfo & { file: string }> {
   const base = join(o.projectDir, 'cache', 'mix', mixHash(o)), file = `${base}.wav`;
-  const known = await readFile(`${base}.json`, 'utf8').then((s) => JSON.parse(s) as MixInfo, () => null);
-  if (known && await exists(file)) return { ...known, file };
-  const info = await mixToFile({ ...o, stemsDir: undefined, outFile: file });
-  await writeFile(`${base}.json`, JSON.stringify(info));
+  // A note or a mix that a power cut left incomplete counts as missing.
+  const known = await readFile(`${base}.json`, 'utf8').then((s) => JSON.parse(s) as { info: MixInfo; bytes: number }).catch(() => null);
+  if (known?.info && await sizeOf(file) === known.bytes) return { ...known.info, file };
+  const info = await mixToFile({ ...o, stemsDir: undefined, outFile: file }), tmp = partName(`${base}.json`);
+  await writeFile(tmp, JSON.stringify({ info, bytes: await sizeOf(file) }));
+  await rename(tmp, `${base}.json`);
   return { ...info, file };
 }
 
@@ -149,5 +174,4 @@ class WavFile {
   }
   async add(pcm: Pcm): Promise<void> { this.#samples += pcm.channels[0].length; await this.#f.write(audio.encodeSamples(pcm, 24)); }
   async finish(): Promise<void> { await this.#f.write(audio.wavHeader(this.#samples, 2, RATE, 24), 0, 44, 0); await this.#f.close(); }
-  async abandon(): Promise<void> { await this.#f.close().catch(() => undefined); }
 }
