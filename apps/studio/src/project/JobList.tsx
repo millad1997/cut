@@ -3,6 +3,7 @@ import { AlertTriangle, CircleAlert, Pause, Play, RotateCcw, X } from 'lucide-re
 import { create } from 'zustand';
 import { isActive, useJobs } from '../state/jobs.ts';
 import { Button, cx, IconButton, ProgressBar } from '../ui/index.tsx';
+import { DemoSwitch, stoppedIn } from './demo.tsx';
 
 const HIDE_KEY = 'cut.jobs.dismissed';
 const useSeen = create<{ ids: string[] }>(() => ({ ids: JSON.parse(sessionStorage.getItem(HIDE_KEY) ?? '[]') as string[] }));
@@ -24,7 +25,7 @@ const STATE: Record<Job['state'], string> = { queued: 'Waiting its turn', runnin
 
 function JobRow({ job, onDismiss }: { job: Job; onDismiss(): void }) {
   const { cancel, pause, resume } = useJobs.getState();
-  const active = isActive(job), warnings = warningsOf(job);
+  const active = isActive(job), warnings = warningsOf(job), stopped = stoppedIn(job);
   // A step can have smaller steps running inside it; the later one says more.
   const doing = job.stages.findLast((s) => s.state === 'running');
   const facts = [STATE[job.state], job.state === 'running' && job.progress !== null && `${Math.round(job.progress * 100)}%`, job.state === 'running' && job.etaSec !== undefined && eta(job.etaSec)].filter(Boolean).join(', ');
@@ -41,7 +42,7 @@ function JobRow({ job, onDismiss }: { job: Job; onDismiss(): void }) {
       </header>
       {active && (job.stages.length ? <Stages stages={job.stages} doing={doing} /> : <ProgressBar value={job.state === 'running' ? job.progress : 0} label={job.title} />)}
       {(job.state === 'failed' || job.state === 'interrupted') && job.error && <p className="job-problem"><CircleAlert size={14} aria-hidden /><span>{job.error.message}{job.error.hint && <> {job.error.hint}</>}</span></p>}
-      {!active && warnings.map((w) => <p key={w} className="job-problem warn"><AlertTriangle size={14} aria-hidden /><span>{w}</span></p>)}
+      {!active && warnings.map((w) => <div key={w} className="job-problem warn"><AlertTriangle size={14} aria-hidden /><div><p>{w}</p>{stopped?.sentence === w && <DemoSwitch job={job} origin={stopped.origin} />}</div></div>)}
     </article>
   );
 }

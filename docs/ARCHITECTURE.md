@@ -41,7 +41,7 @@ Dependencies point down only: core ← renderer, audio ← media, speech ← exp
 
 ## Folders on disk
 
-`CUT_HOME` (default `~/CUT`): `cut.sqlite`, `projects/<id>/`.
+`CUT_HOME` (default `~/CUT`): `cut.sqlite`, `cut.log` (faults, with their place in the code), `projects/<id>/`, `trash/`.
 `CUT_MODELS` (default `~/.cut/models`): `<model id>/…`.
 
 ```
@@ -114,6 +114,7 @@ function detectScenes(...): Promise<{ t: number; score: number }[]>;
 function analyzePicture(asset, projectDir, o): Promise<PictureAnalysis>;   // scenes, motion energy, faces, subject track, visible text, brightness
 ```
 `ffmpeg` and `ffprobe` open plain media only. Playlists (DASH, HLS, ffconcat) are refused, because they make ffmpeg read other files or wait for ever. An input with an explicit `-f` is taken as CUT's own.
+Wait for every helper process with `waitFor()`: it ends them with CUT, also when CUT is killed.
 Start every browser with `browserOptions()`: it turns Chromium's sandbox on and leaves API keys out of its environment.
 
 The derived proxy is constant frame rate, short GOP, H.264, longest side ≤ 1280, with timestamps equal to source seconds. A picture gets an upright `image.png` instead when the browser and the exporter would not show it the same way: formats one of them cannot open, and PNG or WebP with an orientation note.
@@ -141,7 +142,8 @@ function exportKit(o): Promise<ExportRecord>;           // MP4 + clean mix + SRT
 function inspectExport(file: string, expected): Promise<QaCheck[]>;  // decodes the finished file
 function encoderInfo(): Promise<{ hardware: string | null; reason: string }>;
 ```
-Rendering is split into chunks keyed by a hash of everything that affects their pixels. Finished chunks are reused after an interruption or an unrelated edit. Chunk boundaries always fall on the opening's handoff frame.
+A see-through export leaves out the backdrop: a texture that fills the frame behind everything else, in the cut and in its openings. Sound is mixed in a process of its own, so the server keeps answering.
+Rendering is split into chunks keyed by a hash of everything that affects their pixels. A chunk a crash left incomplete is drawn again. Finished chunks are reused after an interruption or an unrelated edit. Chunk boundaries always fall on the opening's handoff frame.
 
 ### @cut/director
 ```ts
@@ -159,6 +161,7 @@ function editNotes(project, cut): string[];           // the same for the cut as
 ```
 
 ### @cut/website and @cut/footage
+What could not be looked at in a recording stands in `asset.meta.skipped`, in sentences. `asset.meta.unheard` is set when nobody listened to it, for example because the speech models were missing; nothing may then claim that it has no speech.
 Each exports `studio: Studio` (see `core/src/services.ts`) plus its own analysis:
 ```ts
 // website

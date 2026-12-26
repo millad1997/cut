@@ -95,8 +95,8 @@ function onAnswer(s: Scene, like?: Framing): Framing {
 const LEGIBLE = 84;
 const speaks = (s: Scene, fr: Framing): boolean => s.tells && (s.type * s.f.b.width) / fr.view[2] >= LEGIBLE * s.f.b.layout.k;
 const across = (s: Scene, t: Tap) => t.point[0] / s.cam.capture.viewport.width;
-/** The control that is being changed, marked at the moment it changes: that is where to look, wherever in its row the finger lands. */
-const touched = (j: Job, s: Scene, t: Tap, at: number, zero: number): HighlightSpec[] => (t.label === t.rect ? [] : [{ rect: t.label, style: 'box', color: markColour(s.cam.at(t.t0), t.label, j.recipe.look), from: at - zero, to: at - zero + 0.42, pad: 1 }]);
+/** The control that is being changed, marked at the moment it changes, when the finger lands somewhere else in its row. */
+const touched = (j: Job, s: Scene, t: Tap, at: number, zero: number): HighlightSpec[] => (t.label === t.rect || (t.point[0] >= t.label[0] && t.point[0] <= t.label[0] + t.label[2]) ? [] : [{ rect: t.label, style: 'box', color: markColour(s.cam.at(t.t0), t.label, j.recipe.look), from: at - zero, to: at - zero + 0.42, pad: 1 }]);
 
 // ───────────────────────────── lines ─────────────────────────────
 

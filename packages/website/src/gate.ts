@@ -81,7 +81,8 @@ export class Gate {
     const isWorker = [...this.guests].some((g) => e.request.urlFragment?.includes(g.token));
     await this.cdp.send('Fetch.continueRequest', {
       ...id, ...(isWorker ? { interceptResponse: true } : {}),
-      ...(hide && header('referer') ? { headers: Object.entries(h).filter(([k]) => k.toLowerCase() !== 'referer').map(([name, value]) => ({ name, value })) } : {}),
+      // Left out, Chromium would fill it in again. Only an empty one stays away.
+      ...(hide && header('referer') ? { headers: Object.entries(h).map(([name, value]) => ({ name, value: name.toLowerCase() === 'referer' ? '' : value })) } : {}),
     });
   }
 

@@ -19,6 +19,9 @@ export function siteAddress(text: string): string {
 }
 const originOf = (url: string): string => { try { return new URL(url).origin; } catch { return url; } };
 
+/** Origins the user marked as demos CUT may change. What a project file claims about public sites is refused where it counts, in @cut/website. */
+export const demoSites = (p: Project): string[] => (Array.isArray(p.settings.demoSites) ? p.settings.demoSites.filter((x): x is string => typeof x === 'string') : []);
+
 /** Swaps in a new reading of a site. Shots and facts that any timeline rests on stay, whether it is a cut, a campaign still or a sketch, so nothing loses its picture. */
 export function replaceSite(d: Project, r: { site: Project['sites'][number]; captures: Capture[]; evidence: Evidence[] }): void {
   const origin = originOf(r.site.url);
@@ -43,8 +46,8 @@ export const siteTask = (kit: Kit): TaskSpec => ({
       { id: 'ideas', label: 'Finding stories', weight: 2 },
     ]);
     const { project, dir } = await kit.store.read(t.projectId);
-    const { analyzeSite } = await kit.services.use('website', 'analyzeSite');
-    const found = await t.step('look', (onProgress) => analyzeSite({ url, projectDir: dir, signal: t.signal, onProgress }));
+    const { analyzeSite } = (await kit.services.use('website', 'analyzeSite')) as Pick<typeof import('@cut/website'), 'analyzeSite'>;
+    const found = await t.step('look', (onProgress) => analyzeSite({ url, projectDir: dir, signal: t.signal, onProgress, mayChange: demoSites(project) }));
     const about = [found.site.promise, found.site.description, found.site.title, found.site.problem, ...found.site.claims.slice(0, 8).map((c) => c.text)].filter(Boolean).join('\n');
     const draft = await nameTopic(await kit.services.writer(project), about, draftFromSite(found.site, found.evidence), [found.site.productName, new URL(url).hostname], t.signal);
     const known = (await kit.store.read(t.projectId)).project.sites.some((s) => originOf(s.url) === originOf(found.site.url));
@@ -57,7 +60,7 @@ export const siteTask = (kit: Kit): TaskSpec => ({
       if (!d.brand.colors.length) d.brand.colors = found.site.colors.slice(0, 6);
       if (!d.brand.fonts.length) d.brand.fonts = found.site.fonts.slice(0, 4);
     }, { origin: 'system', undoable: false });
-    t.result({ url: found.site.url, captures: found.captures.length, evidence: found.evidence.length });
+    t.result({ url: found.site.url, captures: found.captures.length, evidence: found.evidence.length, ...(found.stopped && { stopped: found.stopped }) });
     for (const n of found.notes ?? []) t.warn(n);
     if (!found.site.interactive) t.warn('CUT found nothing to operate on this site, so its stories use what the pages show and say.');
     await refreshResearch(kit, t, 'research', false);

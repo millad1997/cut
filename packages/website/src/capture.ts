@@ -246,7 +246,7 @@ export async function film(session: SiteSession, plan: ShotPlan, o: FilmOptions)
 const unionOf = (b: Box[]): Box => { const x = Math.min(...b.map((r) => r[0])), y = Math.min(...b.map((r) => r[1])); return [x, y, Math.max(...b.map((r) => r[0] + r[2])) - x, Math.max(...b.map((r) => r[1] + r[3])) - y]; };
 
 /** Writes the shooting script for a demonstration, framed for the page as it is laid out right now. */
-export async function scriptFor(sp: SitePage, demo: Demo, headline: Target | null, o: { brief?: boolean } = {}): Promise<{ script: ActionStep[]; anchors: AnchorSpec[] }> {
+export async function scriptFor(sp: SitePage, demo: Demo, headline: Target | null, o: { brief?: boolean; /** The words of the result are other ones each time, so the shot waits for the page to rest and not for them. */ varies?: boolean } = {}): Promise<{ script: ActionStep[]; anchors: AnchorSpec[] }> {
   const boxes = async (sels: string[]) => (await sp.lib('boxes', sels.map((sel) => ({ id: sel, sel })))).flatMap((b) => (b.box ? [{ sel: b.id, box: b.box }] : []));
   const controls = [...new Set(demo.steps.map((s) => s.target?.selector).filter((s): s is string => Boolean(s)))];
   const region = demo.outcome.region, options = demo.options?.sel ?? '';
@@ -271,14 +271,14 @@ export async function scriptFor(sp: SitePage, demo: Demo, headline: Target | nul
 
   const act = (st: ActionStep, suffix: string, text: string | undefined, rest: number): ActionStep => ({
     ...st, id: st.id + suffix,
-    waitFor: { ...(region && text ? { selector: region, text: text.slice(0, 80) } : {}), stableMs: rest, timeoutMs: 6000 },
+    waitFor: { ...(region && text ? { selector: region, ...(o.varies ? {} : { text: text.slice(0, 80) }) } : {}), stableMs: rest, timeoutMs: 6000 },
   });
   const said = (i: number) => demo.results[i]?.outputs.find((x) => x.after && (x.region === region || demo.outcome.live && x.live))?.after;
   demo.steps.forEach((st, i) => {
     const last = i === demo.steps.length - 1;
     const quick = (demo.kind === 'toggles' || demo.kind === 'stepper') && !last;
     const s = act(st, '', last ? demo.outcome.text : said(i), quick ? 260 : 320);
-    if (last && region && demo.outcome.text) s.expect = { selector: region, text: demo.outcome.text.slice(0, 120) };
+    if (last && region && demo.outcome.text && !o.varies) s.expect = { selector: region, text: demo.outcome.text.slice(0, 120) };
     script.push(s);
     // Different answers need time to be read; a run of taps needs rhythm.
     if (!quick && !last && said(i)) script.push({ id: `read-${i + 1}`, type: 'hold', value: '1100', label: `Read the result of "${st.label}"` });
@@ -310,13 +310,15 @@ async function demoFilm(session: SiteSession, site: SiteUnderstanding, demo: Dem
   try {
     const s = await sp.snapshot();
     const h = site.copy.find((c) => c.role === 'headline');
-    const { script, anchors } = await scriptFor(sp, demo, h ? { selector: h.selector, text: h.text } : null, o);
+    // A demo that remembers what was done to it ("5 tasks", "6 tasks") never gives the same answer twice. The facts are read from the film, so they hold for it.
+    const varies = session.demo && demo.varies;
+    const { script, anchors } = await scriptFor(sp, demo, h ? { selector: h.selector, text: h.text } : null, { ...o, varies });
     const plan: ShotPlan = {
       captureId: newId('cap'), name: o.name ?? `${demo.title} (${view.mobile ? 'phone' : 'desktop'})`, url: site.url, view, kind: 'demo', script, anchors, prelude: site.prelude,
       clockTime: session.clockTime, fps: o.fps ?? 30, operated: keysOf(s, demo.steps), productName: site.productName, readOnly: !session.demo, demo,
     };
     const f = await roll(sp, targets, plan, o), counted = demo.outcome.counted;
-    if (counted) {
+    if (counted && !varies) {
       // Some pages answer only in colour, so there are no words to wait for. Then the count itself has to be right.
       const left = f.steps.find((x) => x.stepId === demo.steps.at(-1)!.id)?.remaining.find((r) => r.key === counted.key)?.left;
       if (left !== counted.left && (left !== undefined || view.width === demo.view.width)) throw new ShotError('claim-changed', `The film shows ${left ?? 'an unknown number'} of ${counted.of} left, but ${counted.left} were expected.`);

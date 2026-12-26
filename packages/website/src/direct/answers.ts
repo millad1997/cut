@@ -150,12 +150,12 @@ export async function directAnswers(j: Job): Promise<Laid> {
     at = take ? go + 0.12 : said;
     verdict(main, used[0], scope, take ? move + 1.3 : 1.7);
   } else if (told === 'change') {
-    const id = main.asks.at(-1)!.id, from = at, end = enter(j, cam, lastStep, from), land = nextBeat(j, Math.max(end.end + 0.12, voice.spoken ? from + 0.08 + voice.sec(id) - 0.35 : from + readable(j, voice.text(id)) - 0.5), 0.5), to = nextBeat(j, land + Math.max(take ? 0.8 : 1, voice.spoken ? 0.1 + voice.sec(`answer${used[0]}`) + 0.15 : 0), 0.5), split = !!first.under, below = main.result[1] > cause[1];
+    const id = main.asks.at(-1)!.id, from = at, end = enter(j, cam, lastStep, from), land = nextBeat(j, Math.max(end.end + 0.12, voice.spoken ? from + 0.08 + voice.sec(id) - 0.35 : from + readable(j, voice.text(id)) - 0.5), 0.5), answerAt = Math.max(land + 0.1, from + 0.08 + voice.sec(id) + 0.1), to = nextBeat(j, Math.max(land + (take ? 0.8 : 1), voice.spoken ? answerAt + voice.sec(`answer${used[0]}`) + 0.12 : 0), 0.5), split = !!first.under, below = main.result[1] > cause[1];
     const typed = [...end.pins, { src: main.lands + 0.02, at: Math.max(end.end + 1 / 30, split ? end.end + 0.05 : land) }, { src: main.rest, at: to }], early = main.lands - main.first > 0.04 && !split;
     // Where the two cannot be parted, the finished value and its answer arrive on one beat.
     const hand = early ? [end.pins[0], { src: end.pins[1]?.src ?? lastT0, at: land }, { src: main.lands + 0.02, at: land + 1 / 30 }, { src: main.rest, at: to }] : typed, shown = [...held(main.start, from, land), ...playPins(film, [{ src: main.lands + 0.01, at: land }, { src: main.rest, at: to }], true)];
     shots.push({ kind: 'ask', from, to, pins: ordered(below || !split ? hand : [{ src: main.start, at: from }, { src: main.start, at: land }, { src: main.lands + 0.01, at: land + 1 / 30 }, { src: main.rest, at: to }]), ...(split ? { under: below ? shown : playPins(film, ordered(typed), true) } : {}), framing: first, text: voice.text(id), beat: 'The change', evidenceId: evidenceOf(j.idea, 'turn') });
-    if (voice.spoken) { voice.say(b, id, from + 0.08); voice.say(b, `answer${used[0]}`, land + 0.1); }
+    if (voice.spoken) { voice.say(b, id, from + 0.08); voice.say(b, `answer${used[0]}`, answerAt); }
     b.accent('reveal', land); j.quiet.push({ from: Math.max(from, land - 0.7), to: land });
     paid(j, land + 0.05);
     j.covers.push({ at: land + 0.4, label: 'The answer' });

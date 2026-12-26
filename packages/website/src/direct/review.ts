@@ -55,6 +55,13 @@ function silence(list: Sequence[]): { sec: number; at: number } {
   return { sec, at: at0 };
 }
 
+/** First moment at which two lines are spoken over each other. Clips carry a little silence around the words, which may overlap. */
+function talkedOver(s: Sequence): number | null {
+  const says = s.tracks.flatMap((t) => t.clips).filter((c) => c.kind === 'audio' && c.bus === 'voice').sort((a, b) => a.start - b.start);
+  for (let i = 1; i < says.length; i++) if (ends(says[i - 1]) - says[i].start > 6) return says[i].start / FPS;
+  return null;
+}
+
 export async function reviewed(ctx: StudioContext, plan: CutPlan, o: { loops?: boolean; /** Second at which the answer has been given in full, when saying it takes a while. */ answered?: number; loose?: Rect | null } = {}): Promise<CutPlan> {
   const [main, ...openings] = plan.sequences, warnings = [...plan.cut.warnings], say = (s: string) => { if (!warnings.includes(s)) warnings.push(s); }, paidAt = o.answered !== undefined ? o.answered * FPS : plan.cut.promise?.paidAtFrame;
   for (const [i, s] of plan.sequences.entries()) {
@@ -64,6 +71,7 @@ export async function reviewed(ctx: StudioContext, plan: CutPlan, o: { loops?: b
       for (const f of new Set([c.start, c.start + c.duration - 1])) { const cut = await slicedAt(ctx, s, f, undefined, o.loose); if (cut.length && !seconds.has(cut[0].side)) { seconds.add(cut[0].side); say(`${label}the shot at ${(f / FPS).toFixed(1)} s cuts through ${cut[0].thing.kind === 'type' ? 'a line of type' : 'part of the page'} at its ${cut[0].side} edge.`); break; } }
     }
   }
+  for (const s of plan.sequences) { const over = talkedOver(s); if (over !== null) say(`Two lines are spoken over each other at ${over.toFixed(1)} s.`); }
   const p = pacing(main, paidAt);
   if (p.after > AFTER) say(`${Math.round(p.after * 100)}% of this cut comes after the answer. People tend to leave once they have it.`);
   if (plan.cut.direction.voice === 'narration') { const q = silence([main, openings[0]]); if (q.sec > SILENCE) say(`Nobody speaks for ${q.sec.toFixed(1)} s from ${q.at.toFixed(1)} s, although this cut has a narrator.`); }

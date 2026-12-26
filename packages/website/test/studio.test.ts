@@ -127,7 +127,7 @@ describe('directing', () => {
     const cues = flattenCaptions(q, p.cut.sequenceId).map((c) => c.clip.text);
     expect(cues[0]).toBe('4 volunteers. 5 shifts. Does one work?'); expect(cues).toContain('Nadia.'); expect(cues.join(' ')).toContain('Then Ollie.');
     const voice = p.sequences[0].tracks.flatMap((t) => t.clips).filter((c) => c.kind === 'audio').sort((a, b) => a.start - b.start);
-    voice.slice(1).forEach((c, i) => expect(c.start - (voice[i].start + voice[i].duration)).toBeGreaterThan(-12));
+    voice.slice(1).forEach((c, i) => expect(c.start - (voice[i].start + voice[i].duration)).toBeGreaterThanOrEqual(-6));
   });
   it('records every name on its own, so that none is cut out of a sentence', async () => {
     const lines: string[] = [], ctx = context(project, dir, { ...quietNarrator, speak: (o) => { lines.push(...o.lines.map((l) => l.text)); return quietNarrator.speak(o); } }), idea = (await studio.propose(ctx)).find((i) => shapeOf(i) === 'predicament')!, p = await studio.direct(ctx, idea, { destination: 'tiktok' });

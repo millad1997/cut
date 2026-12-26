@@ -124,7 +124,8 @@
 .all-steps summary { cursor: pointer; width: fit-content; color: var(--text-3); font-size: var(--text-sm); border-radius: var(--radius-sm); } .all-steps summary:hover { color: var(--text-1); }
 .all-steps ul { margin-top: 8px; columns: 2; column-gap: 32px; } .all-steps li { display: flex; justify-content: space-between; gap: 12px; padding: 3px 0; break-inside: avoid; color: var(--text-3); font-size: var(--text-sm); } .all-steps li.running { color: var(--text-1); } .all-steps .failed em { color: var(--bad); } .all-steps em { font-style: normal; text-align: right; }
 .job-detail { color: var(--text-2); display: grid; gap: 4px; } .job-detail b { font-weight: 500; color: var(--text-1); }
-.job-problem { display: flex; gap: 8px; color: var(--text-1); } .job-problem svg { flex: none; margin-top: 2px; color: var(--bad); } .job-problem.warn svg { color: var(--warn); }
+.job-problem { display: flex; gap: 8px; color: var(--text-1); } .job-problem svg { flex: none; margin-top: 2px; color: var(--bad); } .job-problem.warn > svg { color: var(--warn); }
+.demo-switch { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin-top: 6px; } .demo-switch > p { flex-basis: 100%; }
 .paused .stages .running .bar > i, .queued .bar > i { animation-play-state: paused; }
 
 /* ── ideas: a ruled sheet, like a paper edit ── */

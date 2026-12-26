@@ -66,6 +66,8 @@ export class SiteSession {
   private readonly token = `cut${randomBytes(9).toString('hex')}`;
   private readonly pages = new Set<SitePage>();
   private readonly guest: Guest;
+  /** How the last page that crashed ended, in Chromium's word. */
+  private ended = '';
   private readonly browser: Browser;
   private readonly ownsBrowser: boolean;
   private readonly storageState?: StorageState;
@@ -89,7 +91,7 @@ export class SiteSession {
       decide: (r) => decideRequest(r, this.site, this.demo),
       refused: (r, why, frameId) => this.refuse(r.url, r.method, why, pageOf(frameId) ?? [...this.pages].at(-1)),
       isPage: (frameId) => pageOf(frameId) !== undefined,
-      crashed: (frameId, status) => pageOf(frameId)?.died(status),
+      crashed: (frameId, status) => { this.ended = status || this.ended; pageOf(frameId)?.died(); },
     };
   }
 
@@ -189,9 +191,6 @@ export class SiteSession {
       }
     }
   }
-  /** How the last page that crashed ended, in Chromium's word. */
-  ended = '';
-
   /** Remembers static files of a remote site, so trying ten interactions does not download it ten times. */
   remember(res: Response): void {
     const req = res.request();
@@ -265,7 +264,7 @@ export class SitePage {
   constructor(session: SiteSession, page: Page, cdp: CDPSession, view: View, frameId: string, signal?: AbortSignal) {
     this.session = session; this.page = page; this.cdp = cdp; this.view = view; this.frameId = frameId; this.signal = signal;
     this.gone.catch(() => {});
-    page.on('crash', () => this.died(''));
+    page.on('crash', () => this.died());
     page.on('request', (r) => { if (!['eventsource', 'websocket', 'media', 'ping'].includes(r.resourceType())) this.inFlight.add(r); });
     page.on('requestfinished', (r) => this.inFlight.delete(r));
     page.on('requestfailed', (r) => this.inFlight.delete(r));
@@ -279,8 +278,7 @@ export class SitePage {
   /** The site this page belongs to. */
   get site(): URL { return this.session.site; }
 
-  died(status: string): void {
-    this.session.ended = status || this.session.ended;
+  died(): void {
     this.fail(new PageCrash(`The browser page crashed during "${this.doing}".`));
   }
 

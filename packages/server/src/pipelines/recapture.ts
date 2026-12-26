@@ -2,6 +2,7 @@ import { assertLocksKept, LockedError, stableStringify, type Capture, type Proje
 import type { TaskSpec } from '../jobs.ts';
 import type { ServiceModules } from '../services.ts';
 import { depsOf, evidenceOf, plural, type Kit } from './shared.ts';
+import { demoSites } from './site.ts';
 
 type Refilmed = Awaited<ReturnType<ServiceModules['website']['recapture']>>;
 
@@ -45,11 +46,12 @@ export const recaptureTask = (kit: Kit): TaskSpec => ({
   lane: 'analysis', resumable: false,
   async run(t) {
     t.stages([{ id: 'film', label: 'Filming the site again' }]);
-    const { recapture } = await kit.services.use('website', 'recapture');
+    const { recapture } = (await kit.services.use('website', 'recapture')) as Pick<typeof import('@cut/website'), 'recapture'>;
     const { project, dir } = await kit.store.read(t.projectId);
     const captureIds = t.input.captureIds as string[] | undefined;
-    const r = await t.step('film', (onProgress) => recapture({ project, projectDir: dir, ...(captureIds?.length && { captureIds }), signal: t.signal, onProgress }));
-    t.result({ changes: r.changes });
+    const r = await t.step('film', (onProgress) => recapture({ project, projectDir: dir, ...(captureIds?.length && { captureIds }), signal: t.signal, onProgress, mayChange: demoSites(project) }));
+    t.result({ changes: r.changes, ...(r.stopped && { stopped: r.stopped }) });
+    for (const n of r.notes ?? []) t.warn(n);
     const now = (await kit.store.read(t.projectId)).project, locked: string[] = [];
     // A locked shot keeps its picture. It only gets the note that the site looks different by now.
     const film = r.captures.map((c) => { const old = now.captures[c.id]; if (!old || !isLocked(now, c)) return c; locked.push(old.name); return { ...old, status: c.status === 'ok' ? 'stale' as const : c.status, issues: c.issues }; });
@@ -58,7 +60,7 @@ export const recaptureTask = (kit: Kit): TaskSpec => ({
     await kit.store.addVersion(t.projectId, `Before refilming ${plural(fresh.length, 'shot')}`, true);
     await kit.store.change(t.projectId, `Refilm ${plural(fresh.length, 'shot')}`, (d) => applyRecapture(d, { ...r, captures: fresh }), { origin: 'director' });
     if (locked.length) t.warn(`${locked.length === 1 ? `“${locked[0]}” is` : `${locked.length} shots are`} in a locked part, so ${locked.length === 1 ? 'it keeps its' : 'they keep their'} picture. Unlock that part and film again to show the site as it is now.`);
-    const flagged = r.changes.filter((c) => c.status !== 'ok' && c.status !== 'stale');
+    const flagged = r.changes.filter((c) => c.status !== 'ok' && c.status !== 'stale' && !(r.stopped && c.detail.startsWith(r.stopped.sentence)));
     if (flagged.length) t.warn(`${plural(flagged.length, 'shot')} need${flagged.length === 1 ? 's' : ''} a look: ${flagged[0].detail}`);
   },
 });

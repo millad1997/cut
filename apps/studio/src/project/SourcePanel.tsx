@@ -1,5 +1,5 @@
 import type { Asset, Job, Project, SiteSummary } from '@cut/core';
-import { ArrowRight, AudioLines, Camera, Captions, Ellipsis, ExternalLink, FileSearch, FolderOpen, Image as ImageIcon, Play, Trash2, X } from 'lucide-react';
+import { ArrowRight, AudioLines, BookOpen, Camera, Captions, Ellipsis, ExternalLink, FileSearch, FolderOpen, Image as ImageIcon, Play, SquarePen, Trash2, X } from 'lucide-react';
 import { useId, useRef, useState, type FormEvent } from 'react';
 import { api, ApiFailure, url } from '../api.ts';
 import { BrowseDialog } from '../browse/BrowseDialog.tsx';
@@ -11,6 +11,7 @@ import { useJobs } from '../state/jobs.ts';
 import { useProject } from '../state/project.ts';
 import { toast, toastError } from '../state/ui.ts';
 import { Button, cx, IconButton, Menu, ProgressBar } from '../ui/index.tsx';
+import { canBeDemo, isDemoSite, setDemo } from './demo.tsx';
 import { assetFacts, importedAssets, isIdeasJob } from './model.ts';
 import { Picture } from '../ui/Picture.tsx';
 import { SplitName } from '../ui/SplitName.tsx';
@@ -59,7 +60,7 @@ const CAPTURE_STATE = { ok: '', stale: 'The page changed', 'missing-anchor': 'So
 function Site({ project, site, busy }: { project: Project; site: SiteSummary; busy: boolean }) {
   const shots = Object.values(project.captures).filter((c) => hostOf(c.url) === hostOf(site.url));
   const changed = shots.filter((c) => c.status !== 'ok');
-  const unseen = site.claims.filter((c) => !c.verified);
+  const unseen = site.claims.filter((c) => !c.verified), demo = isDemoSite(project, site.url);
   const remove = () => {
     const keep = whyKeepSite(project, site.url), name = site.productName || hostOf(site.url);
     if (keep) { toast(`${name} was not removed.`, 'warn', { detail: keep }); return; }
@@ -70,7 +71,9 @@ function Site({ project, site, busy }: { project: Project; site: SiteSummary; bu
     <article className="site">
       <header>
         <div><h3>{site.productName || site.title || hostOf(site.url)}</h3><a href={site.url} target="_blank" rel="noreferrer noopener" className="quiet">{hostOf(site.url)}<ExternalLink size={11} aria-label="opens in a new tab" /></a></div>
-        <Menu label="More for this website" size="sm" className="icon" trigger={<Ellipsis size={16} />} items={[{ label: 'Film it again', icon: <Camera size={14} />, disabled: busy, run: () => void again() }, { label: 'Remove from project', icon: <Trash2 size={14} />, danger: true, rule: true, disabled: busy, run: remove }]} />
+        <Menu label="More for this website" size="sm" className="icon" trigger={<Ellipsis size={16} />} items={[{ label: 'Film it again', icon: <Camera size={14} />, disabled: busy, run: () => void again() },
+          ...(canBeDemo(site.url) ? [demo ? { label: 'Only read this site', icon: <BookOpen size={14} />, run: () => setDemo(project, site.url, false) } : { label: 'This is a demo CUT may change', icon: <SquarePen size={14} />, run: () => setDemo(project, site.url, true) }] : []),
+          { label: 'Remove from project', icon: <Trash2 size={14} />, danger: true, rule: true, disabled: busy, run: remove }]} />
       </header>
       {(site.promise || site.description) && <p className="site-promise">{site.promise || site.description}</p>}
       {shots.length > 0 && (
@@ -84,6 +87,7 @@ function Site({ project, site, busy }: { project: Project; site: SiteSummary; bu
         </ul>
       )}
       <p className="site-facts">{[plural(shots.length, 'shot'), plural(site.pages.length, 'page'), !site.interactive && 'nothing to click, so CUT works from its words and layout', `opened ${day(site.capturedAt)}`].filter(Boolean).join(', ')}</p>
+      {demo && <p className="site-facts">A demo CUT may change. Its buttons save for real.</p>}
       {changed.length > 0 && <p className="source-missing">{plural(changed.length, 'shot')} no longer {changed.length === 1 ? 'matches' : 'match'} the site. <button type="button" className="link" disabled={busy} onClick={() => void again()}>Film again</button></p>}
       {unseen.length > 0 && (
         <details className="claims"><summary>{plural(unseen.length, 'claim')} CUT has not seen happen</summary><ul>{unseen.map((c) => <li key={c.text}>“{c.text}”</li>)}</ul><p>Cuts only repeat these as the site’s own words.</p></details>
