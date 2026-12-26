@@ -6,8 +6,8 @@
  * draft it is given, so callers wrap it in an ordinary project edit.
  */
 import {
-  clipEnd, framesToSec, LockedError, lockAt, newId, secToFrames, shiftLocalTimes,
-  type AudioClip, type CaptionClip, type Clip, type Cut, type Project, type Sequence, type Track, type Transcript, type VideoClip, type Word,
+  clipEnd, framesToSec, LockedError, lockAt, makeTrack, newId, secToFrames, shiftLocalTimes,
+  type AudioClip, type CaptionClip, type Clip, type Cut, type Project, type Sequence, type Track, type Transcript, type Vec4, type VideoClip, type Word,
 } from '@cut/core';
 
 // ───────────────────────────── what is kept ─────────────────────────────
@@ -60,7 +60,19 @@ export interface SelectList {
 }
 
 export type RemovalKind = 'pause' | 'hesitation' | 'repeat' | 'false-start' | 'restart' | 'take' | 'asked';
-export interface Removal { id: string; from: number; to: number; kind: RemovalKind; why: string; text?: string; /** True while it is out of the master. */ out: boolean }
+export interface Removal {
+  id: string; from: number; to: number; kind: RemovalKind; why: string; text?: string;
+  /** True while it is out of the master. */
+  out: boolean;
+  /** How the join it leaves behind is softened after a tight cleanup. */
+  soft?: Softening;
+}
+export interface Softening {
+  /** A slightly closer framing of the same shot, for the piece after the join, and the source second up to which it is right. */
+  near?: Vec4; until?: number;
+  /** A nearer view of the same thing, filmed separately, that can cover the join. */
+  cover?: { assetId: string; from: number; sec: number };
+}
 export interface Chapter { id: string; /** Source or event second at which it begins. */ t: number; title: string }
 export interface MasterInfo {
   /** The recording whose sound carries the master. For several angles, the one that was chosen for sound. */
@@ -69,6 +81,8 @@ export interface MasterInfo {
   level: 'none' | 'light' | 'tight'; removals: Removal[]; chapters: Chapter[];
   /** What the picture track looked like when CUT last laid it, so that cuts somebody made by hand are noticed and kept. */
   laid?: string;
+  /** The track that holds the cutaways CUT put over joins. */
+  coverTrack?: string;
 }
 
 /** One recording of an event. `t = rate * event + offset` gives its own seconds for a moment of the event. */
@@ -312,10 +326,13 @@ export function takeOut(d: Project, seqId: string, list: Removal[]): Removal[] {
   if (!spans.length) return refused;
   spans.sort((a, b) => a[0] - b[0]);
   guard(seq, spans[0][0], seq.duration);
-  const own = m.laid !== undefined && !cutByHand(seq, m), next = without(seq, spans);
+  const own = m.laid !== undefined && !cutByHand(seq, m);
+  unsoften(seq, m);
+  const next = without(seq, spans);
   d.sequences[seqId] = next;
   if (own) noteLaid(next, m);
   for (const x of done) { const r = m.removals.find((y) => y.id === x.r.id); if (r) { r.out = true; r.from = x.from; r.to = x.to; } }
+  soften(d, next, m);
   syncFlags(d);
   return refused;
 }
@@ -367,12 +384,63 @@ export function putAllBack(d: Project, seqId: string, ids: string[]): void {
   const list = ids.map((id) => { const r = m.removals.find((x) => x.id === id); if (!r) throw new Error('That removal is no longer listed.'); return r; }).filter((r) => r.out).sort((a, b) => b.from - a.from);
   if (!list.length) return;
   const seq = plain(old), own = m.laid !== undefined && !cutByHand(seq, m);
+  unsoften(seq, m);
   for (const r of list) { open(seq, m, r); captionsBack(d, seq, m, r); }
   d.sequences[seqId] = seq;
   if (own) noteLaid(seq, m);
   for (const r of list) r.out = false;
+  soften(d, seq, m);
   syncFlags(d);
 }
+
+// ── hiding the joins ──
+
+/** Seconds of a cutaway that are seen before the join it covers. */
+const EARLY = 0.5;
+const coverName = (r: Removal) => `Covers a join (${r.id})`;
+const isCover = (c: Clip, m: MasterInfo): c is VideoClip => c.kind === 'video' && !c.locked && m.removals.some((r) => r.soft?.cover && c.name === coverName(r) && c.assetId === r.soft.cover.assetId && Math.abs(c.sourceIn - r.soft.cover.from) < 1e-3 && !c.crop);
+/** Takes CUT's own closer framings and cutaways off again. What somebody changed since is theirs and stays. */
+function unsoften(seq: Sequence, m: MasterInfo): void {
+  const near = new Set(m.removals.flatMap((r) => (r.soft?.near ? [JSON.stringify(r.soft.near)] : [])));
+  for (const c of seq.tracks.find((t) => t.id === m.pictureTrack)?.clips ?? []) if (c.kind === 'video' && !c.locked && c.crop && near.has(JSON.stringify(c.crop))) delete c.crop;
+  const covers = seq.tracks.find((t) => t.id === m.coverTrack);
+  if (!covers || covers.locked) return;
+  covers.clips = covers.clips.filter((c) => !isCover(c, m));
+  if (!covers.clips.length) { seq.tracks = seq.tracks.filter((t) => t !== covers); delete m.coverTrack; }
+}
+/**
+ * After a tight cleanup the same shot jumps at every join. As in the short cuts, the picture changes between its whole width and a
+ * slightly closer framing there, or a nearer view of the same thing covers the join. It is worked out afresh whenever something is
+ * taken out or put back, so a join and its softening come and go together. A light cleanup is left as it is.
+ */
+export function soften(d: Project, seq: Sequence, m: MasterInfo): void {
+  const track = seq.tracks.find((t) => t.id === m.pictureTrack);
+  if (m.level !== 'tight' || m.groupId || !track || track.locked) return;
+  const fps = seq.fps, slack = 0.75 / (fps.num / fps.den), clips = track.clips.filter((c): c is VideoClip => c.kind === 'video').sort((a, b) => a.start - b.start), covers: VideoClip[] = [], mine = seq.tracks.find((t) => t.id === m.coverTrack);
+  const endOf = (c: VideoClip) => c.sourceIn + framesToSec(c.duration, fps) * c.speed, joins = m.removals.filter((r) => r.out && r.soft).sort((a, b) => a.from - b.from);
+  let close = false;
+  for (let i = 1; i < clips.length; i++) {
+    const p = clips[i - 1], c = clips[i], r = p.assetId === c.assetId && clipEnd(p) === c.start && !p.timeMap && !c.timeMap ? joins.find((x) => Math.abs(x.from - endOf(p)) < slack && Math.abs(x.to - c.sourceIn) < slack) : undefined;
+    if (!r || c.crop || c.locked || (p.crop && !close)) { close = false; continue; }
+    const cover = r.soft!.cover, from = c.start - secToFrames(EARLY, fps), size = cover ? secToFrames(cover.sec, fps) : 0;
+    if (cover && d.assets[cover.assetId]?.video && from >= 0 && from + size <= seq.duration && ![...covers, ...(mine?.clips ?? [])].some((x) => x.start < from + size && clipEnd(x) > from)) {
+      covers.push({ ...plain(c), id: newId('clip'), linkId: undefined, name: coverName(r), assetId: cover.assetId, start: from, duration: size, sourceIn: cover.from, speed: 1, effects: [] });
+      // The picture under it keeps the framing it had, so the join is only seen once: when the cutaway ends.
+      if (close && p.crop && fitsIn(c, r, endOf(c))) c.crop = plain(p.crop); else close = false;
+      continue;
+    }
+    close = !close && !!r.soft!.near && fitsIn(c, r, endOf(c));
+    if (close) c.crop = [...r.soft!.near!] as Vec4;
+  }
+  if (!covers.length) return;
+  if (mine) { mine.clips = [...mine.clips, ...covers].sort((a, b) => a.start - b.start); return; }
+  const t = makeTrack('visual', 'Cutaways', covers.sort((a, b) => a.start - b.start)), at = seq.tracks.indexOf(track);
+  m.coverTrack = t.id;
+  seq.tracks = [...seq.tracks.slice(0, at + 1), t, ...seq.tracks.slice(at + 1)];
+}
+/** A closer framing belongs to one shot. A piece that runs on into the next one is shown whole. */
+const fitsIn = (c: VideoClip, r: Removal, end: number): boolean => !c.timeMap && end <= (r.soft?.until ?? Infinity) + 0.05;
+
 function open(seq: Sequence, m: MasterInfo, r: Removal): void {
   const fps = seq.fps, n = secToFrames(r.to - r.from, fps), near = 0.5 / (fps.num / fps.den), sound = soundOf(seq, m);
   const left = sound.find((c) => Math.abs(c.sourceIn + framesToSec(c.duration, fps) * c.speed - r.from) < near), right = sound.find((c) => Math.abs(c.sourceIn - r.to) < near);

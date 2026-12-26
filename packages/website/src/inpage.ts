@@ -677,7 +677,15 @@ export function installPageLib(): void {
       await Promise.all([...held].map(async (v) => {
         const goal = v.loop ? (v.currentTime + (ms / 1000) * v.playbackRate) % v.duration : Math.min(v.duration, v.currentTime + (ms / 1000) * v.playbackRate);
         if (Math.abs(goal - v.currentTime) < 1e-4) return;
+        // "seeked" means the picture is decoded, not that the page shows it. On a busy computer a still taken then has the picture before.
+        const shown = new Promise<void>((done) => {
+          if (typeof v.requestVideoFrameCallback !== 'function') return done();
+          const seen = (_now: number, m: VideoFrameCallbackMetadata) => { if (Math.abs(m.mediaTime - goal) < 0.1) done(); else v.requestVideoFrameCallback(seen); };
+          v.requestVideoFrameCallback(seen);
+        });
         const placed = await new Promise<boolean>((done) => { const t = realTimeout(() => done(false), 1500); v.addEventListener('seeked', () => { realClear(t); done(Math.abs(v.currentTime - goal) < 0.05); }, { once: true }); v.currentTime = goal; });
+        // A video outside the visible part shows no new picture, and does not need to.
+        if (placed) await Promise.race([shown, new Promise<void>((done) => { realTimeout(done, 300); })]);
         if (!placed) { held.delete(v); free.add(v); v.play().catch(() => {}); }
       }));
     },

@@ -4,12 +4,14 @@
  */
 import {
   captionClips, CUE_PRESETS, framesToSec, makeSequence, makeTrack, newId, secToFrames,
-  type Asset, type AudioClip, type Brief, type CaptionClip, type Project, type Rational, type Sequence, type TextStyle, type Transcript, type VideoClip, type Word,
+  type Asset, type AudioClip, type Brief, type CaptionClip, type Project, type Rational, type Sequence, type TextStyle, type Transcript, type Vec4, type VideoClip, type Word,
 } from '@cut/core';
+import { union, type Box } from '@cut/media';
 import { trim } from '../assemble.ts';
 import { clock, type Reel } from '../material.ts';
+import { faceAt, unseen } from '../people.ts';
 import type { Story } from '../stories.ts';
-import { masterCut, syncFlags, takeOut, editLongform, putAllBack, type Chapter, type MasterInfo, type Removal, type RemovalKind } from './model.ts';
+import { masterCut, syncFlags, takeOut, editLongform, putAllBack, type Chapter, type MasterInfo, type Removal, type RemovalKind, type Softening } from './model.ts';
 
 const RATES: Rational[] = [{ num: 24000, den: 1001 }, { num: 24, den: 1 }, { num: 25, den: 1 }, { num: 30000, den: 1001 }, { num: 30, den: 1 }];
 /** The recording's own rate, or half of it for 50 and 60 pictures a second. A variable rate gets the nearest usual one. */
@@ -85,7 +87,44 @@ export function planCleanup(r: Reel, level: 'light' | 'tight', stories: Story[] 
   }
   const list = out.sort((a, b) => a.from - b.from), merged: typeof out = [];
   for (const x of list) { const p = merged.at(-1); if (p && x.from < p.to + 0.04) { if (x.to > p.to) p.to = x.to; if (p.kind === 'pause' && x.kind !== 'pause') Object.assign(p, { kind: x.kind, why: x.why, text: x.text }); else if (x.text && p.text !== x.text && x.kind === p.kind) p.text = [p.text, x.text].filter(Boolean).join(' '); } else merged.push({ ...x }); }
-  return merged.map((x, i) => ({ id: `cut${i + 1}`, ...x, from: r3(x.from), to: r3(x.to), out: false }));
+  const soft = level === 'tight' && r.asset.video ? merged.map((x, i) => softening(r, x, merged[i + 1]?.from ?? r.analysis.durationSec)) : [];
+  coverJoins(r, merged, soft, stories);
+  return merged.map((x, i) => ({ id: `cut${i + 1}`, ...x, from: r3(x.from), to: r3(x.to), out: false, ...(soft[i] && { soft: soft[i]! }) }));
+}
+
+/** How much closer the picture goes at a join: enough to look meant, little enough to go unnoticed. */
+const CLOSER = [0.84, 0.88], ONE = [0.8, 0.72, 0.64];
+const headOf = ([x, y, w, h]: Box): Box => { const X = Math.max(0, x - w * 0.3), Y = Math.max(0, y - h * 0.45); return [X, Y, Math.min(1, x + w * 1.3) - X, Math.min(1, y + h * 1.3) - Y]; };
+/** A crop of size `z` that leaves the middle of `what` where it is on the screen and holds all of it, or null when it is too large. */
+function closerOn(what: Box, z: number, centre = false): Vec4 | null {
+  const [x, y, w, h] = what, edge = 0.02 * z;
+  if (w > z - 2 * edge || h > z - edge) return null;
+  const place = (a: number, n: number, room: number) => { const mid = a + n / 2, want = centre ? mid - z / 2 : mid - z * mid; return Math.min(1 - z, Math.max(0, Math.min(a - room, Math.max(a + n + room - z, want)))); };
+  return [place(x, w, edge), place(y, h, 0), z, z].map(r3) as Vec4;
+}
+/** How a join inside one shot can be hidden. Null where the shot changes there anyway. */
+function softening(r: Reel, x: { from: number; to: number }, next: number): Softening | null {
+  const a = r.analysis, cut = a.scenes.find((s) => s.t > x.from - 0.04);
+  if (cut && cut.t < x.to + 0.04) return null;
+  const until = cut?.t ?? a.durationSec, stop = Math.max(x.to + 0.1, Math.min(until, next, x.to + 20)), times = Array.from({ length: 12 }, (_, i) => x.to + ((stop - x.to) * i) / 11);
+  const heads = a.people.flatMap((p) => { const seen = times.filter((t) => unseen(p, t) < 2); return seen.length ? [{ p, head: headOf(union(seen.map((t) => faceAt(p, t)))) }] : []; });
+  if (!heads.length) return { near: closerOn([0.3, 0.3, 0.4, 0.4], CLOSER[0])!, until: r3(until) };
+  // Everybody stays in the picture when they fit. Otherwise it goes to whoever talks next, as long as nobody else is cut in half by its edge.
+  for (const z of CLOSER) { const c = closerOn(union(heads.map((h) => h.head)), z); if (c) return { near: c, until: r3(until) }; }
+  const voice = r.transcript?.words.find((w) => w.t1 > x.to)?.speaker, one = heads.find((h) => h.p.speaker !== undefined && h.p.speaker === voice);
+  if (one) for (const z of ONE) { const c = closerOn(one.head, z, true); if (c && heads.every((h) => h === one || inside(h.head, c) || apart(h.head, c))) return { near: c, until: r3(until) }; }
+  return { until: r3(until) };
+}
+const inside = (b: Box, c: Vec4) => b[0] >= c[0] && b[0] + b[2] <= c[0] + c[2], apart = (b: Box, c: Vec4) => b[0] + b[2] <= c[0] || b[0] >= c[0] + c[2];
+/** A nearer view of the same thing goes over the join closest to the moment it belongs to, each view once. */
+function coverJoins(r: Reel, list: { from: number; to: number }[], soft: (Softening | null)[], stories: Story[]): void {
+  const views = new Map(stories.flatMap((s) => s.inserts).filter((i) => i.of.assetId === r.asset.id && i.assetId !== r.asset.id).map((i) => [i.assetId, i]));
+  for (const v of views.values()) {
+    const [from, to] = v.change, sec = Math.min(2.4, to - from);
+    if (sec < 1.2) continue;
+    const i = list.map((x, k) => ({ k, off: Math.max(0, v.of.t0 - x.to, x.from - v.of.t1) })).filter(({ k, off }) => off < 6 && soft[k] && !soft[k]!.cover).sort((p, q) => p.off - q.off)[0]?.k;
+    if (i !== undefined) soft[i] = { ...soft[i]!, cover: { assetId: v.assetId, from: r3(from), sec: r3(sec) } };
+  }
 }
 const r3 = (x: number) => Math.round(x * 1000) / 1000;
 
