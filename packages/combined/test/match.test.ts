@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Word } from '@cut/core';
 import { bondsOf } from '../src/bond.ts';
+import { align } from '../src/match.ts';
 import { corrected, correctionIn, countsIn, mend, readSpeech } from '../src/speech.ts';
 import { readLines } from '@cut/footage';
 import { script } from '../../footage/test/helpers.ts';
@@ -39,6 +40,21 @@ describe('the transcript, mended for cutting', () => {
   it('keeps "One. One shift": after a pause that is emphasis', () => {
     const { transcript } = mend(at([['Ollie.', 0, 0.4], ['one,', 1.6, 1.9, { flags: ['repeat'] }], ['one', 2, 2.2], ['the', 3, 3.1, { flags: ['repeat'] }], ['the', 3.2, 3.3]]), []);
     expect(transcript.words.map((w) => w.flags?.length ?? 0)).toEqual([0, 0, 0, 1, 0]);
+  });
+});
+
+describe('a page that answers differently after a change', () => {
+  const step = (id: string, name: string, value: string, said: string, t: number) => ({ id, label: `Type ${value}`, action: 'type', name, value, t0: t, t1: t + 0.5, said });
+  const small = 'The small tin is cheaper.', big = 'The big tin is cheaper.', ev = (id: string, roles: string[]) => ({ id, studio: 'website', kind: 'interaction', roles, claim: id, basis: 'observed', source: { captureId: 'c', t0: 0, t1: 1 }, strength: 0.8, context: [], data: {} }) as never;
+  const steps = [step('a', 'Price', '3', 'Fill it in.', 1), step('b', 'Weight', '200', small, 2), step('c', 'Price', '6', big, 4)];
+  const shown = { facts: { demoId: 'tins', kind: 'input', title: 'Tins', angle: 'phone', repeatable: true, varies: false, inputs: null, options: null, steps, outcome: { type: 'value', names: [], said: big, before: 'Fill it in.', t0: 4, t1: 6, anchor: 'result', consistent: true }, contrast: null, without: [] }, film: {}, second: null, main: ev('main', ['payoff']), trials: [ev('first', ['attempt'])], narrows: false } as never;
+  const told = (last: string) => { const t = script('x', [['a', 'Here you type the price and the weight.'], ['a', small, 0.8], ['a', 'Now change the price.', 0.8], ['a', last, 0.8]]); return align(readLines(t), t.words, shown); };
+  it('puts each sentence on its own answer', () => {
+    expect(told('And now the big tin is cheaper.').matches.map((m) => [m.moment.kind, m.moment.rank])).toEqual([['act', 1], ['answer', 2], ['act', 3], ['answer', 4]]);
+  });
+  it('does not show an answer that is no longer true', () => {
+    const a = told('And the small tin is cheaper again.');
+    expect(a.matches).toHaveLength(3); expect(a.troubles).toMatchObject([{ kind: 'contradicts', shown: '“The big tin is cheaper”' }]);
   });
 });
 

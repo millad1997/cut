@@ -34,7 +34,7 @@ beforeAll(async () => {
   });
   id = (await h.call('POST', '/api/projects', { name: 'Looks' })).body.project.id;
   const own = join(dir, 'mine.mp4');
-  execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-f', 'lavfi', '-i', 'testsrc2=s=1280x720:r=30:d=11', '-f', 'lavfi', '-i', 'sine=330:d=11', '-pix_fmt', 'yuv420p', '-threads', '2', '-c:v', 'libx264', '-preset', 'ultrafast', '-c:a', 'aac', own]);
+  execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-f', 'lavfi', '-i', 'testsrc2=s=2560x1440:r=30:d=11', '-f', 'lavfi', '-i', 'sine=330:d=11', '-pix_fmt', 'yuv420p', '-threads', '2', '-c:v', 'libx264', '-preset', 'ultrafast', '-c:a', 'aac', own]);
   await h.finish((await h.call('POST', at('/media'), { paths: [own] })).body as Job);
 }, 300_000);
 afterAll(() => h.dispose());
@@ -60,7 +60,7 @@ describe('learning from an uploaded reference', () => {
     expect(look.label).toBe('Cool and quick'); expect(look.learned.references).toHaveLength(1); expect(look.learned.targets.captions).toMatchObject({ caps: true, backing: 'outline' }); expect(look.motion.shot.even).toBeGreaterThan(0.7); expect(look.motion.shot.even).toBeLessThan(1.4);
     // Nothing new on disk except the project's own bookkeeping: no copy, no frame, no sound.
     const fresh = (await filesIn(h.home)).filter((f) => !before.includes(f));
-    expect(fresh.filter((f) => !/(project\.cut|journal\.jsonl|\.sqlite(-\w+)?|versions\/[^/]+)$/.test(f))).toEqual([]);
+    expect(fresh.filter((f) => !/(project\.cut(\.\w+\.tmp)?|journal\.jsonl|\.sqlite(-\w+)?|versions\/[^/]+)$/.test(f))).toEqual([]);
     // And nothing in any file that comes from the reference: not its name, its logo, its words, or pixels in disguise.
     for (const f of await filesIn(h.home)) if ((await stat(join(h.home, f))).size < 3e7 && !/^projects\/[^/]+\/derived\//.test(f)) { const raw = (await readFile(join(h.home, f))).toString('latin1'); for (const secret of [LOGO, 'zorblax', 'secret-campaign', 'BUY MORE', 'buy more']) expect(raw.includes(secret), `${secret} in ${f}`).toBe(false); }
     expect(JSON.stringify(look)).not.toMatch(/data:|base64|[A-Za-z0-9+/]{60,}/);

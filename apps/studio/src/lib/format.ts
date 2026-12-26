@@ -30,6 +30,8 @@ export const dayTime = (iso: string): string => { const d = new Date(iso); retur
 export const isMac = /Mac|iPhone|iPad/.test(globalThis.navigator?.platform ?? '');
 export const fileManager = isMac ? 'Finder' : 'the file manager';
 export const mod = isMac ? '⌘' : 'Ctrl+';
+/** Long names often differ only at their end, like numbered takes, so the end has to stay readable. */
+export const splitName = (name: string, keep = 9): [string, string] => (name.length <= keep * 2 ? [name, ''] : [name.slice(0, -keep), name.slice(-keep)]);
 export const baseName = (path: string): string => path.split(/[/\\]/).filter(Boolean).pop() ?? path;
 export const hostOf = (address: string): string => { try { const u = new URL(address); return u.host.replace(/^www\./, ''); } catch { return address; } };
 

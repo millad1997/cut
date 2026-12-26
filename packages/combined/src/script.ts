@@ -78,10 +78,11 @@ export function switchesOf(b: Bond, items: Item[], heard: Heard[], cover: Cover,
       const clause = cover.late && late ? s.tokens.findLastIndex((w, k) => k < late.cue && /[,;:]$/.test(w)) + 1 : -1;
       put(on || cover.leads ? h.from - 0.08 : clause > 0 ? time(clause).t0 - 0.1 : time(cue).t0 - 0.14, cover.run, 'follow', i);
     }
-    if (step) { const t = time(step.cue).t0; put(on ? h.from - 0.08 : cover.late ? Math.min(t - 0.5, t) : h.from - 0.12, cover.last, 'last', i); }
+    if (step) { const t = time(step.cue).t0; put(on ? h.from - 0.08 : cover.late ? Math.min(t - 0.5, t) : h.from - 0.12, cover.last, step.moment.steps.length > 1 ? 'follow' : 'last', i); }
     if (end) {
       const k = answerWord(s, end.cue), t = time(k).t0;
-      put(t - 0.06, cover.answer, 'answer', i);
+      // A cut after "and now the" would tear a short sentence in two.
+      put(t - h.first < 1 ? h.first - 0.06 : t - 0.06, cover.answer, 'answer', i);
       const stop = s.tokens.findIndex((w, j) => j > end.cue && /^(?:for|to|in|at|so|and|because|of|with)$/.test(bare(w))), back = stop > 0 ? time(stop).t0 - 0.05 : h.said;
       if (cover.split && back - t > 1.1 && h.said - back > 0.55) put(back, 'face', null, i);
     }

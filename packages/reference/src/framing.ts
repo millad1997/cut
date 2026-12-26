@@ -16,7 +16,9 @@ export function framingFromFaces(track: FaceTrack, windows: Window[]): { data: F
   };
 }
 export async function measureFraming(file: string, o: { seconds: number; windows: Window[]; shots: { from: number; to: number }[]; /** Heights between which captions change, which is movement too. */ words?: [number, number] | null; signal?: AbortSignal; onProgress?(done: number): void }): Promise<Group<Framing>> {
-  const notes: string[] = [], track = await findFaces(file, o.seconds, { signal: o.signal, onProgress: (d) => o.onProgress?.(d * 0.8) }), faces = framingFromFaces(track, o.windows);
+  const find = () => findFaces(file, o.seconds, { signal: o.signal, onProgress: (d) => o.onProgress?.(d * 0.8) }), first = await find();
+  // On a very busy computer it sometimes does not start. A look is learned once and used often, so this is worth another go.
+  const notes: string[] = [], track = first.skipped ? await find() : first, faces = framingFromFaces(track, o.windows);
   if (track.skipped) notes.push('Faces could not be looked for on this computer.');
   if (faces.data && faces.data.seen.value >= 0.12 && faces.data.seen.n * faces.data.seen.value >= 3) {
     if (faces.data.seen.value < 0.5) notes.push(`A face was found in ${Math.round(faces.data.seen.value * 100)}% of the pictures looked at. The other shots are not described here.`);

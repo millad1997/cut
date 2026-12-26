@@ -32,6 +32,11 @@ test('hashtags are read the way people type them, and limits are only given wher
   expect(roomFor('web', 'caption', 9000)).toBeNull();
 });
 
+test('links are found wherever they stand in a line', async () => {
+  const { readLinks } = await import('../src/project/ResearchImport.tsx');
+  expect(readLinks('https://a.com/x\nsee https://b.org and https://a.com/x\n\nnot a link')).toEqual({ links: ['https://a.com/x', 'https://b.org'], wrong: 1 });
+});
+
 test('a reading is laid next to the picture it came from, and to none when that is not certain', async () => {
   const { pictureOf, unconfirmed } = await import('../src/project/ResearchImport.tsx');
   const o = { id: 'o', sourceId: 'import-screenshot', retrievedAt: '2026-12-26T10:00:05.000Z', limitations: ['Read from a picture by text recognition and not confirmed yet, so it is not used.'] } as unknown as ResearchSnapshot['observations'][number];

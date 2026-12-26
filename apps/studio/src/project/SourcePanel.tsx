@@ -5,7 +5,7 @@ import { api, ApiFailure, url } from '../api.ts';
 import { BrowseDialog } from '../browse/BrowseDialog.tsx';
 import { checkAddress } from '../lib/address.ts';
 import { sortPicked } from '../lib/files.ts';
-import { bytes, clock, day, hostOf, plural } from '../lib/format.ts';
+import { bytes, clock, day, hostOf, plural, splitName } from '../lib/format.ts';
 import { addMaterial, useUploads } from '../state/intake.ts';
 import { useJobs } from '../state/jobs.ts';
 import { useProject } from '../state/project.ts';
@@ -91,6 +91,7 @@ function ClipRow({ project, asset, preparing, onView }: { project: Project; asse
   const [finding, setFinding] = useState(false);
   const subtitles = useRef<HTMLInputElement>(null);
   const transcript = asset.transcriptId ? project.transcripts[asset.transcriptId] : undefined;
+  const [start, end] = splitName(asset.name);
   const ready = asset.kind === 'image' || !!(asset.derived.proxy ?? asset.derived.waveform);
   const state = asset.offline ? 'Missing' : !ready ? (preparing ? 'Getting ready' : 'Not prepared yet') : transcript ? plural(transcript.words.length, 'word') : '';
   const picture = !asset.offline && (asset.kind === 'video' ? url.assetFrame(project.id, asset.id, Math.min(1, (asset.video?.durationSec ?? 0) / 4), 160) : asset.kind === 'image' ? url.original(project.id, asset.id) : null);
@@ -121,7 +122,7 @@ function ClipRow({ project, asset, preparing, onView }: { project: Project; asse
     <li className={cx('clip', asset.offline && 'missing')}>
       <button type="button" className="clip-main" onClick={onView} disabled={asset.offline} aria-label={`Play ${asset.name}`}>
         <span className="clip-thumb">{picture ? <Picture src={picture} alt="" loading="lazy" fallback={blank} /> : blank}{asset.kind !== 'image' && !asset.offline && <Play className="clip-play" size={14} fill="currentColor" aria-hidden />}</span>
-        <span className="clip-text"><span className="clamp-1" title={asset.file.path}>{asset.name}</span><span className="mono">{assetFacts(asset)}</span>{(state || asset.testAsset) && <span className="clip-state">{[state, asset.testAsset && 'generated test clip'].filter(Boolean).join(', ')}</span>}</span>
+        <span className="clip-text"><span className="clip-name" title={`${asset.name}\n${asset.file.path}`}><span>{start}</span>{end && <span>{end}</span>}</span><span className="mono">{assetFacts(asset)}</span>{(state || asset.testAsset) && <span className="clip-state">{[state, asset.testAsset && 'generated test clip'].filter(Boolean).join(', ')}</span>}</span>
       </button>
       {asset.offline && <Button size="sm" onClick={() => setFinding(true)}><FileSearch size={13} />Find it</Button>}
       <Menu label={`More for ${asset.name}`} size="sm" className="icon clip-more" trigger={<Ellipsis size={16} />} items={[

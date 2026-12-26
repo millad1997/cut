@@ -21,7 +21,10 @@ export async function gatherFacts(p: Project, projectDir: string, cut: Cut | und
     const file = a.derived.proxy ? join(projectDir, a.derived.proxy) : resolveFile(a.file, projectDir), spans = uses.map(({ c, s }) => [sourceTimeAt(c, 0, s.fps), sourceTimeAt(c, c.duration - 1, s.fps)] as [number, number]).map(([x, y]): [number, number] => [Math.min(x, y), Math.max(x, y)]);
     try {
       if (o.colour) { const px: Uint8ClampedArray[] = []; for (const sp of spread(spans, 5)) px.push(await tonePixels(file, sp, { w: a.video.width, h: a.video.height, signal: o.signal })); out.pixels![id] = thinned(px, 900); }
-      if (o.faces) { const known = (await savedFaces(a, projectDir)) ?? (await facesIn(file, a.video.durationSec, o.signal)); uses.forEach(({ c, s }) => { const f = faceShown(known, c, a.video!, s.fps); if (f) out.faces![c.id] = f; }); }
+      if (o.faces) {
+        const known = (await savedFaces(a, projectDir)) ?? (await facesIn(file, a.video.durationSec, o.signal).catch((e) => { if (o.signal?.aborted) throw e; out.problems.push(`CUT could not look for faces in “${a.name}” this time, so its shots keep their framing. Style the copy again to retry.`); return [] as Seen; }));
+        uses.forEach(({ c, s }) => { const f = faceShown(known, c, a.video!, s.fps); if (f) out.faces![c.id] = f; });
+      }
     } catch (e) { if (o.signal?.aborted) throw e; out.problems.push(`“${a.name}” could not be looked at, so its shots keep the general settings.`); }
     o.onProgress?.(++done / byAsset.size);
   }
@@ -34,7 +37,7 @@ async function savedFaces(a: Asset, dir: string): Promise<Seen | null> {
   const raw = await readFile(join(dir, a.derived.analysis), 'utf8').then((x) => JSON.parse(x) as { faces?: { faces?: Seen; skipped?: string } }).catch(() => null);
   return raw?.faces?.faces?.length && !raw.faces.skipped ? raw.faces.faces : null;
 }
-async function facesIn(file: string, seconds: number, signal?: AbortSignal): Promise<Seen> { const r = await findFaces(file, seconds, { signal, perSecond: seconds > 300 ? 0.5 : 1 }); return r.faces as Seen; }
+async function facesIn(file: string, seconds: number, signal?: AbortSignal): Promise<Seen> { const r = await findFaces(file, seconds, { signal, perSecond: seconds > 300 ? 0.5 : 1 }); if (r.skipped) throw new Error(r.skipped); return r.faces as Seen; }
 /**
  * The face a clip shows: the largest one whose middle is inside the clip's own framing at that moment, and its usual place while the
  * clip lasts. In a wide shot of two people, the other person must not be mistaken for the one this shot is about.

@@ -5,6 +5,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { api, url } from '../api.ts';
 import { contentHash } from '../lib/content-hash.ts';
 import { clock, clockTenths, hostOf } from '../lib/format.ts';
+import { markJobSeen } from '../project/JobList.tsx';
 import type { Result } from '../project/model.ts';
 import { useJobs, useProjectJobs, isActive } from '../state/jobs.ts';
 import { useLives } from '../state/lives.ts';
@@ -45,7 +46,8 @@ export function LiveDialog({ project, r, onClose }: { project: Project; r: Resul
   const add = (h?: Hint) => { const f = h ?? { frame: Math.min(sequence.duration - 1, (moment?.frame ?? 0) + Math.round(sequence.fps.num / sequence.fps.den) * 2), label: '' }; setMoments((l) => [...l, h ? fresh(h) : { ...fresh(f), label: undefined }]); setOpen(moments.length); };
   const left = (hints ?? []).filter((h) => !moments.some((m) => Math.abs(m.frame - h.frame) < 3));
 
-  const working = job && isActive(job);
+  const working = job && isActive(job), over = job && !working && job.id === started ? job.id : '';
+  useEffect(() => { if (over) markJobSeen(over); }, [over]);
   return (
     <Dialog title={`Make “${cut.name}” interactive`} width={1040} onClose={onClose} foot={
       <><p className="live-foot">The MP4 stays an ordinary video. Only the web player made here is interactive.</p>

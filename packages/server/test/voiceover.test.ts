@@ -57,6 +57,14 @@ test('each line starts where the narration had it, and a slow line pushes the ne
   expect(first.t0).toBeCloseTo(0.42); expect(first.words.map((w) => w.text)).toEqual(['Six', 'friends.', 'One', 'weekend.']);
 });
 
+test('the subtitles keep the script’s spelling where it was said, and what was heard where it was not', () => {
+  const line = (text: string) => [{ id: 'l', text, from: 0, to: 30, spoken: true }], words = (text: string, ...heard: string[]) => fitLines(line(text), speak(0, ...heard), 30).pieces[0].words.map((w) => w.text).join(' ');
+  expect(words('One.', 'one')).toBe('One.');
+  expect(words('Commonday finds it.', 'common day finds it')).toBe('Commonday finds it.');
+  expect(words('Feb 6–7.', 'february sixth to seventh,')).toBe('Feb 6–7.');
+  expect(words('Okay, who is booking it?', 'tell me which week,')).toBe('Tell me which week.');
+});
+
 test('a take recorded while watching stays in step with the picture', () => {
   const { p, cut } = narrated(), words = speak(3.5, 'six friends one weekend', 0.4, 'two left');
   const [piece] = inOnePiece(scriptOf(p, cut.sequenceId), words, 9, 3, 30).pieces;
@@ -72,7 +80,7 @@ test('the voice replaces the narration in one undoable change, crosses the hando
   const heard = flattenAudio(q, cut.sequenceId).map((a) => ({ asset: (a.clip as AudioClip).assetId, from: a.from, to: a.to, at: (a.clip as AudioClip).sourceIn }));
   expect(heard.sort((a, b) => a.from - b.from)).toEqual([{ asset: 'mine', from: 0, to: 30, at: 1 }, { asset: 'mine', from: 30, to: 45, at: 2 }, { asset: 'mine', from: 60, to: 81, at: 3 }]);
   const cues = flattenCaptions(q, cut.sequenceId);
-  expect(cues.map((c) => c.clip.text).join(' ')).toBe('six friends one weekend two left');
+  expect(cues.map((c) => c.clip.text).join(' ')).toBe('six friends one weekend two left'); // as handed over
   cues.forEach((c, i) => { if (cues[i + 1]) expect(c.to).toBeLessThanOrEqual(cues[i + 1].from); });
   const next = q.cuts[0], other = q.sequences[q.sequences[cut.sequenceId].openings!.variants[1].sequenceId];
   expect(next.direction.voice).toBe('voiceover'); expect(next.direction.sound).toBe('Your own voice. The taps climb in pitch. Original music.');

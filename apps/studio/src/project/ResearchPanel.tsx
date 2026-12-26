@@ -85,7 +85,7 @@ function Mode({ secret, on, snap }: { secret: boolean; on: boolean; snap: Resear
   if (secret) return <><span className="tag">Off</span><span className="quiet">Confidential project, nothing is looked up</span></>;
   if (!snap) return <><span className="tag">{on ? 'Nothing yet' : 'Off'}</span><span className="quiet">Cuts follow lasting principles</span></>;
   const mode = MODE[snap.mode];
-  return <><span className={cx('tag', mode.tone)}>{mode.label}</span><span className="quiet">{dayTime(snap.retrievedAt)}{snap.frozen ? ', frozen' : on ? '' : ', no longer refreshed'}</span></>;
+  return <><span className={cx('tag', mode.tone)}>{mode.label}</span><span className="quiet">{dayTime(snap.retrievedAt)}{snap.frozen ? ', frozen' : on ? '' : ', not refreshed by itself'}</span></>;
 }
 
 function Snapshot({ s, note }: { s: ResearchSnapshot; note: string }) {
@@ -133,7 +133,7 @@ function TrendRow({ t, s }: { t: Trend; s: ResearchSnapshot }) {
     <details className={cx('trend', t.decision)}>
       <summary><b>{t.name}</b><em>{t.decision === 'rejected' ? 'Turned down' : t.decision === 'applied' ? 'Used' : 'Considered'}</em><p>{t.choice || t.fitWhy}</p></summary>
       <p>{t.idea}</p><p className="quiet">{facts}</p>
-      <ul>{seen.map((o) => <li key={o.id}>{web(o.url) ? <Out href={o.url}>{o.title}</Out> : o.title}<small>{[o.creator, o.publishedAt ? `published ${day(o.publishedAt)}` : 'publication date unknown', o.basis === 'inspected' ? 'looked at directly' : 'described by someone else', o.sponsorship === 'paid' && 'paid'].filter(Boolean).join(', ')}</small></li>)}</ul>
+      <ul>{seen.map((o) => <li key={o.id}>{web(o.url) ? <Out href={o.url}>{o.title}</Out> : o.title}<small>{[o.creator, o.publishedAt ? `published ${day(o.publishedAt)}` : 'publication date unknown', o.basis === 'inspected' ? 'looked at directly' : 'described by someone else', o.sponsorship === 'paid' && 'paid'].filter(Boolean).join(', ')}</small>{o.metrics.length > 0 && <small>{o.metrics.map((m) => `${m.name} ${m.value.toLocaleString()}${/^[%£$€]$/.test(m.unit) ? m.unit : m.unit && ` ${m.unit}`}`).join(', ')}</small>}</li>)}</ul>
     </details>
   );
 }

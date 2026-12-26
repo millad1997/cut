@@ -3,7 +3,7 @@ import type { Job, Project, ResearchSnapshot } from '@cut/core';
 import { Check, ImagePlus, Trash2, X } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { api, url, type ResearchAction } from '../api.ts';
-import { plural } from '../lib/format.ts';
+import { hostOf, plural } from '../lib/format.ts';
 import { useJobs, useProjectJobs, waitForJob } from '../state/jobs.ts';
 import { toast, toastError } from '../state/ui.ts';
 import { Button, Dialog, Field, IconButton, Note } from '../ui/index.tsx';
@@ -19,10 +19,16 @@ export async function addScreenshots(projectId: string, pictures: string[], plat
 }
 const readPicture = (f: File) => new Promise<string>((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result as string); r.onerror = () => no(r.error); r.readAsDataURL(f); });
 
+/** Addresses anywhere in the text, and how many lines held none. */
+export function readLinks(text: string): { links: string[]; wrong: number } {
+  const lines = text.split('\n').map((l) => l.trim()).filter(Boolean), found = lines.map((l) => l.match(/https?:\/\/[^\s.]+\.[^\s]+/g) ?? []);
+  return { links: [...new Set(found.flat())], wrong: found.filter((f) => !f.length).length };
+}
+
 type Platform = '' | 'tiktok' | 'reels' | 'shorts';
 export function ImportDialog({ project, onClose, onImport, onPictures }: { project: Project; onClose(): void; onImport(r: ResearchAction): void; onPictures(pictures: string[], platform?: string): void }) {
   const [urls, setUrls] = useState(''), [notes, setNotes] = useState(''), [csv, setCsv] = useState<{ name: string; text: string } | null>(null), [pictures, setPictures] = useState<string[]>([]), [platform, setPlatform] = useState<Platform>('');
-  const typed = urls.split(/\s+/).filter(Boolean), links = typed.filter((u) => /^https?:\/\/[^\s.]+\.\S+/.test(u)), wrong = typed.length - links.length, secret = project.brief.confidential;
+  const { links, wrong } = readLinks(urls), secret = project.brief.confidential;
   const add = (files: FileList | null) => void Promise.all([...(files ?? [])].filter((f) => /^image\/(png|jpeg|webp)$/.test(f.type)).map(readPicture)).then((l) => setPictures((p) => [...p, ...l].slice(0, 12))).catch((e) => toastError(e, 'Those pictures could not be read.'));
   const words = links.length > 0 || !!notes.trim() || !!csv, count = links.length + (notes.trim() ? 1 : 0) + (csv ? 1 : 0) + pictures.length;
   const send = () => {
@@ -42,8 +48,8 @@ export function ImportDialog({ project, onClose, onImport, onPictures }: { proje
           </div>
         )}</Field>
         <Field label="What you have noticed">{(id) => <textarea id={id} className="textarea" rows={3} value={notes} placeholder="Three creators in my niche opened on the finished result this week." onChange={(e) => setNotes(e.target.value)} />}</Field>
-        <Field label="Links to posts or reports" hint={secret ? 'This project is confidential, so links are kept as notes and not opened.' : links.length ? `CUT will ask ${[...new Set(links.map((l) => new URL(l).host))].join(', ')} for ${links.length === 1 ? 'this page' : 'these pages'}. That is all they learn.` : 'One per line. CUT opens these pages, treats them as reading material only, and records the dates.'}>{(id) => <textarea id={id} className="textarea" rows={2} value={urls} placeholder="https://" onChange={(e) => setUrls(e.target.value)} />}</Field>
-        {wrong > 0 && <p className="quiet">{plural(wrong, 'line')} {wrong === 1 ? 'is' : 'are'} not a web address and will be left out.</p>}
+        <Field label="Links to posts or reports" hint={secret ? 'This project is confidential, so links are kept as notes and not opened.' : links.length ? `CUT opens ${links.length === 1 ? 'this page' : 'these pages'} at ${[...new Set(links.map(hostOf))].join(', ')}, as a visit from this computer. Nothing about your project is sent.` : 'One per line. CUT opens these pages, treats them as reading material only, and records the dates.'}>{(id) => <textarea id={id} className="textarea" rows={2} value={urls} placeholder="https://" onChange={(e) => setUrls(e.target.value)} />}</Field>
+        {wrong > 0 && <p className="quiet">{plural(wrong, 'line')} {wrong === 1 ? 'holds' : 'hold'} no web address and will be left out.</p>}
         <Field label="A CSV from a creator tool">{(id) => <input id={id} type="file" accept=".csv,text/csv" className="file-input" onChange={(e) => { const f = e.target.files?.[0]; if (f) void f.text().then((text) => setCsv({ name: f.name, text })); else setCsv(null); }} />}</Field>
       </div>
     </Dialog>
@@ -72,7 +78,7 @@ export function ConfirmScreenshots({ project, snapshot, onChanged }: { project: 
 }
 function Reading({ project, o, picture, frozen, onChanged }: { project: Project; o: ResearchSnapshot['observations'][number]; picture: string | null; frozen: boolean; onChanged(s: ResearchSnapshot): void }) {
   const [text, setText] = useState(o.attributes.premise ?? ''), [busy, setBusy] = useState(false), sure = useMemo(() => o.limitations.find((l) => /% sure/.test(l)), [o]);
-  const run = async (work: () => Promise<ResearchSnapshot>, failed: string) => { setBusy(true); try { onChanged(await work()); } catch (e) { toastError(e, failed); setBusy(false); } };
+  const run = async (work: () => Promise<ResearchSnapshot>, done: string, failed: string) => { setBusy(true); try { onChanged(await work()); toast(done, 'ok'); } catch (e) { toastError(e, failed); setBusy(false); } };
   return (
     <li>
       {picture ? <a href={url.file(project.id, picture)} target="_blank" rel="noreferrer" title="Open the screenshot"><img src={url.file(project.id, picture)} alt={o.title} /></a> : <span className="quiet">{o.title}</span>}
@@ -80,7 +86,7 @@ function Reading({ project, o, picture, frozen, onChanged }: { project: Project;
         <textarea className="textarea" aria-label={`Text in ${o.title}`} rows={6} value={text} onChange={(e) => setText(e.target.value)} />
         {sure && <p className="quiet">{sure}</p>}
         {frozen && <Note>This research is frozen. Unfreeze it to confirm this.</Note>}
-        <div><Button size="sm" tone="light" busy={busy} disabled={frozen || !text.trim()} onClick={() => void run(() => api.confirmScreenshot(project.id, o.id, text), 'It was not confirmed.')}>{!busy && <Check size={13} />}This is right</Button><Button size="sm" tone="plain" disabled={busy || frozen} onClick={() => void run(() => api.discardScreenshot(project.id, o.id), 'It was not removed.')}><Trash2 size={13} />Leave it out</Button></div>
+        <div><Button size="sm" tone="light" busy={busy} disabled={frozen || !text.trim()} onClick={() => void run(() => api.confirmScreenshot(project.id, o.id, text), 'Confirmed. CUT may use these figures now.', 'It was not confirmed.')}>{!busy && <Check size={13} />}This is right</Button><Button size="sm" tone="plain" disabled={busy || frozen} onClick={() => void run(() => api.discardScreenshot(project.id, o.id), 'Left out.', 'It was not removed.')}><Trash2 size={13} />Leave it out</Button></div>
       </div>
     </li>
   );

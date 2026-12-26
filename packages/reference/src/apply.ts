@@ -72,8 +72,9 @@ const textOf = (c: Note[], g: GroupId[]) => c.filter((x) => g.includes(x.group))
  */
 export function finishPlan(p: Project, plan: CutPlan, look: LearnedLook, facts: Facts = {}): Note[] {
   const trial: Project = { ...p, assets: { ...Object.fromEntries(plan.assets.map((a) => [a.id, a])), ...p.assets }, evidence: { ...Object.fromEntries((plan.evidence ?? []).map((e) => [e.id, e])), ...p.evidence }, sequences: { ...p.sequences, ...Object.fromEntries(plan.sequences.map((q) => [q.id, q])) } };
+  // The saved look the cut was built with may come from an earlier version of CUT, whose grade can differ a little from today's.
   const l = look.learned, notes: Note[] = [], late = new Set<GroupId>(['rhythm', 'camera', 'transitions', 'colour', 'framing']), on = (g: GroupId) => (late.has(g) && l.mix[g].on && l.targets[g] ? l.mix[g].amount / 100 : 0);
-  const work = new Styler(trial, plan.cut, look, look, l, facts, on, (group, text) => { notes.push({ group, text }); }, () => undefined, true);
+  const work = new Styler(trial, plan.cut, lookOfCut(p, plan.cut), look, l, facts, on, (group, text) => { notes.push({ group, text }); }, () => undefined, true);
   for (const s of plan.sequences) work.style(s, s.id === plan.cut.sequenceId);
   const names = namesIn(p);
   for (const s of plan.sequences) for (const t of s.tracks) for (const c of t.clips) if (c.kind === 'text' && c.style.uppercase && names.has(flat(c.text).toLowerCase())) c.style.uppercase = false;
@@ -138,6 +139,8 @@ class Styler {
   }
   private free(s: Sequence, t: Track, c: Clip, what: 'trims' | 'captions' | 'music' | 'framing' = 'framing'): boolean { const ok = !t.locked && !c.locked && !lockAt(s, t, c.start, clipEnd(c), what) && !lockAt(s, t, c.start, clipEnd(c), 'trims'); if (!ok) this.n.locked++; return ok; }
   private sec(s: Sequence, f: number) { return framesToSec(f, s.fps); }
+  /** Two pictures side by side are one composition. Moving closer in one of them would make it look like a mistake. */
+  private shares(s: Sequence, t: Track, c: Picture): boolean { return c.kind !== 'capture' && c.box[0] * c.box[1] < s.width * s.height * 0.75 && s.tracks.some((o) => o !== t && !o.hidden && o.clips.some((x) => (x.kind === 'video' || x.kind === 'image') && x.start < clipEnd(c) && clipEnd(x) > c.start && x.box[0] * x.box[1] >= c.box[0] * c.box[1] * 0.5)); }
   /** Longest side of the source behind a clip, for knowing how close it may get before it turns soft. */
   private size(c: Picture): { width: number; height: number } | null { if (c.kind === 'capture') return null; const a = this.p.assets[c.assetId]; return a?.video ?? a?.image ?? null; }
 
@@ -196,7 +199,7 @@ class Styler {
     const paid = main ? this.cut.promise?.paidAtFrame : undefined, breaks = this.phrases(s), beats = aim.onBeat * a >= 0.25 ? this.beats(s) : [];
     const clips = [...t.clips];
     for (const c of clips) {
-      if (!isPicture(c)) continue;
+      if (!isPicture(c) || this.shares(s, t, c)) continue;
       const len = this.sec(s, c.duration), typical = mix(len, aim.shot, a);
       if (len < Math.max(1.2, typical * 1.5) || !this.free(s, t, c, 'trims')) continue;
       const at: number[] = [];
@@ -305,7 +308,7 @@ class Styler {
     for (const c of t.clips) {
       const face = c.kind === 'video' || c.kind === 'image' ? this.faceOf(c) : undefined;
       if ((c.kind !== 'video' && c.kind !== 'image') || !face || !this.free(s, t, c)) continue;
-      // The reference says how large a face is in a whole picture. In a split screen that would make one head larger than the other.
+      // The reference says how large a face is in a whole picture, not in a part of the screen.
       if (c.box[0] * c.box[1] < s.width * s.height * 0.75) continue;
       const src = this.size(c), crop = src && this.cropOf(c, src);
       if (!src || !crop) continue;
@@ -323,7 +326,7 @@ class Styler {
   // ── camera ──
 
   private move(s: Sequence, t: Track, k: number): void {
-    const a = this.on('camera'), want = this.l.targets.camera!, all = t.clips.filter((c): c is Picture => isPicture(c) && this.free(s, t, c)), steady = all.filter((c) => c.duration > s.fps.num / s.fps.den * 0.6), n = Math.round(steady.length * want.share * a), chosen = new Set(want.push ? spaced(steady, n) : []);
+    const a = this.on('camera'), want = this.l.targets.camera!, all = t.clips.filter((c): c is Picture => isPicture(c) && this.free(s, t, c)), steady = all.filter((c) => c.duration > s.fps.num / s.fps.den * 0.6 && !this.shares(s, t, c)), n = Math.round(steady.length * want.share * a), chosen = new Set(want.push ? spaced(steady, n) : []);
     for (const c of all) {
       const len = this.sec(s, c.duration), by = clamp((Math.abs(want.push) / 100) * len, 0, 0.16);
       // The original look's own slow push gives way; following a subject or a finger does not.

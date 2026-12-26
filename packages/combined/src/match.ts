@@ -141,7 +141,7 @@ export function align(lines: Line[], words: Parameters<typeof readSpeech>[1], sh
   const all = speech.flatMap((s) => moments.map((m) => ({ s, m, ...compare(s, m, shown) })));
   for (const x of all) if (x.differs && x.score >= ENOUGH) {
     // A sentence may be about an earlier stage: two left, before the last choice.
-    if (all.some((y) => y.s === x.s && !y.differs && y.score >= x.score)) continue;
+    if (all.some((y) => y.s === x.s && !y.differs && (y.score >= x.score || (y.m.kind === 'answer' && y.score >= ENOUGH)))) continue;
     const stage = x.m.kind === 'answer' && moments.some((m) => m.kind === 'run' && m.steps.some((st) => `${st.left} left` === x.differs!.said)) && !/\ball\b/i.test(x.s.text);
     if (stage) continue;
     out.add(x.s);
@@ -156,6 +156,12 @@ export function align(lines: Line[], words: Parameters<typeof readSpeech>[1], sh
   }
   const usable = all.filter((x) => !out.has(x.s) && !x.differs), good = usable.filter((x) => x.score >= ENOUGH);
   const matches = chain(good.map((x): Match => ({ speech: x.s, moment: x.m, score: x.score, reasons: x.reasons, cue: x.cue })));
+  // Right about an earlier answer, but the film has moved on: "it is still cheaper" after the page changed its mind.
+  for (const s of speech) {
+    const before = matches.filter((m) => m.speech.line.index < s.line.index).at(-1), old = all.find((x) => x.s === s && x.m.kind === 'answer' && !x.differs && x.score >= ENOUGH), now = before && all.find((x) => x.s === s && x.m.kind === 'answer' && x.differs && x.score >= ENOUGH && x.m.rank >= before.moment.rank);
+    if (out.has(s) || matches.some((m) => m.speech === s) || !old || !now || old.m.rank >= before.moment.rank) continue;
+    out.add(s); troubles.push({ kind: 'contradicts', speech: s, moment: now.m, said: now.differs!.said, shown: now.differs!.shown });
+  }
   // Somebody who says "watch what happens when I add Tom" to a page without a Tom is talking about something else.
   if (matches.some((m) => m.moment.kind !== 'start')) for (const s of speech) {
     if (out.has(s) || matches.some((m) => m.speech === s) || !s.points || s.tense === 'past') continue;
@@ -172,7 +178,7 @@ export function align(lines: Line[], words: Parameters<typeof readSpeech>[1], sh
 function chain(all: Match[]): Match[] {
   const still = all.filter((m) => m.moment.kind === 'start'), list = all.filter((m) => m.moment.kind !== 'start').sort((a, b) => a.speech.line.t0 - b.speech.line.t0 || a.moment.rank - b.moment.rank || a.cue - b.cue);
   const best = list.map((m) => ({ total: m.score, prev: -1 }));
-  list.forEach((m, i) => { for (let j = 0; j < i; j++) { const p = list[j]; if (p.moment.id === m.moment.id || p.moment.rank > m.moment.rank || (p.speech === m.speech && p.moment.rank === m.moment.rank && p.moment.kind === m.moment.kind) || m.speech.line.t0 - p.speech.line.t1 > 40) continue; if (best[j].total + m.score > best[i].total) best[i] = { total: best[j].total + m.score, prev: j }; } });
+  list.forEach((m, i) => { for (let j = 0; j < i; j++) { const p = list[j]; if (p.moment.id === m.moment.id || p.moment.rank > m.moment.rank || (p.speech === m.speech && p.moment.kind === m.moment.kind) || m.speech.line.t0 - p.speech.line.t1 > 40) continue; if (best[j].total + m.score > best[i].total) best[i] = { total: best[j].total + m.score, prev: j }; } });
   const out: Match[] = [];
   for (let i = best.reduce((a, b, k) => (b.total > (best[a]?.total ?? -1) ? k : a), 0); i >= 0 && list[i]; i = best[i].prev) if (!out.some((m) => m.moment.id === list[i].moment.id)) out.unshift(list[i]);
   const count = still.sort((a, b) => b.score - a.score)[0];

@@ -6,6 +6,7 @@ import type { CaptureClip, CutPlan, DirectOptions, Evidence, Rect, Sequence, Sto
 import { coveredBy, CutBuilder, cutScope, finishCut, guardLine, factsFrom, measureText, moveSize, readingSec, recipeFor, rightLimit, scaleStyle, type CameraStop, type OpeningSpec, type Recipe, type SourceSpan, type TextSpot } from '@cut/director';
 import { plain } from '@cut/footage/material.ts';
 import { bondsOf, evidenceOfSpeech, matchesOf, type Bond } from './bond.ts';
+import { askedOn } from '@cut/website/story/propose.ts';
 import { evenly, Film, onWords, slice, tapSounds, type Act, type Scene, type Tap } from './page.ts';
 import { answerWord, BEAT, bodyOf, coverFor, switchesOf, warningsOf, type Item, type Length, type Switch } from './script.ts';
 import { stageFor, type Kind, type Stage } from './stage.ts';
@@ -82,6 +83,11 @@ function lay(j: Job, b: CutBuilder, items: Item[], from: number): { until: numbe
   const { acts, landed } = actsOf(j, items, heard), edges = talk.edges, sw = switchesOf(bond, items, heard, cover, from).map((s) => ({ ...s, kind: kindOf(s.kind), at: edges.find((e) => Math.abs(e - s.at) < 0.1) ?? s.at }));
   // Nobody states the result, or it was left out: the page is given time to say it itself.
   if (landed && !bond.matches.some((m) => m.moment.kind === 'answer' && items.some((x) => x.speech === m.speech))) { const at = landed.at + Math.max(0.5, film.last.shown - film.last.t0 + 0.45), next = sw.findIndex((s) => s.at > at); sw.splice(next < 0 ? sw.length : next, 0, { at, kind: kindOf(cover.answer), scene: 'answer', item: items.findIndex((x) => x.role === 'turn') }); }
+  // Where the control and its answer do not fit one picture, the cut to the answer comes as it changes.
+  for (const { taps } of acts) {
+    const { tap, at } = taps[taps.length - 1], k = sw.findLastIndex((s) => s.at <= at), s = sw[k], when = at + Math.max(0.35, tap.shown - tap.t0 + 0.12);
+    if (s && s.kind !== 'face' && s.scene !== 'answer' && tap.answer && !film.shows(s.kind === 'both' ? stage.shared : stage.page, tap) && (sw[k + 1]?.at ?? talk.now) - when > 0.5) sw.splice(k + 1, 0, { ...s, at: when, scene: 'answer' });
+  }
   if (sw[0]?.at > from + 0.01 || !sw.length) sw.unshift({ at: from, kind: kindOf('face'), scene: kindOf('face') === 'page' ? 'start' : null, item: 0 });
   const onPage = sw.at(-1)!.kind !== 'face', until = b.sec(b.frame(talk.now + (onPage ? 0.7 : 0)));
 
@@ -121,7 +127,7 @@ function actsOf(j: Job, items: Item[], heard: Heard[]): { acts: Act[]; landed: {
       acts.push({ from: Math.max(h.from - 0.08, t(cue).t0 - 0.5), taps: taps.map((tap, k) => ({ tap, at: at[k] })) });
     }
     if (step) {
-      const taps = step.moment.steps.map((x) => tapFor(x.id)), at = t(step.cue).t0 + 0.12, first = Math.max(h.from, acts.at(-1)?.taps.at(-1)?.at ?? h.from) + 0.25, times = taps.length > 1 ? evenly(taps.length, Math.min(first, at - (taps.length - 1) * 0.25), at) : [at], next = items[i + 1] && matchesOf(bond, items[i + 1].speech).find((m) => m.moment.kind === 'answer');
+      const taps = step.moment.steps.map((x) => tapFor(x.id)), at = t(step.cue).t0 + 0.12, first = Math.max(h.from, acts.at(-1)?.taps.at(-1)?.at ?? h.from) + 0.25, after = s.tokens.flatMap((w, k) => (k >= step.cue && h.at(k) ? [{ t0: t(k).t0 + 0.08, weight: SMALL.test(bare(w)) ? 0 : 1 }] : [])), times = taps.length > 1 ? onWords(after, taps.length, 0.35) ?? evenly(taps.length, Math.min(first, at), Math.max(h.said - 0.3, first + (taps.length - 1) * 0.3)) : [at], next = items[i + 1] && matchesOf(bond, items[i + 1].speech).find((m) => m.moment.kind === 'answer');
       acts.push({ from: h.from - 0.1, taps: taps.map((tap, k) => ({ tap, at: times[k] })), ...(next && heard[i + 1] ? { by: (heard[i + 1].at(answerWord(items[i + 1].speech, next.cue))?.t0 ?? heard[i + 1].first) - 0.05 } : {}) });
     } else if (answer && answer.moment.steps[0] && !acts.some((a) => a.taps.some((x) => x.tap.id === answer.moment.steps[0].id))) {
       // The deciding step was never announced. It still has to happen before its result is named.
@@ -142,7 +148,7 @@ function pages(j: Job, b: CutBuilder, sw: Switch[], acts: Act[], from: number, u
   for (let i = 0; i < up.length;) {
     const s = up[i], pl = place(s.kind), group = [s], views = (x: (typeof up)[number], start: number): CameraStop[] => {
       if (x.scene === 'follow') return film.follow(pl, taps.filter((t) => t.at >= x.at - 0.05 && t.at < x.to), start).map((v, k) => (k || x.at - start < 0.02 ? v : { ...v, at: x.at - start + 0.2 }));
-      const view = film.view(x.scene!, pl), late = x.at - start;
+      const view = film.view(x.scene!, pl, taps.filter((t) => t.at < x.to - 0.05).at(-1)?.tap ?? film.last), late = x.at - start;
       // The first picture of a cut is already moving: it lands in the first half second and then holds still enough to read.
       if (titled) return [{ view: [view[0], view[1], Math.min(film.c.viewport.width, view[2] * 1.16)], at: 0, hold: 0 }, { view, at: 0.62, hold: 0.5 }];
       return [{ view, at: late > 0.02 ? late + 0.22 : 0, hold: 0.5 }];
@@ -156,6 +162,7 @@ function pages(j: Job, b: CutBuilder, sw: Switch[], acts: Act[], from: number, u
       highlights: count ? [{ rect: film.options!, style: 'box', pad: 4, from: count.at - s.at + 0.1, to: count.to - s.at }] : [],
     });
     out.push(clip);
+    kinds.set(clip, s.kind);
     tapSounds(b, recipe, clip, film, taps);
     if (taps.some((t) => t.tap === film.last && t.at >= at - 0.05 && t.at < end - 0.1)) { const t = taps.find((x) => x.tap === film.last)!.at + film.last.shown - film.last.t0, accent = outcomeOf(bond).none ? b.sfx('error', { at: t, gain: -10 }) : b.accent('reveal', t); if (accent && !outcomeOf(bond).none && typeof accent.gain === 'number') accent.gain -= 8; }
     if (role === 'detail' && !pl.own === false && stage.tile && s.kind === 'both') mount(j, b, at, end);
@@ -163,6 +170,8 @@ function pages(j: Job, b: CutBuilder, sw: Switch[], acts: Act[], from: number, u
   }
   return out;
 }
+/** Which arrangement a shot of the page was made for. */
+const kinds = new WeakMap<CaptureClip, Kind>();
 const NAME: Record<Scene, string> = { start: 'What is there', follow: 'The choices', last: 'The deciding step', answer: 'The result' };
 /** The look puts a shadow and a border behind the picture area on its own, but only while the main track fills it. */
 function mount(j: Job, b: CutBuilder, at: number, to: number): void {
@@ -177,7 +186,7 @@ function byline(j: Job, b: CutBuilder, s: Shot | undefined): void {
   const who = j.bond.roles.who, at = j.stage.byline, look = j.recipe.look, k = b.layout.k;
   if (!who || !at || !s || !guardLine(who, [...j.facts, ...j.bond.speech.slice(0, 6).map((x) => x.text), who.split(',')[0]]).ok) return;
   const from = s.from + 0.25, to = Math.min(s.to, s.from + (j.stage.bleed ? 3 : 60)), lines = j.stage.bleed ? who : who.replace(', who ', ' ');
-  if (to - from < readingSec(who) * 0.86 + 0.35) return;
+  if (to - from < readingSec(who) * 0.86 + 0.6) return;
   b.text(lines, { at: from, to, role: 'label', style: { ...look.type.label, size: Math.max(38, look.type.label.size * 0.9), align: 'left' }, spot: { x: Math.round(at.x), y: Math.round(at.y), anchor: [0, 1], align: 'left', maxWidth: Math.round(at.maxWidth), maxHeight: Math.round(150 * k), maxLines: 2 }, animIn: look.motion.labelIn, animOut: look.motion.labelOut });
 }
 /** The product's name while its answer is held. */
@@ -199,20 +208,23 @@ function verdicts(j: Job, b: CutBuilder, clips: CaptureClip[], heard: Heard[], i
   const { film, bond } = j, f = bond.shown.facts;
   heard.forEach((h, i) => {
     const ms = matchesOf(bond, items[i].speech), drop = ms.find((m) => m.moment.kind === 'drop'), end = ms.find((m) => m.moment.kind === 'answer'), tap = drop && acts.flatMap((a) => a.taps).filter((t) => t.at < h.to).at(-1);
-    if (drop && tap && f.options && tap.tap.left !== undefined) stamp(j, b, clips, tap.at + tap.tap.shown - tap.tap.t0 + 0.3, h.to + 1.1);
-    if (end && film.last.left !== undefined) stamp(j, b, clips, (h.at(end.cue)?.t1 ?? h.first) + 0.35, h.to + 0.6);
+    if (drop && tap && f.options && tap.tap.left !== undefined) stamp(j, b, clips, tap.at + tap.tap.shown - tap.tap.t0 + 0.3, h.to + 1.1, acts);
+    if (end) stamp(j, b, clips, Math.max(h.first + 0.2, Math.min((h.at(end.cue)?.t1 ?? h.first) + 0.3, h.said - 0.9)), h.said + 0.1, acts);
   });
 }
-function stamp(j: Job, b: CutBuilder, clips: CaptureClip[], at: number, until: number): void {
+function stamp(j: Job, b: CutBuilder, clips: CaptureClip[], at: number, until: number, acts: Act[] = []): void {
   const clip = clips.find((c) => c.start <= b.frame(at) && c.start + c.duration > b.frame(at) + 20), { film, recipe } = j, k = b.layout.k, text = 'Checked';
   if (!clip) return;
   const to = Math.min(until, b.sec(clip.start + clip.duration)), top = (clip.transform.y as number) - clip.box[1] / 2, left = (clip.transform.x as number) - clip.box[0] / 2;
   // The camera may still be moving, so the place is where the answer will come to rest.
-  const panel = b.locate(clip, film.answer, to - 0.05), type = b.locate(clip, film.headline, to - 0.05), style = recipe.look.type.callout, m = measureText(text, scaleStyle(style, k), 1e6), w = m.width + 2 * (style.box?.padX ?? 0) * k, h = m.height + 2 * (style.box?.padY ?? 0) * k;
-  const foot = Math.min(panel[1] + panel[3], top + clip.box[1]), right = Math.min(panel[0] + panel[2], left + clip.box[0], rightLimit(b.destination, b.width, b.height, panel[1], foot, 40 * k)) - 26 * k, clear = (x: number, y: number) => x > type[0] + type[2] + 14 * k || y > type[1] + type[3] + 6 * k;
-  if (to - at < 0.7) return;
-  const spot = [type[1] + type[3] / 2 - h / 2, foot - 22 * k - h].map((y) => ({ x: right - w, y })).find((s) => clear(s.x, s.y) && s.y > panel[1] && s.y + h < foot && !coveredBy([s.x, s.y, w, h], b.destination, b.width, b.height));
-  if (spot) b.text(text, { at, to, role: 'callout', style, spot: { x: Math.round(spot.x), y: Math.round(spot.y), anchor: [0, 0], align: 'left', maxWidth: Math.ceil(w) + 8, maxHeight: 200 * k, maxLines: 1 }, animIn: recipe.look.motion.labelIn, animOut: STILL });
+  const said = acts.flatMap((a) => a.taps).filter((t) => t.at <= at).at(-1)?.tap.answer ?? film.last.answer, panel = b.locate(clip, said?.area ?? film.answer, to - 0.05), type = b.locate(clip, said?.type ?? film.headline, to - 0.05), ink = (said?.ink ?? []).map((r) => b.locate(clip, r, to - 0.05)), style = recipe.look.type.callout, m = measureText(text, scaleStyle(style, k), 1e6), w = m.width + 2 * (style.box?.padX ?? 0) * k, h = m.height + 2 * (style.box?.padY ?? 0) * k;
+  const foot = Math.min(panel[1] + panel[3], top + clip.box[1]), right = Math.min(panel[0] + panel[2], left + clip.box[0], rightLimit(b.destination, b.width, b.height, panel[1], foot, 40 * k)) - 26 * k, clear = (x: number, y: number) => [type, ...ink].every((r) => x > r[0] + r[2] + 12 * k || x + w < r[0] - 12 * k || y > r[1] + r[3] + 6 * k || y + h < r[1] - 6 * k);
+  if (to - at < 0.8) return;
+  const spot = [{ x: right - w, y: type[1] + type[3] / 2 - h / 2 }, { x: right - w, y: foot - 22 * k - h }, { x: type[0], y: Math.max(panel[1] + panel[3], ...ink.map((r) => r[1] + r[3])) + 22 * k }].find((s) => clear(s.x, s.y) && s.y > panel[1] && s.y + h < top + clip.box[1] && !coveredBy([s.x, s.y, w, h], b.destination, b.width, b.height));
+  // No blank corner on the page: the label goes to the person, or to where the look keeps its labels.
+  const { stage } = j, t = stage.tile?.box, l = b.layout.label, cap = recipe.look.type.caption, words = (stage.words.page.y ?? l.y + 4 * h) - cap.size * cap.lineHeight * k, side = t && (t[2] >= b.width * 0.9 ? { x: rightLimit(b.destination, b.width, b.height, t[1] + 28 * k, t[1] + 28 * k + h, 40 * k) - 26 * k - w, y: t[1] + 28 * k } : { x: Math.min(t[0] + t[2] - w * 0.86, b.width - w - 30 * k), y: t[1] + t[3] - h * 0.62 });
+  const place = spot ?? (kinds.get(clip) === 'both' && side ? side : { x: l.x - l.anchor[0] * w, y: stage.bleed || stage.wide ? l.y : Math.max(b.layout.safe[1], Math.min(l.y, words - h - 14 * k)) });
+  if (!coveredBy([place.x, place.y, w, h], b.destination, b.width, b.height)) b.text(text, { at, to, role: 'callout', style, spot: { x: Math.round(place.x), y: Math.round(place.y), anchor: [0, 0], align: 'left', maxWidth: Math.ceil(w) + 8, maxHeight: 200 * k, maxLines: 1 }, animIn: recipe.look.motion.labelIn, animOut: STILL });
 }
 /** Tracks are called what they hold. */
 function name(s: Sequence): void { for (const t of s.tracks) if (t.kind === 'visual' && t.clips.length) { if (/^Picture/.test(t.name) && t.clips.every((c) => c.kind === 'video' || c.kind === 'sequence') && t.clips.some((c) => c.kind === 'video')) t.name = 'Person'; else if (/^(?:Picture|Detail)/.test(t.name) && t.clips.every((c) => c.kind === 'capture')) t.name = 'Page'; } }
@@ -227,7 +239,7 @@ function subtitleFile(b: CutBuilder, talk: Talk | undefined, s: Sequence): void 
 
 interface Way { kind: 'person' | 'result' | 'line'; label: string; hypothesis: string; build(b: CutBuilder, sec: number): void }
 function openingsFor(j: Job): { handoff: number; specs: Way[]; used: Speech[] } {
-  const { b, bond, recipe, stage, film, shape } = j, { roles: r } = bond, o = outcomeOf(bond), gap = 0.2, own = (shape === 'test' && r.count) || null, P = r.problem, told = shape === 'answer' || shape === 'person';
+  const { b, bond, recipe, stage, film, shape } = j, { roles: r } = bond, page0 = askedOn(j.ctx.project), o = outcomeOf(bond, page0?.asks ? page0.text : null), gap = 0.2, own = (shape === 'test' && r.count) || null, P = r.problem, told = shape === 'answer' || shape === 'person';
   const measure = new Talk(b, bond, recipe, stage, j.ctx.project.brief.cleanup), whole = own ? bond.troubles.find((t) => t.kind === 'corrected' && t.usable && t.speech.line === own.line)?.speech ?? own : null;
   const spare = bond.speech.find((s) => !r.told.includes(s) && s !== r.count && !r.after.includes(s) && s.line.t1 - s.line.t0 < 4.5) ?? null, loop = j.length === 'loop' && r.turn ? r.turn : null;
   // The second sentence about the problem opens the body of a story told in order. In the others it is free to lead.

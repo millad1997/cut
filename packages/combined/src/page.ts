@@ -4,12 +4,13 @@
  */
 import type { Capture, CaptureClip, Rect, StudioContext, Vec3 } from '@cut/core';
 import { unionRect, viewFor, type CameraStop, type CutBuilder, type Recipe, type SourceSpan } from '@cut/director';
-import { headlineOf, pageColour, typeIn } from '@cut/website/direct/look.ts';
+import { captionAbove, headlineOf, inkLines, pageColour, typeIn, wholeRowAbove } from '@cut/website/direct/look.ts';
 import { playPins, type Pin } from '@cut/website/direct/time.ts';
-import { mainSteps, restUntil, stepTime, type Shown } from '@cut/website/story/demo.ts';
+import { mainSteps, restUntil, stepTime, trialsOf, type Shown } from '@cut/website/story/demo.ts';
 import type { Place } from './stage.ts';
 
-export interface Tap { id: string; name: string; t0: number; shown: number; rest: number; rect: Rect; point: [number, number]; left?: number; action: string }
+export interface Tap { id: string; name: string; t0: number; shown: number; rest: number; rect: Rect; /** Top of the control with the caption that names it. */ top: number; point: [number, number]; left?: number; action: string; /** What the page answers after this step. */ answer?: Answer }
+export interface Answer { area: Rect; /** The type in it that says it. */ type: Rect; /** Everything drawn in it and just under it, so that nothing is put on top. */ ink: Rect[] }
 /** One part of the film that belongs to one sentence: which taps, and when each of them lands in the cut. */
 export interface Act { from: number; taps: { tap: Tap; at: number }[]; /** The outcome has to be readable by then. */ by?: number }
 export type Scene = 'start' | 'follow' | 'last' | 'answer';
@@ -29,13 +30,26 @@ export class Film {
     const at = (id: string, sec: number) => b.anchorRect(c.id, id, sec);
     const taps = mainSteps(shown.facts).map((s): Tap => {
       const t = stepTime(c, s.id), e = c.events.find((x) => x.stepId === s.id && x.point), own = c.anchors.find((a) => a.id.startsWith('control-') && a.label === s.name), rect: Rect = e?.rect ?? (own ? at(own.id, t.t0) : null) ?? [0, 0, c.viewport.width, 40];
-      return { id: s.id, name: s.name, t0: t.t0, shown: t.shown, rest: restUntil(c, s.id), rect, point: e?.point ?? [rect[0] + rect[2] / 2, rect[1] + rect[3] / 2], left: s.left, action: s.action };
+      return { id: s.id, name: s.name, t0: t.t0, shown: t.shown, rest: restUntil(c, s.id), rect, top: rect[1], point: e?.point ?? [rect[0] + rect[2] / 2, rect[1] + rect[3] / 2], left: s.left, action: s.action };
     });
     const done = taps.at(-1)?.rest ?? 0, options = at('options', done), stated = at('result', done), answers = c.anchors.filter((a) => /^answer(-\d+)?$/.test(a.id)).flatMap((a) => { const r = at(a.id, done); return r ? [r] : []; });
     const answer = stated ?? (answers.length ? unionRect(answers) : options ?? taps.at(-1)?.rect ?? [0, 0, c.viewport.width, c.viewport.height]);
     // The picture can say where the big type is; without it the whole area will do.
-    const soft = async <T>(f: () => Promise<T>): Promise<T | null> => { try { return await f(); } catch { return null; } };
-    const big = await soft(() => headlineOf(ctx.projectDir, c, done, answer)), type = await soft(() => typeIn(ctx.projectDir, c, done, answer)), headline = (big && type && type[2] <= big[2] * 1.7 && type[3] <= big[3] * 4 ? type : big) ?? answer, board = unionRect([...taps.map((t) => t.rect), ...(options ? [options] : [])]);
+    const soft = async <T>(f: () => Promise<T>): Promise<T | null> => { try { return await f(); } catch { return null; } }, dir = ctx.projectDir;
+    const saying = async (t: number, r: Rect): Promise<Rect> => { const big = await soft(() => headlineOf(dir, c, t, r)), type = await soft(() => typeIn(dir, c, t, r)); return (big && type && type[2] <= big[2] * 1.7 && type[3] <= big[3] * 4 ? type : big) ?? r; };
+    const read = async (t: number, area: Rect): Promise<Answer> => ({ area, type: await saying(t, area), ink: ((await soft(() => inkLines(dir, c, t, [area[0], area[1], area[2], Math.min(area[3] + 64, c.viewport.height - area[1])]))) ?? []).map((l) => l.rect) });
+    const end = await read(done, answer), headline = end.type;
+    if (taps.length) taps[taps.length - 1].answer = end;
+    const prior = taps.at(-2), area = prior && at('result', prior.rest);
+    if (shown.narrows && prior && area) prior.answer = await read(prior.rest, area);
+    let board = unionRect([...taps.map((t) => t.rect), ...(options ? [options] : [])]);
+    if (!shown.narrows) {
+      // Fields are named by the line above them, and every answer along the way is as wide as its own words.
+      for (const t of taps) t.top = Math.min(t.rect[1], (await soft(() => captionAbove(dir, c, 0, t.rect)))?.[1] ?? t.rect[1]);
+      for (const { last } of trialsOf(shown.facts)) { const t = taps.find((x) => x.id === last.id), area = t && at('result', t.rest); if (t && area && !t.answer) t.answer = await read(t.rest, area); }
+      const top = Math.min(...taps.map((t) => t.top), (await soft(() => wholeRowAbove(dir, c, 0, board, 64))) ?? board[1]);
+      board = [board[0], top, board[2], board[1] + board[3] - top];
+    }
     return new Film({ c, shown, b, taps, start: Math.max(0, (taps[0]?.t0 ?? 0) - 0.04), done, board, options, answer, headline, ground: await soft(() => pageColour(ctx.projectDir, c, 0, c.viewport.height - 6)), sky: await soft(() => pageColour(ctx.projectDir, c, 0, Math.max(2, board[1] - 12))), over: await soft(() => pageColour(ctx.projectDir, c, done, Math.max(2, answer[1] - 9))) });
   }
   get last(): Tap { return this.taps[this.taps.length - 1]; }
@@ -54,28 +68,30 @@ export class Film {
     return { x: Math.max(0, all[0] - pad), w, h: place.clear[3] / scale };
   }
   /** The control being used, with as much of the answer as fits under or above it. Begins on a whole row where it can. */
-  private around(place: Place, control: Rect): Rect {
-    const { x, w, h } = this.room(place), pad = 7, below = this.answer[1] >= control[1], end = this.answer[1] + this.answer[3] + pad;
+  private around(place: Place, tap: Tap): Rect {
+    const control: Rect = [tap.rect[0], tap.top, tap.rect[2], tap.rect[1] + tap.rect[3] - tap.top], { x, w, h } = this.room(place), pad = 7, below = this.answer[1] >= control[1], end = this.answer[1] + this.answer[3] + pad;
     if (!below) return [x, Math.max(0, Math.min(this.answer[1] - pad, control[1] + control[3] + pad - h)), w, h];
     // Everything fits: the board hangs from the top of the clear part, and only the blank end of the page is left over.
     if (end - Math.min(this.board[1] - pad, this.answer[1] - pad) <= h) return [x, Math.max(0, Math.min(this.board[1], this.answer[1]) - pad), w, h];
     // Where the frame has no words above it, the answer sits on the lower edge and what is under it stays out.
     if (place.clear[1] && control[1] - pad >= end - h && end > h) return [x, end - h, w, h];
-    const least = Math.min(this.board[1], this.answer[1]) - pad, wanted = Math.max(least, Math.min(control[1] - pad, end - h)), rows = [this.board[1], ...this.taps.map((t) => t.rect[1])].map((y) => y - pad + 1).filter((y) => y >= wanted - 2 && y <= control[1] - pad + 1), top = Math.max(0, rows.length ? Math.min(...rows) : wanted);
+    const least = Math.min(this.board[1], this.answer[1]) - pad, wanted = Math.max(least, Math.min(control[1] - pad, end - h)), rows = [this.board[1], ...this.taps.map((t) => t.top)].map((y) => y - pad + 1).filter((y) => y >= wanted - 2 && y <= control[1] - pad + 1), top = Math.max(0, rows.length ? Math.min(...rows) : wanted);
     // Half an answer is worse than none: until it fits, the picture ends just above it.
     if (top + h > this.answer[1] + 4 && top + h < this.headline[1] + this.headline[3] + 4 && this.answer[1] - 5 - h >= 0) return [x, this.answer[1] - 5 - h, w, h];
     return [x, top, w, Math.min(h, end - top)];
   }
+  /** Whether the answer can be read while this control is being used, or the picture has to go to it. */
+  shows(place: Place, tap: Tap): boolean { const [, y, , h] = this.around(place, tap), t = tap.answer?.type ?? this.headline; return t[1] >= y - 2 && t[1] + t[3] <= y + h + 2; }
   view(scene: Scene, place: Place, tap = this.last): Vec3 {
     const { x, w, h } = this.room(place), { box } = place;
     if (scene === 'start') return this.look(place, [x, Math.max(0, this.board[1] - 9), w, h], 0);
     if (scene === 'answer') {
-      const v = this.look(place, this.headline, 24), high = (v[2] * box[3]) / box[2], top = this.answer[1] - 16;
+      const { area, type } = tap.answer ?? { area: this.answer, type: this.headline }, v = this.look(place, type, 24), high = (v[2] * box[3]) / box[2], top = area[1] - 16;
       // An answer in its own panel: the picture begins just above it instead of slicing whatever stands there.
-      if (!place.clear[1] && v[1] - high / 2 < top && this.headline[1] + this.headline[3] + 24 < top + (place.clear[3] * v[2]) / box[2]) v[1] = Math.round((top + high / 2) * 100) / 100;
+      if (!place.clear[1] && v[1] - high / 2 < top && type[1] + type[3] + 24 < top + (place.clear[3] * v[2]) / box[2]) v[1] = Math.round((top + high / 2) * 100) / 100;
       return v;
     }
-    return this.look(place, this.around(place, tap.rect), 0);
+    return this.look(place, this.around(place, tap), 0);
   }
   /** The camera walks down with the finger. Steps too small to notice are not taken. */
   follow(place: Place, taps: { tap: Tap; at: number }[], from: number): CameraStop[] {

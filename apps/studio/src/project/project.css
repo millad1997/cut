@@ -47,6 +47,7 @@
 .clip-play { grid-area: 1 / 1; position: relative; opacity: 0; color: #fff; filter: drop-shadow(0 0 3px #000); }
 .clip-main:hover .clip-play, .clip-main:focus-visible .clip-play { opacity: 1; }
 .clip-text { min-width: 0; display: grid; }
+.clip-name { display: flex; min-width: 0; } .clip-name span { white-space: pre; } .clip-name span:first-child { overflow: hidden; text-overflow: ellipsis; } .clip-name span + span { flex: none; }
 .clip-more { margin-right: -4px; color: var(--text-3); }
 .clip-text .mono, .clip-state { font-size: var(--text-xs); color: var(--text-3); }
 .clip.missing .clip-text > span:first-child { color: var(--text-3); } .clip.missing .clip-state { color: var(--warn); }

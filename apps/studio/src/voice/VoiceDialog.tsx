@@ -6,6 +6,7 @@ import { api, url, type Script, type VoiceoverRequest } from '../api.ts';
 import { contentHash } from '../lib/content-hash.ts';
 import { clock } from '../lib/format.ts';
 import { defaultSettings } from '../project/ExportDialog.tsx';
+import { markJobSeen } from '../project/JobList.tsx';
 import type { Result } from '../project/model.ts';
 import { useJobs, waitForJob } from '../state/jobs.ts';
 import { useProject } from '../state/project.ts';
@@ -87,6 +88,7 @@ export function VoiceDialog({ project, r, onClose }: { project: Project; r: Resu
       const end = await waitForJob(j.id);
       await useProject.getState().refresh();
       if (!alive.current) return;
+      markJobSeen(j.id);
       if (end.state === 'done') setPhase('done'); else { setPhase('review'); if (end.state === 'failed') setProblem([end.error?.message, end.error?.hint].filter(Boolean).join(' ')); }
     } catch (e) { setPhase('review'); setProblem(e instanceof Error ? e.message : String(e)); }
   };
@@ -96,7 +98,7 @@ export function VoiceDialog({ project, r, onClose }: { project: Project; r: Resu
   const counting = phase === 'counting', live = phase === 'recording';
   const foot = phase === 'done' ? <><Button onClick={() => void undo()}>Undo</Button><Button onClick={onClose}>Close</Button><Button tone="light" onClick={() => void again()}>Make the video again</Button></>
     : phase === 'review' ? <><Button onClick={() => { setTake(null); setPhase('ready'); }}><RotateCcw size={14} />Start over</Button><Button tone="light" onClick={() => void use()}>Use it in this cut</Button></>
-      : phase === 'placing' ? <><span className="voice-foot">You can close this. It goes on by itself.</span><Button onClick={onClose}>Close</Button></> : <Button onClick={onClose} disabled={live || counting}>Cancel</Button>;
+      : phase === 'placing' ? <><span className="voice-foot">You can close this. It goes on by itself.</span><Button onClick={onClose}>Close</Button></> : <Button onClick={onClose}>Cancel</Button>;
   return (
     <Dialog title={`Your voice in “${cut.name}”`} width={wide ? 1000 : 880} onClose={onClose} foot={foot}>
       <div className={cx('voice', wide && 'wide')}>

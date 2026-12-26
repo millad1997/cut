@@ -67,7 +67,7 @@ export function correctionIn(tokens: string[], counts: Count[]): Correction | nu
 const PAST = /\b(?:last (?:year|week|month|night|summer|winter|spring|autumn|fall|time)|yesterday|(?:years?|months?|weeks?|days?) ago|used to|back (?:then|when)|that (?:night|day|week|year|time))\b/;
 const DID = /\b(?:was|were|had|went|came|took|made|got|did|said|sent|bought|spent|gave|found|thought|kept|\p{L}{2,}ed)\b/u;
 const NOW = /\b(?:now|here|just|watch|look|see|this|these|when (?:i|you)|if (?:i|you)|there (?:is|are)|there's|you (?:can|just)|left|is|are|it's)\b/;
-const POINTS = /\b(?:watch|look|see (?:this|that|how|what)|here|like this|right there|when i|if i|let me|let's|now (?:you|i|it|we)|you (?:just|can|simply)|check (?:this|it))\b/;
+const POINTS = /\b(?:watch|look|see (?:this|that|how|what)|here|like this|right there|when i|if i|let me|let's|now (?:you|i|it|we|add|change|tap|type|press|pick|move|set|try)|you (?:just|can|simply)|check (?:this|it))\b/;
 
 export function readSpeech(line: Line, all: Word[]): Speech {
   const words = all.slice(line.w0, line.w1), tokens = words.map((w) => w.text), s = tokens.join(' ').toLowerCase().replace(/[‘’]/g, "'"), counts = countsIn(tokens), past = PAST.test(s) || (DID.test(s) && !NOW.test(s));

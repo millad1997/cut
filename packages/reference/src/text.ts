@@ -52,7 +52,8 @@ function blocks(lines: ReadLine[]): ReadLine[][] {
 }
 interface Span { zone: Zone; from: number; to: number; win: Window }
 interface Zone { y0: number; y1: number; em: number; seen: number; colors: [number, number, number][] }
-const SIDE = 720, TRACK = 360;
+const SIDE = 720, TRACK = 360, WHITE: [number, number, number] = [250, 250, 250], YELLOW: [number, number, number] = [255, 220, 40], BLACK: [number, number, number] = [12, 12, 12];
+const ALPHABET = 'CUT reads Latin letters. Handwriting and other alphabets can be missed.';
 
 export interface TextOptions { size: { width: number; height: number }; windows: Window[]; /** Middles of the shots, which are worth a look each. */ moments: number[]; signal?: AbortSignal; onProgress?(done: number): void; /** For tests. */ reader?: () => Promise<Reader> }
 export async function measureText(file: string, o: TextOptions): Promise<Group<Words>> {
@@ -71,22 +72,28 @@ export async function measureText(file: string, o: TextOptions): Promise<Group<W
     const looks = times.map((t, i) => ({ t, key: (i * 0.618034) % 1 })).sort((a, b) => a.key - b.key).map((x) => x.t);
     const zones: Zone[] = [], half = { w: Math.round(W * 0.75), h: Math.round(H * 0.75) };
     let fresh = 0, asked = 0;
-    for (const [i, t] of looks.entries()) {
-      o.signal?.throwIfAborted();
-      if (i >= 16 && i - fresh >= 12) break;
-      asked++;
-      const f = await frames.frameAt(t), g = shrink(grayOf(f.data, W, H), W, H, half.w, half.h);
-      for (const b of blocks(await reader.read(g, half.w, half.h))) {
+    const look = async (t: number, i: number, views: ([number, number, number][] | null)[]) => {
+      const f = await frames.frameAt(t);
+      for (const only of views) for (const b of blocks(await reader.read(shrink(only ? onlyColors(f.data, W, H, only) : grayOf(f.data, W, H), W, H, half.w, half.h), half.w, half.h))) {
         const y0 = b[0].box[1] / half.h, y1 = b[b.length - 1].box[3] / half.h, em = median(b.map(heightOf)) / half.h;
         let z = zones.find((q) => Math.max(q.em, em) / Math.min(q.em, em) < 1.5 && Math.min(q.y1, y1) - Math.max(q.y0, y0) > -0.5 * em);
         if (z) { z.y0 = Math.min(z.y0, y0); z.y1 = Math.max(z.y1, y1); z.em = (z.em * z.seen + em) / (z.seen + 1); z.seen++; } else { fresh = i; zones.push((z = { y0, y1, em, seen: 1, colors: [] })); }
         // Knowing the colour of the letters makes the rest of them readable on any background.
-        const long = b.flatMap((l) => l.words).sort((p, q) => q.text.length - p.text.length)[0], k43 = 1 / 0.75, look = lookOf({ data: f.data, width: W, height: H }, [Math.floor(long.box[0] * k43) - 1, Math.floor(long.box[1] * k43) - 1, Math.ceil(long.box[2] * k43) + 1, Math.ceil(long.box[3] * k43) + 1], em * H);
-        if (look && z.colors.length < 4 && !z.colors.some((c) => c.reduce((n, v, k) => n + Math.abs(v - look.color[k]), 0) < 90)) z.colors.push(look.color);
+        const long = b.flatMap((l) => l.words).sort((p, q) => q.text.length - p.text.length)[0], k43 = 1 / 0.75, letters = lookOf({ data: f.data, width: W, height: H }, [Math.floor(long.box[0] * k43) - 1, Math.floor(long.box[1] * k43) - 1, Math.ceil(long.box[2] * k43) + 1, Math.ceil(long.box[3] * k43) + 1], em * H);
+        if (letters && z.colors.length < 4 && !z.colors.some((c) => c.reduce((n, v, k) => n + Math.abs(v - letters.color[k]), 0) < 90)) z.colors.push(letters.color);
       }
+    };
+    for (const [i, t] of looks.entries()) {
+      o.signal?.throwIfAborted();
+      if (i >= 16 && i - fresh >= 12) break;
+      asked++;
+      // Once as it is and once with nothing but bright letters: on a busy picture the first alone misses captions anybody can read.
+      await look(t, i, [null, [WHITE]]);
       o.onProgress?.((0.45 * (i + 1)) / looks.length);
     }
-    if (!zones.length) return { certainty: asked >= 8 ? 'good' : 'fair', data: null, notes: ['CUT found no words on screen, so there is nothing to learn from this reference here.'] };
+    if (!zones.length) for (const [i, t] of looks.slice(0, 14).entries()) { o.signal?.throwIfAborted(); await look(t, i, [[YELLOW], [BLACK]]); }
+    // Not finding any is weaker evidence than finding some.
+    if (!zones.length) return { certainty: asked >= 8 ? 'fair' : 'low', data: null, notes: ['CUT found no words on screen, so there is nothing to learn from this reference here.', ALPHABET] };
 
     // ── 2. when they change ──
     const tk = TRACK / Math.min(o.size.width, o.size.height), tw = Math.round((o.size.width * tk) / 2) * 2, th = Math.round((o.size.height * tk) / 2) * 2, rate = 12, spans: Span[] = [];
@@ -231,7 +238,7 @@ export function summarise(all: (Cue & { zone: object })[], seconds: number, samp
   if (unread > n * 0.25) notes.push(`${unread} more ${unread === 1 ? 'moment' : 'moments'} looked like words but could not be read, so the amount of text may be higher.`);
   if (looks.length < n * 0.5) notes.push('What the letters stand on could only be told for some of the captions.');
   if (stems.length && stems.length < 4) notes.push('Letter thickness rests on very few words.');
-  notes.push('CUT measures how heavy the letters are, but it does not identify typefaces.');
+  notes.push('CUT measures how heavy the letters are, but it does not identify typefaces.', ALPHABET);
   return {
     certainty: least(certaintyFor(n, 8, 4), looks.length >= 3 && unread <= n ? 'good' : 'fair'), notes,
     data: {

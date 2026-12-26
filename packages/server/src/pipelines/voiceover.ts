@@ -77,8 +77,12 @@ export function wordsByLine(lines: string[], words: TimedWord[]): { owner: numbe
 const LEAD = 0.08, TAIL = 0.2;
 /** The words as the script spells them when they were said as written, and as they were heard otherwise. */
 function captionWords(line: string | null, heard: TimedWord[]): TimedWord[] {
-  if (line) { const r = alignText(line, heard, heard[0].t0, heard.at(-1)!.t1); if (r.agreement >= 0.6) return r.words.filter((w) => w.t1 > w.t0); }
-  return heard;
+  if (line) {
+    const script = said(line), hits = matchWords(script, heard.flatMap((w) => said(w.text))).reduce((n, j) => n + (j >= 0 ? 1 : 0), 0);
+    if (hits / Math.max(1, script.length) >= 0.6) return alignText(line, heard, heard[0].t0, heard.at(-1)!.t1).words.filter((w) => w.t1 > w.t0);
+  }
+  // What was heard is one stretch out of running speech; on screen it stands by itself.
+  return heard.map((w, i) => ({ ...w, text: (i ? w.text : w.text.charAt(0).toUpperCase() + w.text.slice(1)).replace(i === heard.length - 1 ? /[,;:]$/ : /$^/, '.') }));
 }
 
 /** Each line at the moment the script had it. A line that runs long pushes the next one back rather than talking over it. */
@@ -180,10 +184,10 @@ export const voiceoverTask = (kit: Kit): TaskSpec => ({
       const { ffmpeg, importAsset, buildDerived } = await kit.services.use('media', 'ffmpeg', 'importAsset', 'buildDerived');
       const wav = await claimName(join(dir, 'media', 'voiceover'), `${input.name.replace(/\.[^.]+$/, '') || 'voice'}.wav`);
       // A browser recording carries no length and an odd rate; as a plain WAV it behaves like every other sound in the project.
-      await ffmpeg(['-y', '-i', input.file, '-vn', '-ac', '2', '-ar', '48000', '-c:a', 'pcm_s16le', wav], { signal: t.signal }).catch(async (e) => { await rm(wav, { force: true }); if (t.signal.aborted) throw e; throw new UserError('This file has no sound that CUT can read.', { hint: errorText(e), retryable: false }); });
+      await ffmpeg(['-y', '-i', input.file, '-vn', '-ac', '2', '-ar', '48000', '-c:a', 'pcm_s16le', wav], { signal: t.signal }).catch(async (e) => { await rm(wav, { force: true }); if (t.signal.aborted) throw e; await rm(input.file, { force: true }); throw new UserError('This file has no sound that CUT can read.', { hint: errorText(e), retryable: false }); });
       const { decodeWav } = await import('@cut/audio'), { loudness } = await import('@cut/audio/loudness.ts'), level = loudness(decodeWav(new Uint8Array(await readFile(wav))));
-      if (!(level.integrated > -58)) { await rm(wav, { force: true }); throw new UserError('Nothing can be heard in this recording.', { hint: input.recorded ? 'Check that the right microphone is chosen and allowed for this page, then record again.' : 'Choose another file.', retryable: false }); }
-      const made = await importAsset(wav, { origin: 'voiceover', name: input.name, projectDir: dir });
+      if (!(level.integrated > -58)) { await Promise.all([wav, input.file].map((f) => rm(f, { force: true }))); throw new UserError('Nothing can be heard in this recording.', { hint: input.recorded ? 'Check that the right microphone is chosen and allowed for this page, then record again.' : 'Choose another file.', retryable: false }); }
+      const made = await importAsset(wav, { origin: 'voiceover', name: input.name.replace(/\.[^.]+$/, '') || 'My voice', projectDir: dir });
       made.file = { ...made.file, scope: 'project', path: toRelative(dir, wav) };
       made.rights = { provenance: input.recorded ? 'Recorded by you in CUT' : `Your own recording, added from ${input.name}`, allowed: {} };
       made.derived = await buildDerived(made, dir, { signal: t.signal, onProgress: () => undefined });

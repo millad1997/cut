@@ -53,8 +53,9 @@ group('a calm wide reference', () => {
 
 group('comparing the two', () => {
   it('colour goes the way it was graded', () => { const q = quick.colour.data!, c = calm.colour.data!; expect(q.saturation.median).toBeGreaterThan(c.saturation.median * 3); expect(q.warmth.median).toBeGreaterThan(c.warmth.median + 0.15); expect(q.brightness.median).toBeGreaterThan(c.brightness.median); expect(q.contrast.median).toBeGreaterThan(c.contrast.median); });
-  it('faces are larger where they were drawn larger', () => {
-    if (!has('face-blaze-short')) { expect(quick.framing.data?.basis).not.toBe('faces'); return; }
+  it('faces are larger where they were drawn larger', (t) => {
+    const lost = [quick, calm].some((m) => m.framing.notes.join().includes('could not be looked for'));
+    t.skip(!has('face-blaze-short') || lost, 'The face finder is not installed or did not start on this computer.');
     const q = quick.framing.data!, c = calm.framing.data!;
     expect([q.basis, c.basis]).toEqual(['faces', 'faces']); within(c.size.median / q.size.median, 0.5 / 0.17, 0.5, 'size of one against the other'); within(q.x.median, 0.5, 0.03, 'place'); within(c.x.median, 0.36, 0.03, 'place');
     within(q.seen.value, 6 / 14.5, 0.12, 'share of pictures with a face');

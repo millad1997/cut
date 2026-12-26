@@ -8,6 +8,9 @@ const seen = new Set<string>();
 const HIDE_KEY = 'cut.jobs.dismissed';
 for (const id of JSON.parse(sessionStorage.getItem(HIDE_KEY) ?? '[]') as string[]) seen.add(id);
 
+/** For a job whose outcome was already read somewhere else, such as in the window that started it. */
+export function markJobSeen(id: string): void { seen.add(id); sessionStorage.setItem(HIDE_KEY, JSON.stringify([...seen].slice(-100))); }
+
 const warningsOf = (j: Job): string[] => (Array.isArray(j.result?.warnings) ? (j.result.warnings as unknown[]).filter((w): w is string => typeof w === 'string') : []);
 /** Finished work speaks through its results; only unfinished, failed or qualified jobs stay listed. */
 const worthShowing = (j: Job) => !seen.has(j.id) && (isActive(j) || j.state === 'interrupted' || ((j.state === 'failed' || warningsOf(j).length > 0) && Date.now() - Date.parse(j.finishedAt ?? j.createdAt) < 86_400_000));
@@ -16,7 +19,7 @@ export function JobList({ jobs }: { jobs: Job[] }) {
   const [, redraw] = useState(0);
   const shown = jobs.filter(worthShowing).sort((a, b) => Number(isActive(b)) - Number(isActive(a)) || a.createdAt.localeCompare(b.createdAt));
   if (!shown.length) return null;
-  const dismiss = (id: string) => { seen.add(id); sessionStorage.setItem(HIDE_KEY, JSON.stringify([...seen].slice(-100))); redraw((n) => n + 1); };
+  const dismiss = (id: string) => { markJobSeen(id); redraw((n) => n + 1); };
   return <section className="jobs" aria-label="Work in progress">{shown.map((j) => <JobRow key={j.id} job={j} onDismiss={() => dismiss(j.id)} />)}</section>;
 }
 
