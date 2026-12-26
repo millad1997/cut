@@ -46,7 +46,7 @@ export function ProjectPage({ id }: { id: string }) {
   const kinds = studios(project);
   const active = jobs.filter(isActive);
   return (
-    <div className={cx('project', hot && 'hot', kinds.web && !kinds.film && 'only-web', kinds.film && !kinds.web && 'only-film')} {...handlers}>
+    <div className={cx('project', hot && 'hot', kinds.web && !kinds.film && 'only-web', kinds.film && !kinds.web && 'only-film', !kinds.web && !kinds.film && 'no-source')} {...handlers}>
       <SourcePanel project={project} jobs={active} />
       <div className="work"><div className="work-main">
         {payload!.recovered && <Note>CUT closed unexpectedly last time. Everything up to your last change was recovered.</Note>}

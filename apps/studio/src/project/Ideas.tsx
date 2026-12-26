@@ -25,6 +25,7 @@ export function Ideas({ project, jobs, picks, onPicks }: { project: Project; job
   const [more, setMore] = useState(false);
   const good = bestIdeas(project.ideas), shown = more ? good : good.filter((i, n) => n < 6 || picks[i.id]?.length);
   const weak = project.ideas.filter((i) => i.status === 'rejected');
+  const each = Math.min(3, good.length), all = ['three', 'six', 'nine'][each - 1];
   const thinking = jobs.some((j) => isIdeasJob(j) || ((j.kind === 'make' || j.kind === 'site' || j.kind === 'media') && !project.ideas.length));
   const start = async (run: () => Promise<Job>, failed: string) => { try { useJobs.getState().put(await run()); } catch (e) { toastError(e, failed); } };
   const toggle = (id: string, p: Platform) => { const have = picks[id] ?? []; onPicks({ ...picks, [id]: have.includes(p) ? have.filter((x) => x !== p) : [...have, p] }); };
@@ -49,7 +50,7 @@ export function Ideas({ project, jobs, picks, onPicks }: { project: Project; job
         <p>Tick a platform on any idea to make exactly that.</p>
         <span className="spacer" />
         <Button size="sm" tone="plain" busy={thinking} onClick={() => void start(() => api.ideas(project.id, true), 'CUT could not look for new ideas.')}>{!thinking && <RefreshCw size={13} />}New ideas</Button>
-        <Button size="sm" title="The three best ideas, each directed separately for all three platforms" onClick={() => void start(() => api.make(project.id, { platforms: ALL_PLATFORMS, count: 3, matrix: true, quality: savedQuality() }), 'CUT could not start.')}>Make all nine</Button>
+        {all && <Button size="sm" title={`${each === 1 ? 'This idea' : each === 2 ? 'Both ideas' : 'The three best ideas'}, directed separately for all three platforms`} onClick={() => void start(() => api.make(project.id, { platforms: ALL_PLATFORMS, count: 3, matrix: true, quality: savedQuality() }), 'CUT could not start.')}>Make all {all}</Button>}
       </header>
       <ol className="idea-sheet">{shown.map((idea) => <Idea key={idea.id} project={project} idea={idea} picked={picks[idea.id] ?? []} onToggle={(p) => toggle(idea.id, p)} onWatch={(assetId, at) => setViewing({ assetId, at })} />)}</ol>
       {good.length > shown.length && <Button size="sm" className="more-ideas" onClick={() => setMore(true)}>Show {plural(good.length - shown.length, 'more idea', 'more ideas')}</Button>}

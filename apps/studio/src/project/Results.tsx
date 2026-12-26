@@ -3,6 +3,7 @@ import { Pause, Play } from 'lucide-react';
 import { createRef, useRef, useState, type RefObject } from 'react';
 import { clock, dayTime } from '../lib/format.ts';
 import { Button, Segmented } from '../ui/index.tsx';
+import { SplitName } from '../ui/SplitName.tsx';
 import { CompareOpenings } from './CompareOpenings.tsx';
 import { CutActions, revealFile } from './CutActions.tsx';
 import { ASPECTS, Checks, Direction, Files, type Aspect } from './Facts.tsx';
@@ -51,7 +52,7 @@ function CutColumn({ project, r, aspect, jobs, phone }: { project: Project; r: R
 
   return (
     <li className="cut" id={`cut-${cut.id}`} tabIndex={-1}>
-      <header className="cut-head"><h3>{PLATFORM_NAME[cut.destination]}{cut.derivedFrom && <span className="tag">Alternate</span>}</h3><span className="mono">{clock(seconds)}</span><p className="clamp-1" title={cut.name}>{cut.name}</p></header>
+      <header className="cut-head"><h3>{PLATFORM_NAME[cut.destination]}{cut.derivedFrom && <span className="tag">Alternate</span>}</h3><span className="mono">{clock(seconds)}</span>{cut.derivedFrom ? <p><SplitName name={cut.name} tail={cut.name.slice(cut.name.lastIndexOf(' · '))} /></p> : <p className="clamp-1" title={cut.name}>{cut.name}</p>}</header>
       <Screen project={project} r={r} jobs={jobs} phone={phone} />
       {sequence.openings && sequence.openings.variants.length > 1 && <Openings project={project} r={r} onCompare={() => setComparing(true)} />}
       <CutActions project={project} r={r} />

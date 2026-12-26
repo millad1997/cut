@@ -27,7 +27,7 @@ export function openingsFor(j: Job): { handoff: number; specs: Way[]; used: Spee
   };
   const used: Speech[] = [...lead], specs: Way[] = [], hasFace = !!bond.reel.asset.video, final = film.last;
 
-  if (lead.length && hasFace) specs.push({ kind: 'person', label: whole ? 'The claim first' : 'The person first', hypothesis: whole ? 'A person getting a number wrong and putting it right should hold people until the page settles it.' : 'A face saying what went wrong should keep more people past two seconds than a page does.', build: (q, until) => {
+  if (lead.length && hasFace) specs.push({ kind: 'person', label: whole ? 'The claim first' : 'The person first', hypothesis: whole?.correction ? 'A person getting a number wrong and putting it right should hold people until the page settles it.' : whole ? 'Hearing the claim first gives people something to check against the page.' : 'A face saying what went wrong should keep more people past two seconds than a page does.', build: (q, until) => {
     const t = talkOn(q), hook = loop ? null : j.idea.hook, same = (s: Speech) => !!hook && plain(hook).toLowerCase().includes(plain(s.text).toLowerCase()), heard = lead.map((s) => say(t, s, { shown: same(s) }));
     const count = whole && bond.matches.find((m) => m.moment.kind === 'start'), word = whole?.correction ? heard[0].at(whole.correction.to) : null, turn = count && word ? word.t0 - 0.1 : null;
     const shots: Shot[] = turn ? [{ from: 0, to: turn, kind: 'face' }, { from: turn, to: until, kind: stage.tile ? 'both' : 'page' }] : [{ from: 0, to: until, kind: 'face' }];

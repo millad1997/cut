@@ -24,6 +24,7 @@ h1, h2, h3, h4 { font: inherit; }
 .quiet { color: var(--text-3); }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .clamp-1 { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.split-name { display: flex; min-width: 0; } .split-name span { white-space: pre; } .split-name span:first-child { overflow: hidden; text-overflow: ellipsis; } .split-name span + span { flex: none; max-width: 80%; overflow: hidden; text-overflow: ellipsis; }
 .clamp-2 { display: -webkit-box; -webkit-box-orient: vertical; overflow: hidden; -webkit-line-clamp: 2; }
 
 @media (prefers-reduced-motion: reduce) {

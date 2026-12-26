@@ -10,6 +10,8 @@ import { studio } from '../src/index.ts';
 import { shapeOf } from '../src/stories.ts';
 import { context, FOOTAGE, openBench, OUT, withPlans } from './bench.ts';
 
+/** Filming a site and listening to a minute of talk takes a while on a busy machine. */
+const LONG = 900_000;
 const words = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N} ]/gu, ' ').split(/\s+/).filter(Boolean);
 async function project(name: string, site: string, common: 'one' | 'none', clip: 'founder' | 'interview'): Promise<{ ctx: StudioContext; ideas: StoryIdea[]; good: StoryIdea[] }> {
   const dir = join(FOOTAGE, clip);
@@ -30,7 +32,7 @@ async function heard(ctx: StudioContext, plan: CutPlan, name: string): Promise<{
 
 describe('somebody explaining a product, with the product', () => {
   let s: Awaited<ReturnType<typeof project>>;
-  beforeAll(async () => { s = await project('int-one', 'commonday', 'one', 'founder'); });
+  beforeAll(async () => { s = await project('int-one', 'commonday', 'one', 'founder'); }, LONG);
   it('finds several stories and directs three of them differently', async () => {
     expect(s.good.length).toBeGreaterThanOrEqual(5);
     const plans = await Promise.all(studio.pick(s.ctx, s.ideas).map((p) => studio.direct(s.ctx, s.good.find((i) => i.id === p.ideaId)!, { destination: p.destination })));
@@ -43,7 +45,7 @@ describe('somebody explaining a product, with the product', () => {
     expect(text).toMatch(/watch what happens when i add sam.*one weekend left for all six of us.*sam still has not replied$/);
     for (const once of ['watch what', 'weekend left', 'not replied']) expect(text.split(once)).toHaveLength(2);
     expect(text).not.toMatch(/\bten\b|\b10\b/);
-  });
+  }, LONG);
 });
 describe('the same recording after the product changed', () => {
   it('leaves out the success the page no longer shows', async () => {
@@ -51,11 +53,11 @@ describe('the same recording after the product changed', () => {
     for (const i of s.good) expect(i.payoff).toMatch(/^None/);
     const plan = await studio.direct(s.ctx, s.good.find((i) => shapeOf(i) === 'punch')!, { destination: 'tiktok' }), { text } = await heard(s.ctx, plan, 'int-none-punch');
     expect(text).not.toMatch(/left|booked/); expect(text).toMatch(/sam still has not replied$/); expect(plan.cut.warnings.join(' ')).toMatch(/now shows none left/);
-  });
+  }, LONG);
 });
 describe('a recording about something else', () => {
   it('is not joined to the website', async () => {
     const s = await project('int-odd', 'shelfmath', 'one', 'interview');
     expect(s.good).toEqual([]); expect(s.ideas[0].rejectedReason).toMatch(/different things/);
-  });
+  }, LONG);
 });

@@ -31,7 +31,11 @@ export const isMac = /Mac|iPhone|iPad/.test(globalThis.navigator?.platform ?? ''
 export const fileManager = isMac ? 'Finder' : 'the file manager';
 export const mod = isMac ? '⌘' : 'Ctrl+';
 /** Long names often differ only at their end, like numbered takes, so the end has to stay readable. */
-export const splitName = (name: string, keep = 9): [string, string] => (name.length <= keep * 2 ? [name, ''] : [name.slice(0, -keep), name.slice(-keep)]);
+export function splitName(name: string): [string, string] {
+  if (name.length <= 24) return [name, ''];
+  const near = name.slice(-14).search(/[\s_-]/), at = near >= 0 && near < 10 ? name.length - 14 + near : name.length - 8;
+  return [name.slice(0, at), name.slice(at)];
+}
 export const baseName = (path: string): string => path.split(/[/\\]/).filter(Boolean).pop() ?? path;
 export const hostOf = (address: string): string => { try { const u = new URL(address); return u.host.replace(/^www\./, ''); } catch { return address; } };
 

@@ -48,8 +48,11 @@ export function MakeBar({ project, jobs, picks, onClear }: { project: Project; j
     if (next.length) setBrief('Change platforms', { platforms: next });
   };
 
+  // Making without ticks takes a different story for each platform, so it cannot make more cuts than there are stories.
+  const stories = project.ideas.filter((i) => i.status !== 'rejected').length, few = usable && stories > 0 && stories < platforms.length;
   const what = picked ? 'Exactly the ideas and platforms you ticked below.'
-    : !usable ? (reading ? 'Ready as soon as CUT has opened your source.' : 'Add a website or footage on the left first.')
+    : few ? `${stories === 1 ? 'One story' : `${stories} stories`} held up in your source, so this makes ${plural(stories, 'cut')}. Tick platforms on ${stories === 1 ? 'it' : 'them'} below to make more.`
+    : !usable ? (reading ? 'Ready as soon as CUT has opened your source.' : 'Add a website or footage first.')
       : `${platforms.length === 1 ? `A ${PLATFORM_NAME[platforms[0]]}` : `A ${listOf(platforms.map((p) => PLATFORM_NAME[p]))}`}${platforms.length > 1 ? ', each from a different story' : ''}.`;
   return (
     <section className={cx('make', kinds.web && 'has-web', kinds.film && 'has-film')} aria-label="Make cuts">

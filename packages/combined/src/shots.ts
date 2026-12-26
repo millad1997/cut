@@ -18,8 +18,12 @@ export function pages(j: Job, b: CutBuilder, sw: Switch[], acts: Act[], from: nu
   const run = film.run(acts, from, until, before), place = (k: Kind) => (titled ? stage.titled : k === 'both' ? stage.shared : stage.page), taps = acts.flatMap((a) => a.taps);
   const up = sw.map((s, i) => ({ ...s, to: sw[i + 1]?.at ?? until })).filter((s) => s.kind !== 'face' && s.scene && s.to - s.at > 0.03);
   for (let i = 0; i < up.length;) {
-    const s = up[i], pl = place(s.kind), group = [s], views = (x: (typeof up)[number], start: number): CameraStop[] => {
-      if (x.scene === 'follow') return film.follow(pl, taps.filter((t) => t.at >= x.at - 0.05 && t.at < x.to), start).map((v, k) => (k || x.at - start < 0.02 ? v : { ...v, at: x.at - start + 0.2 }));
+    const s = up[i], pl = place(s.kind), group = [s]; const views = (x: (typeof up)[number], start: number): CameraStop[] => {
+      if (x.scene === 'follow') return film.follow(pl, taps.filter((t) => t.at >= x.at - 0.05 && t.at < x.to), start).map((v, k) => {
+        // After the page was shown at rest the finger starts in that same picture; a nudge now would only look nervous.
+        if (!k && group.includes(up[up.indexOf(x) - 1] ?? x) && up[up.indexOf(x) - 1]?.scene === 'start') return { ...v, view: film.view('start', pl), at: x.at - start + 0.2 };
+        return k || x.at - start < 0.02 ? v : { ...v, at: x.at - start + 0.2 };
+      });
       const view = film.view(x.scene!, pl, taps.filter((t) => t.at < x.to - 0.05).at(-1)?.tap ?? film.last), late = x.at - start;
       // The first picture of a cut is already moving: it lands in the first half second and then holds still enough to read.
       if (titled) return [{ view: [view[0], view[1], Math.min(film.c.viewport.width, view[2] * 1.16)], at: 0, hold: 0 }, { view, at: 0.62, hold: 0.5 }];
@@ -37,7 +41,7 @@ export function pages(j: Job, b: CutBuilder, sw: Switch[], acts: Act[], from: nu
     kinds.set(clip, s.kind);
     tapSounds(b, recipe, clip, film, taps);
     if (taps.some((t) => t.tap === film.last && t.at >= at - 0.05 && t.at < end - 0.1)) { const t = taps.find((x) => x.tap === film.last)!.at + film.last.shown - film.last.t0, accent = outcomeOf(bond).none ? b.sfx('error', { at: t, gain: -10 }) : b.accent('reveal', t); if (accent && !outcomeOf(bond).none && typeof accent.gain === 'number') accent.gain -= 8; }
-    if (role === 'detail' && !pl.own === false && stage.tile && s.kind === 'both') mount(j, b, at, end);
+    if (role === 'detail' && pl.own && stage.tile && s.kind === 'both') mount(j, b, at, end);
     i += group.length;
   }
   return out;

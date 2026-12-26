@@ -87,7 +87,7 @@ function Tile({ p, onRename, onDuplicate, onDelete }: { p: ProjectSummary; onRen
       <div className="tile-text">
         {editing
           ? <input className="input" aria-label="Project name" autoFocus defaultValue={p.name} maxLength={120} onFocus={(e) => e.target.select()} onBlur={(e) => save(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') save(e.currentTarget.value); if (e.key === 'Escape') setEditing(false); }} />
-          : <h3><a href={to.project(p.id)} className="clamp-2">{p.name}</a></h3>}
+          : <h3><a href={to.project(p.id)} className="clamp-2" title={p.name}>{p.name}</a></h3>}
         <p className="tile-kinds">{p.studios.length ? p.studios.map((s) => <span key={s} className={s}>{KIND[s]}</span>) : <span>Empty</span>}</p>
         <p className="tile-facts">
           {p.cuts > 0 ? plural(p.cuts, 'cut') : 'No cuts yet'}{p.exports > 0 && <>, {plural(p.exports, 'file')}</>}{!!p.durationSec && <>, <span className="mono">{clock(p.durationSec)}</span> of footage</>}

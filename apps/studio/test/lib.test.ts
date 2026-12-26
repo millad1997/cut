@@ -1,12 +1,17 @@
 import { Asset, AudioClip, createProject, Cut, Evidence, makeSequence, makeTrack, StoryIdea } from '@cut/core';
 import { describe, expect, it } from 'vitest';
 import { sortPicked } from '../src/lib/files.ts';
-import { ago, baseName, bytes, clock, clockTenths, hostOf } from '../src/lib/format.ts';
+import { ago, baseName, bytes, clock, clockTenths, hostOf, splitName } from '../src/lib/format.ts';
 import { removeAsset, whyKeepAsset } from '../src/project/remove.ts';
 import { parseRoute, to } from '../src/router.ts';
 import { compareProjects } from '../src/versions/diff.ts';
 
 describe('format', () => {
+  it('keeps the end of a long name, which is where numbered takes differ', () => {
+    expect(splitName('IMG_2041')).toEqual(['IMG_2041', '']);
+    expect(splitName('2026-08-14 kitchen counter take 07')).toEqual(['2026-08-14 kitchen counter', ' take 07']);
+    expect(splitName('Donaudampfschifffahrtsgesellschaft')).toEqual(['Donaudampfschifffahrtsgese', 'llschaft']);
+  });
   it('writes times and sizes', () => {
     expect([clock(0), clock(7.9), clock(75), clock(3723)]).toEqual(['0:00', '0:07', '1:15', '1:02:03']);
     expect([clockTenths(3.5), clockTenths(59.96)]).toEqual(['0:03.5', '1:00.0']);

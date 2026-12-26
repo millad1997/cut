@@ -16,7 +16,7 @@ async function renameProject(id: string, name: string): Promise<void> {
 
 function ProjectName({ id, name }: { id: string; name: string }) {
   const [editing, setEditing] = useState(false);
-  if (!editing) return <button type="button" className="crumb-name clamp-1" title="Rename" onClick={() => setEditing(true)}>{name}</button>;
+  if (!editing) return <button type="button" className="crumb-name clamp-1" title={`${name}\nClick to rename`} onClick={() => setEditing(true)}>{name}</button>;
   const save = (v: string) => { setEditing(false); if (v.trim() && v.trim() !== name) void renameProject(id, v.trim()); };
   return <input className="input" autoFocus aria-label="Project name" defaultValue={name} maxLength={120} onFocus={(e) => e.target.select()} onBlur={(e) => save(e.target.value)}
     onKeyDown={(e) => { if (e.key === 'Enter') save(e.currentTarget.value); if (e.key === 'Escape') setEditing(false); }} />;
