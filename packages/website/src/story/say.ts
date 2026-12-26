@@ -37,6 +37,8 @@ export function signOff(left: number, options: CountedSet | null, people: boolea
   if (left === 0) return people ? (d === 'time' ? 'Back to the group chat.' : 'So, who gives in?') : 'So something has to go.';
   return people ? 'Now they only have to agree.' : 'Now you only have to pick.';
 }
+/** What one does with the option that is left. */
+export const useOf = (options: CountedSet | null): string => ({ time: 'book', place: 'book', food: 'cook', watch: 'put on', other: 'pick' })[domainOf(options)];
 /** Sentence case, a full stop unless it already ends in one. */
 export const sentence = (s: string): string => { const t = cap(s.replace(/\s+/g, ' ').trim()); return /[.!?…]["”’]?$/.test(t) ? t : `${t}.`; };
 export const bare = (s: string): string => s.replace(/[.]+$/, '');

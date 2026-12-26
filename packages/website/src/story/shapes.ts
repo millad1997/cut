@@ -6,7 +6,7 @@ import type { Evidence, StoryIdea } from '@cut/core';
 import type { CountedSet, FactStep } from '../evidence.ts';
 import { cap } from '../words.ts';
 import { arePeople, mainSteps, trialsOf, type Shown, type Trial } from './demo.ts';
-import { Many, aOr, allOf, bare, many, namesOf, oneOf, quoted, say, sentence, signOff } from './say.ts';
+import { Many, aOr, allOf, bare, many, namesOf, oneOf, quoted, say, sentence, signOff, useOf } from './say.ts';
 
 /** What an idea is, independent of the site: this is what the director lays out. */
 export type Shape = 'predicament' | 'countdown' | 'lastone' | 'outcome' | 'sides' | 'howto' | 'question' | 'guess' | 'flip' | 'found' | 'rule' | 'callback' | 'whole' | 'claim';
@@ -52,13 +52,14 @@ export function narrowingStories(s: Shown): Draft[] {
   const base = { key, viewer, payoff: paid };
   const out: Draft[] = [];
 
-  const plan = people ? `When you're the one planning for ${who}.` : `When every ${oneOf(I, 'choice')} rules something out.`;
+  // Numerals read faster than words, and this line has to be over in two seconds.
+  const counts = I.sure && O.sure, dare = `${I.used} ${I.used === 1 ? I.one : I.many}. ${n.of} ${n.of === 1 ? O.one : O.many}. Does one work?`, plan = counts ? dare : `When every ${oneOf(I, 'choice')} rules something out.`;
   out.push({ ...base, shape: 'predicament', archetype: 'recognition', title: `${Many(I.used, I, FALLBACK)}, ${left ? many(left, O) : `no ${one}`}`, hook: plan, firstFrame: `Every ${oneOf(I, 'choice')} next to all ${many(n.of, O)}, nothing chosen yet`,
     shareLine: people ? `This is us trying to agree on one ${one}` : `This is me trying to pick one ${one}`, whyWatch: `It is a familiar problem, and it stays open until the last tap. ${survives}`, beats: arc(plan), evidence: ids(s.setup, s.main, s.turn), bonus: people ? 0.06 : 0 });
 
-  const dare = `${Many(I.used, I, FALLBACK)}. ${Many(n.of, O)}. Does one work?`;
-  out.push({ ...base, shape: 'countdown', archetype: 'challenge', title: `${Many(n.of, O)}, ${who}`, hook: dare, firstFrame: `All ${many(n.of, O)} still open, with the count on screen`,
-    shareLine: people ? `Our group would not make it past the second tap` : `Watch how fast ${all} disappear`, whyWatch: `The number of ${all} left changes as each ${oneOf(I, 'choice')} goes in. ${survives}`, beats: arc(dare).flatMap((b) => (b.role === 'attempt' ? [beat('count', undefined, '', `The count goes ${[n.of, ...n.steps.map((x) => x.left)].join(', ')}`), b] : [b])), evidence: ids(s.setup, s.main, s.turn), bonus: 0.04, ...(!I.sure || !O.sure ? { reject: 'The page does not say what is being counted, so a countdown would be vague.' } : {}) });
+  const watch = `${Many(n.of, O)}. Count what's left.`;
+  out.push({ ...base, shape: 'countdown', archetype: 'challenge', title: `${Many(n.of, O)}, ${who}`, hook: watch, firstFrame: `All ${many(n.of, O)} still open, with the count on screen`,
+    shareLine: people ? `Our group would not make it past the second tap` : `Watch how fast ${all} disappear`, whyWatch: `The number of ${all} left changes as each ${oneOf(I, 'choice')} goes in. ${survives}`, beats: arc(watch).flatMap((b) => (b.role === 'attempt' ? [beat('count', undefined, '', `The count goes ${[n.of, ...n.steps.map((x) => x.left)].join(', ')}`), b] : [b])), evidence: ids(s.setup, s.main, s.turn), bonus: 0.04, ...(!counts ? { reject: 'The page does not say what is being counted, so a countdown would be vague.' } : {}) });
 
   const twist = `${Many(prev, O)} left. ${then}`;
   const blame = !people ? (left === 0 ? 'That was one too many.' : sign) : left === 1 ? `So ${n.last.name} decides.` : left === 0 ? `Sorry, ${n.last.name}.` : `That one is on ${n.last.name}.`;
@@ -76,14 +77,14 @@ export function narrowingStories(s: Shown): Draft[] {
 
   const sides = `With ${last}, or without?`;
   out.push({ ...base, shape: 'sides', archetype: 'comparison', title: `With and without ${last}`, hook: sides, firstFrame: `Both results next to each other`,
-    shareLine: people ? `Now do this for our group` : `One switch makes all the difference`, whyWatch: `The same page twice, with one difference. You can compare the two at a glance.`,
+    shareLine: people ? `Ask ${last} first` : `One switch makes all the difference`, whyWatch: `The same page twice, with one difference. You can compare the two at a glance.`,
     beats: [beat('hook', s.contrast, sides), beat('problem', s.contrast, `Without ${last}: ${back === null ? '' : many(back, O)}.`), beat('payoff', s.main, `With ${last}: ${left === 0 ? 'none' : many(left, O)}.`), beat('button', undefined, blame)],
     evidence: ids(s.contrast, s.main), ...(back === null || back === left ? { reject: `Taking ${last} out was not filmed or makes no difference.` } : {}) });
 
-  const how = left === 0 ? `What to do when no ${one} works` : people ? `How to find ${aOr(one)} that works for ${who}` : `How to find ${aOr(one)} that meets ${who}`;
+  const how = left === 0 ? `What to do when no ${one} works` : people ? `How to find ${aOr(one)} for ${who}` : `How to find ${aOr(one)} that meets ${who}`, read = n.names ? `Read what's left: ${n.names}.` : `Read what's left: ${many(left, O)}.`;
   out.push({ ...base, shape: 'howto', archetype: 'tutorial', title: how, hook: `${how}.`, firstFrame: `The question as a title over the open page`,
-    shareLine: `Do this before you ask everyone`, whyWatch: `Three steps anyone can repeat with their own ${allOf(I, 'choices')}.`,
-    beats: [beat('hook', s.setup, `${how}.`), beat('step', s.setup, `Tap each ${oneOf(I, 'choice')}.`), beat('step', s.turn ?? s.main, `Watch the ${all} drop out.`), beat('step', s.main, left === 0 ? 'Read the answer.' : `Read what's left.`), beat('payoff', s.main, left === 0 ? 'Here, not one is left.' : `Here, that's ${n.names ?? many(left, O)}.`), ...(left === 0 && back ? [beat('why', s.contrast, `Without ${last} there ${back === 1 ? 'is' : 'are'} ${say(back)}.`)] : []), beat('button', undefined, left === 0 ? sign : people ? 'Now try it with your own group.' : 'Now try it with your own list.')],
+    shareLine: `Do this before you ask everyone`, whyWatch: `Three steps, each shown as it happens, and the last one is the answer.`,
+    beats: [beat('hook', s.setup, `${how}.`), beat('step', s.setup, `Tap each ${oneOf(I, 'choice')}.`), beat('step', s.turn ?? s.main, `Watch the ${all} drop out.`), beat('step', s.main, left === 0 ? 'Read the answer: none.' : read), beat('payoff', s.main, result), ...(left === 0 && back ? [beat('why', s.contrast, `Without ${last} there ${back === 1 ? 'is' : 'are'} ${say(back)}.`)] : []), beat('button', undefined, left === 1 ? `That's the ${one} to ${useOf(O)}.` : sign)],
     evidence: ids(s.setup, s.main, s.turn, left === 0 ? s.contrast : null), bonus: 0.03 });
   return out;
 }
@@ -91,6 +92,9 @@ export function narrowingStories(s: Shown): Draft[] {
 // ───────────────────────────── asking the page something ─────────────────────────────
 
 const NUMERIC = /^[\d.,:%\s-]+$/;
+/** Fields that hold an amount of money, whatever the currency. */
+export const MONEY = /\b(price|cost|fee|rate|total|pay|rent|salary|tip|bill|fare)\b/i;
+const num = (v?: string): number => Number((v ?? '').replace(/[^\d.-]/g, ''));
 /** "Rate (Plan A)" is the rate of plan A when several fields share that box; "Distance (km)" just has a unit. */
 function field(st: FactStep, all: FactStep[]): { label: string; box: string; unit: string } {
   const m = /^(.*?)\s*\(([^)]+)\)\s*$/.exec(st.name);
@@ -110,7 +114,12 @@ const valued = (st: FactStep, all: FactStep[]): string => { const f = field(st, 
 export function askParts(t: Trial, index: number, all: FactStep[]): { text: string; steps: FactStep[] }[] {
   const st = t.last, one = (text: string) => [{ text, steps: t.steps }];
   if (st.action === 'type' && !NUMERIC.test(st.value ?? '')) return one(`Type ${quoted(st.value ?? '')}.`);
-  if (st.action === 'type' && index > 0 && t.steps.length === 1) { const f = field(st, all); return one(`Change the ${f.box ? `${lower(f.box)} ` : ''}${lower(f.label)} to ${st.value}${f.unit ? ` ${f.unit}` : ''}.`); }
+  if (st.action === 'type' && index > 0 && t.steps.length === 1) {
+    // Told as something that happens: "Now the small one goes up to 3.60."
+    const f = field(st, all), was = all.slice(0, all.indexOf(st)).findLast((x) => x.name === st.name)?.value, kin = [...new Set(all.map((x) => field(x, all).box).filter(Boolean))], noun = kin.length > 1 && kin.every((k) => k.split(' ').length > 1 && k.split(' ').at(-1) === kin[0].split(' ').at(-1));
+    const who = f.box ? (noun ? `the ${lower(f.box.split(' ').slice(0, -1).join(' '))} one` : lower(f.box)) : '', way = was === undefined || num(st.value) === num(was) ? '' : num(st.value) > num(was) ? 'goes up to' : 'drops to', about = MONEY.test(f.label) || !f.box ? '' : ` ${lower(f.label)}`;
+    return one(who && way ? `Now ${who}${about ? `'s${about}` : ''} ${way} ${st.value}.` : `Now make it ${st.value}${f.unit ? ` ${f.unit}` : ''}.`);
+  }
   if (st.action === 'type') {
     const boxes = new Map<string, FactStep[]>();
     for (const x of t.steps.filter((x) => x.action === 'type')) { const k = field(x, all).box; boxes.set(k, [...(boxes.get(k) ?? []), x]); }
@@ -138,6 +147,15 @@ function changed(st: FactStep, all: FactStep[], group: string): string | null {
   return name && name.length < 34 ? (/^(your|my|the|our)\b/i.test(name) ? lower(name) : `the ${lower(name)}`) : null;
 }
 
+/** How a story of this kind is told. One change and its effect, one question held open, or the way from the inputs to the answer. */
+export type Telling = 'change' | 'reveal' | 'steps';
+export const tellingOf = (shape: Shape, trials: number): Telling => (shape === 'guess' ? 'reveal' : (shape === 'flip' || shape === 'outcome') && trials > 1 ? 'change' : 'steps');
+/** "0.96 / 100 g" and "1.12 / 100 g": two amounts by the same measure are what to compare. */
+function measureIn(said: string): string | null {
+  const all = [...said.matchAll(/(\d[\d.,]*)\s*(?:\/|per)\s*((?:\d+ ?)?\p{L}{1,8})\b/gu)], unit = all[0]?.[2];
+  return unit && new Set(all.filter((m) => m[2] === unit).map((m) => m[1])).size > 1 ? unit : null;
+}
+
 export function answerStories(s: Shown, asked: Asked | null): Draft[] {
   const f = s.facts, trials = trialsOf(f), steps = mainSteps(f), key = f.demoId;
   if (!trials.length || s.narrows) return [];
@@ -148,36 +166,47 @@ export function answerStories(s: Shown, asked: Asked | null): Draft[] {
   // Two different answers in one film: neither may stand for the whole. Sentences are set against each other, and the first one opens.
   const depends = differs && trials.length > 1 && !!heads[0] && !!end && heads[0] !== end, apart = what && what !== 'the slider' ? what.split(' ').at(-1)! : thing;
   const until = depends && / is\b/.test(heads[0]!) ? `${heads[0]} Until it isn't.` : depends && / are\b/.test(heads[0]!) ? `${heads[0]} Until they aren't.` : null;
+  const says = (h: string | null | undefined) => !!h && / (?:is|are|was|were|has|have|costs?|needs?|takes?|works?) /.test(h);
   // An answer means nothing without what was asked: "12 guests: 1.2 kg rice". A whole sentence already says it.
-  const asking = bare(askParts(last, trials.length - 1, steps).at(-1)!.text).replace(/^(?:Now|Set it to|Tap|Type) /, ''), says = !!end && / (?:is|are|was|were|has|have|costs?|needs?|takes?|works?) /.test(end);
-  const paid = until ? `${bare(heads[0]!)}, until ${/^(?:tap|key|spot)$/.test(apart) ? `the next ${apart}` : `the ${apart} changes`}` : !end ? 'The page answers on screen' : says ? bare(end) : `${cap(asking)}: ${last.left !== undefined ? lower(bare(end)) : asking.includes('“') ? quoted(bare(end)) : bare(end)}`;
-  const each: Beat[] = trials.flatMap((t, i) => { const e = i === trials.length - 1 ? s.main : s.trials[i] ?? s.main; return [beat(i ? 'turn' : 'attempt', e, askLine(t, i, steps)), beat(i === trials.length - 1 ? 'payoff' : 'proof', e, heads[i] ?? '')]; });
-  const viewer = `Someone who has this question right now`, close = differs ? 'So it depends.' : "That's the whole trick.";
-  const base = { key, viewer, payoff: paid }, unread = end ? {} : { reject: 'The page answers with something CUT cannot put into words, so the clip would have no payoff to name.' };
+  const askedFor = (t: Trial, i: number) => bare(askParts(t, i, steps).at(-1)!.text).replace(/^(?:Now make it|Now|Set it to|Tap|Type) /, '');
+  const about = (t: Trial, i: number, h: string | null | undefined) => (!h ? 'The page answers on screen' : says(h) ? bare(h) : `${cap(askedFor(t, i))}: ${t.left !== undefined ? lower(bare(h)) : askedFor(t, i).includes('“') ? quoted(bare(h)) : bare(h)}`);
+  const paid = until ? `${bare(heads[0]!)}, until ${/^(?:tap|key|spot)$/.test(apart) ? `the next ${apart}` : `the ${apart} changes`}` : about(last, trials.length - 1, end);
+  // Told from its first answer only, a story says that this is one case.
+  const here = depends && says(heads[0]) ? `Here, ${lower(heads[0]!)}` : heads[0] ? sentence(about(first, 0, heads[0])) : '', scoped = depends && says(heads[0]) ? `With these ${thing === 'number' ? 'numbers' : 'settings'}, ${lower(bare(heads[0]!))}` : about(first, 0, heads[0]);
+  const early = trials.length > 1 ? s.trials[0] ?? s.main : s.main;
+  const viewer = `Someone who has this question right now`, unit = measureIn(last.said), money = steps.map((x) => field(x, steps)).find((x) => MONEY.test(x.label)), box = money?.box.split(' ').at(-1);
+  const close = unit && money ? `Check the ${lower(money.label)} per ${unit}${box ? `, not the ${lower(box)}` : ''}.` : !depends ? "That's the whole trick." : last.last.action === 'type' && last.steps.length === 1 ? `One ${apart} changed. So did the answer.` : `One ${thing}, two answers.`;
+  const base = { key, viewer }, unread = end && heads[0] ? {} : { reject: 'The page answers with something CUT cannot put into words, so the clip would have no payoff to name.' };
   const small = f.kind === 'disclosure' ? { reject: `${quoted(f.title)} only opens a panel. That is not much of a story.` } : f.kind === 'stepper' ? { reject: `${quoted(f.title)} counts up by one. Nothing is at stake.` } : {};
+  const last1 = field(last.last, steps), lastWith = last.last.action === 'type' && NUMERIC.test(last.last.value ?? '') && says(end) ? `With the ${lower(last1.box || last1.label)} at ${last.last.value}${last1.unit ? ` ${last1.unit}` : ''}, ${lower(bare(end!))}` : about(last, trials.length - 1, end);
   const out: Draft[] = [];
+  /** The way from the inputs to the first answer, and what to take away from it. */
+  const walk = (e: Evidence | undefined, hook: string): Beat[] => [beat('hook', e, hook), beat('attempt', early, askLine(first, 0, steps)), beat('payoff', early, here), beat('button', undefined, close)];
+  /** From one answer to the next through a single change. */
+  const change = (e: Evidence | undefined, hook: string): Beat[] => [beat('hook', e, hook), ...(trials.length > 1 ? [beat('setup', early, heads.at(-2) ?? '', 'The answer so far')] : [beat('attempt', early, askLine(first, 0, steps))]), ...(trials.length > 1 ? [beat('turn', s.main, askLine(last, trials.length - 1, steps))] : []), beat('payoff', s.main, end ?? ''), beat('button', undefined, close)];
 
-  if (asked) out.push({ ...base, shape: 'question', archetype: asked.asks ? 'question-answer' : 'recognition', title: bare(asked.text), hook: sentence(asked.text), firstFrame: asked.asks ? 'The question over the empty page' : 'The problem over the empty page', shareLine: asked.asks ? 'Ever wondered about this?' : 'This is you', whyWatch: `${asked.asks ? 'It is a question with a real answer' : 'It names a problem in one line'}, and the page works it out in front of you.${runs}`,
-    beats: [beat('hook', asked.evidence, sentence(asked.text)), ...each, beat('button', undefined, close)], evidence: ids(asked.evidence, s.setup, s.main, ...s.trials), bonus: 0.08, ...unread, ...small });
+  if (asked) out.push({ ...base, payoff: scoped, shape: 'question', archetype: asked.asks ? 'question-answer' : 'recognition', title: bare(asked.text), hook: sentence(asked.text), firstFrame: asked.asks ? 'The question over the empty page' : 'The problem over the empty page', shareLine: scoped, whyWatch: `${asked.asks ? 'It is a question with a real answer' : 'It names a problem in one line'}, and the page works it out in front of you.${runs}`,
+    beats: walk(asked.evidence, sentence(asked.text)), evidence: ids(asked.evidence, s.setup, early, s.main), bonus: 0.08, ...unread, ...small });
 
-  const guess = o && first.left !== undefined ? `${Many(o.count, o)}. ${sentence(bare(askLine(first, 0, steps)))} How many are left?` : asked?.asks ? `${sentence(asked.text)} Guess first.` : 'Guess before the page answers.';
-  out.push({ ...base, shape: 'guess', archetype: 'challenge', title: asked?.asks ? `${bare(asked.text)} Guess first` : 'Guess first', hook: guess, firstFrame: `${cap(bare(askLine(first, 0, steps)))}, and no answer yet`, shareLine: 'Guess first, then watch', whyWatch: `You make a guess before you see the result, so you stay to check it.${runs}`,
-    beats: [beat('hook', s.setup, guess), ...each, beat('button', undefined, /\d/.test(end ?? '') || last.left !== undefined ? 'Were you close?' : 'Did you get it right?')], evidence: ids(asked?.asks ? asked.evidence : null, s.setup, s.main, ...s.trials), bonus: first.steps.length > 1 || o ? 0.05 : 0, ...unread, ...small, ...(HIDDEN.has(f.kind) ? { reject: 'There is nothing to guess: the page only shows a note.' } : {}) });
+  const boxes = [...new Set(first.steps.map((x) => field(x, steps).box).filter(Boolean))];
+  const guess = o && first.left !== undefined ? `${Many(o.count, o)}. ${sentence(bare(askLine(first, 0, steps)))} How many are left?` : boxes.length === 2 ? `${cap(boxes[0])} or ${lower(boxes[1])}? Guess first.` : asked?.asks ? `${sentence(asked.text)} Guess first.` : 'Guess before the page answers.';
+  out.push({ ...base, payoff: scoped, shape: 'guess', archetype: 'challenge', title: boxes.length === 2 ? `${cap(boxes[0])} or ${lower(boxes[1])}?` : asked?.asks ? `${bare(asked.text)} Guess first` : 'Guess first', hook: guess, firstFrame: 'Everything is filled in but the last value, and there is no answer yet', shareLine: boxes.length === 2 ? `Most of us would guess before we read it` : 'Guess first, then watch', whyWatch: `You make a guess before you see the result, so you stay to check it.${runs}`,
+    beats: [beat('hook', s.setup, guess), beat('attempt', early, askLine(first, 0, steps)), beat('payoff', early, here), beat('button', undefined, /\d/.test(heads[0] ?? '') || first.left !== undefined ? 'Were you close?' : 'Did you get it right?')], evidence: ids(s.setup, early, s.main), bonus: first.steps.length > 1 || o ? 0.09 : 0, ...unread, ...small, ...(HIDDEN.has(f.kind) ? { reject: 'There is nothing to guess: the page only shows a note.' } : {}) });
 
   const flip = what === 'the slider' ? 'Move the slider, and the answer moves.' : `Change ${what ?? 'one thing'}, and the answer changes.`;
-  out.push({ ...base, shape: 'flip', archetype: 'comparison', title: `New ${what === 'the slider' ? 'setting' : apart}, new answer`, hook: flip, firstFrame: 'One result after another from the same page, in the same place', shareLine: 'Same page, different answer', whyWatch: `Everything stays the same except the ${thing}, so you can see exactly what it does.`,
-    beats: [beat('hook', s.contrast ?? s.main, flip), ...each, beat('button', undefined, close)], evidence: ids(s.contrast, s.main, ...s.trials), bonus: 0.05, ...unread, ...small, ...(!differs || trials.length < 2 ? { reject: 'Only one result was seen, so there is nothing to compare.' } : what === null ? { reject: 'The page does not name what is being changed.' } : {}) });
+  out.push({ ...base, payoff: paid, shape: 'flip', archetype: 'comparison', title: `New ${what === 'the slider' ? 'setting' : apart}, new answer`, hook: flip, firstFrame: 'One result after another from the same page, in the same place', shareLine: lastWith, whyWatch: `Everything stays the same except the ${thing}, so you can see exactly what it does.`,
+    beats: change(s.contrast ?? s.main, flip), evidence: ids(s.contrast, s.main, ...s.trials), bonus: 0.05, ...unread, ...small, ...(!differs || trials.length < 2 ? { reject: 'Only one result was seen, so there is nothing to compare.' } : what === null ? { reject: 'The page does not name what is being changed.' } : {}) });
 
-  if (end) out.push({ ...base, shape: 'outcome', archetype: 'outcome-first', title: until ? bare(until).replace('. Until', ', until') : paid, hook: until ? until : o && last.left !== undefined ? `${bare(end)} out of ${say(o.count)}.` : sentence(paid), firstFrame: 'The answer, full screen', shareLine: until ? 'It really does depend' : 'For anyone who keeps looking this up', whyWatch: 'The answer comes first. The rest shows what it depends on.',
-    beats: [beat('hook', s.main, until ?? end), beat('attempt', s.main, 'Here is what went in.'), ...each, beat('button', undefined, close)], evidence: ids(s.main, s.setup), ...small });
+  if (end) out.push({ ...base, payoff: paid, shape: 'outcome', archetype: 'outcome-first', title: until ? bare(until).replace('. Until', ', until') : paid, hook: until ? until : o && last.left !== undefined ? `${bare(end)} out of ${say(o.count)}.` : sentence(paid), firstFrame: 'The answer, full screen', shareLine: lastWith, whyWatch: 'The answer comes first. The rest shows what it depends on.',
+    beats: change(s.main, until ?? sentence(paid)), evidence: ids(s.main, s.setup, ...s.trials), bonus: until ? 0.06 : 0, ...small });
 
   if (asked || o) {
-    const from = o && last.left !== undefined ? `From ${many(o.count, o)} to ${say(last.left)}` : '', hook = asked?.asks ? sentence(asked.text) : from ? `${from}. Here is how.` : sentence(asked!.text);
-    out.push({ ...base, shape: 'howto', archetype: 'tutorial', title: asked?.asks ? `${bare(asked.text)} How to check` : from || `${bare(asked!.text.split(/(?<=[.!])\s+/).at(-1)!)}: how to check`, hook, firstFrame: 'The question as a title over the open page', shareLine: 'Saving you the maths', whyWatch: 'Every field that matters is shown being filled in, so it can be repeated.',
-      beats: [beat('hook', asked?.evidence ?? s.setup, hook), ...each, beat('button', undefined, 'Now put in your own.')], evidence: ids(asked?.evidence, s.setup, s.main, ...s.trials), ...unread, ...small });
+    const from = o && last.left !== undefined ? `From ${many(o.count, o)} to ${say(first.left ?? last.left)}` : '', hook = asked?.asks ? sentence(asked.text) : from ? `${from}. Here is how.` : sentence(asked!.text);
+    out.push({ ...base, payoff: scoped, shape: 'howto', archetype: 'tutorial', title: asked?.asks ? `${bare(asked.text)} How to check` : from || `${bare(asked!.text.split(/(?<=[.!])\s+/).at(-1)!)}: how to check`, hook, firstFrame: 'The question as a title over the open page', shareLine: scoped, whyWatch: 'Every field that matters is shown being filled in, so it can be repeated.',
+      beats: [...walk(asked?.evidence ?? s.setup, hook).slice(0, -1), beat('button', undefined, first.steps.every((x) => x.action === 'type') ? 'Now put in your own.' : close)], evidence: ids(asked?.evidence, s.setup, early, s.main), ...unread, ...small });
   }
 
-  if (HIDDEN.has(f.kind)) out.push({ ...base, shape: 'found', archetype: 'discovery', title: `The hidden ${thing}`, hook: f.kind === 'keyboard' ? `This page has a key for that: ${cap(steps[0].value ?? '')}.` : `Something appears when you point at ${quoted(steps[0].name)}.`, firstFrame: 'The page before anything is pressed', shareLine: 'Did you know it does this?', whyWatch: `It is easy to use the page for a long time and never see this.`,
-    beats: [beat('hook', s.setup, askLine(first, 0, steps)), ...each, beat('button', undefined, 'Now you know.')], evidence: ids(s.setup, s.main), ...unread });
+  if (HIDDEN.has(f.kind)) out.push({ ...base, payoff: about(first, 0, heads[0]), shape: 'found', archetype: 'discovery', title: `The hidden ${thing}`, hook: f.kind === 'keyboard' ? `This page has a key for that: ${cap(steps[0].value ?? '')}.` : `Something appears when you point at ${quoted(steps[0].name)}.`, firstFrame: 'The page before anything is pressed', shareLine: 'Did you know it does this?', whyWatch: `It is easy to use the page for a long time and never see this.`,
+    beats: [beat('hook', s.setup, askLine(first, 0, steps)), beat('attempt', early, askLine(first, 0, steps)), beat('payoff', early, here), beat('button', undefined, 'Now you know.')], evidence: ids(s.setup, early, s.main), ...unread });
   return out;
 }

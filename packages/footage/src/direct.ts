@@ -18,11 +18,12 @@ export interface Scene { need: 1 | 2 | 3; sec: number; /** Shortest useful lengt
 export interface Opener { kind: 'problem' | 'result' | 'line'; label: string; hypothesis: string; min: number; max: number; build(c: Cutter, seconds: number): void }
 export interface Directing { ctx: StudioContext; story: Story; idea: StoryIdea; recipe: Recipe; b: CutBuilder; c: Cutter; reel: Map<string, Reel>; warnings: string[]; facts: string[]; /** The longest length somebody asked for, when they did. */ asked?: number; /** How this cut ends, for its card. */ ending: string }
 
-export async function direct(ctx: StudioContext, idea: StoryIdea, options: DirectOptions): Promise<CutPlan> {
+/** `given` is a story picked and trimmed by hand; without it, the one this idea rests on is looked up. */
+export async function direct(ctx: StudioContext, idea: StoryIdea, options: DirectOptions, given?: Story): Promise<CutPlan> {
   // The brief's own range, handed on, is not a request for this cut: the recipe then chooses a part of it that suits the destination.
   const range = ctx.project.brief.targetSec, own = options.targetSec, special = own && (own[0] !== range[0] || own[1] !== range[1]) ? own : undefined, o = { ...options, targetSec: special };
   const asked = special?.[1] ?? (range[0] !== 12 || range[1] !== 30 ? range[1] : undefined);
-  const material = await materialOf(ctx), found = findStories(material), story = longer(storyFor(idea, found.stories), found.stories, o.targetSec?.[0] ?? range[0]);
+  const material = await materialOf(ctx), found = findStories(material), story = given ?? longer(storyFor(idea, found.stories), found.stories, o.targetSec?.[0] ?? range[0]);
   if (!story) throw new Error('The part of the recording this idea rests on has changed or was removed. Look for stories again, then make this cut.');
   const evidence = Object.fromEntries(found.evidence.map((e) => [e.id, e])), missing = found.evidence.filter((e) => !ctx.project.evidence[e.id]);
   const known: StudioContext = { ...ctx, project: { ...ctx.project, evidence: { ...evidence, ...ctx.project.evidence } } };

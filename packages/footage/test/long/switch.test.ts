@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest';
 import { planShots, type SwitchInput } from '../../src/long/angles/switch.ts';
 
-const angles = [{ assetId: 'wide', shows: { h: 0.2, g: 0.2 }, wide: true, from: 0, to: 100 }, { assetId: 'host', shows: { h: 0.4 }, wide: false, from: 0, to: 100 }, { assetId: 'guest', shows: { g: 0.4 }, wide: false, from: 0, to: 100 }];
+const angles: SwitchInput['angles'] = [{ assetId: 'wide', shows: { h: 0.2, g: 0.2 }, wide: true, from: 0, to: 100 }, { assetId: 'host', shows: { h: 0.4 }, wide: false, from: 0, to: 100 }, { assetId: 'guest', shows: { g: 0.4 }, wide: false, from: 0, to: 100 }];
 const say = (speaker: string, from: number, to: number) => ({ from, to, speaker, stops: Array.from({ length: Math.floor((to - from) / 4) }, (_, i) => from + (i + 1) * 4), words: Math.round((to - from) * 3) });
 const base = (o: Partial<SwitchInput> = {}): SwitchInput => ({ seconds: 100, talks: [say('h', 0, 6), say('g', 6.5, 40), say('h', 40.5, 45), say('g', 45.4, 100)], angles, joins: [], reactions: [], chapters: [], overrides: [], options: { minShot: 2, reactions: true }, ...o });
 const at = (s: ReturnType<typeof planShots>, t: number) => s.find((x) => t >= x.from && t < x.to)!.assetId;

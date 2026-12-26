@@ -17,6 +17,7 @@ export type Listen = (from: number, to: number, model: string) => Promise<Word[]
 
 const ENDS = /[.!?…]["”’)]*$/, STOPS = /[,;:.!?…]["”’)]*$/, SHORT_ANSWER = /^(?:no|yes|yeah|yep|nope|sorry|wait|oh|ah|wow|okay|ok|well|hey|right|really|true|exactly|sure|thanks)$/;
 const CLAUSE = /^(?:i|i'm|you|he|she|it|it's|we|they|that|that's|this|there|there's|nobody|somebody|everybody|everyone|people|what|who|why|how|when|then|and|but|so|because|no|yes|not)$/;
+const LEANS = /^(?:so|and|but|then|now|well|because|if|when|while|after|before|until|as|since|for|in|on|at|by|with|from|to)$/;
 const MOST = 40;
 
 /** Words between `a` and `b` that one person says without a long break: enough to hear again on its own. */
@@ -72,6 +73,8 @@ export async function hearAgain(t: Transcript, wav: string, o: { signal?: AbortS
     const keys = mine.map((x) => letters(x.text)), views = heard.filter((h) => h.length).map((h) => ({ h, at: lineUp(keys, h.map((x) => letters(x.text))) }));
     if (!views.length) continue;
 
+    // Heard the same by the others, a word is no longer in doubt.
+    mine.forEach((x, k) => { const same = views.flatMap(({ h, at }) => (at[k] >= 0 && letters(h[at[k]].text) === keys[k] ? [h[at[k]].conf ?? 0] : [])); if (same.length >= 2 && Math.max(...same) > 0.8 && (!english || isWord(keys[k]))) { x.conf = Math.max(x.conf ?? 0, ...same); x.flags = x.flags?.filter((f) => f !== 'uncertain'); } });
     for (const i of words) {
       const k = i - p.a, x = w[i], said = views.flatMap(({ h, at }) => (at[k] >= 0 ? [h[at[k]]] : [])), agree = said.filter((y) => letters(y.text) === keys[k]).length, exists = !english || isWord(keys[k]);
       const real = most(said.filter((y) => letters(y.text) !== keys[k] && isWord(y.text) && (y.conf ?? 1) >= 0.6 && /\p{L}{3,}/u.test(y.text)).map((y) => letters(y.text)));
@@ -83,29 +86,37 @@ export async function hearAgain(t: Transcript, wav: string, o: { signal?: AbortS
 
     for (let k = 0; k < mine.length - 1; k++) {
       const x = w[p.a + k], next = w[p.a + k + 1], gap = next.t0 - x.t1, had = mark(x.text);
-      if (touched(x) || gap < 0.1) continue;
+      if (touched(x)) continue;
       // Only listens that heard the same two words here can say how they are joined.
       const seen = views.flatMap(({ h, at }) => (at[k] >= 0 && at[k + 1] === at[k] + 1 && letters(h[at[k]].text) === letters(x.text) ? [mark(h[at[k]].text)] : [])), voted = seen.filter(Boolean).length * 2 >= seen.length ? most(seen.filter(Boolean)) : '';
+      // Without a pause to go by, a mark has to be heard by everybody.
+      if (gap < 0.1 && (seen.length < 2 || seen.filter((s) => s && s === voted).length < seen.length * (SHORT_ANSWER.test(letters(x.text)) ? 0.6 : 1))) continue;
       const full = voted === '.' || voted === '?' || voted === '!';
       let put = had;
       if (!had && voted) put = voted; else if (had === ',' && full && gap >= 0.15 && seen.filter((s) => s === voted).length * 2 > seen.length) put = voted;
       if (!put && SHORT_ANSWER.test(letters(x.text)) && gap >= 0.12) put = ',';
-      if (!put && english) {
+      if (english && !/[.?!]/.test(put) && gap >= 0.15 && CLAUSE.test(letters(next.text)) && !SHORT_ANSWER.test(letters(next.text))) {
+        // A few words with something to say, a pause, and a new clause: a sentence of its own. Said back to the other person, it is a question.
         let a = p.a + k; while (a > p.a && !ENDS.test(w[a - 1].text)) a--;
-        // Two or three words, a pause, and a new clause: a sentence of its own. Said back to the other person, it is a question.
-        if (p.a + k - a < 3 && gap >= 0.15 && CLAUSE.test(letters(next.text)) && !CLAUSE.test(letters(x.text)) && !SHORT_ANSWER.test(letters(next.text))) put = echoes(w, a, p.a + k) && (await rises(w[a].t0, x.t1).catch(() => false)) ? '?' : a === p.a ? '.' : '';
+        const own = p.a + k - a < 3 && stems(w.slice(a, p.a + k + 1).map((y) => y.text).join(' ')).size > 0 && !LEANS.test(letters(w[a].text));
+        if (own && echoes(w, a, p.a + k) && (await rises(w[a].t0, x.t1).catch(() => false))) put = '?'; else if (own && !put && a === p.a) put = '.';
       }
       if (put === had) continue;
       x.text = bare(x.text) + put;
       if (/[.?!]/.test(put) && isWord(next.text)) next.text = upper(next.text);
     }
   }
-  const flagged = keepBeats(flagWords(w.map((x) => ({ ...x, ...(x.flags && { flags: x.flags.filter((f) => f === 'edited' || f === 'uncertain') }) }))));
+  w.forEach((x, i) => { if ((!i || ENDS.test(w[i - 1].text)) && !touched(x) && /^\p{Ll}/u.test(x.text) && isWord(x.text)) x.text = upper(x.text); });
+  const flagged = keepBeats(flagWords(w.map(({ flags, ...x }) => { const kept = flags?.filter((f) => f === 'edited' || f === 'uncertain'); return kept?.length ? { ...x, flags: kept } : x; })));
   return { transcript: { ...t, words: flagged, sentences: toSentences(flagged) }, doubts };
 }
 /** "One. One weekend left": said twice on purpose, after a silence and with a stop between. A stumble has neither. */
 export function keepBeats(w: Word[]): Word[] {
-  return w.map((x, i) => (x.flags?.includes('repeat') && STOPS.test(x.text) && i > 0 && x.t0 - w[i - 1].t1 >= 0.5 ? { ...x, flags: x.flags.filter((f) => f !== 'repeat') } : x));
+  return w.map((x, i) => {
+    if (!x.flags?.includes('repeat') || !STOPS.test(x.text) || !i || x.t0 - w[i - 1].t1 < 0.5) return x;
+    const { flags, ...rest } = x, kept = flags!.filter((f) => f !== 'repeat');
+    return kept.length ? { ...rest, flags: kept } : rest;
+  });
 }
 /** Whether these few words only give back what the other person just said. */
 function echoes(w: Word[], a: number, b: number): boolean {

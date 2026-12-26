@@ -48,6 +48,13 @@ export function playPins(c: Capture, pins: Pin[], /** Nothing comes after: the f
 }
 /** One picture of the film held from one second of the cut to another. */
 export const held = (src: number, from: number, to: number): SourceSpan[] => [{ from: src, to: src, dur: Math.max(1, Math.round(to * FPS) - Math.round(from * FPS)) / FPS }];
+/** Seconds before the body in which the finger is already on its way. */
+export const LEAD = 0.4;
+/** Holds the picture before a tap, then plays into it, so that the finger arrives by the time the tap is due. */
+export function arriving(src: number, from: number, to: number): SourceSpan[] {
+  const run = Math.floor(Math.min(LEAD, src, to - from - 1 / FPS) * FPS + EPS) / FPS, wait = (Math.round(to * FPS) - Math.round(from * FPS)) / FPS - run;
+  return run < 0.1 ? held(src, from, to) : [{ from: src - run, to: src - run, dur: wait }, { from: src - run, to: src, dur: run }];
+}
 /** The film run backwards as a row of stills, newest first: how a result came undone, in a flash. */
 export function rewind(states: number[], seconds: number): SourceSpan[] {
   const frames = Math.max(states.length, Math.round(seconds * FPS)), each = frames / states.length;

@@ -6,13 +6,14 @@ import { activity, analyzePicture, bestStills, energyIn, ffmpeg, findFaces, moti
 import { detectSounds, detectSpeech, transcribe } from '@cut/speech';
 import { measureSound, type Span } from './listen.ts';
 import { followFaces, matchVoices } from './people.ts';
+import { hearAgain } from './rehear.ts';
 import { findStories } from './stories.ts';
 import { byName } from './material.ts';
 import { loadAnalyses, loadAnalysis, save } from './shelf.ts';
 import type { Action, Closeup, FootageAnalysis, Part } from './types.ts';
 
 /** Raise one of these when the method behind that part changes. */
-const METHOD: Record<Part, number> = { sound: 2, vision: 1, faces: 2, text: 1, closeup: 2 };
+const METHOD: Record<Part, number> = { words: 1, sound: 2, vision: 1, faces: 2, text: 1, closeup: 2 };
 
 export interface AnalyzeOptions { assets: Asset[]; project: Project; projectDir: string; signal: AbortSignal; onProgress: Progress }
 export async function analyzeFootage(o: AnalyzeOptions): Promise<{ transcripts: Transcript[]; evidence: Evidence[]; analyses: Record<string, FootageAnalysis> }> {
@@ -56,6 +57,15 @@ async function analyzeOne(a: Asset, project: Project, dir: string, signal: Abort
         const t = cached ?? { ...(await transcribe(wav, { assetId: a.id, signal, onProgress: (p) => say((p.label ?? 'listening').toLowerCase(), 0.05 + 0.25 * (p.progress ?? 0)) })), id: `tr_${a.id.replace(/^ast_/, '')}` };
         if (t.words.length) { transcript = colour(t); renew = true; if (!cached) await writeFile(join(dir, 'derived', a.id, 'transcript.json'), JSON.stringify(transcript)); }
       } catch (e) { if (signal.aborted) throw e; note(`Nothing was transcribed: ${message(e)}`); }
+    }
+    if (transcript && stale('words')) {
+      say('listening again to unclear words', 0.3);
+      const again = await soft(() => hearAgain(transcript!, wav, { signal }), (e) => note(`Unclear words were not listened to again: ${message(e)}`), signal);
+      if (again) {
+        transcript = again.transcript; x.doubts = again.doubts;
+        if (!transcript.imported) await writeFile(join(dir, 'derived', a.id, 'transcript.json'), JSON.stringify(transcript));
+        await finish('words');
+      }
     }
     if (stale('sound')) {
       say('measuring the sound', 0.35);

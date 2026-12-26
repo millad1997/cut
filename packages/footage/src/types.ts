@@ -1,6 +1,7 @@
 /** What CUT knows about one recording. Stored as JSON in `derived/<asset>/analysis.json`; every number is measured from the file. */
 import type { Box, FaceTrack, MotionSpan, SeenText, VisionScan } from '@cut/media';
 import type { Passage, PassagePair, Span } from './listen.ts';
+import type { Doubt } from './rehear.ts';
 
 export interface SoundEvent { label: string; t0: number; t1: number; score: number }
 /** One person followed through the picture by their face. */
@@ -26,7 +27,9 @@ export interface FootageAnalysis {
   closeup?: Closeup | null;
   /** Stretches that should not be used, and why. */
   unusable: { t0: number; t1: number; why: string }[];
+  /** Words nobody could make out, or that were put right by a second listen. */
+  doubts?: Doubt[];
   /** What was not looked at, in sentences for the user. */
   skipped: string[];
 }
-export type Part = 'sound' | 'vision' | 'faces' | 'text' | 'closeup';
+export type Part = 'words' | 'sound' | 'vision' | 'faces' | 'text' | 'closeup';

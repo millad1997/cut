@@ -424,14 +424,33 @@ export const PART_NAME: Record<ExcerptPart, string> = { trims: 'Edit points', ca
 export const excerptsOf = (p: Project): { cut: Cut; sequence: Sequence; source: { assetId: string; t0: number; t1: number } }[] => p.cuts.flatMap((cut) => { const sequence = p.sequences[cut.sequenceId], source = sequence && sourceSpan(sequence); return sequence && source ? [{ cut, sequence, source }] : []; });
 /** Which parts of an excerpt are approved, from the locks on its timeline. */
 export function keptParts(seq: Sequence): ExcerptPart[] { return EXCERPT_PARTS.filter((k) => seq.locks.some((l) => l.what.includes('all') || l.what.includes(k))); }
-/** Approves or frees one part of an excerpt as a whole. Subtitles and framing sit on the edit points, so holding them holds those too. */
+const isBed = (c: Clip) => (c.kind === 'audio' || c.kind === 'synth') && c.bus === 'music', isShot = (c: Clip) => ['video', 'image', 'capture', 'sequence'].includes(c.kind);
+/** The tracks a part of an excerpt lives on. */
+const tracksOf = (seq: Sequence, k: ExcerptPart) => seq.tracks.filter((t) => (k === 'captions' ? t.kind === 'caption' : k === 'music' ? t.clips.some(isBed) : k === 'framing' ? t.clips.some(isShot) : t.clips.some(isShot) || (t.kind === 'audio' && t.clips.some((c) => c.kind === 'audio' && !isBed(c))))).map((t) => t.id);
+/** Approves or frees one part of an excerpt as a whole, its openings included. Subtitles and framing sit on the edit points, so holding them holds those too. */
 export function keepPart(d: Project, seqId: string, part: ExcerptPart, on: boolean): void {
-  const seq = d.sequences[seqId];
-  if (!seq) return;
-  const own = (k: ExcerptPart) => seq.locks.find((l) => l.id === `lock_${k}_${seqId}`), set = (k: ExcerptPart, v: boolean) => { const l = own(k); if (v && !l) seq.locks.push({ id: `lock_${k}_${seqId}`, from: 0, to: seq.duration, trackIds: [], what: [k], reason: `${PART_NAME[k].toLowerCase()} approved` }); if (!v && l) seq.locks = seq.locks.filter((x) => x !== l); };
-  set(part, on);
-  if (on && (part === 'captions' || part === 'framing')) set('trims', true);
-  if (!on && part === 'trims') { set('captions', false); set('framing', false); }
+  const main = d.sequences[seqId], all = main ? [main, ...(main.openings?.variants ?? []).map((v) => d.sequences[v.sequenceId]).filter((s) => !!s)] : [];
+  const with_: ExcerptPart[] = on ? (part === 'captions' || part === 'framing' ? ['trims', part] : [part]) : part === 'trims' ? ['trims', 'captions', 'framing'] : [part];
+  for (const seq of all) for (const k of with_) {
+    const id = `lock_${k}_${seq.id}`;
+    seq.locks = seq.locks.filter((l) => l.id !== id && !(!on && l.what.length === 1 && l.what[0] === k));
+    const trackIds = tracksOf(seq, k);
+    if (on && trackIds.length) seq.locks.push({ id, from: 0, to: seq.duration, trackIds, what: [k], reason: `${PART_NAME[k].toLowerCase()} approved` });
+  }
+}
+
+/** What one part of a timeline consists of, without ids and names. Two timelines agree in a part when these are equal. */
+function contentOf(seq: Sequence, part: ExcerptPart): unknown[] {
+  const pick = (c: Clip, keys: string[]) => Object.fromEntries(keys.map((k) => [k, (c as Record<string, unknown>)[k]])), clips = seq.tracks.flatMap((t) => t.clips);
+  if (part === 'captions') return seq.tracks.filter((t) => t.kind === 'caption').map((t) => [t.captionStyle, t.captionY, t.captionMaxWidth, t.clips.map((c) => ({ ...pick(c, ['start', 'duration', 'text', 'words', 'style', 'y', 'speaker']) }))]);
+  if (part === 'music') return clips.filter(isBed).map((c) => pick(c, ['kind', 'start', 'duration', 'assetId', 'sourceIn', 'generator', 'params', 'seed', 'gain', 'fadeIn', 'fadeOut']));
+  if (part === 'framing') return clips.filter((c) => isShot(c) && c.kind !== 'sequence').map((c) => pick(c, ['start', 'duration', 'transform', 'box', 'fit', 'crop']));
+  return clips.filter((c) => (isShot(c) && c.kind !== 'sequence') || (c.kind === 'audio' && !isBed(c))).map((c) => pick(c, ['kind', 'start', 'duration', 'assetId', 'sourceIn', 'speed', 'timeMap', 'enabled']));
+}
+/** Compares two versions of an excerpt part by part, openings included. */
+export function compareExcerpt(a: Project, b: Project, seqId: string): Record<ExcerptPart, 'same' | 'changed'> {
+  const whole = (p: Project, k: ExcerptPart) => { const s = p.sequences[seqId]; return JSON.stringify(s ? [s, ...(s.openings?.variants ?? []).map((v) => p.sequences[v.sequenceId])].map((x) => x && contentOf(x, k)) : null); };
+  return Object.fromEntries(EXCERPT_PARTS.map((k) => [k, whole(a, k) === whole(b, k) ? 'same' : 'changed'])) as Record<ExcerptPart, 'same' | 'changed'>;
 }
 
 /** Sentences of a transcript inside a stretch, for showing what is said. */

@@ -43,7 +43,7 @@ export const studio: Studio = {
     return out;
   },
 
-  direct,
+  direct: (ctx, idea, o) => direct(ctx, idea, o),
 };
 
 const rate = (o: Partial<Record<Archetype, number>>, rest: number) => new Proxy(o, { get: (t, k) => (k in t ? t[k as Archetype] : rest) }) as Record<Archetype, number>;
@@ -66,7 +66,7 @@ function shortfall(f: Found, n: number): string {
   return `${n === 1 ? 'One idea is' : `${n} ideas are`} strong enough. ${[weak ? `${weak} more ${weak === 1 ? 'passage is' : 'passages are'} too thin to stand alone` : '', aside ? `${aside} ${aside === 1 ? 'was' : 'were'} left out because somebody asked` : ''].filter(Boolean).join(', and ') || (n === 1 ? 'The rest of the recording belongs to the same story' : 'The rest of the recording repeats them')}.`;
 }
 
-function ideasFrom(s: Story, evidence: Record<string, Evidence>): StoryIdea[] {
+export function ideasFrom(s: Story, evidence: Record<string, Evidence>): StoryIdea[] {
   const ids = [...new Set([...s.beats.map((b) => b.evidenceId), ...s.inserts.map((i) => i.evidenceId), ...(s.extra ?? [])])], first = s.beats[0], last = s.beats[s.beats.length - 1], quoteOf = (id: string) => evidence[id]?.source.quote;
   const say = (role: Story['beats'][number]['role']) => s.beats.find((b) => b.role === role && b.kind === 'say'), beat = (b: Story['beats'][number]) => ({ role: b.role, evidenceId: b.evidenceId, line: b.lines.map((l) => l.text).join(' '), note: evidence[b.evidenceId]?.claim ?? '' });
   const files = s.assetIds.length, note = `${files > 1 ? `${files} clips` : 'One recording'}, ${clock(first.t0)} to ${clock(last.t1)}`;
