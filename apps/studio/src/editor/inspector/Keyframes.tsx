@@ -5,6 +5,7 @@ import { cx } from '../../ui/index.tsx';
 import { animatedPaths, onClip } from '../commands.ts';
 import { player } from '../engine/player.ts';
 import { getPath, keysOf, moveKey, removeKey, setEase, setPath } from '../logic/keys.ts';
+import { follow } from '../pointer.ts';
 import { cancelPreview, commit, finishPreview, preview, useEditor } from '../state.ts';
 import { NumberField, Pick, Section, words } from './fields.tsx';
 import { effectName } from './Effects.tsx';
@@ -26,17 +27,14 @@ export function Keyframes() {
   const x = (n: number) => `${(Math.max(0, Math.min(clip.duration, n)) / clip.duration) * 100}%`, mine = key?.clipId === clip.id ? key : null;
   const seekTo = (n: number) => { player().pause(); player().seek(clip.start + Math.min(clip.duration - 1, n)); };
   const grab = (e: PointerEvent<HTMLButtonElement>, path: string, from: number) => {
-    e.preventDefault(); e.stopPropagation();
     set({ key: { clipId: clip.id, path, f: from } });
-    e.currentTarget.focus();
-    const el = e.currentTarget, w = box.current!.getBoundingClientRect().width, x0 = e.clientX;
+    const w = box.current!.getBoundingClientRect().width;
     let to = from;
-    if (blocked) { seekTo(from); return; }
-    el.setPointerCapture(e.pointerId);
-    const move = (m: globalThis.PointerEvent) => { const n = Math.max(0, Math.min(clip.duration, Math.round(from + ((m.clientX - x0) / w) * clip.duration))); if (n === to) return; to = n; preview(onClip(clip.id, 'framing', (c) => setPath(c, path, moveKey(getPath(c, path), from, to)))); set({ key: { clipId: clip.id, path, f: to } }); };
-    const end = (ok: boolean) => { el.removeEventListener('pointermove', move); el.removeEventListener('pointerup', up); if (to === from) { cancelPreview(); seekTo(from); } else if (ok) finishPreview('Move keyframe'); };
-    const up = () => end(true);
-    el.addEventListener('pointermove', move); el.addEventListener('pointerup', up);
+    follow(e, {
+      cursor: 'grabbing',
+      move(dx) { if (blocked) return; const n = Math.max(0, Math.min(clip.duration, Math.round(from + (dx / w) * clip.duration))); if (n === to) return; to = n; preview(onClip(clip.id, 'framing', (c) => setPath(c, path, moveKey(getPath(c, path), from, to)))); set({ key: { clipId: clip.id, path, f: to } }); },
+      end(moved, keep) { if (to !== from && keep) finishPreview('Move keyframe'); else { cancelPreview(); set({ key: { clipId: clip.id, path, f: from } }); if (!moved) seekTo(from); } },
+    });
   };
   const picked = mine && keysOf(getPath(clip, mine.path))?.find((k) => Math.abs(k.f - mine.f) < 0.5), after = mine && keysOf(getPath(clip, mine.path))?.find((k) => k.f > mine.f + 0.5);
   return (
@@ -44,7 +42,7 @@ export function Keyframes() {
       <div className="key-strip">
         <div className="key-names">{rows.map((r) => <span key={r.path} className={cx('clamp-1', mine?.path === r.path && 'on')}>{nameOf(r.path, clip)}</span>)}</div>
         <div className="key-lanes" ref={box} onPointerDown={(e) => { const r = e.currentTarget.getBoundingClientRect(); seekTo(Math.round(((e.clientX - r.left) / r.width) * clip.duration)); }}>
-          {rows.map((r) => <div key={r.path} className="key-lane">{r.frames.length > 1 && <i style={{ left: x(r.frames[0]), right: `calc(100% - ${x(r.frames.at(-1)!)})` }} />}{r.frames.map((k) => <button key={k} type="button" className={cx('key-dot', mine?.path === r.path && Math.abs(mine.f - k) < 0.5 && 'on')} style={{ left: x(k) }} aria-label={`${nameOf(r.path, clip)} keyframe at frame ${k}`} onPointerDown={(e) => grab(e, r.path, k)} />)}</div>)}
+          {rows.map((r) => <div key={r.path} className="key-lane">{r.frames.length > 1 && <i style={{ left: x(r.frames[0]), right: `calc(100% - ${x(r.frames.at(-1)!)})` }} />}{r.frames.map((k, i) => <button key={i} type="button" className={cx('key-dot', mine?.path === r.path && Math.abs(mine.f - k) < 0.5 && 'on')} style={{ left: x(k) }} aria-label={`${nameOf(r.path, clip)} keyframe at frame ${k}`} onPointerDown={(e) => grab(e, r.path, k)} />)}</div>)}
           <b style={{ left: x(f) }} />
         </div>
       </div>
@@ -70,13 +68,12 @@ export function Easing({ value, span, show, save, set, blocked }: { value: Ease 
   const curve = Array.from({ length: 61 }, (_, i) => `${i ? 'L' : 'M'}${X(i / 60).toFixed(1)} ${Y(ease(now, i / 60, span)).toFixed(1)}`).join(' ');
   const grab = (e: PointerEvent<SVGCircleElement>, i: 0 | 2) => {
     if (!bez || blocked) return;
-    e.preventDefault();
-    const el = e.currentTarget, r = svg.current!.getBoundingClientRect(), k = S / r.width;
-    el.setPointerCapture(e.pointerId);
-    let moved = false;
-    const move = (m: globalThis.PointerEvent) => { moved = true; const next = [...bez] as typeof bez; next[i] = Number(Math.min(1, Math.max(0, ((m.clientX - r.left) * k - PAD / 2) / (S - PAD))).toFixed(3)); next[i + 1] = Number(Math.min(2, Math.max(-1, (S - PAD - (m.clientY - r.top) * k) / (S - PAD * 2))).toFixed(3)); show({ bezier: next }); };
-    const up = () => { el.removeEventListener('pointermove', move); el.removeEventListener('pointerup', up); if (moved) save(); };
-    el.addEventListener('pointermove', move); el.addEventListener('pointerup', up);
+    const r = svg.current!.getBoundingClientRect(), k = S / r.width;
+    follow(e, {
+      cursor: 'grabbing',
+      move(_dx, _dy, m) { const next = [...bez] as typeof bez; next[i] = Number(Math.min(1, Math.max(0, ((m.clientX - r.left) * k - PAD / 2) / (S - PAD))).toFixed(3)); next[i + 1] = Number(Math.min(2, Math.max(-1, (S - PAD - (m.clientY - r.top) * k) / (S - PAD * 2))).toFixed(3)); show({ bezier: next }); },
+      end(moved, keep) { if (moved && keep) save(); else cancelPreview(); },
+    });
   };
   const spring = typeof now === 'object' && 'spring' in now ? now.spring : null;
   return (

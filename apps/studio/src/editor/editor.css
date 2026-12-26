@@ -28,7 +28,7 @@
 .ed .mini:disabled, .ed .mini-text:disabled { color: var(--text-disabled); }
 .ed .mini-text { height: 22px; padding: 0 6px; border-radius: var(--radius-sm); color: var(--text-2); white-space: nowrap; font-size: var(--text-sm); }
 .ed .mini-text:hover:not(:disabled) { background: var(--surface-3); color: var(--text-1); }
-body.scrubbing, body.scrubbing * { cursor: ew-resize !important; }
+body.dragging, body.dragging * { cursor: var(--drag, ew-resize) !important; }
 .ed-form { display: grid; gap: 10px; padding: 14px; width: 280px; font-size: var(--text-md); }
 .ed-form p { color: var(--text-2); font-size: var(--text-sm); }
 .ed-form .row { justify-content: space-between; display: flex; }

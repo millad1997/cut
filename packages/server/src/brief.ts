@@ -20,7 +20,7 @@ export function applyDraft(p: Project, draft: Draft): void {
 const clip = (s: string, max = 140) => { const t = s.replace(/\s+/g, ' ').trim(); return t.length <= max ? t : `${t.slice(0, max).replace(/\s+\S*$/, '')}…`; };
 
 /** Very common words say nothing about a topic. English only; other languages fall back to longer words. */
-const COMMON = new Set(`anyone everybody everyone somebody someone about after again all also always and any are around back because been before being but can cannot come could did does doing done down each even every find first for from get gets getting give goes going gone gonna good got had has have here him his how into its it's i'm just kind know last let let's like little look looking lot made make many maybe mean might more most much need never new next not nothing now off okay one only other our out over people pretty put really right said same say see she should show some something still stuff such take tell than that that's the their them then there there's these they thing things think this those through time too try two under until use used using very wait want was way well went were what when where which while who why will with work working would yeah year yes yet you your you're`.split(/\s+/));
+const COMMON = new Set(`anyone everybody everyone somebody someone about after again all also always and any are around back because been before being but can cannot come could did does doing done down each even every find first for from get gets getting give goes going gone gonna good got had has have here him his how into its it's i'm just kind know last let let's like little look looking lot made make many maybe mean might more most much need never new next not nothing now off okay one only other our out over people pretty put really right said same say see she should show some something still stuff such take tell than that that's the their them then there there's these they thing things think this those through time too try two under until use used using very wait want was way well went were what when where which while who why will with work working works would yeah year yes yet you your you're`.split(/\s+/));
 
 /** Counts the telling words in some text; plural and singular count together. */
 function telling(words: Iterable<string>, skip: Set<string> = new Set()): { n: number; word: string }[] {
@@ -28,7 +28,7 @@ function telling(words: Iterable<string>, skip: Set<string> = new Set()): { n: n
   for (const raw of words) {
     const word = raw.toLowerCase().replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, '').replace(/['’]s$/, '');
     if (word.length < 3 || COMMON.has(word) || /^\d+$/.test(word) || skip.has(word)) continue;
-    const key = word.replace(/(ies|es|s)$/, '');
+    const key = word.replace(/ies$/, 'y').replace(/(s|x|z|ch|sh)es$/, '$1').replace(/([^s])s$/, '$1');
     const e = count.get(key) ?? { n: 0, word };
     e.n++;
     count.set(key, e);

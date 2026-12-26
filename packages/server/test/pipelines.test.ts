@@ -69,7 +69,7 @@ test('a website becomes captures, evidence, an assumed brief and ideas; reading 
   expect(job).toMatchObject({ state: 'done', result: { captures: 2, evidence: 1, ideas: 6 } });
   expect(job.stages.map((s) => [s.id, s.state])).toEqual([['look', 'done'], ['research', 'skipped'], ['ideas', 'done']]);
   let p = await project(id);
-  expect(p.brief).toMatchObject({ topic: 'date', audience: 'groups of friends', market: 'broad' });
+  expect(p.brief).toMatchObject({ topic: 'date, weekend', audience: 'groups of friends', market: 'broad' });
   expect(p.brief.assumed.sort()).toEqual(['audience', 'market', 'topic']);
   expect(p.brand).toMatchObject({ name: 'Pickday', colors: ['#101010', '#ff5500'] });
 

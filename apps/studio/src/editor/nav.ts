@@ -18,7 +18,9 @@ export function openTimeline(id: string): void {
 }
 
 /** Puts the cursor in a field of the inspector, opening it first when needed. */
-export function focusField(name: string): void {
+export function focusField(name: string, tries = 12): void {
+  const el = document.querySelector<HTMLInputElement | HTMLTextAreaElement>(`[data-field="${name}"]:not(:disabled)`);
+  if (el) { el.focus(); el.select(); return; }
   useEditor.getState().set({ rightPanel: 'inspector' });
-  requestAnimationFrame(() => requestAnimationFrame(() => { const el = document.querySelector<HTMLInputElement | HTMLTextAreaElement>(`[data-field="${name}"]`); el?.focus(); el?.select?.(); }));
+  if (tries) requestAnimationFrame(() => focusField(name, tries - 1));
 }

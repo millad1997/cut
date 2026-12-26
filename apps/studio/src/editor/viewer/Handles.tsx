@@ -4,20 +4,14 @@ import { onClip } from '../commands.ts';
 import { player } from '../engine/player.ts';
 import { setValue, valueAt } from '../logic/keys.ts';
 import { lockReason } from '../logic/timeline.ts';
+import { follow } from '../pointer.ts';
 import { cancelPreview, finishPreview, preview, selected, useEdited, useEditor, useHead, useSequence } from '../state.ts';
+import { pickAt } from './pick.ts';
 import { contextFor, isVisual, outlineOf, panCrop, round, shapedCrop, visibleCrop, zoomCrop } from './stage.ts';
 
-type Start = { x: number; y: number };
-/** Follows a pointer from press to release, ending in one undo step. */
-function follow(e: PointerEvent<Element>, label: string, step: (dx: number, dy: number, e: globalThis.PointerEvent, at: Start) => void, done?: () => void): void {
-  e.preventDefault(); e.stopPropagation();
-  const el = e.currentTarget as HTMLElement, from = { x: e.clientX, y: e.clientY };
-  let moved = false;
-  el.setPointerCapture(e.pointerId);
-  const move = (m: globalThis.PointerEvent) => { if (!moved && Math.hypot(m.clientX - from.x, m.clientY - from.y) < 3) return; moved = true; step(m.clientX - from.x, m.clientY - from.y, m, { x: m.clientX, y: m.clientY }); };
-  const end = (keep: boolean) => { el.removeEventListener('pointermove', move); el.removeEventListener('pointerup', up); removeEventListener('keydown', key, true); if (moved && keep) finishPreview(label); else cancelPreview(); done?.(); };
-  const up = () => end(true), key = (k: KeyboardEvent) => { if (k.key === 'Escape') { k.preventDefault(); k.stopPropagation(); end(false); } };
-  el.addEventListener('pointermove', move); el.addEventListener('pointerup', up); addEventListener('keydown', key, true);
+/** Follows a pointer from press to release, ending in one undo step. A press without movement chooses what is there. */
+function pull(e: PointerEvent<Element>, label: string, step: (dx: number, dy: number, e: globalThis.PointerEvent) => void, done?: () => void): void {
+  follow(e, { move: step, end(moved, keep, last) { if (moved && keep) finishPreview(label); else { cancelPreview(); if (last) pickAt(last.clientX, last.clientY); } done?.(); } });
 }
 
 /** Outline and handles of the selected clip. `k` is screen pixels per sequence pixel. */
@@ -42,7 +36,7 @@ function Move({ p, seq, c, k, frame, blocked }: { p: Project; seq: Sequence; c: 
   const now = { x: o.ax, y: o.ay, scale: valueAt(c.transform.scale, f, ctx, 1), rotation: o.rotation };
   const write = (v: Partial<typeof now>) => preview(onClip(c.id, 'framing', (d) => { if (!isVisual(d)) return; for (const [name, n] of Object.entries(v)) (d.transform as Record<string, unknown>)[name] = setValue((d.transform as Record<string, unknown>)[name], f, n); }));
 
-  const move = (e: PointerEvent<Element>) => follow(e, 'Move on the picture', (dx, dy, m) => {
+  const move = (e: PointerEvent<Element>) => pull(e, 'Move on the picture', (dx, dy, m) => {
     let nx = now.x + dx / k, ny = now.y + dy / k;
     if (m.shiftKey) { if (Math.abs(dx) > Math.abs(dy)) ny = now.y; else nx = now.x; }
     // Centring is the one alignment people reach for constantly.
@@ -53,8 +47,8 @@ function Move({ p, seq, c, k, frame, blocked }: { p: Project; seq: Sequence; c: 
     write({ x: round(nx, 1), y: round(ny, 1) });
   }, () => setGuides({ x: false, y: false }));
   const centre = () => { const r = ref.current!.parentElement!.getBoundingClientRect(); return { x: r.left + o.ax * k, y: r.top + o.ay * k }; };
-  const scale = (e: PointerEvent<Element>) => { const a = centre(), d0 = Math.max(8, Math.hypot(e.clientX - a.x, e.clientY - a.y)); follow(e, 'Scale on the picture', (_x, _y, _m, q) => write({ scale: round(Math.max(0.02, (now.scale * Math.hypot(q.x - a.x, q.y - a.y)) / d0), 3) })); };
-  const turn = (e: PointerEvent<Element>) => { const a = centre(), t0 = Math.atan2(e.clientY - a.y, e.clientX - a.x); follow(e, 'Rotate on the picture', (_x, _y, m, q) => { let r = now.rotation + ((Math.atan2(q.y - a.y, q.x - a.x) - t0) * 180) / Math.PI; r = ((r + 540) % 360) - 180; if (m.shiftKey || Math.abs(r) < 1.5) r = Math.round(r / 15) * 15; write({ rotation: round(r, 1) }); }); };
+  const scale = (e: PointerEvent<Element>) => { const a = centre(), d0 = Math.max(8, Math.hypot(e.clientX - a.x, e.clientY - a.y)); pull(e, 'Scale on the picture', (_x, _y, m) => write({ scale: round(Math.max(0.02, (now.scale * Math.hypot(m.clientX - a.x, m.clientY - a.y)) / d0), 3) })); };
+  const turn = (e: PointerEvent<Element>) => { const a = centre(), t0 = Math.atan2(e.clientY - a.y, e.clientX - a.x); pull(e, 'Rotate on the picture', (_x, _y, m) => { let r = now.rotation + ((Math.atan2(m.clientY - a.y, m.clientX - a.x) - t0) * 180) / Math.PI; r = ((r + 540) % 360) - 180; if (m.shiftKey || Math.abs(r) < 1.5) r = Math.round(r / 15) * 15; write({ rotation: round(r, 1) }); }); };
 
   return (
     <>
@@ -87,10 +81,10 @@ function Reframe({ p, seq, c, k, frame, blocked }: { p: Project; seq: Sequence; 
   }
   const corner = (e: PointerEvent<Element>) => {
     const r = (e.currentTarget.parentElement as HTMLElement).getBoundingClientRect(), cx = r.left + r.width / 2, cy = r.top + r.height / 2, d0 = Math.max(10, Math.hypot(e.clientX - cx, e.clientY - cy));
-    follow(e, 'Zoom the framing', (_x, _y, _m, q) => zoom(Math.hypot(q.x - cx, q.y - cy) / d0));
+    pull(e, 'Zoom the framing', (_x, _y, m) => zoom(Math.hypot(m.clientX - cx, m.clientY - cy) / d0));
   };
   return (
-    <div className={blocked ? 'reframe is-blocked' : 'reframe'} title={blocked ?? undefined} style={{ left: box[0] * k, top: box[1] * k, width: box[2] * k, height: box[3] * k, transform: `rotate(${o.rotation}deg)` }} onPointerDown={blocked ? undefined : (e) => follow(e, 'Reframe', (dx, dy) => pan(dx, dy))}>
+    <div className={blocked ? 'reframe is-blocked' : 'reframe'} title={blocked ?? undefined} style={{ left: box[0] * k, top: box[1] * k, width: box[2] * k, height: box[3] * k, transform: `rotate(${o.rotation}deg)` }} onPointerDown={blocked ? undefined : (e) => pull(e, 'Reframe', (dx, dy) => pan(dx, dy))}>
       <i className="third v1" /><i className="third v2" /><i className="third h1" /><i className="third h2" />
       {!blocked && (['nw', 'ne', 'sw', 'se'] as const).map((n) => <i key={n} className={`handle ${n}`} data-handle={n} onPointerDown={corner} />)}
     </div>

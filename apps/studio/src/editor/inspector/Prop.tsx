@@ -60,14 +60,15 @@ export function Prop({ label, path, parts, fallback, what = 'framing' }: { label
           <button type="button" className={cx('fx', expr !== null && 'on')} aria-pressed={expr !== null} disabled={!!blocked} aria-label={`Expression for ${name}`} title="Drive this with an expression" onClick={() => setEditing((v) => !v)}>ƒ</button>
         </span>
       </Row>
-      {editing && <Expression key={`${clip.id}${path}`} path={path} what={what} label={label} current={expr} resting={now} vector={Array.isArray(now) ? now.length : 0} onDone={() => setEditing(false)} />}
+      {editing && <Expression key={`${clip.id}${path}`} path={path} what={what} label={label} current={expr} resting={expr !== null ? ((raw as { base?: Value }).base ?? fallback) : now} vector={Array.isArray(now) ? now.length : 0} onDone={() => setEditing(false)} />}
     </div>
   );
 }
 
 function Expression({ path, what, label, current, resting, vector, onDone }: { path: string; what: ChangeOf; label: string; current: string | null; resting: Value; vector: number; onDone(): void }) {
   const { ids } = useTarget(), [text, setText] = useState(current ?? (vector ? `[${(resting as number[]).map((v) => Number(v.toFixed(2))).join(', ')}]` : 'value')), problem = checkExpression(text) ?? wrongShape(text, vector);
-  const recipe = (src: string) => onClips(ids, what, (c) => setPath(c, path, { expr: src, base: resting }));
+  // The preview already runs the expression, so the resting value has to be the one from before it was opened.
+  const [base] = useState(resting), recipe = (src: string) => onClips(ids, what, (c) => setPath(c, path, { expr: src, base }));
   const type = (v: string) => { setText(v); if (!checkExpression(v) && !wrongShape(v, vector)) preview(recipe(v)); };
   return (
     <form className="expression" onSubmit={(e) => { e.preventDefault(); if (!problem && commit(`Set ${label.toLowerCase()} expression`, recipe(text))) { useEditor.setState({ draft: null }); onDone(); } }}>
@@ -75,7 +76,7 @@ function Expression({ path, what, label, current, resting, vector, onDone }: { p
       <p className={problem ? 'bad' : 'quiet'} role="status">{problem ?? 'Works. Shown in the preview now.'}</p>
       <details><summary>What can I use?</summary><p className="mono">{EXPRESSION_VARIABLES.join(' ')}</p><p>f frame, t seconds, d length in frames, p progress from 0 to 1, value the resting value.</p><p className="mono">{EXPRESSION_FUNCTIONS.join(' ')}</p><p className="mono">value + sin(t*3)*20{'\n'}value + wiggle(2, 12)</p></details>
       <div className="row"><button type="submit" className="btn light sm" disabled={!!problem}>Use expression</button>
-        {current !== null && <button type="button" className="btn plain sm" onClick={() => { if (commit(`Remove ${label.toLowerCase()} expression`, onClips(ids, what, (c) => setPath(c, path, resting)))) onDone(); }}>Remove, keep this value</button>}
+        {current !== null && <button type="button" className="btn plain sm" onClick={() => { if (commit(`Remove ${label.toLowerCase()} expression`, onClips(ids, what, (c) => setPath(c, path, base)))) onDone(); }}>Remove, keep this value</button>}
         <button type="button" className="btn plain sm" onClick={() => { useEditor.setState({ draft: null }); onDone(); }}>Cancel</button></div>
     </form>
   );

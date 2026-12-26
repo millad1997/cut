@@ -3,14 +3,14 @@ import { ChartNoAxesColumn, ChevronFirst, ChevronLast, Expand, LoaderCircle, Pau
 import { useEffect, useRef, useState } from 'react';
 import { useInsets } from '../../state/playback.ts';
 import { Button, cx, IconButton, Popover } from '../../ui/index.tsx';
-import { jumpToEdit, select, setIn, setOut } from '../commands.ts';
+import { jumpToEdit, setIn, setOut } from '../commands.ts';
 import { player, usePreview } from '../engine/player.ts';
 import { focusField } from '../nav.ts';
-import { currentProject, useEditor, useHead, useSequence, type Overlay, type ViewSize } from '../state.ts';
+import { useEditor, useHead, useSequence, type Overlay, type ViewSize } from '../state.ts';
 import { useSize } from '../useSize.ts';
 import { Handles } from './Handles.tsx';
 import { Scopes } from './Scopes.tsx';
-import { clipAt } from './stage.ts';
+import { pickAt } from './pick.ts';
 
 export const PHONE_WIDTH = 360;
 const MARGIN = 14;
@@ -22,17 +22,10 @@ export function Viewer() {
   const size = seq ? sizeOf(seq, view, room) : { w: 0, h: 0 }, k = seq ? size.w / seq.width : 1;
   useEffect(() => { const r = Math.min(2, devicePixelRatio || 1); player().resize(Math.round(size.w * r), Math.round(size.h * r)); }, [size.w, size.h]);
   if (!seq) return null;
-  const pick = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (e.button !== 0) return;
-    const p = currentProject(), r = canvas.current!.getBoundingClientRect(), x = (e.clientX - r.left) / k, y = (e.clientY - r.top) / k;
-    if (!p) return;
-    const id = x < 0 || y < 0 || x > seq.width || y > seq.height ? null : clipAt(p, seq, useHead.getState().frame, x, y, player().host);
-    select(id ? [id] : []);
-  };
   const edit = () => { const c = seq.tracks.flatMap((t) => t.clips).find((x) => x.id === useEditor.getState().selection[0]); if (c?.kind === 'text' || c?.kind === 'caption') focusField('text'); };
   return (
     <div className="ed-viewer" id="viewer">
-      <div className="stage" ref={stage} onPointerDown={pick} onDoubleClick={edit}>
+      <div className="stage" ref={stage} onPointerDown={(e) => { if (e.button === 0) pickAt(e.clientX, e.clientY); }} onDoubleClick={edit}>
         <div className={cx('picture', view === 'phone' && 'as-phone')} style={{ width: size.w, height: size.h }}>
           <canvas ref={canvas} data-testid="preview" role="img" aria-label="Preview of the current frame" />
           <SafeAreas seq={seq} overlay={overlay} k={k} />

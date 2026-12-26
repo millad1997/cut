@@ -3,6 +3,7 @@ import { evalExpression } from '@cut/core';
 import { ChevronRight } from 'lucide-react';
 import { useEffect, useId, useRef, useState, type PointerEvent, type ReactNode } from 'react';
 import { cx } from '../../ui/index.tsx';
+import { follow } from '../pointer.ts';
 import { cancelPreview, useEdited } from '../state.ts';
 
 export interface Live<T> { /** Shows a value without saving it. */ show(v: T): void; /** Saves what is shown. */ save(): void; /** Shows and saves in one go. */ set(v: T): void }
@@ -20,20 +21,15 @@ export function NumberField({ label, value, min = -Infinity, max = Infinity, ste
     try { const v = evalExpression(t.replace(unit ?? '%%', '').replace(',', '.'), { value }); if (typeof v === 'number' && Number.isFinite(v)) on.set(fit(v)); } catch { /* not a number: the field goes back to what it was */ }
   };
   const down = (e: PointerEvent<HTMLElement>) => {
-    if (disabled || text !== null || e.button !== 0) return;
-    e.preventDefault();
-    const el = e.currentTarget, x0 = e.clientX, from = value;
-    let moved = false, acc = 0, last = x0;
-    el.setPointerCapture(e.pointerId);
-    const move = (m: globalThis.PointerEvent) => {
-      if (!moved && Math.abs(m.clientX - x0) < 3) return;
-      if (!moved) { moved = true; document.body.classList.add('scrubbing'); }
-      acc += (m.clientX - last) * (m.shiftKey ? 8 : m.altKey ? 0.1 : 1); last = m.clientX;
-      on.show(fit(Math.round((from + acc * step) / step) * step));
-    };
-    const end = (save: boolean) => { el.removeEventListener('pointermove', move); el.removeEventListener('pointerup', up); removeEventListener('keydown', key, true); document.body.classList.remove('scrubbing'); if (moved) { if (save) on.save(); else cancelPreview(); } else if (save) { setText(shown); requestAnimationFrame(() => { box.current?.focus(); box.current?.select(); }); } };
-    const up = () => end(true), key = (k: KeyboardEvent) => { if (k.key === 'Escape') { k.preventDefault(); k.stopPropagation(); end(false); } };
-    el.addEventListener('pointermove', move); el.addEventListener('pointerup', up); addEventListener('keydown', key, true);
+    if (disabled || text !== null) return;
+    let acc = 0, last = 0;
+    follow(e, {
+      cursor: 'ew-resize',
+      move(dx, _dy, m) { acc += (dx - last) * (m.shiftKey ? 8 : m.altKey ? 0.1 : 1); last = dx; on.show(fit(Math.round((value + acc * step) / step) * step)); },
+      end(moved, keep) {
+        if (moved) { if (keep) on.save(); else cancelPreview(); } else if (keep) { setText(shown); requestAnimationFrame(() => { box.current?.focus(); box.current?.select(); }); }
+      },
+    });
   };
   return (
     <span className={cx('num', disabled && 'is-blocked')} title={disabled ?? `${label}. Drag to change, click to type`} onPointerDown={down}>

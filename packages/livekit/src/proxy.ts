@@ -3,12 +3,12 @@
  * it has no access to CUT's API, to files, or to anything the user is signed in to. The page arrives as the site sent it, with
  * one script added and one stricter policy on top; every other difference is written down in `changes` and shown to people.
  */
+import { randomBytes } from 'node:crypto';
 import { createServer, request as httpRequest, type IncomingHttpHeaders, type IncomingMessage, type OutgoingHttpHeaders, type Server, type ServerResponse } from 'node:http';
 import { request as httpsRequest } from 'node:https';
 import type { AddressInfo } from 'node:net';
 import type { Duplex } from 'node:stream';
 import { brotliDecompressSync, gunzipSync, inflateSync } from 'node:zlib';
-import { isLocalHost } from '@cut/website/policy.ts';
 import { agentSource, startSource } from './agent.ts';
 import { LiveError } from './checkpoint.ts';
 import { PROTOCOL } from './protocol.ts';
@@ -21,16 +21,21 @@ const PRIVATE = new Set(['cookie', 'authorization', 'proxy-authorization', 'x-cs
 
 export interface DemoSite { url: string; /** The user says this site is theirs. */ mine: boolean; /** Show it although it asks not to be framed. */ allowFraming: boolean }
 
+/** This computer, and only this computer: a device elsewhere on the network needs the user's word that it is theirs. */
+export const isThisComputer = (hostname: string): boolean => /^(localhost|.+\.localhost|127(\.\d{1,3}){3}|0\.0\.0\.0|\[?::1\]?)$/i.test(hostname);
+/** Sites under development often have certificates nobody signed. That is accepted from this computer and nowhere else. */
+const trust = (u: URL) => (isThisComputer(u.hostname) ? { rejectUnauthorized: false } : {});
+
 /** An address a live demo may have. Never CUT itself. */
 export function demoUrl(raw: string, ownPorts: readonly number[] = []): URL {
   let u: URL;
   try { u = new URL(raw); } catch { throw new LiveError(`“${raw.slice(0, 120)}” is not a web address.`); }
   if (u.protocol !== 'http:' && u.protocol !== 'https:') throw new LiveError('A live demo needs an address that starts with http:// or https://.');
   if (u.username || u.password) throw new LiveError('The demo address contains a user name or password. Remove it; live demos never sign in.');
-  if (isLocalHost(u.hostname) && ownPorts.includes(Number(u.port || (u.protocol === 'https:' ? 443 : 80)))) throw new LiveError('That address is CUT itself, which cannot be used as a live demo.');
+  if (isThisComputer(u.hostname) && ownPorts.includes(Number(u.port || (u.protocol === 'https:' ? 443 : 80)))) throw new LiveError('That address is CUT itself, which cannot be used as a live demo.');
   return u;
 }
-export const isOwnSite = (u: URL, mine: boolean): boolean => mine || isLocalHost(u.hostname);
+export const isOwnSite = (u: URL, mine: boolean): boolean => mine || isThisComputer(u.hostname);
 
 // ───────────────────────────── policies ─────────────────────────────
 
@@ -38,12 +43,12 @@ const directives = (policy: string): string[][] => policy.split(';').map((d) => 
 const sources = (policy: string[][], ...names: string[]): string[] | undefined => { for (const n of names) { const d = policy.find((x) => x[0].toLowerCase() === n); if (d) return d; } return undefined; };
 
 /** Lets exactly one extra script run under a page's own policy, and leaves the rest of it alone. */
-export function admitAgent(policy: string, agentUrl: string): { policy: string; changed: boolean } {
+export function admitAgent(policy: string, agentUrl: string, nonce: string): { policy: string; changed: boolean } {
   const d = directives(policy), s = sources(d, 'script-src-elem', 'script-src', 'default-src');
   if (!s) return { policy, changed: false };
   const lower = s.map((x) => x.toLowerCase()), strict = lower.includes("'strict-dynamic'");
   if (!strict && (lower.includes("'self'") || lower.includes('*'))) return { policy, changed: false };
-  const extra = strict ? `'nonce-cutlive'` : agentUrl;
+  const extra = strict ? `'nonce-${nonce}'` : agentUrl;
   const own = s[0].toLowerCase() === 'default-src' ? ['script-src', ...s.slice(1)] : s;
   const next = [...own.filter((x) => x.toLowerCase() !== "'none'"), extra];
   if (own === s) d[d.indexOf(s)] = next; else d.push(next);
@@ -67,7 +72,7 @@ export interface Probe { ok: boolean; /** Written for the viewer. */ why: string
 function ask(u: URL, signal?: AbortSignal): Promise<IncomingMessage> {
   const send = u.protocol === 'https:' ? httpsRequest : httpRequest;
   return new Promise((ok, no) => {
-    const r = send(u, { method: 'GET', headers: { accept: 'text/html,*/*;q=0.8', 'accept-encoding': 'identity', 'user-agent': 'Mozilla/5.0 CUT-Live' }, timeout: 6000, signal, ...(isLocalHost(u.hostname) && { rejectUnauthorized: false }) } as object, (res) => { res.destroy(); ok(res); });
+    const r = send(u, { method: 'GET', headers: { accept: 'text/html,*/*;q=0.8', 'accept-encoding': 'identity', 'user-agent': 'Mozilla/5.0 CUT-Live' }, timeout: 6000, signal, ...trust(u) } as object, (res) => { res.destroy(); ok(res); });
     r.on('timeout', () => r.destroy(Object.assign(new Error('timeout'), { code: 'ETIMEDOUT' })));
     r.on('error', no); r.end();
   });
@@ -162,9 +167,9 @@ export class DemoProxy {
       res.writeHead(status, headers); up.pipe(res); up.on('error', () => res.destroy());
       return;
     }
-    const body = this.#dress(await readAll(up));
+    const nonce = randomBytes(12).toString('base64url'), body = this.#dress(await readAll(up), nonce);
     delete headers['content-encoding']; delete headers.etag; delete headers['last-modified'];
-    res.writeHead(status, { ...headers, 'content-security-policy': [...this.#policies(up.headers), this.#fence()], 'cache-control': 'no-store', 'content-length': body.length }).end(body);
+    res.writeHead(status, { ...headers, 'content-security-policy': [...this.#policies(up.headers, nonce), this.#fence()], 'cache-control': 'no-store', 'content-length': body.length }).end(body);
   }
 
   #requestHeaders(h: IncomingHttpHeaders): OutgoingHttpHeaders {
@@ -179,7 +184,7 @@ export class DemoProxy {
     const s = this.site, send = s.protocol === 'https:' ? httpsRequest : httpRequest;
     return new Promise((ok, no) => {
       // The host is fixed here; only the path comes from the page.
-      const up = send({ protocol: s.protocol, hostname: s.hostname.replace(/^\[|\]$/g, ''), port: s.port || undefined, path: req.url, method: req.method, headers: this.#requestHeaders(req.headers), timeout: 30_000, ...(isLocalHost(s.hostname) && { rejectUnauthorized: false }) }, ok);
+      const up = send({ protocol: s.protocol, hostname: s.hostname.replace(/^\[|\]$/g, ''), port: s.port || undefined, path: req.url, method: req.method, headers: this.#requestHeaders(req.headers), timeout: 30_000, ...trust(s) }, ok);
       up.on('error', no); up.on('timeout', () => up.destroy(new Error('timeout')));
       req.on('aborted', () => up.destroy()); req.pipe(up);
     });
@@ -194,9 +199,9 @@ export class DemoProxy {
     }
     return out;
   }
-  #policies(h: IncomingHttpHeaders): string[] {
+  #policies(h: IncomingHttpHeaders, nonce: string): string[] {
     return list(h['content-security-policy']).map((p) => {
-      const r = admitAgent(this.allowFraming ? withoutAncestors(p) : p, `${this.origin}${OWN}agent.js`);
+      const r = admitAgent(this.allowFraming ? withoutAncestors(p) : p, `${this.origin}${OWN}agent.js`, nonce);
       if (r.changed) this.#note('policy', 'The site’s script policy is widened by one entry, for CUT’s own script.');
       return r.policy;
     }).filter(Boolean);
@@ -208,12 +213,12 @@ export class DemoProxy {
   }
 
   /** Adds the script as the very first thing in the page, and points links that name the real address at this one. */
-  #dress(html: Buffer): Buffer {
+  #dress(html: Buffer, nonce: string): Buffer {
     let s = html.toString('latin1');
     const own = this.site.origin.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     const linked = s.replace(new RegExp(`(\\s(?:src|href|action|poster)\\s*=\\s*["']?)${own}(?=(/)|["'?#\\s>])`, 'gi'), (_m, before: string, slash?: string) => before + (slash ? '' : '/'));
     if (linked !== s) { this.#note('links', `Links that name ${this.site.host} in full are pointed at the live copy.`); s = linked; }
-    const tag = `<script src="${OWN}agent.js" nonce="cutlive"></script>`;
+    const tag = `<script src="${OWN}agent.js" nonce="${nonce}"></script>`;
     const at = /<head(\s[^>]*)?>/i.exec(s) ?? /<html(\s[^>]*)?>/i.exec(s) ?? /<!doctype[^>]*>/i.exec(s);
     const i = at ? at.index + at[0].length : 0;
     return Buffer.from(s.slice(0, i) + tag + s.slice(i), 'latin1');
@@ -239,7 +244,7 @@ export class DemoProxy {
     socket.on('error', () => socket.destroy());
     if (!own) { socket.end('HTTP/1.1 403 Forbidden\r\nconnection: close\r\n\r\n'); return; }
     const s = this.site, send = s.protocol === 'https:' ? httpsRequest : httpRequest;
-    const up = send({ protocol: s.protocol, hostname: s.hostname.replace(/^\[|\]$/g, ''), port: s.port || undefined, path: req.url, method: 'GET', headers: { ...this.#requestHeaders(req.headers), connection: 'Upgrade', upgrade: 'websocket' }, ...(isLocalHost(s.hostname) && { rejectUnauthorized: false }) });
+    const up = send({ protocol: s.protocol, hostname: s.hostname.replace(/^\[|\]$/g, ''), port: s.port || undefined, path: req.url, method: 'GET', headers: { ...this.#requestHeaders(req.headers), connection: 'Upgrade', upgrade: 'websocket' }, ...trust(s) });
     up.on('upgrade', (r, far, first) => {
       const lines = Object.entries(r.headers).filter(([k, v]) => v !== undefined && k !== 'set-cookie').map(([k, v]) => `${k}: ${Array.isArray(v) ? v.join(', ') : v}`);
       socket.write(`HTTP/1.1 101 Switching Protocols\r\n${lines.join('\r\n')}\r\n\r\n`);
