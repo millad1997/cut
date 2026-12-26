@@ -10,7 +10,7 @@ import { about, NOTE, pauseIn, under, type Film, type Stuff } from './material.t
 
 const W = 1080, H = 1920, BEAT = 15, full: Vec2 = [W, H];
 /** A finished video stands on the dark ground like a phone on a table, with room above it for words. */
-const CARD = { k: 0.726, x: 540, y: 1121 }, SMALL: Vec2 = [W * CARD.k, H * CARD.k], LEFT = CARD.x - SMALL[0] / 2;
+const CARD = { k: 0.71, x: 540, y: 1198 }, SMALL: Vec2 = [W * CARD.k, H * CARD.k], LEFT = CARD.x - SMALL[0] / 2;
 /** From a pixel of the finished video to a pixel of the film. */
 const onCard = (x: number, y: number): Vec2 => [CARD.x + (x - W / 2) * CARD.k, CARD.y + (y - H / 2) * CARD.k];
 const RISE: TextAnim = { type: 'rise', frames: 7, by: 'line', stagger: 2 }, NOW: TextAnim = { type: 'none', frames: 0, by: 'block', stagger: 0 };
@@ -29,10 +29,10 @@ export function vertical(s: Stuff): { cut: Cut; sequences: Sequence[] } {
   // ── words ──
   const say = (text: Say, start: number, duration: number, o: Partial<Look> & { enter?: TextAnim; y?: number; size?: number; at?: number } = {}): TextClip => {
     const [words, accent] = text, i = accent ? words.indexOf(accent.word) : -1;
-    return t.type('Type', words, { start, duration, style: display(o.size ?? 104, { lineHeight: 1.04 }), at: { x: o.at ?? LEFT, y: o.y ?? 256, anchor: [0, 0.5] }, maxWidth: W - 2 * LEFT + 80, maxLines: 2, enter: o.enter ?? NOW, role: 'hook', mask: o.mask, ...(accent && { spans: [{ from: i, to: i + accent.word.length, color: accent.color }] }) });
+    return t.type('Type', words, { start, duration, style: display(o.size ?? 104, { lineHeight: 1.04 }), at: { x: o.at ?? LEFT, y: o.y ?? 334, anchor: [0, 0.5] }, maxWidth: W - 2 * LEFT + 80, maxLines: 2, enter: o.enter ?? NOW, role: 'hook', mask: o.mask, ...(accent && { spans: [{ from: i, to: i + accent.word.length, color: accent.color }] }) });
   };
   const fine = (text: string, start: number, duration: number, o: Partial<Look> & { x?: number; y?: number; size?: number; color?: string; enter?: TextAnim; style?: Partial<TextStyle> } = {}): TextClip =>
-    t.type('Type', text, { start, duration, style: plain(o.size ?? 34, { family: 'Geist Mono', color: o.color ?? COLOR.soft, ...o.style }), at: { x: o.x ?? LEFT + 3, y: o.y ?? 391, anchor: [0, 0.5] }, maxWidth: W - LEFT - 40, maxLines: 3, enter: o.enter ?? NOW, role: 'label', mask: o.mask });
+    t.type('Type', text, { start, duration, style: plain(o.size ?? 34, { family: 'Geist Mono', color: o.color ?? COLOR.soft, ...o.style }), at: { x: o.x ?? LEFT + 3, y: o.y ?? 468, anchor: [0, 0.5] }, maxWidth: W - LEFT - 40, maxLines: 3, enter: o.enter ?? NOW, role: 'label', mask: o.mask });
   /** What a finished file shows as subtitles goes into the subtitle files, and is not drawn twice. */
   const heard = (film: Film, from: number, start: number, duration: number): void => { for (const c of film.cues) if (c.t1 > from + 0.12 && c.t0 < from + duration / FPS - 0.12) { const a = Math.max(0, f(c.t0 - from)), z = Math.min(duration, f(c.t1 - from)); if (z - a > 3) t.cue('Subtitle file only', c.text.replace(/\s+/g, ' '), start + a, z - a); } };
   /** A stretch of a finished file, picture and sound, on the card or filling the picture. */
@@ -87,7 +87,8 @@ export function vertical(s: Stuff): { cut: Cut; sequences: Sequence[] } {
   });
   const rawEnd = rawAt + f(again.t1 + 0.12 - rawFrom);
   t.sound('Voice', s.raw.id, { start: rawAt, duration: rawEnd - rawAt, name: 'The recording, first try', from: rawFrom, bus: 'voice', gain: 5, fadeIn: 2, fadeOut: 4, evidenceId: 'ev_raw' });
-  t.captions('Subtitles', words.filter((x) => x.t0 >= um.t0 - 0.02 && x.t1 <= again.t1 + 0.02).map((x) => ({ text: x.text, t0: x.t0 - rawFrom + rawAt / FPS, t1: x.t1 - rawFrom + rawAt / FPS })));
+  // They end when the picture is taken away, so that they never stand on the interface.
+  for (const c of t.captions('Subtitles', words.filter((x) => x.t0 >= um.t0 - 0.02 && x.t1 <= again.t1 + 0.02).map((x) => ({ text: x.text, t0: x.t0 - rawFrom + rawAt / FPS, t1: x.t1 - rawFrom + rawAt / FPS })))) c.duration = Math.max(1, Math.min(c.duration, lift + 2 - c.start));
 
   // ── 3. An address, a folder ──────────────────────────────────────────────────────────────────────────────────
   // The recording itself shrinks into the folder it lies in, and is carried to CUT while she starts again.
@@ -111,7 +112,7 @@ export function vertical(s: Stuff): { cut: Cut; sequences: Sequence[] } {
 
   // ── 5. The first finished video, played where it appears ─────────────────────────────────────────────────────
   // The work itself, told faster; that it is told faster is written on the picture.
-  const start5 = work, ready = start5 + 42, hear = ready + 8, press5 = hear + 13, grow = press5 + 7, whole = grow + 14, played = tap('Play it');
+  const start5 = work, ready = start5 + 50, hear = ready + 8, press5 = hear + 13, grow = press5 + 7, whole = grow + 14, played = tap('Play it');
   t.capture('Interface', 'narrow', { start: start5, duration: whole - start5, name: 'The first finished video arrives', box: full, view: narrow, map: [{ f: 0, s: T.narrowWork - 0.62 }, { f: 13, s: T.narrowWork }, { f: 26, s: T.narrowFirst }, { f: ready - start5, s: T.narrowReady }, { f: hear - start5, s: tap('Sound on') }, { f: press5 - start5, s: played }, { f: whole - start5, s: played + (whole - press5) / FPS }], pointer: { style: 'arrow', color: '#ffffff', size: 1.25, travel: 10 }, evidenceId: 'ev_first', beat: 'The first video plays' });
   fine(`${about(r.narrow.minutes.first)}\non this computer,\nshortened here.`, start5 + 26, grow - start5 - 26, { x: 716, y: 520, size: 38, color: COLOR.ink, style: { family: 'Geist', lineHeight: 1.3 }, enter: { type: 'fade', frames: 6, by: 'block', stagger: 0 } });
   t.fx('click', hear, { gain: 0 }); t.fx('click', press5, { gain: 5 });
@@ -129,13 +130,15 @@ export function vertical(s: Stuff): { cut: Cut; sequences: Sequence[] } {
 
   // ── 6. Three openings of it, on phones ───────────────────────────────────────────────────────────────────────
   // The dialog stands on the ground like everything else that is shown whole; then the one that is taken comes close.
-  const use = r.takes.openings.events.find((e) => e.label === 'Use this one')!.t, o6 = 40, take = open + 64, dlg = r.spots.dialog, near = r.spots.openingsNext, dw = 1010, zoom = dw / dlg[2], dbox: Vec2 = [dw, dlg[3] * zoom], closer = 1500 / (near[3] * zoom);
-  const spotX = (near[0] + near[2] / 2 - dlg[0] - dlg[2] / 2) * zoom, spotY = (near[1] + near[3] / 2 - dlg[1] - dlg[3] / 2) * zoom, dy = 1040;
+  const use = r.takes.openings.events.find((e) => e.label === 'Use this one')!.t, o6 = 40, take = open + 64, dlg = r.spots.dialog, near = r.spots.openingsNext, dw = 1010, zoom = dw / dlg[2], dbox: Vec2 = [dw, dlg[3] * zoom], closer = 1290 / (near[3] * zoom);
+  const spotX = (near[0] + near[2] / 2 - dlg[0] - dlg[2] / 2) * zoom, spotY = (near[1] + near[3] / 2 - dlg[1] - dlg[3] / 2) * zoom, dy = 1160, line6 = 530;
   t.capture('Interface', 'openings', {
     start: open, duration: take - open, name: 'Three openings on phones in CUT', box: dbox, view: [dlg[0] + dlg[2] / 2, dlg[1] + dlg[3] / 2, dlg[2]], radius: 26, map: [{ f: 0, s: use - o6 / FPS }, { f: o6, s: use }, { f: take - open, s: use + (take - open - o6) / FPS }], pointer: { style: 'arrow', color: '#ffffff', size: 1.1, travel: 12 }, evidenceId: 'ev_openings', beat: 'Three openings, one choice',
-    at: { x: keys([20, W / 2, GLIDE], [36, W / 2 - spotX * closer, 'linear']), y: keys([20, dy, GLIDE], [36, H / 2 + 60 - spotY * closer, 'linear']), scale: keys([0, 1, 'linear'], [20, 1.015, GLIDE], [36, closer, 'linear'], [take - open, closer * 1.02, 'linear']) },
+    at: { x: keys([20, W / 2, GLIDE], [36, W / 2 - spotX * closer, 'linear']), y: keys([20, dy, GLIDE], [36, 1210 - spotY * closer, 'linear']), scale: keys([0, 1, 'linear'], [20, 1.015, GLIDE], [36, closer, 'linear'], [take - open, closer * 1.02, 'linear']) },
   });
-  say(['Three openings.\nPick one.'], open, 22, { y: 390, at: 60 });
+  // The words stay over it, so what comes close ends below them.
+  t.rect('Carried', { start: open + 18, duration: take - open - 18, name: 'Ground over the dialog', box: [W, line6], fill: COLOR.ground, at: { x: W / 2, y: line6 / 2 } });
+  say(['Three openings.\nPick one.'], open, take - open);
   t.fx('whoosh', open + 29, { gain: -9, length: 14, lead: 7 }); t.fx('click', open + o6, { gain: 5 });
 
   // ── 7. The recording as a video. She did the repair; CUT did the finding ─────────────────────────────────────
@@ -152,7 +155,7 @@ export function vertical(s: Stuff): { cut: Cut; sequences: Sequence[] } {
   for (const c of short.cues) if (c.t0 >= offset) t.cue('Subtitles', c.text.replace(/\s+/g, ' '), line + f(c.t0 - offset), Math.max(6, f(c.t1 - c.t0)), 1330);
 
   // ── 9. The two halves close, and are CUT's mark ──────────────────────────────────────────────────────────────
-  const end = end8 + 84;
+  const end = end8 + 80;
   sign(t, end8, end - end8);
 
   // ── music ────────────────────────────────────────────────────────────────────────────────────────────────────
