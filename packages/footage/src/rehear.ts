@@ -6,8 +6,9 @@
  */
 import type { Transcript, Word } from '@cut/core';
 import { flagWords, modelStatus, toSentences } from '@cut/speech';
+import { piece, type Pieces } from '@cut/speech/listen/pieces.ts';
 import { recogniseSpan } from '@cut/speech/listen/transcribe.ts';
-import { Wav } from './listen.ts';
+import { Wav, type Span } from './listen.ts';
 import { norm, stems } from './lines.ts';
 import { isWord, letters, likeliest } from './words.ts';
 
@@ -18,7 +19,9 @@ export type Listen = (from: number, to: number, model: string) => Promise<Word[]
 const ENDS = /[.!?…]["”’)]*$/, STOPS = /[,;:.!?…]["”’)]*$/, SHORT_ANSWER = /^(?:no|yes|yeah|yep|nope|sorry|wait|oh|ah|wow|okay|ok|well|hey|right|really|true|exactly|sure|thanks)$/;
 const CLAUSE = /^(?:i|i'm|you|he|she|it|it's|we|they|that|that's|this|there|there's|nobody|somebody|everybody|everyone|people|what|who|why|how|when|then|and|but|so|because|no|yes|not)$/;
 const LEANS = /^(?:so|and|but|then|now|well|because|if|when|while|after|before|until|as|since|for|in|on|at|by|with|from|to)$/;
-const MOST = 40;
+/** Part of the recording's length a second listen may take, and the least and most seconds for it. */
+const SHARE = 0.08, LEAST = 90, LONGEST = 420;
+export const hearingBudget = (seconds: number): number => Math.min(LONGEST, Math.max(LEAST, seconds * SHARE));
 
 /** Words between `a` and `b` that one person says without a long break: enough to hear again on its own. */
 interface Passage { a: number; b: number }
@@ -57,20 +60,58 @@ const bare = (s: string): string => s.replace(/[,;:.!?…]+(?=["”’)]*$)/, ''
 const upper = (s: string) => s.replace(/\p{L}/u, (c) => c.toUpperCase()), cased = (s: string, like: string) => (/^\p{Lu}/u.test(like) ? upper(s) : s);
 const most = (list: string[]): string => { const n = new Map<string, number>(); for (const x of list) n.set(x, (n.get(x) ?? 0) + 1); return [...n].sort((p, q) => q[1] - p[1])[0]?.[0] ?? ''; };
 
-export async function hearAgain(t: Transcript, wav: string, o: { signal?: AbortSignal; listen?: Listen; rises?: (t0: number, t1: number) => Promise<boolean> } = {}): Promise<{ transcript: Transcript; doubts: Doubt[] }> {
-  if (t.imported || !t.words.length) return { transcript: t, doubts: [] };
-  const english = t.lang.startsWith('en'), w: Word[] = t.words.map((x) => ({ ...x })), doubts: Doubt[] = [], own = t.engine.split(' ')[0];
+export interface HearOptions {
+  signal?: AbortSignal; listen?: Listen; rises?: (t0: number, t1: number) => Promise<boolean>;
+  /** Longest all of this may take, seconds. Usually a small part of the recording's own length. */
+  budgetSec?: number;
+  /** How much a stretch is worth to the film, 0 to 1. What a story uses is heard first. */
+  matters?: (t0: number, t1: number) => number;
+  /** Stretches that had their second listen before. */
+  heard?: Span[];
+  pieces?: Pieces; onProgress?(done: number): void; now?(): number;
+}
+/** `heard` are the stretches that had their second listen, `left` is how many did not get one because time was up. */
+export interface Again { transcript: Transcript; doubts: Doubt[]; heard: Span[]; left: number }
+export async function hearAgain(t: Transcript, wav: string, o: HearOptions = {}): Promise<Again> {
+  if (t.imported || !t.words.length) return { transcript: t, doubts: [], heard: [], left: 0 };
+  const english = t.lang.startsWith('en'), w: Word[] = t.words.map((x) => ({ ...x })), doubts: Doubt[] = [], own = t.engine.split(' ')[0], clock = o.now ?? (() => performance.now() / 1000);
   const others = [own, ...['asr-parakeet-v2', 'asr-parakeet-v3', ...(english ? ['asr-parakeet-110m'] : [])].filter((m) => m !== own)].filter((m) => o.listen || modelStatus(m).state === 'ready').slice(0, 3);
   const listen = o.listen ?? ((a: number, b: number, m: string) => recogniseSpan(wav, a, b, m, o.signal)), rises = o.rises ?? ((a: number, b: number) => risingEnd(wav, a, b));
-  const all = passagesOf(w), used = new Map<string, number>();
+  const all = passagesOf(w), used = new Map<string, number>(), had = (a: number, b: number) => (o.heard ?? []).some(([x, y]) => Math.min(b, y) - Math.max(a, x) > (b - a) * 0.6);
   for (const x of w) used.set(letters(x.text), (used.get(letters(x.text)) ?? 0) + 1);
-  const todo = all.map((p) => ({ p, ...odd(w, p, english) })).filter((x) => x.words.length || x.pauses.length).sort((x, y) => y.words.length - x.words.length).slice(0, MOST);
-  for (const { p, words } of todo) {
-    o.signal?.throwIfAborted();
-    const mine = w.slice(p.a, p.b), from = Math.max(0, mine[0].t0 - 0.14, p.a ? (w[p.a - 1].t1 + mine[0].t0) / 2 : 0), to = p.b < w.length ? Math.min(mine[mine.length - 1].t1 + 0.2, (mine[mine.length - 1].t1 + w[p.b].t0) / 2) : mine[mine.length - 1].t1 + 0.2, before = all[all.indexOf(p) - 1], heard: Word[][] = [];
-    for (const m of others) heard.push(await listen(from, to, m).catch(() => []));
-    if (before && from - w[before.a].t0 < 12) heard.push((await listen(Math.max(0, w[before.a].t0 - 0.14), to, others[0]).catch(() => [])).filter((x) => x.t1 > from));
-    const keys = mine.map((x) => letters(x.text)), views = heard.filter((h) => h.length).map((h) => ({ h, at: lineUp(keys, h.map((x) => letters(x.text))) }));
+
+  // What helps most comes first: invented words, then words that were hard to hear, then pauses, and more so where a story is told.
+  const todo = all.flatMap((p, i) => {
+    const { words, pauses } = odd(w, p, english), first = w[p.a], last = w[p.b - 1];
+    if (!words.length && !pauses.length || had(first.t0, last.t1)) return [];
+    const from = Math.max(0, first.t0 - 0.14, p.a ? (w[p.a - 1].t1 + first.t0) / 2 : 0), to = p.b < w.length ? Math.min(last.t1 + 0.2, (last.t1 + w[p.b].t0) / 2) : last.t1 + 0.2, before = all[i - 1];
+    const odds = words.reduce((n, k) => n + (english && !isWord(letters(w[k].text)) ? 3 : 2), 0) + Math.min(3, pauses.length) * 0.6;
+    return [{ p, words, from, to, wide: before && from - w[before.a].t0 < 12 ? Math.max(0, w[before.a].t0 - 0.14) : null, worth: odds * (1 + 2 * (o.matters?.(first.t0, last.t1) ?? 0)), heard: [] as Word[][], context: [] as Word[] }];
+  }).sort((x, y) => y.worth - x.worth || x.from - y.from);
+
+  // One recogniser after the other goes through all passages, because loading one takes as long as several passages. Each gets
+  // its part of the time, so that the passages at the top of the list are heard by all of them.
+  const budget = o.budgetSec ?? hearingBudget(w[w.length - 1].t1), began = clock();
+  let reach = todo.length;
+  for (const [k, m] of others.entries()) {
+    const until = began + (budget * (k + 1.5)) / (others.length + 0.5);
+    for (let i = 0; i < reach; i++) {
+      o.signal?.throwIfAborted();
+      const x = todo[i], hear = (a: number, b: number) => piece(o.pieces, `again:${m}:${a.toFixed(3)}:${b.toFixed(3)}`, () => listen(a, b, m).catch((e) => { if (o.signal?.aborted) throw e; return []; }));
+      if (i && clock() > until) { if (!k) reach = i; break; }
+      x.heard.push(await hear(x.from, x.to));
+      // The first one also hears it once more together with what was said before.
+      if (!k && x.wide !== null) x.context = (await hear(x.wide, x.to)).filter((y) => y.t1 > x.from);
+      o.onProgress?.((k + (i + 1) / reach) / others.length);
+    }
+  }
+  const left = todo.splice(reach);
+  // Nobody will look at these again, so words that do not exist are at least marked.
+  for (const { words } of left) for (const i of words) w[i].flags = [...new Set([...(w[i].flags ?? []), 'uncertain' as const])];
+
+  for (const { p, words, heard, context } of todo.sort((x, y) => x.p.a - y.p.a)) {
+    const mine = w.slice(p.a, p.b);
+    const keys = mine.map((x) => letters(x.text)), views = [...heard, context].filter((h) => h.length).map((h) => ({ h, at: lineUp(keys, h.map((x) => letters(x.text))) }));
     if (!views.length) continue;
 
     // Heard the same by the others, a word is no longer in doubt.
@@ -108,7 +149,7 @@ export async function hearAgain(t: Transcript, wav: string, o: { signal?: AbortS
   }
   w.forEach((x, i) => { if ((!i || ENDS.test(w[i - 1].text)) && !touched(x) && /^\p{Ll}/u.test(x.text) && isWord(x.text)) x.text = upper(x.text); });
   const flagged = keepBeats(flagWords(w.map(({ flags, ...x }) => { const kept = flags?.filter((f) => f === 'edited' || f === 'uncertain'); return kept?.length ? { ...x, flags: kept } : x; })));
-  return { transcript: { ...t, words: flagged, sentences: toSentences(flagged) }, doubts };
+  return { transcript: { ...t, words: flagged, sentences: toSentences(flagged) }, doubts, heard: [...(o.heard ?? []), ...todo.map((x): Span => [x.from, x.to])], left: left.length };
 }
 /** "One. One boat left": said twice on purpose, after a silence and with a stop between. A stumble has neither. */
 export function keepBeats(w: Word[]): Word[] {

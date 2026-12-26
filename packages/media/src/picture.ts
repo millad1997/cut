@@ -33,7 +33,8 @@ export interface PictureAnalysis extends PictureScan {
   notChecked: string[];
 }
 
-const LONG = 64, PER_SECOND = 4;
+export const PICTURE_LONG = 64;
+const LONG = PICTURE_LONG, PER_SECOND = 4;
 
 /** Decodes the whole file once at thumbnail size. Prefer passing the proxy: it is much quicker to decode. */
 export async function scanPicture(file: string, o: PictureOptions = {}): Promise<PictureScan> {
@@ -83,7 +84,9 @@ export async function analyzePicture(asset: Asset, projectDir: string, o: Pictur
 }
 
 const BINS = 8;
-class Track {
+/** What every frame leaves behind. Parts of a recording that were read one after the other are joined by joining these. */
+export interface FrameSeries { diff: number[]; hist: number[]; luma: number[]; move: number[]; centre: ([number, number] | null)[]; back: number[][] }
+export class Track implements FrameSeries {
   readonly #w: number; readonly #h: number; readonly #fps: number;
   /** The last few pictures, newest first. */
   #past: Buffer[] = [];
@@ -122,6 +125,11 @@ class Track {
     this.#past.unshift(cur);
     return this.#past.length > 4 ? this.#past.pop()! : Buffer.alloc(cur.length);
   }
+
+  /** Everything seen so far, without the first `warm` frames, which only served to have something to compare with. */
+  series(warm = 0): FrameSeries { return { diff: this.diff.slice(warm), hist: this.hist.slice(warm), luma: this.luma.slice(warm), move: this.move.slice(warm), centre: this.centre.slice(warm), back: this.back.slice(warm) }; }
+  /** Goes on from frames that were seen earlier. */
+  join(s: FrameSeries): void { for (const k of ['diff', 'hist', 'luma', 'move', 'centre', 'back'] as const) for (const v of s[k]) (this[k] as unknown[]).push(v); }
 
   /** A cut stands out from the frames around it; fast movement raises all of them together. */
   #cuts(sensitivity: number): number[] {

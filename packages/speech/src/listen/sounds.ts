@@ -3,6 +3,7 @@ import { listener } from '../engine/listen.ts';
 import type { TagReply } from '../engine/protocol.ts';
 import { withWav } from '../engine/wav-file.ts';
 import { requireModel } from '../models/install.ts';
+import { piece, type Pieces } from './pieces.ts';
 import { round3 } from './words.ts';
 
 export interface SoundEvent { label: string; t0: number; t1: number; score: number }
@@ -43,7 +44,7 @@ export const SOUNDS: Record<string, Kind> = {
   animal: { names: ['Animal'], ranges: [[73, 136]], need: 0.5 },
 };
 
-export interface SoundOptions { signal?: AbortSignal; onProgress?(done: number): void }
+export interface SoundOptions { pieces?: Pieces; /** Listens in a second process, so that another recording or the recogniser can go on. */ beside?: boolean; signal?: AbortSignal; onProgress?(done: number): void }
 const WINDOW = 2, HOP = 0.5, BLOCK = 60;
 
 /** Laughter, applause, impacts, music and so on, with times. Scores are the tagger's own confidence, 0 to 1. */
@@ -51,21 +52,29 @@ export async function detectSounds(wav: string, o: SoundOptions = {}): Promise<S
   requireModel('tag-ced-mini');
   const seconds = withWav(wav, (w) => w.seconds);
   const names: string[] = [], rows: number[][] = [], level: number[] = [];
+  let used: Set<number> | null = null;
   for (let from = 0; from < seconds; from += BLOCK) {
-    const r = await listener().call<TagReply>('tag', { wav, from, to: Math.min(seconds, from + BLOCK + WINDOW - HOP), window: WINDOW, hop: HOP }, o.signal);
+    const r = await piece(o.pieces, `sounds:${from}`, async () => {
+      const t = await listener(o.beside).call<TagReply>('tag', { wav, from, to: Math.min(seconds, from + BLOCK + WINDOW - HOP), window: WINDOW, hop: HOP }, o.signal);
+      used ??= new Set(Object.values(SOUNDS).flatMap((k) => classesOf(k, t.names)));
+      // Only the classes CUT reports on are kept, as [class, score] pairs: an hour of all 527 would be hundreds of megabytes.
+      return { names: t.names, scores: t.scores.slice(0, BLOCK / HOP).map((row) => [...used!].flatMap((i) => (row[i] ? [i, row[i]] : []))), level: t.level.slice(0, BLOCK * 100) };
+    });
     Object.assign(names, r.names);
-    rows.push(...r.scores.slice(0, BLOCK / HOP));
-    level.push(...r.level.slice(0, BLOCK * 100));
+    for (const pairs of r.scores) { const row: number[] = []; for (let i = 0; i < pairs.length; i += 2) row[pairs[i]] = pairs[i + 1]; rows.push(row); }
+    for (const v of r.level) level.push(v);
     o.onProgress?.(Math.min(1, (from + BLOCK) / seconds));
   }
   return soundEvents(names, rows, level, seconds);
 }
 
+const classesOf = (kind: Kind, names: string[]): number[] => [...kind.names.map((n) => names.indexOf(n)).filter((i) => i >= 0), ...(kind.ranges ?? []).flatMap(([a, b]) => Array.from({ length: b - a + 1 }, (_, i) => a + i))];
+
 /** Exposed for tests. `rows[i]` holds class scores for the window starting at `i × 0.5 s`. */
 export function soundEvents(names: string[], rows: number[][], level: number[], seconds: number): SoundEvent[] {
   const cells = Math.max(1, Math.ceil(seconds / HOP)), span = WINDOW / HOP, out: SoundEvent[] = [];
   for (const [label, kind] of Object.entries(SOUNDS)) {
-    const index = [...kind.names.map((n) => names.indexOf(n)).filter((i) => i >= 0), ...(kind.ranges ?? []).flatMap(([a, b]) => Array.from({ length: b - a + 1 }, (_, i) => a + i))];
+    const index = classesOf(kind, names);
     // Related classes split one sound between them (snicker 0.4, chuckle 0.2), so their scores are combined.
     const window = rows.map((r) => { const own = index.map((i) => r[i] ?? 0).sort((a, b) => b - a); return 1 - own.slice(0, 3).reduce((p, s) => p * (1 - s), 1); });
     if (!window.some((s) => s >= kind.need)) continue;

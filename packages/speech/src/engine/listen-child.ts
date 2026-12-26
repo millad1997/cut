@@ -1,6 +1,8 @@
 /** Inference process for everything that listens: speech, words, speakers, sounds and noise. */
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
+import { setFlagsFromString } from 'node:v8';
+import { runInNewContext } from 'node:vm';
 import { denoiseSpan } from './denoise-span.ts';
 import type { AsrArgs, AsrReply, DenoiseArgs, DiarizeReply, SpanArgs, TagArgs, TagReply } from './protocol.ts';
 import { loadSherpa } from './sherpa.ts';
@@ -14,7 +16,20 @@ const models = process.env.CUT_MODEL_DIRS ? JSON.parse(process.env.CUT_MODEL_DIR
 const file = (id: string, name: string): string => join(models[id], name);
 
 const loaded = new Map<string, unknown>();
-/** Loads a model once. `slot` holds one model at a time, so switching recognisers frees the previous one. */
+setFlagsFromString('--expose_gc');
+const collect = runInNewContext('gc') as () => void;
+/**
+ * Lets a model go before another one is loaded. The native memory behind it, close to a gigabyte for a recogniser, is only given
+ * back when the garbage collector has seen the small object in front of it, and that hardly ever happens by itself.
+ */
+async function letGo(slot: string, unless?: string): Promise<void> {
+  const have = loaded.get(slot) as { key: string } | undefined;
+  if (!have || have.key === unless) return;
+  loaded.delete(slot);
+  collect();
+  await new Promise((r) => setImmediate(r));
+}
+/** Loads a model once. `slot` holds one model at a time; call `letGo` first when it may hold another. */
 function model<T>(slot: string, key: string, make: () => T): T {
   const have = loaded.get(slot) as { key: string; value: T } | undefined;
   if (have?.key === key) return have.value;
@@ -42,7 +57,8 @@ function speech(args: SpanArgs): [number, number][] {
   return out;
 }
 
-function recognise(args: AsrArgs): AsrReply {
+async function recognise(args: AsrArgs): Promise<AsrReply> {
+  await letGo('asr', args.model);
   const dir = models[args.model];
   const rec = model('asr', args.model, () => {
     // Shipped with newer packages: reads the weights from disk on demand, which cuts memory from 1.8 GB to about 0.4 GB.
@@ -97,7 +113,9 @@ function tag(args: TagArgs): TagReply {
 }
 
 /** Speaker turns within one block, and a voice print for each speaker so blocks can be matched to each other. */
-function diarize(args: SpanArgs): DiarizeReply {
+async function diarize(args: SpanArgs): Promise<DiarizeReply> {
+  // The recogniser is large and back within a second or two when it is needed again.
+  await letGo('asr');
   const embedding = { model: file('spk-titanet', 'nemo_en_titanet_small.onnx'), numThreads, provider: 'cpu', debug: false };
   const dia = model('diar', '', () => new sherpa.OfflineSpeakerDiarization({
     // The default shift of 0.1 looks at every moment ten times. Four times gives the same turns in a third of the time.

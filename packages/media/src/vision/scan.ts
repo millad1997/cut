@@ -4,12 +4,7 @@
  * so a hand-held shot of a still room does not count as movement. No model is involved, so drawn, distant and turned
  * subjects are followed as well as faces are.
  */
-import { spawn } from 'node:child_process';
-import { toSdr } from '../color.ts';
-import { abortError, MediaError } from '../errors.ts';
-import { explain, waitFor } from '../ffmpeg.ts';
-import { probeCached } from '../probe.ts';
-import { tools } from '../tools.ts';
+import { watchPicture } from './watch.ts';
 
 /** The picture is divided into this many cells along its longer side. */
 export const GRID_LONG = 32;
@@ -38,43 +33,38 @@ export interface ScanOptions { signal?: AbortSignal; onProgress?(done: number): 
 
 const LONG = 160, RATE = 10, STEP = 2;
 
-export async function scanVision(file: string, o: ScanOptions = {}): Promise<VisionScan> {
-  const p = await probeCached(file);
-  if (!p.video) throw new MediaError('This file has no picture to analyse.');
-  const v = p.video, k = LONG / Math.max(v.width, v.height), cell = LONG / GRID_LONG;
-  const cols = Math.max(4, Math.round((v.width * k) / cell)), rows = Math.max(4, Math.round((v.height * k) / cell)), w = cols * cell, h = rows * cell, size = w * h * 3;
-  const child = spawn(tools.ffmpeg, ['-hide_banner', '-nostats', '-loglevel', 'error', '-nostdin', '-threads', process.env.CUT_THREADS ?? '0', '-i', file, '-map', `0:${p.videoIndex}`,
-    '-vf', `settb=AVTB,setpts=PTS-STARTPTS-2000,fps=${RATE}:round=up:start_time=0,${toSdr(v, { width: w, height: h }, 'rgb24', 'fast').replace('flags=bilinear', 'flags=area')}`, '-f', 'rawvideo', 'pipe:1'], { stdio: ['ignore', 'pipe', 'pipe'] });
-  const done = waitFor(child, o.signal);
-  done.catch(() => undefined);
-  let stderr = '';
-  child.stderr.setEncoding('utf8').on('data', (s: string) => { stderr = (stderr + s).slice(-8192); });
-
-  // Long recordings keep fewer looks, so an hour stays a few megabytes.
-  const looksPerSecond = v.durationSec > 1200 ? 0.5 : v.durationSec > 300 ? 1 : 2, every = RATE / looksPerSecond;
-  const eye = new Eye(w, h, cols, rows, cell), active: number[][] = [], camera: [number, number][] = [], looks: Look[] = [];
-  const total = Math.max(1, Math.round(v.durationSec * RATE));
-  let part = Buffer.alloc(size), filled = 0, n = 0, sum = new Float32Array(cols * rows), cam: [number, number] = [0, 0];
-  for await (const chunk of child.stdout as AsyncIterable<Buffer>) for (let at = 0; at < chunk.length;) {
-    const take = Math.min(size - filled, chunk.length - at);
-    chunk.copy(part, filled, at, at + take);
-    filled += take; at += take;
-    if (filled < size) continue;
-    filled = 0;
-    const r = eye.see(part);
-    if (n % every === 0) looks.push({ t: n / RATE, ...eye.look(part) });
-    for (let i = 0; i < sum.length; i++) sum[i] += r.cells[i] / STEP;
-    cam = [cam[0] + r.shift[0] / LONG, cam[1] + r.shift[1] / LONG];
-    if (++n % STEP === 0) { active.push(pack(sum)); camera.push([r4(cam[0]), r4(cam[1])]); sum = new Float32Array(cols * rows); cam = [0, 0]; }
-    if (n % 50 === 0) o.onProgress?.(Math.min(1, n / total));
+/** The part of a scan that grows with the recording. */
+export type Seen = Pick<VisionScan, 'active' | 'camera' | 'looks'>;
+/** Takes small pictures, ten a second, and keeps what `VisionScan` holds. */
+export class Sight {
+  static readonly rate = RATE;
+  readonly width: number; readonly height: number; readonly cols: number; readonly rows: number; readonly looksPerSecond: number;
+  private readonly eye: Eye; private readonly every: number;
+  private n: number; private sum: Float32Array; private cam: [number, number] = [0, 0];
+  readonly seen: Seen = { active: [], camera: [], looks: [] };
+  /** `first` is the number of the first picture that counts, an even one. */
+  constructor(v: { width: number; height: number; durationSec: number }, first = 0) {
+    const k = LONG / Math.max(v.width, v.height), cell = LONG / GRID_LONG;
+    this.cols = Math.max(4, Math.round((v.width * k) / cell)); this.rows = Math.max(4, Math.round((v.height * k) / cell)); this.width = this.cols * cell; this.height = this.rows * cell;
+    // Long recordings keep fewer looks, so an hour stays a few megabytes.
+    this.looksPerSecond = v.durationSec > 1200 ? 0.5 : v.durationSec > 300 ? 1 : 2; this.every = RATE / this.looksPerSecond;
+    this.eye = new Eye(this.width, this.height, this.cols, this.rows, cell); this.n = first; this.sum = new Float32Array(this.cols * this.rows);
   }
-  const { code, signal } = await done;
-  if (o.signal?.aborted) throw abortError();
-  if (code !== 0 && !n) throw explain(stderr, [file], signal);
-  if (n % STEP) { active.push(pack(sum)); camera.push([r4(cam[0]), r4(cam[1])]); }
-  o.onProgress?.(1);
-  return { durationSec: v.durationSec, cols, rows, perSecond: RATE / STEP, active, camera, looks, looksPerSecond };
+  /** A picture from just before the first one, to compare it with. */
+  warm(rgb: Buffer): void { this.eye.see(rgb); }
+  add(rgb: Buffer): void {
+    const { seen, sum } = this, r = this.eye.see(rgb);
+    if (this.n % this.every === 0) seen.looks.push({ t: this.n / RATE, ...this.eye.look(rgb) });
+    for (let i = 0; i < sum.length; i++) sum[i] += r.cells[i] / STEP;
+    this.cam = [this.cam[0] + r.shift[0] / LONG, this.cam[1] + r.shift[1] / LONG];
+    if (++this.n % STEP === 0) this.step();
+  }
+  private step(): void { this.seen.active.push(pack(this.sum)); this.seen.camera.push([r4(this.cam[0]), r4(this.cam[1])]); this.sum = new Float32Array(this.cols * this.rows); this.cam = [0, 0]; }
+  /** Closes the last step, when the recording ends in the middle of one. */
+  end(): Seen { if (this.n % STEP) this.step(); return this.seen; }
 }
+
+export async function scanVision(file: string, o: ScanOptions = {}): Promise<VisionScan> { return (await watchPicture(file, { ...o, only: 'vision' })).vision; }
 const r4 = (x: number) => Math.round(x * 1e4) / 1e4;
 /** Below this a cell is only compression noise. */
 const QUIET = 0.7;

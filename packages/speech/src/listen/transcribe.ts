@@ -7,6 +7,7 @@ import { withWav } from '../engine/wav-file.ts';
 import { modelStatus, requireModel } from '../models/install.ts';
 import { modelSpec, SPEECH_LANGUAGES } from '../models/registry.ts';
 import { guessLanguage } from './language.ts';
+import { piece, type Pieces } from './pieces.ts';
 import { assignSpeakers, findTurns, speakerLabels } from './speakers.ts';
 import { flagWords, round3, snapToSound, toSentences, tokensToWords } from './words.ts';
 
@@ -17,18 +18,24 @@ export interface TranscribeOptions {
   lang?: string;
   /** Default true. Without the speaker models the transcript has no speaker labels. */
   diarize?: boolean;
+  /** Where speech is, when `detectSpeech` has run already. */
+  speech?: Span[];
+  /** Keeps finished pieces, so that a second call goes on where the first one stopped. */
+  pieces?: Pieces;
+  /** Tells speakers apart in a second process while the first one writes down the words. Needs about 1 GB more memory. */
+  beside?: boolean;
   signal?: AbortSignal; onProgress?: Progress;
 }
 
 const VAD_BLOCK = 300;
 /** Speech regions in seconds, with short pauses (under about 0.2 s) treated as part of the speech. */
-export async function detectSpeech(wav: string, o: { signal?: AbortSignal; onProgress?(done: number): void } = {}): Promise<Span[]> {
+export async function detectSpeech(wav: string, o: { pieces?: Pieces; signal?: AbortSignal; onProgress?(done: number): void } = {}): Promise<Span[]> {
   requireModel('vad-silero');
   const seconds = withWav(wav, (w) => w.seconds), out: Span[] = [];
   for (let from = 0; from < seconds; from += VAD_BLOCK) {
     // Each block starts two seconds early, so a word that crosses the join is heard whole.
     const start = Math.max(0, from - 2);
-    for (const [a, b] of await listener().call<Span[]>('speech', { wav, from: start, to: Math.min(seconds, from + VAD_BLOCK) }, o.signal)) {
+    for (const [a, b] of await piece(o.pieces, `speech:${from}`, () => listener().call<Span[]>('speech', { wav, from: start, to: Math.min(seconds, from + VAD_BLOCK) }, o.signal))) {
       const last = out.at(-1), t0 = round3(start + a), t1 = round3(Math.min(seconds, start + b));
       if (t1 <= from && from) continue;
       if (last && t0 - last[1] < 0.18) last[1] = Math.max(last[1], t1); else out.push([t0, t1]);
@@ -84,14 +91,15 @@ export function pickRecogniser(lang?: string): string {
 }
 
 /** Every word that was heard, without speakers or flags. */
-export async function recogniseSpeech(wav: string, o: { lang?: string; signal?: AbortSignal; onProgress?: Progress } = {}): Promise<{ words: Word[]; lang: string; model: string; seconds: number }> {
+export async function recogniseSpeech(wav: string, o: Pick<TranscribeOptions, 'lang' | 'speech' | 'pieces' | 'signal' | 'onProgress'> = {}): Promise<{ words: Word[]; lang: string; model: string; seconds: number }> {
   const { signal } = o, say: Progress = o.onProgress ?? (() => {});
   throwIfAborted(signal);
   let model = pickRecogniser(o.lang), lang = o.lang?.slice(0, 2).toLowerCase();
   const seconds = withWav(wav, (w) => w.seconds);
-  const speech = await detectSpeech(wav, { signal, onProgress: (p) => say({ stage: 'speech', label: 'Finding speech', progress: p }) });
+  const speech = o.speech ?? await detectSpeech(wav, { pieces: o.pieces, signal, onProgress: (p) => say({ stage: 'speech', label: 'Finding speech', progress: p }) });
+  const hear = (c: Chunk) => piece(o.pieces, `words:${model}:${round3(c.from)}:${round3(c.to)}`, () => recogniseChunk(wav, c, model, signal));
   const words = await recogniseRegions(speech, async (c, sofar) => {
-    const heard = await recogniseChunk(wav, c, model, signal);
+    const heard = await hear(c);
     if (lang) return heard;
     const guess = guessLanguage([...sofar, ...heard].map((w) => w.text));
     if (guess === 'und') return heard;
@@ -99,21 +107,22 @@ export async function recogniseSpeech(wav: string, o: { lang?: string; signal?: 
     const better = SPEECH_LANGUAGES.includes(guess) ? pickRecogniser(guess) : model;
     if (better === model) return heard;
     model = better;
-    return recogniseChunk(wav, c, model, signal);
+    return hear(c);
   }, (pos) => say({ stage: 'words', label: 'Transcribing', progress: Math.min(1, pos / seconds), detail: `${clock(Math.min(pos, seconds))} of ${clock(seconds)}` }));
   return { words, lang: lang ?? 'und', model, seconds };
 }
 
 export async function transcribe(wav: string, o: TranscribeOptions): Promise<Transcript> {
   const { signal } = o, say: Progress = o.onProgress ?? (() => {});
+  const apart = o.diarize !== false && ['diar-pyannote', 'spk-titanet'].every((id) => modelStatus(id).state === 'ready');
+  const speakers = () => findTurns(wav, withWav(wav, (w) => w.seconds), { pieces: o.pieces, beside: o.beside, signal, onProgress: (p) => say({ stage: 'speakers', label: 'Telling speakers apart', progress: p }) });
+  // Started first when there is room for both. Its failure is reported once the words are there, not before.
+  const early = apart && o.beside ? speakers() : null;
+  early?.catch(() => undefined);
   const r = await recogniseSpeech(wav, o);
   let words = r.words;
-  if (words.length && o.diarize !== false) {
-    if (['diar-pyannote', 'spk-titanet'].every((id) => modelStatus(id).state === 'ready')) {
-      const turns = await findTurns(wav, r.seconds, { signal, onProgress: (p) => say({ stage: 'speakers', label: 'Telling speakers apart', progress: p }) });
-      words = assignSpeakers(words, turns);
-    } else say({ stage: 'speakers', label: 'Speaker labels skipped', progress: null, detail: 'The speaker models are not installed. Download “Speaker changes” and “Voice matching” in Settings.' });
-  }
+  if (words.length && apart) words = assignSpeakers(words, await (early ?? speakers()));
+  else if (words.length && o.diarize !== false) say({ stage: 'speakers', label: 'Speaker labels skipped', progress: null, detail: 'The speaker models are not installed. Download “Speaker changes” and “Voice matching” in Settings.' });
   words = flagWords(words);
   return {
     id: newId('tr'), assetId: o.assetId, lang: r.lang, engine: `${modelSpec(r.model).id} (on this computer)`,

@@ -3,6 +3,7 @@ import type { Transcript, Word } from '@cut/core';
 import { listener } from '../engine/listen.ts';
 import type { DiarizeReply } from '../engine/protocol.ts';
 import { requireModel } from '../models/install.ts';
+import { piece, type Pieces } from './pieces.ts';
 
 export interface Turn { t0: number; t1: number; speaker: string }
 /** Clustering cost grows with the square of the length, so a block is kept to a few minutes. */
@@ -10,12 +11,12 @@ const BLOCK = 240;
 /** Cosine similarity of two voice prints. The same person across blocks scores about 0.8, different people under 0.5. */
 const SAME = 0.62, SAME_WITHIN_BLOCK = 0.78;
 
-export async function findTurns(wav: string, seconds: number, o: { signal?: AbortSignal; onProgress?(done: number): void }): Promise<Turn[]> {
+export async function findTurns(wav: string, seconds: number, o: { pieces?: Pieces; beside?: boolean; signal?: AbortSignal; onProgress?(done: number): void }): Promise<Turn[]> {
   ['diar-pyannote', 'spk-titanet'].forEach(requireModel);
   // A short last block would hold too little of each voice, so blocks share the length evenly.
   const n = Math.max(1, Math.round(seconds / BLOCK)), size = seconds / n, blocks: { from: number; r: DiarizeReply }[] = [];
   for (let i = 0; i < n; i++) {
-    blocks.push({ from: i * size, r: await listener().call<DiarizeReply>('diarize', { wav, from: i * size, to: (i + 1) * size }, o.signal) });
+    blocks.push({ from: i * size, r: await piece(o.pieces, `turns:${i}/${n}`, () => listener(o.beside).call<DiarizeReply>('diarize', { wav, from: i * size, to: (i + 1) * size }, o.signal)) });
     o.onProgress?.((i + 1) / n);
   }
   return matchVoices(blocks);
