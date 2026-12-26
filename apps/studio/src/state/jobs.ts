@@ -2,13 +2,14 @@ import type { Job } from '@cut/core';
 import { useMemo } from 'react';
 import { create } from 'zustand';
 import { api } from '../api.ts';
-import { onReconnect, onServerEvent } from './events.ts';
+import { onReconnect, onServerEvent, useConnection } from './events.ts';
 import { toastError } from './ui.ts';
 
 interface JobsState {
   jobs: Record<string, Job>;
   /** Loads current jobs once; the event stream keeps them up to date after that. */
   load(projectId?: string): Promise<void>;
+  /** For a job the server returned to a request. The stream may have told more about it by then, and that wins. */
   put(job: Job): void;
   cancel(id: string): Promise<void>;
   pause(id: string): Promise<void>;
@@ -23,15 +24,16 @@ export const useJobs = create<JobsState>((set) => ({
   jobs: {},
   async load(projectId) {
     const list = await api.jobs(projectId);
-    set((s) => ({ jobs: { ...s.jobs, ...Object.fromEntries(list.map((j) => [j.id, j])) } }));
+    // The list was drawn up before it arrived. A job that ended in the meantime must not come back to life.
+    set((s) => ({ jobs: { ...s.jobs, ...Object.fromEntries(list.filter((j) => !(s.jobs[j.id] && !isActive(s.jobs[j.id]) && isActive(j))).map((j) => [j.id, j])) } }));
   },
-  put: (job) => set((s) => ({ jobs: { ...s.jobs, [job.id]: job } })),
+  put: (job) => set((s) => (s.jobs[job.id] && useConnection.getState().state === 'live' ? s : { jobs: { ...s.jobs, [job.id]: job } })),
   cancel: (id) => control(() => api.cancelJob(id), 'Could not cancel.'),
   pause: (id) => control(() => api.pauseJob(id), 'Could not pause.'),
   resume: (id) => control(() => api.resumeJob(id), 'Could not resume.'),
 }));
 
-onServerEvent((e) => { if (e.type === 'job') useJobs.getState().put(e.job); });
+onServerEvent((e) => { if (e.type === 'job') useJobs.setState((s) => ({ jobs: { ...s.jobs, [e.job.id]: e.job } })); });
 onReconnect(() => { void useJobs.getState().load().catch(() => {}); });
 
 export const isActive = (j: Job): boolean => j.state === 'queued' || j.state === 'running' || j.state === 'paused';

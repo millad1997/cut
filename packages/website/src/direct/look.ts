@@ -5,25 +5,26 @@ import type { Capture, Rect } from '@cut/core';
 
 export interface InkLine { rect: Rect; /** Share of the line's box that is ink. Type is airy, bars and buttons are solid. */ fill: number }
 const images = new Map<string, Promise<Image>>();
-function open(projectDir: string, file: string): Promise<Image> {
+export function openFrame(projectDir: string, file: string): Promise<Image> {
   const key = join(projectDir, file);
   let p = images.get(key);
   if (!p) { p = loadImage(key); images.set(key, p); if (images.size > 4) images.delete(images.keys().next().value!); }
   return p;
 }
-const frameAt = (c: Capture, sec: number): string => (c.frames.findLast((f) => f.t <= sec + 1e-4) ?? c.frames[0]).file;
+export const frameOf = (c: Capture, sec: number): string => (c.frames.findLast((f) => f.t <= sec + 1e-4) ?? c.frames[0]).file;
 
 /** Frame files are named after their contents, so what was measured once stays true. Without this every cut would decode the same pictures again. */
 const measured = new Map<string, Promise<unknown>>();
-function once<T>(what: string, projectDir: string, c: Capture, sec: number, r: Rect, make: () => Promise<T>): Promise<T> {
-  const key = [what, join(projectDir, frameAt(c, sec)), c.viewport.width, ...r.map((v) => v.toFixed(2))].join('|');
+const once = <T>(what: string, projectDir: string, c: Capture, sec: number, r: Rect, make: () => Promise<T>): Promise<T> => remember([what, c.viewport.width, ...r.map((v) => v.toFixed(2))].join('|'), projectDir, frameOf(c, sec), make);
+export function remember<T>(what: string, projectDir: string, file: string, make: () => Promise<T>): Promise<T> {
+  const key = `${what}|${join(projectDir, file)}`;
   let p = measured.get(key) as Promise<T> | undefined;
   if (!p) { p = make(); p.catch(() => measured.delete(key)); measured.set(key, p); if (measured.size > 3000) measured.delete(measured.keys().next().value!); }
   return p;
 }
 /** Pixels of a CSS rectangle, at the capture's own density. */
 async function pixels(projectDir: string, c: Capture, sec: number, r: Rect): Promise<{ d: Uint8ClampedArray; w: number; h: number; k: number }> {
-  const img = await open(projectDir, frameAt(c, sec)), k = img.width / c.viewport.width;
+  const img = await openFrame(projectDir, frameOf(c, sec)), k = img.width / c.viewport.width;
   const x = Math.max(0, Math.round(r[0] * k)), y = Math.max(0, Math.round(r[1] * k)), w = Math.max(1, Math.min(img.width - x, Math.round(r[2] * k))), h = Math.max(1, Math.min(img.height - y, Math.round(r[3] * k)));
   const cv = createCanvas(w, h), ctx = cv.getContext('2d');
   ctx.drawImage(img, x, y, w, h, 0, 0, w, h);

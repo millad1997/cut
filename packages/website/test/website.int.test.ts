@@ -190,6 +190,25 @@ it('gives up on a button that hangs the page, and carries on with the rest', asy
   } finally { edit = (_p, h) => h; }
 });
 
+it('presses a wide row on its tick or label, and a plain button in its middle', async () => {
+  const session = await SiteSession.open({ url: new URL(`${srv.url}/static/`) });
+  try {
+    const sp = await session.page(PHONE);
+    await sp.open();
+    {
+      await sp.page.setContent(`<style>*{margin:0}button{display:flex;align-items:center;gap:8px;width:380px;height:44px;border:0}</style>
+        <button id="tick"><span style="width:20px;height:20px;border:2px solid"></span>Anna<b style="margin-left:auto;width:200px;height:30px;background:#cde"></b></button>
+        <button id="word">Anna<b style="margin-left:auto;width:200px;height:30px;background:#cde"></b></button>
+        <button id="go" style="justify-content:center">Work it out</button><button id="small" style="width:80px">OK</button>`);
+      const at = async (sel: string) => (await sp.page.evaluate((q) => (window as any).__cut.pressPoint(q), sel)) as [number, number] | null;
+      expect((await at('#tick'))![0]).toBeLessThan(30);
+      const word = (await at('#word'))!;
+      expect(word[0]).toBeGreaterThan(5); expect(word[0]).toBeLessThan(60);
+      expect(Math.abs((await at('#go'))![0] - 190)).toBeLessThan(25);
+      expect(await at('#small')).toBeNull();
+    }
+  } finally { await session.close(); }
+});
 it('films CSS transitions and frame loops frame by frame', async () => {
   const projectDir = await dir('motion');
   const { site, found } = await tryOut('motion/');

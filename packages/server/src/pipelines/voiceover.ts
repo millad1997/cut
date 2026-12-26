@@ -26,15 +26,17 @@ export function scriptOf(p: Project, sequenceId: string): ScriptLine[] {
   if (cues.length) {
     const out: ScriptLine[] = [];
     for (const c of cues) {
-      const last = out.at(-1);
+      const last = out.at(-1), text = c.clip.text.replace(/\[[^\]]*\]/g, ' ').replace(/\s+/g, ' ').trim(); // “[laughs]” describes a sound and is not read out
+      if (!text) continue;
       // Captions burned into the picture come a few words at a time. To be read aloud they have to be sentences again.
-      if (c.track.burnIn && last && !ENDS.test(last.text) && c.from - last.to < fpsNumber(seq.fps) * 0.6) { last.text += ` ${c.clip.text}`; last.to = c.to; } else out.push({ id: c.clip.id, text: c.clip.text, from: c.from, to: c.to, spoken: true });
+      if (c.track.burnIn && last && !ENDS.test(last.text) && c.from - last.to < fpsNumber(seq.fps) * 0.6) { last.text += ` ${text}`; last.to = c.to; } else out.push({ id: c.clip.id, text, from: c.from, to: c.to, spoken: true });
     }
     return out;
   }
   const seen = new Set<string>(), out: ScriptLine[] = [];
   walk(p, sequenceId, (c, track, _s, _o, from, to) => {
-    if (c.kind !== 'text' || track.hidden || !/\p{L}{2}/u.test(c.text)) return;
+    // What starts in lower case is the unit beside a number, and nobody reads that out by itself.
+    if (c.kind !== 'text' || track.hidden || !/\p{L}{2}/u.test(c.text) || /^\s*\p{Ll}/u.test(c.text)) return;
     const text = c.text.replace(/\s+/g, ' ').trim(), key = text.toLowerCase();
     if (!seen.has(key)) { seen.add(key); out.push({ id: c.id, text, from, to, spoken: false }); }
   });
@@ -106,7 +108,8 @@ export function fitLines(script: ScriptLine[], words: TimedWord[], fps: number):
 export function inOnePiece(script: ScriptLine[], words: TimedWord[], length: number, startsAt: number, fps: number): Fit {
   const from = Math.max(startsAt, words.length ? words[0].t0 - 0.15 : startsAt), to = words.length ? Math.min(length, words.at(-1)!.t1 + 0.35) : length, heard = words.filter((w) => w.t1 > from);
   const { owner, agreement } = script.length && heard.length ? wordsByLine(script.map((l) => l.text), heard) : { owner: [], agreement: 0 };
-  const text = heard.length ? script.flatMap((l, n) => { const mine = heard.filter((_, i) => owner[i] === n); return mine.length ? captionWords(l.text, mine) : []; }) : [];
+  // Free speech is not cut up along a script it does not follow.
+  const text = heard.length && agreement >= 0.6 ? script.flatMap((l, n) => { const mine = heard.filter((_, i) => owner[i] === n); return mine.length ? captionWords(l.text, mine) : []; }) : [];
   return { pieces: to > from ? [{ t0: from, t1: to, at: Math.round((from - startsAt) * fps), words: text.length ? text : heard }] : [], agreement, late: 0 };
 }
 
@@ -123,7 +126,7 @@ export function placeVoice(d: Project, o: Placing): Placed {
   if (!cut || !main) throw notFound('That cut');
   const fps = fpsNumber(main.fps), open = main.openings, opening = open ? d.sequences[open.variants.find((v) => v.id === open.active)?.sequenceId ?? ''] : undefined, handoff = opening ? open!.handoff : 0;
   const homes = [{ seq: main, from: handoff, to: main.duration }, ...(opening ? [{ seq: opening, from: 0, to: handoff }] : [])], notes: string[] = [];
-  let removed = 0, spill = 0, translated = false, subtitles: Placed['subtitles'] = 'none';
+  let removed = 0, spill = 0, translated = false, subtitles = 'none' as Placed['subtitles'];
 
   for (const { seq, from, to } of homes) {
     let speech = 0;
@@ -155,7 +158,7 @@ export function placeVoice(d: Project, o: Placing): Placed {
     const lang = o.transcript?.lang.slice(0, 2) ?? 'en', target = old.find((t) => (t.lang ?? 'en') === lang) ?? old[0], over = (c: CaptionClip) => clips.some((v) => c.start < clipEnd(v) && clipEnd(c) > v.start);
     if (alone) { if (old.some((t) => t !== target && t.clips.length)) translated = true; for (const t of old) if (t !== target) t.clips = []; }
     if (target) { target.clips = [...(alone ? [] : target.clips.filter((c) => !over(c as CaptionClip))), ...cues].sort((a, b) => a.start - b.start); if (alone) target.lang = lang; } else if (cues.length) seq.tracks.push(makeTrack('caption', 'Subtitle file only', cues, { lang, burnIn: false }));
-    if (cues.length) subtitles = alone ? 'all' : 'there';
+    if (cues.length) subtitles = alone && subtitles !== 'there' ? 'all' : 'there';
   }
 
   d.assets[o.asset.id] = o.asset;

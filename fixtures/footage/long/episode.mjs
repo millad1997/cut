@@ -108,4 +108,4 @@ export async function episode(name = 'episode', ids = PARTS.map((p) => p.id), o 
   await writeFile(`${base}.json`, JSON.stringify({ seconds, spans, cues: cues.map(({ x: _, ...c }) => c) }, null, 1));
   return { file: `${base}.mp4`, seconds };
 }
-if (process.argv[1]?.endsWith('episode.mjs')) { const [name, ...ids] = process.argv.slice(2), t = Date.now(), r = await episode(name, ids.length ? ids : undefined); console.log(r, `${Math.round((Date.now() - t) / 1000)} s`); }
+if (process.argv[1]?.endsWith('episode.mjs')) { const [name, ...ids] = process.argv.slice(2), t = Date.now(), r = await episode(name, ids.length ? ids : undefined, { pause: Number(process.env.PAUSE ?? 1.95) }); console.log(r, `${Math.round((Date.now() - t) / 1000)} s`); }

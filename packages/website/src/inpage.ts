@@ -24,6 +24,8 @@ export interface PageLib {
   findByName(role: string, name: string): string[];
   /** What a tap at the middle of an element would land on: null when it is the element itself. */
   coveredBy(sel: string, x: number, y: number): string | null;
+  /** Where a person would put a finger on a wide control: on its tick or its label. Null when the middle is as good. */
+  pressPoint(sel: string): [number, number] | null;
   scrollInfo(sel: string | null): { y: number; max: number; top: number; height: number; vh: number };
   scrollToY(y: number): void;
   revealInside(sel: string): void;
@@ -665,6 +667,28 @@ export function installPageLib(): void {
       if (face.contains(hit) || el.contains(hit) || hit.contains(el) && hit.tagName === 'LABEL') return null;
       for (let e: Element | null = hit; e; e = e.parentElement ?? ((e.getRootNode() as ShadowRoot).host ?? null)) if (e === face || e === el) return null;
       return clip(faceText(hit) || hit.tagName.toLowerCase(), 60);
+    },
+    pressPoint(sel) {
+      const el = one(sel), face = el ? faceOf(el) : null;
+      if (!el || !face || /^(INPUT|TEXTAREA|SELECT)$/.test(face.tagName)) return null;
+      const box = face.getBoundingClientRect();
+      if (box.width < 90 || box.width < box.height * 2.2) return null;
+      const inside = (r: DOMRect) => r.width > 0 && r.height > 0 && r.left >= box.left - 1 && r.right <= box.right + 1 && r.top >= box.top - 1 && r.bottom <= box.bottom + 1;
+      const walker = document.createTreeWalker(face, NodeFilter.SHOW_TEXT);
+      let label: DOMRect | null = null;
+      for (let n = walker.nextNode(); n && !label; n = walker.nextNode()) {
+        if (!n.textContent?.trim()) continue;
+        const range = document.createRange(); range.selectNodeContents(n);
+        const r = range.getClientRects()[0] as DOMRect | undefined;
+        if (r && inside(r)) label = r;
+      }
+      // A real tick box, or something drawn like one: small, square and just before the label.
+      const tick = [...face.querySelectorAll('input[type=checkbox],input[type=radio],[role=checkbox],[role=radio],[role=switch],span,i,svg,div')].map((e) => e.getBoundingClientRect())
+        .find((r) => inside(r) && r.width >= 12 && r.width <= 36 && Math.abs(r.width - r.height) <= r.width * 0.25 && (!label || (r.right <= label.left + 2 && label.left - r.right < 40)));
+      const r = tick ?? label;
+      if (!r) return null;
+      const x = r.left + Math.min(r.width / 2, 60), y = r.top + r.height / 2, hit = document.elementFromPoint(x, y);
+      return hit && (face.contains(hit) || el.contains(hit)) ? [x, y] : null;
     },
     scrollInfo(sel) {
       const el = sel ? one(sel) : null, face = el ? faceOf(el) ?? el : null, r = face?.getBoundingClientRect();

@@ -86,7 +86,8 @@ async function checkUncovered(sp: SitePage, sel: string, x: number, y: number, s
 }
 
 async function press(sp: SitePage, drive: Drive, sel: string, box: Box, step: ActionStep, type: 'tap' | 'select' = 'tap'): Promise<void> {
-  const x = box[0] + box[2] / 2, y = box[1] + box[3] / 2;
+  // A row that is one big button is pressed where a person would press it, or the film seems to choose whatever is in its middle.
+  const [x, y] = (await sp.lib('pressPoint', sel)) ?? [box[0] + box[2] / 2, box[1] + box[3] / 2];
   await checkUncovered(sp, sel, x, y, step);
   await sp.mouse.move(x, y);
   drive.event({ type, point: [x, y], rect: box, label: step.label || step.target?.name });

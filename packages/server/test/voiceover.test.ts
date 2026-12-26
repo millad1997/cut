@@ -30,11 +30,12 @@ test('the script of a cut is its narration, opening included, in order', () => {
 });
 test('captions in the picture become sentences again, and a cut without a voice offers the words on screen', () => {
   const { p, cut } = narrated(), main = p.sequences[cut.sequenceId];
-  main.tracks = [main.tracks[0], makeTrack('caption', 'Captions', [cap('x', 40, 10, 'It was one'), cap('y', 50, 10, 'loose screw.'), cap('z', 62, 9, 'Really')], { burnIn: true, lang: 'en' })];
+  main.tracks = [main.tracks[0], makeTrack('caption', 'Captions', [cap('x', 40, 10, '[hum] It was one'), cap('y', 50, 10, 'loose screw.'), cap('w', 61, 1, '[laughs]'), cap('z', 62, 9, 'Really')], { burnIn: true, lang: 'en' })];
   expect(scriptOf(p, cut.sequenceId).map((l) => l.text)).toEqual(['Six friends. One weekend.', 'It was one loose screw.', 'Really']);
   for (const s of Object.values(p.sequences)) s.tracks = s.tracks.filter((t) => t.kind === 'visual');
+  main.tracks[0].clips.push({ ...main.tracks[0].clips[1], id: 'last', start: 60, duration: 30, text: 'Then Sam answered.' } as never);
   const shown = scriptOf(p, cut.sequenceId);
-  expect(shown.map((l) => l.text)).toEqual(['First', 'body']);
+  expect(shown.map((l) => l.text)).toEqual(['First', 'Then Sam answered.']); // “body” is a fragment
   expect(shown.every((l) => !l.spoken)).toBe(true);
 });
 
@@ -69,6 +70,7 @@ test('a take recorded while watching stays in step with the picture', () => {
   const { p, cut } = narrated(), words = speak(3.5, 'six friends one weekend', 0.4, 'two left');
   const [piece] = inOnePiece(scriptOf(p, cut.sequenceId), words, 9, 3, 30).pieces;
   expect(piece.t0).toBeCloseTo(3.35); expect(piece.at).toBe(11); // half a second into the film, less a breath
+  expect(inOnePiece(scriptOf(p, cut.sequenceId), speak(0, 'I tried to plan it and', 0.5, 'it took three weeks'), 9, 0, 30).pieces[0].words.map((w) => w.text).join(' ')).toBe('I tried to plan it and it took three weeks');
   expect(inOnePiece([], [], 4, 0, 30).pieces).toEqual([{ t0: 0, t1: 4, at: 0, words: [] }]);
 });
 
@@ -99,7 +101,8 @@ test('recording again replaces the first take, and speech past the end is report
 test('over real speech, the original is lowered or left out as asked, and its captions stay while it leads', () => {
   const build = () => { const { p, cut } = narrated(), main = p.sequences[cut.sequenceId]; for (const s of Object.values(p.sequences)) for (const t of s.tracks) for (const c of t.clips) if (c.kind === 'audio') c.assetId = 'film'; return { p, cut, main }; };
   const pieces: Piece[] = [{ t0: 0, t1: 1, at: 40, words: speak(0, 'hello there') }];
-  const low = build(); placeVoice(low.p, { cutId: low.cut.id, asset: sound('m', 'voiceover'), transcript: null, pieces, gain: 0, original: 'lower' });
+  const low = build(), lowered = placeVoice(low.p, { cutId: low.cut.id, asset: sound('m', 'voiceover'), transcript: null, pieces, gain: 0, original: 'lower' });
+  expect(lowered.subtitles).toBe('there');
   expect(low.main.tracks.find((t) => t.name === 'Voice')!.clips.map((c) => (c as AudioClip).gain)).toEqual([-14, -14]);
   // The voice covers the first line of the body, so only that one gives way.
   expect(flattenCaptions(low.p, low.cut.sequenceId).map((c) => c.clip.text)).toEqual(['Six friends. One weekend.', 'hello there', 'Then Sam taps in.']);
