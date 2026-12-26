@@ -9,7 +9,8 @@ const PLATFORM_NAMES: Record<Destination, string> = { tiktok: 'TikTok', reels: '
 
 /**
  * Settles which idea goes where. An explicit choice is followed exactly; otherwise the studios' picks fill one slot per
- * platform, and the strongest unused ideas fill whatever is left.
+ * platform, and the strongest unused ideas fill whatever is left. Stories that use both sources come first, because that is
+ * why somebody put them together. After that the website and the footage take turns: neither is there to be left out.
  */
 export function choosePicks(o: { request: MakeRequest; ideas: StoryIdea[]; suggested: { ideaId: string; destination: Destination; why: string }[] }): Pick[] {
   const { request: r, ideas, suggested } = o;
@@ -18,10 +19,14 @@ export function choosePicks(o: { request: MakeRequest; ideas: StoryIdea[]; sugge
   const byScore = [...usable].sort((a, b) => b.score.total - a.score.total);
   const everyPair = (ids: string[]) => ids.flatMap((ideaId) => platforms.map((destination) => ({ ideaId, destination, why: 'You asked for this one.' })));
 
+  const known = (ids: string[]) => { if (ids.some((id) => !ideas.some((i) => i.id === id))) throw new UserError('One of the chosen ideas is no longer in the project.', { hint: 'Choose again from the current list.', retryable: false }); };
+  if (r.pairs?.length) {
+    known(r.pairs.map((p) => p.ideaId));
+    return r.pairs.filter((p, i, all) => all.findIndex((q) => q.ideaId === p.ideaId && q.platform === p.platform) === i).map((p) => ({ ideaId: p.ideaId, destination: p.platform, why: 'You asked for this one.' }));
+  }
   if (r.ideaIds?.length) {
     const ids = [...new Set(r.ideaIds)];
-    const unknown = ids.filter((id) => !ideas.some((i) => i.id === id));
-    if (unknown.length) throw new UserError('One of the chosen ideas is no longer in the project.', { hint: 'Choose again from the current list.', retryable: false });
+    known(ids);
     if (r.matrix) return everyPair(ids);
     return Array.from({ length: Math.max(ids.length, platforms.length) }, (_, i) => ({ ideaId: ids[i % ids.length], destination: platforms[i % platforms.length], why: 'You asked for this one.' }));
   }
@@ -30,17 +35,22 @@ export function choosePicks(o: { request: MakeRequest; ideas: StoryIdea[]; sugge
   const picks: Pick[] = [];
   const want = r.matrix ? 3 : (r.count ?? platforms.length);
   const taken = (id: string) => picks.some((p) => p.ideaId === id);
+  const about = (id: string) => usable.find((i) => i.id === id)!;
+  /** Lower goes first. */
+  const turn = (id: string) => { const { studio } = about(id); return studio === 'combined' ? -1 : picks.filter((p) => about(p.ideaId).studio === studio).length; };
+  /** A studio's own order holds among its suggestions, so only the first of each takes part. */
+  const fairest = <T extends { ideaId: string }>(list: T[]): T | undefined => list.filter((x, n) => list.findIndex((y) => about(y.ideaId).studio === about(x.ideaId).studio) === n).sort((a, b) => turn(a.ideaId) - turn(b.ideaId) || about(b.ideaId).score.total - about(a.ideaId).score.total)[0];
   const slots: (Pick | null)[] = Array.from({ length: want }, (_, i) => {
-    const at = left.findIndex((s) => s.destination === platforms[i % platforms.length] && !taken(s.ideaId));
-    if (at < 0) return null;
-    const [s] = left.splice(at, 1);
+    const s = fairest(left.filter((x) => x.destination === platforms[i % platforms.length] && !taken(x.ideaId)));
+    if (!s) return null;
+    left.splice(left.indexOf(s), 1);
     const pick = { ideaId: s.ideaId, destination: platforms[i % platforms.length], why: s.why };
     picks.push(pick);
     return pick;
   });
   slots.forEach((s, i) => {
     if (s) return;
-    const next = left.find((x) => !taken(x.ideaId)) ?? byScore.filter((x) => !taken(x.id)).map((x) => ({ ideaId: x.id, why: 'The strongest idea not used yet.' }))[0];
+    const next = fairest(left.filter((x) => !taken(x.ideaId))) ?? fairest(byScore.filter((x) => !taken(x.id)).map((x) => ({ ideaId: x.id, why: 'The strongest idea not used yet.' })));
     if (!next) return;
     const pick = { ideaId: next.ideaId, destination: platforms[i % platforms.length], why: next.why };
     picks.push(pick);
@@ -102,9 +112,9 @@ async function choose(kit: Kit, t: TaskContext, request: MakeRequest): Promise<W
   research.catch(() => undefined);
   void kit.services.writerSetUp();
 
-  const wanted = request.matrix ? 3 : (request.count ?? request.platforms.length);
+  const wanted = request.matrix ? 3 : (request.count ?? request.platforms.length), asked = Boolean(request.ideaIds?.length || request.pairs?.length);
   let { project } = await kit.store.read(t.projectId);
-  if (!request.ideaIds?.length && !project.ideas.some((i) => i.status !== 'rejected')) await proposeIdeas(kit, t, 'ideas');
+  if (!asked && !project.ideas.some((i) => i.status !== 'rejected')) await proposeIdeas(kit, t, 'ideas');
   // Ideas that were there first have not been compared with research that was only done now.
   if (await research) await linkResearch(kit, t);
   const picks = await t.step('ideas', async (onProgress) => {
@@ -114,18 +124,17 @@ async function choose(kit: Kit, t: TaskContext, request: MakeRequest): Promise<W
     const unused = usable.filter((i) => i.status !== 'made');
     if (unused.length >= wanted) usable = unused;
     const suggested: Pick[] = [];
-    if (!request.ideaIds?.length) {
+    if (!asked) {
       const ctx = await studioContext(kit, t, onProgress);
       ctx.project = { ...ctx.project, brief: { ...ctx.project.brief, platforms: request.platforms } };
-      // With both sources in a project, cuts that use both come first; that is why somebody put them together.
-      const studios = [...new Set(usable.map((i) => i.studio))].sort((a, b) => Number(b === 'combined') - Number(a === 'combined')) as StudioId[];
+      const studios = [...new Set(usable.map((i) => i.studio))] as StudioId[];
       for (const id of studios) suggested.push(...(await studioFor(kit, id)).pick(ctx, usable.filter((i) => i.studio === id)) as Pick[]);
     }
-    const list = choosePicks({ request, ideas: request.ideaIds?.length ? project.ideas : usable, suggested });
+    const list = choosePicks({ request, ideas: asked ? project.ideas : usable, suggested });
     if (!list.length) throw new UserError('None of the ideas is strong enough to make a cut from.', { hint: 'Add more material, or choose an idea yourself.', retryable: false });
     return list;
   });
-  if (!request.ideaIds?.length && !request.matrix && picks.length < wanted) t.warn(`Only ${plural(picks.length, 'idea')} ${picks.length === 1 ? 'was' : 'were'} strong enough, so CUT made ${plural(picks.length, 'cut')} instead of ${wanted}.`);
+  if (!asked && !request.matrix && picks.length < wanted) t.warn(`Only ${plural(picks.length, 'idea')} ${picks.length === 1 ? 'was' : 'were'} strong enough, so CUT made ${plural(picks.length, 'cut')} instead of ${wanted}.`);
 
   t.title(`Making ${plural(picks.length, 'cut')}`);
   const work = picks.map((pick) => ({ pick, name: `${PLATFORM_NAMES[pick.destination]}: ${project.ideas.find((x) => x.id === pick.ideaId)!.title}` }));

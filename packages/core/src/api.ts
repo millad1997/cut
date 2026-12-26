@@ -38,7 +38,11 @@ export interface ExportRecord {
   qa: QaCheck[];
 }
 
-export interface MakeRequest { platforms: Platform[]; ideaIds?: string[]; count?: number; quality: Quality; matrix?: boolean; brief?: Partial<Brief> }
+export interface MakeRequest {
+  platforms: Platform[]; ideaIds?: string[]; count?: number; quality: Quality; matrix?: boolean; brief?: Partial<Brief>;
+  /** Exactly these cuts, in one run. Takes the place of everything else that chooses. */
+  pairs?: { ideaId: string; platform: Platform }[];
+}
 export interface PatchRequest {
   /** Names this edit. When it is sent again because the answer got lost, the server knows it and does not apply it twice. */
   id?: string;

@@ -1,8 +1,8 @@
 import { copyFile, mkdir, open, readdir, rename, rm, stat, statfs, utimes, writeFile } from 'node:fs/promises';
 import { cpus } from 'node:os';
 import { basename, dirname, extname, join } from 'node:path';
-import { fpsNumber, getSequence, type Project, type RenderSettings } from '@cut/core';
-import { abortError, ffmpeg, ffmpegHas, ffprobe, MediaError } from '@cut/media';
+import { collectDeps, fpsNumber, getSequence, type Project, type RenderSettings } from '@cut/core';
+import { abortError, ffmpeg, ffmpegHas, ffprobe, MediaError, TEST_MARK } from '@cut/media';
 import { chooseFormat, clock, workerCount, type Format } from './formats.ts';
 import { slim } from './engine.ts';
 import { contentHash, planRender, seeThrough, type Chunk, type RenderPlan } from './plan.ts';
@@ -53,6 +53,8 @@ export async function renderWith(o: RenderOptions, format: Format, spare: Format
 async function render(o: RenderOptions, format: Format): Promise<RenderResult> {
   const { projectDir, settings } = o, project = settings.alpha ? seeThrough(o.project, o.sequenceId) : o.project;
   const plan = await planRender({ ...o, project }, format);
+  // Whatever is made from generated test recordings stays recognisable as that, also when somebody adds the finished file to another project.
+  const test = [...collectDeps(project, o.sequenceId).assets].some((id) => project.assets[id]?.testAsset);
   const warnings: string[] = [];
   const tell = (stage: string, frame: number, fps = 0) => o.onProgress?.({ frame, total: plan.frames, stage, fps });
 
@@ -96,7 +98,7 @@ async function render(o: RenderOptions, format: Format): Promise<RenderResult> {
 
   const tmp = join(dirname(o.outFile), `.${basename(o.outFile, extname(o.outFile))}.part-${process.pid}${extname(o.outFile)}`);
   try {
-    const put = () => (pictures ? collectPictures(plan, outFor, tmp) : assemble(plan, format, plan.chunks.map(outFor), mix?.file ?? null, tmp, settings, o.signal));
+    const put = () => (pictures ? collectPictures(plan, outFor, tmp) : assemble(plan, format, plan.chunks.map(outFor), mix?.file ?? null, tmp, settings, test, o.signal));
     try { await put(); } catch (e) {
       // A power cut can leave a part of an earlier render incomplete. Such parts are drawn again; anything else is a real problem.
       const broken: Chunk[] = [];
@@ -159,7 +161,7 @@ async function collectPictures(plan: RenderPlan, outFor: (c: Chunk) => string, d
 const listLine = (f: string) => `file '${f.replace(/'/g, "'\\''")}'`;
 
 /** Joins finished chunks without re-encoding the picture, and adds the sound. */
-async function assemble(plan: RenderPlan, format: Format, files: string[], mix: string | null, out: string, settings: RenderSettings, signal?: AbortSignal): Promise<void> {
+async function assemble(plan: RenderPlan, format: Format, files: string[], mix: string | null, out: string, settings: RenderSettings, test: boolean, signal?: AbortSignal): Promise<void> {
   const list = `${out}.txt`, palette = `${out}.palette.png`, { timescale, ticks } = clock(plan.fps), sec = (frames: number) => (frames * plan.fps.den) / plan.fps.num;
   await writeFile(list, `ffconcat version 1.0\n${plan.chunks.map((c, i) => `${listLine(files[i])}\nduration ${sec(c.to - c.from).toFixed(9)}`).join('\n')}\n`);
   const input = ['-f', 'concat', '-safe', '0', '-i', list];
@@ -179,7 +181,7 @@ async function assemble(plan: RenderPlan, format: Format, files: string[], mix: 
     const length = sec(plan.frames).toFixed(6);
     const sound = mix && format.audio ? ['-i', mix, '-map', '0:v:0', '-map', '1:a:0', '-af', `apad=whole_dur=${length},atrim=end=${length}`, ...format.audio] : ['-map', '0:v:0', '-an'];
     const muxer = { mp4: ['-movflags', '+faststart', '-video_track_timescale', String(timescale), '-f', 'mp4'], mov: ['-movflags', '+faststart', '-video_track_timescale', String(timescale), '-f', 'mov'], webm: [...(settings.alpha ? ['-metadata:s:v:0', 'alpha_mode=1'] : []), '-f', 'webm'] }[format.container as 'mp4' | 'mov' | 'webm'];
-    await ffmpeg([...input, ...sound, '-c:v', 'copy', '-bsf:v', times, '-map_metadata', '-1', ...muxer, out], { signal });
+    await ffmpeg([...input, ...sound, '-c:v', 'copy', '-bsf:v', times, '-map_metadata', '-1', ...(test ? ['-metadata', `comment=${TEST_MARK}`] : []), ...muxer, out], { signal });
     await verifyJoin(out, plan);
   } finally { for (const f of [list, palette]) await rm(f, { force: true }); }
 }

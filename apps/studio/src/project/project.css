@@ -70,7 +70,7 @@
 .make .make-button:disabled { background: var(--surface-2); color: var(--text-disabled); }
 .make-what { display: grid; gap: 8px; }
 .make-what > p { font-size: var(--text-lg); color: var(--text-1); }
-.make-what > .make-leaves { font-size: var(--text-sm); color: var(--text-2); max-width: 70ch; }
+.make-what > .make-leaves, .make-what > .make-late { font-size: var(--text-sm); color: var(--text-2); max-width: 70ch; }
 .make-options { display: flex; flex-wrap: wrap; gap: 8px 16px; }
 .platforms, .idea-pick { display: inline-flex; gap: 2px; }
 .platforms button, .idea-pick button { height: 32px; padding: 0 12px; background: var(--surface-2); color: var(--text-3); font-weight: 500; }
@@ -221,10 +221,11 @@
 .compare-intro { color: var(--text-2); margin-bottom: 14px; }
 .compare { display: grid; grid-template-columns: repeat(var(--n), minmax(0, 1fr)); gap: 20px; }
 .compare > li { display: grid; gap: 12px; align-content: start; }
-.compare .phone-screen { max-height: 62vh; width: auto; max-width: 100%; justify-self: center; height: min(62vh, 560px); }
+.compare .phone-screen { width: min(100%, calc(clamp(200px, 100dvh - 380px, 560px) * var(--ar))); height: auto; justify-self: center; }
 .compare .on .phone-screen { box-shadow: 0 0 0 2px var(--text-1); }
 .compare-text { display: grid; gap: 4px; } .compare-text h3 { font: 600 var(--text-lg)/1.3 var(--font-ui); } .compare-text h3 b { color: var(--text-3); margin-right: 4px; font-weight: 500; } .compare-text p { color: var(--text-2); } .compare-text div { display: flex; gap: 6px; margin-top: 6px; }
-.compare-bar { display: flex; align-items: center; gap: 12px; margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--line); }
+/* Playing is what the dialog is for, so its controls stay in view however little room there is. */
+.compare-bar { position: sticky; bottom: -20px; z-index: 1; display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin: 18px -20px -20px; padding: 14px 20px; background: var(--surface-1); border-top: 1px solid var(--line); }
 .compare-job { display: grid; gap: 4px; width: 180px; color: var(--text-2); font-size: var(--text-sm); }
 
 .export { display: grid; gap: 18px; } .export .seg { justify-self: start; flex-wrap: wrap; }
@@ -262,7 +263,7 @@
 @media (max-width: 1240px) { .project { grid-template-columns: 280px minmax(0, 1fr); } .cut-actions .btn:not(.icon) svg, .openings-row span .clamp-2 { display: none; } .make-row { gap: 12px 24px; } }
 @media (max-width: 980px) {
   .project { grid-template-columns: minmax(0, 1fr); } .work { padding: 20px 16px 48px; order: -1; } .cuts { grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); } .rail { padding: 20px 16px; position: static; height: auto; } .no-source .work { order: 0; }
-  .make-button { width: 100%; } .stages:not(.compact) { grid-auto-flow: row; gap: 10px; } .all-steps ul { columns: 1; } .compare { grid-template-columns: repeat(var(--n), 72vw); overflow-x: auto; scroll-snap-type: x mandatory; } .compare > li { scroll-snap-align: center; }
+  .make-button { width: 100%; } .stages:not(.compact) { grid-auto-flow: row; gap: 10px; } .all-steps ul { columns: 1; }
   .readings li { grid-template-columns: 1fr; } .viewer.with-words { grid-template-columns: 1fr; } .viewer-words { max-height: 30vh; } .weak li { grid-template-columns: 1fr; gap: 0; }
 }
 
@@ -277,3 +278,5 @@
 .shows label strong { display: block; color: var(--text-1); font-weight: 600; }
 .shows > div { display: flex; gap: 8px; }
 .shows-said { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; margin: 0 0 24px; color: var(--text-2); }
+/* On a phone two openings are side by side and the next one shows that there is more. */
+@media (max-width: 560px) { .compare { grid-template-columns: repeat(var(--n), 40vw); gap: 12px; overflow-x: auto; scroll-snap-type: x proximity; } .compare > li { scroll-snap-align: start; } }

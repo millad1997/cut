@@ -33,18 +33,20 @@ export function MakeBar({ project, jobs, picks, onClear }: { project: Project; j
   const usable = isUsable(project), picked = countPicks(picks);
   const reading = jobs.some((j) => (j.kind === 'site' || j.kind === 'media') && !isIdeasJob(j));
   const making = jobs.some((j) => j.kind === 'make');
+  // The button works as soon as one source is ready. What it would leave out has to be said before it is pressed.
+  const late = [!kinds.web && jobs.some((j) => j.kind === 'site' && !isIdeasJob(j)) && 'the website', !kinds.film && jobs.some((j) => j.kind === 'media' && !isIdeasJob(j)) && 'your footage'].find(Boolean);
   const platforms = brief.platforms, hasCuts = project.cuts.some((cut) => { const sequence = project.sequences[cut.sequenceId]; return sequence && !isFilm({ cut, sequence }); });
 
-  const send = async (requests: MakeRequest[]) => {
+  const send = async (request: MakeRequest) => {
     setBusy(true);
-    try { for (const r of requests) useJobs.getState().put(await api.make(project.id, r)); onClear(); }
+    try { useJobs.getState().put(await api.make(project.id, request)); onClear(); }
     catch (e) { toastError(e, 'CUT could not start.'); }
     finally { setBusy(false); }
   };
-  // Every chosen (idea, platform) pair is exactly what gets made, so each idea is its own request.
+  // Every ticked pair of idea and platform is exactly what gets made, in one run, so the results stand side by side.
   const make = () => send(picked
-    ? Object.entries(picks).filter(([, p]) => p.length).map(([id, p]) => ({ platforms: p, ideaIds: [id], quality, matrix: true }))
-    : [{ platforms, count: platforms.length, quality }]);
+    ? { platforms, quality, pairs: Object.entries(picks).flatMap(([ideaId, p]) => p.map((platform) => ({ ideaId, platform }))) }
+    : { platforms, count: platforms.length, quality });
   const togglePlatform = (p: Platform) => {
     const next = platforms.includes(p) ? platforms.filter((x) => x !== p) : ALL_PLATFORMS.filter((x) => x === p || platforms.includes(x));
     if (next.length) setBrief('Change platforms', { platforms: next });
@@ -64,6 +66,7 @@ export function MakeBar({ project, jobs, picks, onClear }: { project: Project; j
         </button>
         <div className="make-what">
           <p id="make-what">{what}{making && usable && ' These join the queue.'}</p>
+          {usable && !picked && late && <p className="make-late">CUT is still reading {late}. Cuts you make now use only {late === 'the website' ? 'your footage' : 'the website'}.</p>}
           {usable && <WhatLeaves project={project} />}
           <div className="make-options">
             {picked > 0 ? <Button onClick={onClear}>Clear the ticks</Button> : <div className="platforms" role="group" aria-label="Platforms">{ALL_PLATFORMS.map((p) => <button key={p} type="button" aria-pressed={platforms.includes(p)} disabled={platforms.length === 1 && platforms[0] === p} onClick={() => togglePlatform(p)}>{PLATFORM_NAME[p]}</button>)}</div>}

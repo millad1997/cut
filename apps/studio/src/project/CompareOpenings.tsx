@@ -68,7 +68,7 @@ export function CompareOpenings({ project, r, onClose }: { project: Project; r: 
           const file = r.openings[v.id], on = o.active === v.id;
           return (
             <li key={v.id} className={cx(on && 'on')}>
-              <div className="phone-screen" style={{ aspectRatio: sequence.width / sequence.height }}>
+              <div className="phone-screen" style={{ aspectRatio: sequence.width / sequence.height, '--ar': sequence.width / sequence.height } as React.CSSProperties}>
                 {file ? <video ref={(el) => { videos.current[v.id] = el; }} src={url.file(project.id, file.file)} muted={sound !== v.id} playsInline preload="auto" aria-label={`Opening ${'ABCDEF'[i]}, ${v.label}`} onClick={toggle} />
                   : <Picture src={url.still(project.id, v.sequenceId, Math.min(o.handoff - 1, Math.round((now * sequence.fps.num) / sequence.fps.den)), 540, contentHash(project, v.sequenceId))} alt={`Opening ${'ABCDEF'[i]}, still frame`} />}
                 {guides && isPlatform(cut.destination) && <Guides platform={cut.destination} />}

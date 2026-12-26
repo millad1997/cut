@@ -49,6 +49,18 @@ describe('choosing ideas', () => {
   test('one chosen idea goes to every platform', () => expect(pick({ ideaIds: ['d'] })).toEqual(['d>tiktok', 'd>reels', 'd>shorts']));
   test('several chosen ideas are spread over the platforms', () => expect(pick({ ideaIds: ['a', 'd'], platforms: ['tiktok', 'shorts'] })).toEqual(['a>tiktok', 'd>shorts']));
   test('the full set is every pair', () => { expect(pick({ matrix: true })).toHaveLength(9); expect(new Set(pick({ matrix: true })).size).toBe(9); });
+  test('exactly the ticked pairs, in one run', () => expect(pick({ pairs: [{ ideaId: 'd', platform: 'reels' }, { ideaId: 'a', platform: 'tiktok' }, { ideaId: 'a', platform: 'reels' }, { ideaId: 'a', platform: 'reels' }] })).toEqual(['d>reels', 'a>tiktok', 'a>reels']));
+  describe('with a website and footage that have nothing to do with each other', () => {
+    const both = [...six('website'), ...six('footage')], all = [{ ideaId: 'w0', destination: 'tiktok', why: '' }, { ideaId: 'w1', destination: 'reels', why: '' }, { ideaId: 'w2', destination: 'shorts', why: '' }, { ideaId: 'f0', destination: 'tiktok', why: '' }, { ideaId: 'f1', destination: 'reels', why: '' }, { ideaId: 'f2', destination: 'shorts', why: '' }] as const;
+    const mixed = (ideas = both, suggested: readonly { ideaId: string; destination: 'tiktok' | 'reels' | 'shorts'; why: string }[] = all, request: Partial<MakeRequest> = {}) => choosePicks({ request: { platforms: ['tiktok', 'reels', 'shorts'], quality: 'draft', ...request }, ideas, suggested: [...suggested] }).map((p) => p.ideaId[0]);
+    test('neither is left out', () => { for (const order of [all, [...all].reverse()]) expect(new Set(mixed(both, order)).size).toBe(2); });
+    test('the stronger one gets the odd slot', () => expect(mixed(both.map((i) => (i.studio === 'footage' ? { ...i, score: { ...i.score, total: i.score.total + 1 } } : i))).sort()).toEqual(['f', 'f', 'w']));
+    test('they take turns beyond what was suggested', () => expect(mixed(both, all, { count: 8 }).filter((x) => x === 'f')).toHaveLength(4));
+    test('stories that use both go first, and what is left is shared', () => {
+      const c = idea('c0', 'combined', 0.1);
+      expect(mixed([...both, c], [...all, { ideaId: 'c0', destination: 'reels', why: '' }]).sort()).toEqual(['c', 'f', 'w']);
+    });
+  });
   test('an idea that is gone is an error, not a silent substitute', () => expect(() => pick({ ideaIds: ['zz'] })).toThrow(/no longer/));
 });
 

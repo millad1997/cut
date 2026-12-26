@@ -35,7 +35,8 @@ export interface ProbeResult {
   testAsset?: boolean;
 }
 /** Written into the comment of generated recordings. */
-const TEST_MARK = /\bcut:test-asset\b/;
+/** Written as a comment into generated test recordings and everything made from them. */
+export const TEST_MARK = 'cut:test-asset';
 
 const num = (s: string | undefined): number | undefined => { const n = Number(s); return s !== undefined && Number.isFinite(n) ? n : undefined; };
 function ratio(s: string | undefined): { num: number; den: number } | undefined {
@@ -130,7 +131,7 @@ export async function probe(file: string, o: { signal?: AbortSignal } = {}): Pro
   const problems: string[] = [];
   if (!v && !a) throw new MediaError('This file has no picture or sound that CUT can read.');
 
-  const marked = Object.entries(raw.format?.tags ?? {}).some(([k, x]) => k.toLowerCase() === 'comment' && TEST_MARK.test(x));
+  const marked = Object.entries(raw.format?.tags ?? {}).some(([k, x]) => k.toLowerCase() === 'comment' && x.split(/[^\w:-]+/).includes(TEST_MARK));
   const result: ProbeResult = { kind: v ? 'video' : 'audio', problems, containerStartSec, ...(marked && { testAsset: true }) };
   if (v) {
     const rotation = rotationOf(v);

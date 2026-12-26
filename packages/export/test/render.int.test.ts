@@ -44,6 +44,14 @@ describe('frame accuracy', () => {
     expect(await codes(r.file, 480, 270, 200, 30000 / 1001)).toEqual(want);
     expect((await probe(r.file)).video).toMatchObject({ vfr: false, fps: 29.97 });
   });
+  it('keeps the mark of test material in every format, and marks nothing else', async () => {
+    const a = await importAsset(await cfr());
+    for (const [testAsset, name, o] of [[true, 'marked.mp4', {}], [true, 'marked.mov', { container: 'mov' }], [true, 'marked.webm', { container: 'webm' }], [false, 'plain.mp4', {}]] as const) {
+      const p = project({ width: 160, height: 90, duration: 10, assets: [{ ...a, testAsset }], visual: [[video(a.id, 0, 10, 160, 90)]] }), r = await run(p, name, o);
+      expect((await probe(r.file)).testAsset ?? false, name).toBe(testAsset);
+      expect((await importAsset(r.file)).testAsset, name).toBe(testAsset);
+    }
+  });
   it('exports at another frame rate and size', async () => {
     const a = await importAsset(await cfr());
     const p = project({ width: 480, height: 270, duration: 60, assets: [a], visual: [[video(a.id, 0, 60, 480, 270)]] });

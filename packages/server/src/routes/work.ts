@@ -19,7 +19,7 @@ const Settings = z.object({
   music: z.enum(['full', 'none']), captions: z.enum(['burned', 'none', 'only']), encoder: z.enum(['auto', 'software', 'hardware']), stems: z.boolean(),
   range: z.tuple([z.number().int().nonnegative(), z.number().int().positive()]).refine(([a, b]) => b > a, 'The range must end after it starts.').optional(),
 }).partial();
-const MakeBody = z.object({ platforms: z.array(Platform).min(1, 'Choose at least one platform.').default(['tiktok', 'reels', 'shorts']), ideaIds: z.array(z.string()).max(24).optional(), count: z.number().int().min(1).max(24).optional(), quality: Quality.default('draft'), matrix: z.boolean().optional(), brief: z.record(z.string(), z.unknown()).optional() });
+const MakeBody = z.object({ platforms: z.array(Platform).min(1, 'Choose at least one platform.').default(['tiktok', 'reels', 'shorts']), ideaIds: z.array(z.string()).max(24).optional(), count: z.number().int().min(1).max(24).optional(), quality: Quality.default('draft'), matrix: z.boolean().optional(), pairs: z.array(z.object({ ideaId: z.string(), platform: Platform })).min(1).max(72).optional(), brief: z.record(z.string(), z.unknown()).optional() });
 const ResearchBody = z.discriminatedUnion('action', [
   z.object({ action: z.literal('now'), newProjects: z.boolean().optional() }),
   ...(['freeze', 'unfreeze', 'off'] as const).map((a) => z.object({ action: z.literal(a) })) as [z.ZodObject<{ action: z.ZodLiteral<'off'> }>],
