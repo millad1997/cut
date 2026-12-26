@@ -87,7 +87,6 @@ export function systemRoutes(app: App): void {
     const { project, dir } = await store.read(req.params.id);
     return reply.type('application/json').send(JSON.stringify(await loadResearch(dir, project)));
   });
-  http.post<Params<'id'>>('/api/projects/:id/chat', () => { throw new UserError('Editing by chat is not available in this version yet.', { status: 501, hint: 'Every change can be made on the timeline and in the inspector.', retryable: false }); });
 }
 
 async function roots(): Promise<{ label: string; path: string }[]> {

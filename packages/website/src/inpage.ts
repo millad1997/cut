@@ -546,6 +546,8 @@ export function installPageLib(): void {
         if (key && !keys.some((k) => k.key.toLowerCase() === key.toLowerCase())) keys.push({ key, hint: clip(clean(t), 120) });
       }
       const hover: PageModel['hover'] = [];
+      // The hidden part would otherwise end up in the name of the thing that hides it.
+      const ownText = (e: Element) => clean([...e.childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent).join(' '));
       const revealing = /(^|;)\s*(opacity|visibility|display|transform|max-height|height|clip-path)\s*:/i;
       for (const sh of document.styleSheets) {
         let rules: CSSRuleList; try { rules = sh.cssRules; } catch { continue; }
@@ -558,7 +560,7 @@ export function installPageLib(): void {
               const m = /^(.*?):hover([^\s>+~]*)\s*[\s>+~]\s*(.+)$/.exec(sel.trim());
               if (!m || !revealing.test(r.cssText.slice(r.selectorText.length + 1).replace(/^\s*\{/, ';'))) continue;
               let el: Element | null = null; try { el = document.querySelector(m[1] || '*'); } catch { continue; }
-              if (el && visible(el)) hover.push({ sel: selectorsOf(el)[0], name: clip(nameOf(el), 80), reveals: clip(m[3], 80) });
+              if (el && visible(el)) hover.push({ sel: selectorsOf(el)[0], name: clip(ownText(el) || nameOf(el), 80), reveals: clip(m[3], 80) });
             }
           }
         };

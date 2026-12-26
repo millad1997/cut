@@ -7,7 +7,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { hashString, newId, type ActionStep, type Anchor, type Capture, type CaptureEvent, type Target } from '@cut/core';
-import { FRAME_MS, performStep, Targets, type Drive } from './actions.ts';
+import { performStep, Targets, type Drive } from './actions.ts';
 import { wait, type SitePage, type SiteSession, type View } from './browser.ts';
 import { ShotError, throwIfAborted } from './errors.ts';
 import { ambientKeys } from './observe.ts';
@@ -24,6 +24,7 @@ export interface ShotPlan {
   prelude: SiteUnderstanding['prelude'];
   /** The page's own "now" while filming, in ms since 1970. */
   clockTime: number;
+  /** Pictures per second while something moves. */
   fps: number;
   /** Keys of the controls the script uses, so their own look is not read as a result. */
   operated: string[];
@@ -39,6 +40,7 @@ const round = (n: number, d = 1000) => Math.round(n * d) / d;
 /** Collects pictures, events and tracked boxes along one clock. */
 class Reel implements Drive {
   readonly glide = true;
+  readonly frameMs: number;
   t = 0;
   stepId: string | undefined;
   readonly frames: Capture['frames'] = [];
@@ -51,14 +53,16 @@ class Reel implements Drive {
   private readonly timed: boolean;
   private readonly started = performance.now();
   private dirty = true;
-  private lastLook = 0;
+  /** Page time one step ago: everything still was where it was last seen. */
+  private before = 0;
 
-  constructor(sp: SitePage, projectDir: string, captureId: string, anchors: AnchorSpec[], timed: boolean) {
+  constructor(sp: SitePage, projectDir: string, plan: ShotPlan, timed: boolean) {
     this.sp = sp;
-    this.rel = `captures/${captureId}`;
+    this.frameMs = 1000 / plan.fps;
+    this.rel = `captures/${plan.captureId}`;
     this.dir = join(projectDir, this.rel);
     this.timed = timed;
-    this.anchors = anchors.map((a) => ({ ...a, track: [], text: [] }));
+    this.anchors = plan.anchors.map((a) => ({ ...a, track: [], text: [] }));
   }
 
   touch(): void { this.dirty = true; }
@@ -73,9 +77,10 @@ class Reel implements Drive {
 
   private async passStepped(ms: number): Promise<boolean> {
     let any = false;
-    for (let left = ms; left > 1e-6; left -= FRAME_MS) {
-      const step = Math.min(FRAME_MS, left);
+    for (let left = ms; left > 1e-6; left -= this.frameMs) {
+      const step = Math.min(this.frameMs, left);
       const a = await this.sp.advance(step);
+      this.before = round(this.t);
       this.t += step / 1000;
       if (a.moved || a.endless || this.dirty) await this.shoot();
       any ||= a.moved;
@@ -87,6 +92,7 @@ class Reel implements Drive {
     const until = this.t + ms / 1000;
     let any = false;
     do {
+      this.before = round(this.t);
       this.t = (performance.now() - this.started) / 1000;
       await this.shoot();
       any ||= (await this.sp.lib('activity')).mutations > 0;
@@ -102,7 +108,12 @@ class Reel implements Drive {
       const file = `${this.rel}/${hash}.png`;
       this.frames.push({ t: round(this.t), file, hash });
       // Named by content: identical pictures share one file, and an older version of the shot keeps its own.
-      if (!existsSync(join(this.dir, `${hash}.png`))) this.writes.push(writeFile(join(this.dir, `${hash}.png`), png));
+      if (!existsSync(join(this.dir, `${hash}.png`))) {
+        const done = writeFile(join(this.dir, `${hash}.png`), png);
+        // Reported by finish(); without this a full disk would end the process before the shot can say why.
+        done.catch(() => {});
+        this.writes.push(done);
+      }
     }
     await this.look();
   }
@@ -115,7 +126,7 @@ class Reel implements Drive {
       const a = this.anchors[i], last = a.track.at(-1);
       const same = last && (last.rect === null ? b.box === null : b.box !== null && last.rect.every((v, n) => Math.abs(v - b.box![n]) < 0.26));
       if (!same) {
-        if (last && this.lastLook > last.t && this.lastLook < t) a.track.push({ t: this.lastLook, rect: last.rect });
+        if (last && this.before > last.t && this.before < t) a.track.push({ t: this.before, rect: last.rect });
         if (last && last.t === t) last.rect = b.box; else a.track.push({ t, rect: b.box });
       }
       if (b.box && a.text.at(-1)?.text !== b.text) {
@@ -123,7 +134,6 @@ class Reel implements Drive {
         a.text.push({ t, text: b.text });
       }
     }
-    this.lastLook = t;
   }
   /** A counter running up is one change with a start and an end, not thirty. */
   private changed(rect: Box, text: string, label: string): void {
@@ -146,6 +156,8 @@ async function realTimeReason(sp: SitePage): Promise<string | null> {
 
 export interface FilmOptions {
   projectDir: string; signal?: AbortSignal; onFrame?: (sec: number) => void;
+  /** 30 unless given; 60 gives smoother motion for twice the pictures. */
+  fps?: number;
   /** Called while the page still stands as the last picture shows it. */
   atEnd?: (sp: SitePage, film: Film) => Promise<void>;
 }
@@ -159,7 +171,7 @@ async function roll(sp: SitePage, targets: Targets, plan: ShotPlan, o: FilmOptio
     issues.push(`Filmed in real time because ${real}: about ten pictures a second instead of every frame.`);
     await sp.goLive();
   }
-  const reel = new Reel(sp, o.projectDir, plan.captureId, plan.anchors, real !== null);
+  const reel = new Reel(sp, o.projectDir, plan, real !== null);
   const steps: FilmedStep[] = [];
   const start = await read(sp);
   await reel.shoot();
@@ -171,7 +183,7 @@ async function roll(sp: SitePage, targets: Targets, plan: ShotPlan, o: FilmOptio
     const t0 = round(reel.t);
     await performStep(sp, targets, st, reel);
     // On a phone nothing hovers once the finger has lifted.
-    if (sp.view.mobile && st.type !== 'hold') { await sp.page.mouse.move(-10, -10); reel.touch(); await reel.pass(FRAME_MS); }
+    if (sp.view.mobile && st.type !== 'hold') { await sp.page.mouse.move(-10, -10); reel.touch(); await reel.pass(reel.frameMs); }
     if (st.type === 'hold' || st.type === 'wait' || st.type === 'scrollTo') {
       if (st === plan.script[0]) { const now = await read(sp); for (const k of ambientKeys(start.s, now.s)) ambient.add(k); prev = now; }
       steps.push({ stepId: st.id, label: st.label, type: st.type, outputs: [], remaining: steps.at(-1)?.remaining ?? [], navigated: null, t0, t1: round(reel.t), scrollY: (await sp.lib('scrollInfo', null)).y });
@@ -260,7 +272,7 @@ export async function scriptFor(sp: SitePage, demo: Demo, headline: Target | nul
   const said = (i: number) => demo.results[i]?.outputs.find((x) => x.after && (x.region === region || demo.outcome.live && x.live))?.after;
   demo.steps.forEach((st, i) => {
     const last = i === demo.steps.length - 1;
-    const quick = demo.kind === 'toggles' && !last;
+    const quick = (demo.kind === 'toggles' || demo.kind === 'stepper') && !last;
     const s = act(st, '', last ? demo.outcome.text : said(i), quick ? 260 : 320);
     if (last && region && demo.outcome.text) s.expect = { selector: region, text: demo.outcome.text.slice(0, 120) };
     script.push(s);
@@ -270,8 +282,8 @@ export async function scriptFor(sp: SitePage, demo: Demo, headline: Target | nul
   if (!framed && region) script.push({ id: 'to-result', type: 'scrollTo', target: { selector: region }, value: 'center', label: 'Bring the result into view' });
   script.push({ id: 'result', type: 'hold', value: '2400', label: 'The result' });
 
-  // Taking the deciding choice back, then making it again, shows why the result is what it is.
-  if (demo.kind === 'toggles' && demo.contrast && !o.brief) {
+  // Taking the deciding choice back, then making it again, shows why the result is what it is. Only worth it when both are in view.
+  if (demo.kind === 'toggles' && demo.contrast && framed && !o.brief) {
     const st = demo.steps.find((x) => x.id === demo.contrast!.stepIds[0]);
     if (st) script.push(act({ ...st, label: `Undo: ${st.label}` }, '-off', undefined, 300), { id: 'contrast', type: 'hold', value: '1300', label: demo.contrast.what }, act({ ...st, label: `${st.label} again` }, '-on', demo.outcome.text, 300), { id: 'result-again', type: 'hold', value: '1800', label: 'The result again' });
   }
@@ -281,7 +293,7 @@ export async function scriptFor(sp: SitePage, demo: Demo, headline: Target | nul
   if (headline) add('headline', 'Headline', headline);
   if (region) add('result', 'Result', { selector: region });
   if (options && options !== region) add('options', demo.options!.label || 'Options', { selector: options });
-  for (const st of demo.steps) if (st.target && !anchors.some((a) => a.target.selector === st.target!.selector)) add(`control-${slug(st.target.name ?? 'control')}`, st.target.name ?? 'Control', st.target);
+  for (const st of demo.steps) if (st.target && !anchors.some((a) => a.target.selector === st.target!.selector)) { const called = st.target.text || st.target.name || 'control'; add(`control-${slug(called)}`, called, st.target); }
   demo.outcome.counted?.keys.slice(0, 6).forEach((k, i) => add(i ? `answer-${i + 1}` : 'answer', demo.outcome.counted!.names[i] ?? 'Answer', { selector: k, text: demo.outcome.counted!.names[i] }));
   return { script, anchors };
 }
@@ -294,9 +306,15 @@ export async function filmDemo(session: SiteSession, site: SiteUnderstanding, de
     const { script, anchors } = await scriptFor(sp, demo, h ? { selector: h.selector, text: h.text } : null, o);
     const plan: ShotPlan = {
       captureId: newId('cap'), name: o.name ?? `${demo.title} (${view.mobile ? 'phone' : 'desktop'})`, url: site.url, view, kind: 'demo', script, anchors, prelude: site.prelude,
-      clockTime: session.clockTime, fps: 30, operated: keysOf(s, demo.steps), productName: site.productName, demo,
+      clockTime: session.clockTime, fps: o.fps ?? 30, operated: keysOf(s, demo.steps), productName: site.productName, demo,
     };
-    return await roll(sp, targets, plan, o);
+    const f = await roll(sp, targets, plan, o), counted = demo.outcome.counted;
+    if (counted) {
+      // Some pages answer only in colour, so there are no words to wait for. Then the count itself has to be right.
+      const left = f.steps.find((x) => x.stepId === demo.steps.at(-1)!.id)?.remaining.find((r) => r.key === counted.key)?.left;
+      if (left !== counted.left && (left !== undefined || view.width === demo.view.width)) throw new ShotError('claim-changed', `The film shows ${left ?? 'an unknown number'} of ${counted.of} left, but ${counted.left} were expected.`);
+    }
+    return f;
   } finally { await sp.close(); }
 }
 
@@ -319,7 +337,7 @@ export interface PageSpot { id: string; label: string; selector: string; text: s
 export async function filmPage(session: SiteSession, site: Pick<SiteUnderstanding, 'prelude' | 'productName'>, url: string, view: View, spots: PageSpot[], o: FilmOptions & { name: string }): Promise<Film> {
   return stillFromPlan(session, {
     captureId: newId('cap'), name: o.name, url, view, kind: 'page', script: [{ id: 'page', type: 'hold', value: '6000', label: 'The whole page' }],
-    anchors: spots.map((s) => ({ id: s.id, label: s.label, target: { selector: s.selector, text: s.text } })), prelude: site.prelude, clockTime: session.clockTime, fps: 30, operated: [], productName: site.productName,
+    anchors: spots.map((s) => ({ id: s.id, label: s.label, target: { selector: s.selector, text: s.text } })), prelude: site.prelude, clockTime: session.clockTime, fps: o.fps ?? 30, operated: [], productName: site.productName,
   }, o);
 }
 
@@ -352,6 +370,6 @@ export async function filmTour(session: SiteSession, site: Pick<SiteUnderstandin
   const script: ActionStep[] = [{ id: 'start', type: 'hold', value: '1200', label: 'Top of the page' }];
   for (const s of stops) script.push({ id: `to-${s.id}`, type: 'scrollTo', target: { selector: s.selector }, value: 'top=150', label: `Scroll to "${s.label.slice(0, 60)}"` }, { id: `at-${s.id}`, type: 'hold', value: '1500', label: s.label.slice(0, 80) });
   return film(session, {
-    captureId: newId('cap'), name: o.name, url, view, kind: 'tour', script, anchors: stops.map((s) => ({ id: s.id, label: s.label, target: { selector: s.selector, text: s.text } })), prelude: site.prelude, clockTime: session.clockTime, fps: 30, operated: [], productName: site.productName,
+    captureId: newId('cap'), name: o.name, url, view, kind: 'tour', script, anchors: stops.map((s) => ({ id: s.id, label: s.label, target: { selector: s.selector, text: s.text } })), prelude: site.prelude, clockTime: session.clockTime, fps: o.fps ?? 30, operated: [], productName: site.productName,
   }, o);
 }

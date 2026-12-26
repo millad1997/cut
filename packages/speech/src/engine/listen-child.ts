@@ -100,7 +100,8 @@ function tag(args: TagArgs): TagReply {
 function diarize(args: SpanArgs): DiarizeReply {
   const embedding = { model: file('spk-titanet', 'nemo_en_titanet_small.onnx'), numThreads, provider: 'cpu', debug: false };
   const dia = model('diar', '', () => new sherpa.OfflineSpeakerDiarization({
-    segmentation: { pyannote: { model: file('diar-pyannote', 'model.onnx') }, numThreads, provider: 'cpu', debug: false },
+    // The default shift of 0.1 looks at every moment ten times. Four times gives the same turns in a third of the time.
+    segmentation: { pyannote: { model: file('diar-pyannote', 'model.onnx'), windowShiftRatio: 0.25 }, numThreads, provider: 'cpu', debug: false },
     embedding, clustering: { numClusters: -1, threshold: 0.55 }, minDurationOn: 0.2, minDurationOff: 0.4,
   }));
   const ext = model('voice', '', () => new sherpa.SpeakerEmbeddingExtractor(embedding));

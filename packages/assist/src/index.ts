@@ -5,6 +5,7 @@ import { applyIntent, CannotDo, type AssistEnv } from './apply.ts';
 import { INTENT_SCHEMA, type Constraints, type Intent } from './intents.ts';
 import { parseRequest } from './parse.ts';
 
+export { quietSpans } from './quiet.ts';
 export { parseRequest, applyIntent, CannotDo };
 export type { AssistEnv, Intent, Constraints };
 

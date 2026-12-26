@@ -10,6 +10,7 @@ const NEEDED: Record<ServiceName, string[]> = {
   exporter: ['exportKit', 'renderStill', 'mixHash', 'cachedMix', 'encoderInfo'],
   media: ['tools', 'ffmpeg', 'importAsset', 'buildDerived', 'fingerprintFile', 'frameAt'],
   speech: ['MODELS', 'modelStatus', 'ensureModel', 'importTranscript', 'createNarrator', 'createWriter'],
+  assist: ['propose', 'quietSpans'],
   renderer: ['FONTS', 'RENDERER_VERSION'],
 };
 for (const [name, parts] of Object.entries(NEEDED)) test(`${name} has what the server calls`, async () => {

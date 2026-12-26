@@ -43,6 +43,8 @@ const CONTROL = 128;
 const WARM = Math.round(RATE * 0.3);
 /** A range starts mixing this early so compressors, echoes and ducking are already in the right state. */
 const PREROLL = BLOCK * 8;
+/** No clip effect rings longer than this (see FxChain). */
+const LONGEST_TAIL = RATE * 10;
 /** Slower than this counts as a freeze, which is silent. */
 const FREEZE = 0.01;
 
@@ -199,6 +201,8 @@ class Voice {
 
 // ───────────────────────────── buses ─────────────────────────────
 
+/** Music stays down through pauses this short, so it does not surge between words. */
+const HOLD_SEC = 0.25;
 /** Follows a key signal and returns the gain for the bus it lowers. */
 class Ducker {
   private spec: NonNullable<Bus['duck']>; private power = 0; private db = 0; private last = 1; private held = 0; private fall = poleFor(12); private att: number; private rel: number;
@@ -209,7 +213,7 @@ class Ducker {
     this.att = poleFor(spec.attackMs / 2.3, RATE / Ducker.STEP); this.rel = poleFor(spec.releaseMs / 2.3, RATE / Ducker.STEP);
   }
   run(l: Float32Array, r: Float32Array, n: number, out: Float32Array): void {
-    const { STEP } = Ducker, { amount, threshold } = this.spec, hold = (0.06 * RATE) / STEP;
+    const { STEP } = Ducker, { amount, threshold } = this.spec, hold = (HOLD_SEC * RATE) / STEP;
     for (let i = 0; i < n; i += STEP) {
       const to = Math.min(n, i + STEP);
       for (let j = i; j < to; j++) { const x = (l[j] * l[j] + r[j] * r[j]) / 2; this.power += (x - this.power) * this.fall; }
@@ -224,16 +228,16 @@ class Ducker {
   }
 }
 
-interface BusRun { bus: Bus; voices: Voice[]; l: Float32Array; r: Float32Array; chain: FxChain; align: DelayLine[]; look: DelayLine[]; duck: Ducker | null; curve: Float32Array }
+interface BusRun { bus: Bus; /** Clips not started yet, in order. */ waiting: Plan[]; live: Voice[]; l: Float32Array; r: Float32Array; chain: FxChain; align: DelayLine[]; look: DelayLine[]; duck: Ducker | null; curve: Float32Array }
 interface Block { pos: number; n: number; master: Float32Array[]; buses: Float32Array[][] }
 
 class Mixer {
   readonly seq: Sequence; readonly total: number; readonly perFrame: number; readonly busIds: string[]; readonly warnings: string[] = [];
-  private plans: Plan[]; private buses: Bus[]; private src: PcmSource; private signal?: AbortSignal; private lastSample: number;
+  private plans: Plan[]; private buses: Bus[]; private src: PcmSource; private signal?: AbortSignal;
 
   constructor(p: Project, seqId: string, src: PcmSource, o: MixOptions) {
     this.seq = getSequence(p, seqId); this.src = src; this.signal = o.signal;
-    this.perFrame = (RATE * this.seq.fps.den) / this.seq.fps.num; this.total = Math.round(this.seq.duration * this.perFrame); this.lastSample = this.total - 1;
+    this.perFrame = (RATE * this.seq.fps.den) / this.seq.fps.num; this.total = Math.round(this.seq.duration * this.perFrame);
     const known = [...this.seq.buses], solo = known.some((b) => b.solo), flat = flattenAudio(p, seqId);
     for (const id of new Set(flat.map((f) => f.bus))) if (!known.some((b) => b.id === id)) known.push({ id, name: id, gain: 0, muted: false, solo: false, fx: [] });
     this.buses = known.filter((b) => !b.muted && (!solo || b.solo) && !(o.music === 'none' && b.id === 'music'));
@@ -276,16 +280,20 @@ class Mixer {
     // Buses run slightly late so ducking can hear the voice coming and be down when it arrives.
     const look = Math.round((clamp(Math.max(0, ...ducks.map((d) => d?.attackMs ?? 0)), 0, 150) / 1000) * RATE), late = busLate + look;
     const runs: BusRun[] = this.buses.map((bus, i) => ({
-      bus, chain: chains[i], voices: this.plans.filter((p) => p.bus === bus.id).map((p) => new Voice(p, this.src, measure, this.warn)), l: new Float32Array(BLOCK), r: new Float32Array(BLOCK),
+      bus, chain: chains[i], waiting: this.plans.filter((p) => p.bus === bus.id && p.to0 + LONGEST_TAIL > begin).sort((a, b) => a.from0 - b.from0), live: [], l: new Float32Array(BLOCK), r: new Float32Array(BLOCK),
       align: [0, 1].map(() => new DelayLine(busLate - chains[i].latency)), look: [0, 1].map(() => new DelayLine(look)), duck: ducks[i] ? new Ducker(ducks[i]!) : null, curve: new Float32Array(BLOCK),
     }));
     for (let pos = begin; pos < to + late; pos += BLOCK) {
       this.signal?.throwIfAborted();
-      const n = Math.min(BLOCK, to + late - pos), active = runs.flatMap((b) => b.voices.filter((v) => v.start < pos + n && v.done > pos));
-      await Promise.all(active.map((v) => v.render(pos, n)));
+      const n = Math.min(BLOCK, to + late - pos);
+      for (const b of runs) {
+        b.live = b.live.filter((v) => v.done > pos);
+        while (b.waiting.length && b.waiting[0].from0 < pos + n) b.live.push(new Voice(b.waiting.shift()!, this.src, measure, this.warn));
+      }
+      await Promise.all(runs.flatMap((b) => b.live.map((v) => v.render(pos, n))));
       for (const b of runs) {
         b.l.fill(0); b.r.fill(0);
-        for (const v of b.voices) if (active.includes(v)) { addScaled(b.l, 0, v.outL, 0, n, 1); addScaled(b.r, 0, v.outR, 0, n, 1); }
+        for (const v of b.live) { addScaled(b.l, 0, v.outL, 0, n, 1); addScaled(b.r, 0, v.outR, 0, n, 1); }
         b.chain.process(b.l, b.r, n);
         const g = dbToGain(b.bus.gain);
         scale(b.l, n, g); scale(b.r, n, g);
@@ -311,7 +319,7 @@ class Mixer {
   }
   /** An echo still ringing on the last frame ends in a ramp rather than a click. */
   private closeEnd(b: Block): void {
-    const from = this.lastSample + 1 - RAMP;
+    const from = this.total - RAMP;
     if (b.pos + b.n <= from) return;
     for (const pair of [b.master, ...b.buses]) for (const x of pair) for (let i = Math.max(0, from - b.pos); i < b.n; i++) x[i] *= 1 - rampUp[Math.min(RAMP - 1, b.pos + i - from)];
   }

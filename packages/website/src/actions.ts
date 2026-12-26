@@ -13,9 +13,10 @@ export interface Drive {
   touch(): void;
   /** Exploration jumps; filming glides. */
   glide: boolean;
+  /** Length of one picture; movements made by CUT itself are cut into steps of this size. */
+  frameMs: number;
 }
 
-export const FRAME_MS = 1000 / 30;
 const PRESS_MS = 100, KEY_MS = 90;
 
 export const describeTarget = (t: Target | undefined): string => (t ? `${t.role && t.role !== 'textbox' ? `${t.role} ` : ''}"${t.name || t.text || t.selector}"` : 'page');
@@ -57,11 +58,11 @@ async function scrollY(sp: SitePage, drive: Drive, to: number): Promise<void> {
   if (Math.abs(y1 - at.y) < 2) return;
   drive.event({ type: 'scroll', label: 'scroll', point: [sp.view.width / 2, sp.view.height / 2] });
   if (drive.glide) {
-    const frames = Math.round(Math.min(1200, 420 + Math.abs(y1 - at.y) * 0.45) / FRAME_MS);
-    for (let i = 1; i < frames; i++) { await sp.lib('scrollToY', Math.round(at.y + (y1 - at.y) * smooth(i / frames))); await drive.pass(FRAME_MS); }
+    const frames = Math.round(Math.min(1200, 420 + Math.abs(y1 - at.y) * 0.45) / drive.frameMs);
+    for (let i = 1; i < frames; i++) { await sp.lib('scrollToY', Math.round(at.y + (y1 - at.y) * smooth(i / frames))); await drive.pass(drive.frameMs); }
   }
   await sp.lib('scrollToY', y1);
-  await drive.pass(FRAME_MS);
+  await drive.pass(drive.frameMs);
 }
 
 /** Brings an element comfortably on screen and returns its box in viewport coordinates. */
@@ -104,7 +105,7 @@ async function typeText(sp: SitePage, drive: Drive, sel: string, box: Box, step:
     // These fields have no typed form that works everywhere, so the value is set in one go.
     await sp.page.evaluate(([s, v]) => { const el = (window as any).__cut.el(s) as HTMLInputElement; const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!; set.call(el, v); el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true })); }, [sel, value] as const);
     drive.event({ type: 'type', rect: box, text: value, label: step.label });
-    await drive.pass(FRAME_MS);
+    await drive.pass(drive.frameMs);
     return;
   }
   if (d.value) { await sp.page.keyboard.press('ControlOrMeta+A'); drive.touch(); await drive.pass(KEY_MS); }
@@ -136,8 +137,8 @@ async function slide(sp: SitePage, drive: Drive, sel: string, box: Box, step: Ac
   drive.event({ type: 'slide', point: [x0, y], rect: box, label: step.label, text: d.value });
   await sp.page.mouse.down();
   drive.touch();
-  const frames = drive.glide ? 24 : 6;
-  for (let i = 1; i <= frames; i++) { await sp.page.mouse.move(x0 + (x1 - x0) * smooth(i / frames), y); drive.touch(); await drive.pass(FRAME_MS); }
+  const frames = drive.glide ? Math.round(800 / drive.frameMs) : 6;
+  for (let i = 1; i <= frames; i++) { await sp.page.mouse.move(x0 + (x1 - x0) * smooth(i / frames), y); drive.touch(); await drive.pass(drive.frameMs); }
   await sp.page.mouse.up();
   let now = Number((await sp.lib('describe', sel))?.value);
   for (let i = 0; i < 60 && native && Number.isFinite(now) && now !== goal; i++) {
@@ -148,14 +149,14 @@ async function slide(sp: SitePage, drive: Drive, sel: string, box: Box, step: Ac
   }
   drive.touch();
   drive.event({ type: 'slide', point: [x1, y], rect: box, label: step.label, text: String((await sp.lib('describe', sel))?.value ?? goal) });
-  await drive.pass(FRAME_MS);
+  await drive.pass(drive.frameMs);
 }
 
 /** Lets the page react until the step's explicit conditions hold. Never returns quietly when they do not. */
 async function waitFor(sp: SitePage, drive: Drive, step: ActionStep): Promise<void> {
   const w = step.waitFor;
   if (!w) return;
-  const limit = w.timeoutMs ?? 4000, tick = drive.glide ? FRAME_MS : 100;
+  const limit = w.timeoutMs ?? 4000, tick = drive.glide ? drive.frameMs : 100;
   let quiet = 0, t = 0, met = false;
   for (;;) {
     if (!met) {
@@ -166,7 +167,8 @@ async function waitFor(sp: SitePage, drive: Drive, step: ActionStep): Promise<vo
     if (t >= limit) {
       // Pages that never rest (a clock, a pulsing dot) are fine as long as the named result is there.
       if (met) return;
-      throw new ShotError('claim-changed', `After "${step.label}" the page should show ${w.text ? `"${w.text}"` : `"${w.selector}"`}, but it did not within ${Math.round(limit / 100) / 10} s.`, step.id);
+      const now = w.selector ? (await sp.lib('matches', w.selector)).text : '';
+      throw new ShotError('claim-changed', `After "${step.label}" the page should show ${w.text ? `"${w.text}"` : `"${w.selector}"`}, but ${now ? `it says "${now.slice(0, 160)}"` : `it did not within ${Math.round(limit / 100) / 10} s`}.`, step.id);
     }
     await sp.networkIdle(4000);
     quiet = (await drive.pass(tick)) ? 0 : quiet + tick;
@@ -218,7 +220,8 @@ export async function performStep(sp: SitePage, targets: Targets, step: ActionSt
       const x = box[0] + box[2] / 2, y = box[1] + box[3] / 2;
       await checkUncovered(sp, s, x, y, step);
       await sp.page.mouse.move(x, y); drive.event({ type: 'slide', point: [x, y], rect: box, label: step.label }); await sp.page.mouse.down(); drive.touch();
-      for (let i = 1; i <= 20; i++) { await sp.page.mouse.move(x + dx * smooth(i / 20), y + dy * smooth(i / 20)); drive.touch(); await drive.pass(FRAME_MS); }
+      const n = Math.round(660 / drive.frameMs);
+      for (let i = 1; i <= n; i++) { await sp.page.mouse.move(x + dx * smooth(i / n), y + dy * smooth(i / n)); drive.touch(); await drive.pass(drive.frameMs); }
       await sp.page.mouse.up(); drive.touch(); drive.event({ type: 'slide', point: [x + dx, y + dy], label: step.label });
       break;
     }

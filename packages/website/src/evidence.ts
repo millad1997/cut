@@ -73,7 +73,7 @@ const verb = (s: FactStep): string => {
     case 'type': return `Typing ${quote(s.value ?? '')} into ${quote(s.name)}`;
     case 'select': return s.label.replace(/^Choose /, 'Choosing ').replace(/ in (.*)$/, ' in "$1"');
     case 'slide': return `Moving ${quote(s.name)} to ${s.value}`;
-    case 'press': return `Pressing ${s.value}`;
+    case 'press': return `Pressing ${cap(s.value ?? '')}`;
     case 'hover': return `Pointing at ${quote(s.name)}`;
     default: return `Tapping ${quote(s.name)}`;
   }
@@ -88,6 +88,7 @@ export function outcomeClaim(f: DemoFacts): string {
     const of = f.options?.sure ? ` ${o.of === 1 ? f.options.one : f.options.many}` : '';
     return `${who} leaves ${o.left === 0 ? `none of the ${o.of}${of || ' options'}` : `${o.left} of ${o.of}${of || ' options'}`}${o.left && o.left <= 4 && o.names.every((n) => n.length < 60) ? `: ${listWords(o.names)}` : ''}.${tail}`;
   }
+  if (f.kind === 'stepper' && o.said && f.steps.length > 1) return `${end(`${verb(last)} ${f.steps.length} times takes it from ${quote(o.before)} to ${quote(o.said)}`)}${tail}`;
   if (o.said) return `${end(`${verb(last)} shows ${quote(o.said)}${o.before && o.before !== o.said && o.before.length < 60 ? ` where it said ${quote(o.before)}` : ''}`)}${tail}`;
   return `${verb(last)} visibly changes the page.${tail}`;
 }
@@ -106,19 +107,19 @@ export function demoEvidence(demo: Demo, film: Film, site: { productName: string
   if (f.inputs && f.options) {
     const both = f.inputs.sure && f.options.sure;
     add({ kind: 'state', roles: ['hook', 'setup', 'context'], claim: `${site.productName} shows ${some(f.inputs.count, f.inputs, 'switch')} and ${some(f.options.count, f.options)}.`, basis: 'observed', source: loc(0, first.t0, 'options'), strength: both ? 0.75 : 0.45 });
-  } else add({ kind: 'state', roles: ['setup'], claim: f.outcome.before ? end(`Before anything is done, the page says ${quote(f.outcome.before)}`) : `The page is waiting for ${quote(first.name || demo.title)}.`, basis: 'observed', source: loc(0, first.t0, 'result', f.outcome.before || undefined), strength: 0.4 });
+  } else add({ kind: 'state', roles: ['setup'], claim: f.outcome.before ? end(`Before anything is done, the page says ${quote(f.outcome.before)}`) : end(`The page is waiting for ${quote(first.name || demo.title)}`), basis: 'observed', source: loc(0, first.t0, 'result', f.outcome.before || undefined), strength: 0.4 });
 
   // Main statement: the whole action and what came of it.
   add({ kind: 'interaction', roles: ['proof', 'payoff', ...(f.outcome.type === 'one' || f.outcome.type === 'none' ? ['hook' as const] : [])], claim: outcomeClaim(f), basis: 'observed', source: loc(first.t0, f.outcome.t1, 'result', f.outcome.said || undefined), strength: base, context: [loc(f.outcome.t0, f.outcome.t1, c.anchors.some((a) => a.id === 'answer') ? 'answer' : 'result')] });
 
-  if (main.length > 1) {
+  if (main.length > 1 && f.kind !== 'stepper') {
     const prev = main.at(-2)!;
     if (last.left !== undefined && prev.left !== undefined && prev.left !== last.left) {
       add({ kind: 'interaction', roles: ['turn'], claim: `${demo.kind === 'toggles' ? `Adding ${last.name}` : verb(last)} takes it from ${some(prev.left, f.options)} to ${last.left === 0 ? 'none' : last.left}.`, basis: 'observed', source: loc(last.t0, last.t1, 'result', last.said || undefined), strength: Math.min(1, base * 0.95) });
     } else if (last.left === undefined) for (const [i, s] of main.slice(0, -1).entries()) if (s.said && s.said !== (i ? main[i - 1].said : f.outcome.before)) add({ kind: 'interaction', roles: ['proof', 'attempt'], claim: end(`${verb(s)} shows ${quote(s.said)}`), basis: 'observed', source: loc(s.t0, film.steps.find((x) => x.type === 'hold' && x.t0 >= s.t1)?.t1 ?? s.t1, 'result', s.said), strength: base * 0.8 });
     else if (last.left !== undefined && demo.kind !== 'toggles') for (const s of main.slice(0, -1)) if (s.left !== undefined) add({ kind: 'interaction', roles: ['attempt', 'proof'], claim: `${verb(s)} leaves ${s.left} of ${f.outcome.of}${f.options?.sure ? ` ${f.options.many}` : ''}.`, basis: 'observed', source: loc(s.t0, s.t1, 'result', s.said || undefined), strength: base * 0.7 });
   }
-  if (f.contrast) {
+  if (f.contrast && f.kind !== 'stepper') {
     const x = f.contrast;
     const claim = x.left !== undefined ? `${cap(x.what)}, ${x.left === 0 ? 'nothing is' : x.left === 1 ? `${some(1, f.options)} is` : `${some(x.left, f.options)} are`} left${x.left && x.left <= 4 ? `: ${listWords(x.names)}` : ''}` : `${verb(main.find((s) => s.t1 === x.t0) ?? main[0])} shows ${quote(x.said)}, and ${verb(last).replace(/^./, (m) => m.toLowerCase())} shows ${quote(f.outcome.said)}`;
     add({ kind: 'comparison', roles: f.outcome.type === 'none' ? ['correction', 'context'] : ['problem', 'context'], claim: end(claim), basis: 'observed', source: loc(x.t0, x.t1, 'result', x.said || undefined), strength: Math.min(1, base * 0.85), context: [loc(f.outcome.t0, f.outcome.t1, 'result')] });

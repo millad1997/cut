@@ -199,7 +199,7 @@ const dust = (n: Note): Float32Array => {
 const subBass = (n: Note): Float32Array => {
   const out = new Float32Array(samples(n.sec + 0.05)), hold = samples(n.sec), rel = 0.05 * RATE;
   // The octave above keeps the line audible on a phone speaker.
-  modes(out, [[n.hz, 0.8, 60], [n.hz * 2, 0.26, 60], [n.hz * 3, 0.08, 60]], 5.4);
+  modes(out, [[n.hz, 0.8, 1.7], [n.hz * 2, 0.26, 1.2], [n.hz * 3, 0.08, 0.8]], 5.4);
   for (let i = 0; i < out.length; i++) out[i] *= (0.72 + 0.28 * Math.exp(-i / (0.12 * RATE))) * (i > hold ? Math.max(0, 1 - (i - hold) / rel) : 1);
   return drive(out, 0.9);
 };

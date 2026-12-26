@@ -9,7 +9,7 @@ import { createCanvas, loadImage, type Canvas } from '@napi-rs/canvas';
 import type { Capture, DomLayer } from '@cut/core';
 import type { SitePage, SiteSession } from './browser.ts';
 import { openReady } from './explore.ts';
-import { performStep, FRAME_MS } from './actions.ts';
+import { performStep, type Drive } from './actions.ts';
 import type { ShotPlan } from './capture.ts';
 import type { Box } from './types.ts';
 
@@ -91,7 +91,7 @@ async function toCanvas(png: Buffer): Promise<Canvas> {
 export const layerTime = (l: Pick<DomLayer, 'id'>): number => Number(l.id.split('@')[1] ?? 0);
 
 async function pinFocus(sp: SitePage): Promise<() => Promise<void>> {
-  const focused = await sp.page.evaluate(() => document.activeElement !== null && document.activeElement !== document.body);
+  const focused = await sp.page.evaluate(() => { const e = document.activeElement; return !e || e === document.body ? null : { ring: e.matches(':focus-visible') }; });
   if (!focused) return async () => {};
   await sp.cdp.send('DOM.enable');
   await sp.cdp.send('CSS.enable');
@@ -102,7 +102,7 @@ async function pinFocus(sp: SitePage): Promise<() => Promise<void>> {
     if (!result.objectId) break;
     pinned.push((await sp.cdp.send('DOM.requestNode', { objectId: result.objectId })).nodeId);
   }
-  for (const [i, nodeId] of pinned.entries()) await sp.cdp.send('CSS.forcePseudoState', { nodeId, forcedPseudoClasses: i ? ['focus-within'] : ['focus', 'focus-visible', 'focus-within'] });
+  for (const [i, nodeId] of pinned.entries()) await sp.cdp.send('CSS.forcePseudoState', { nodeId, forcedPseudoClasses: i ? ['focus-within'] : ['focus', 'focus-within', ...(focused.ring ? ['focus-visible'] : [])] });
   return async () => {
     for (const nodeId of pinned) await sp.cdp.send('CSS.forcePseudoState', { nodeId, forcedPseudoClasses: [] }).catch(() => {});
     await sp.cdp.send('CSS.disable').catch(() => {});
@@ -162,7 +162,10 @@ export async function layersFromPage(sp: SitePage, o: { projectDir: string; capt
 export async function extractLayers(session: SiteSession, o: { capture: Capture; plan: ShotPlan; projectDir: string; max?: number }): Promise<DomLayer[]> {
   const { sp, targets } = await openReady(session, o.plan, o.plan.view, { url: o.plan.url });
   try {
-    for (const st of o.plan.script) await performStep(sp, targets, st, { pass: async (ms) => { let any = false; for (let left = ms; left > 1e-6; left -= FRAME_MS) any = (await sp.advance(Math.min(FRAME_MS, left))).moved || any; return any; }, event: () => {}, touch: () => {}, glide: true });
+    // Same steps in the same time as the film, without taking pictures.
+    const frameMs = 1000 / o.plan.fps;
+    const replay: Drive = { glide: true, frameMs, event: () => {}, touch: () => {}, pass: async (ms) => { let any = false; for (let left = ms; left > 1e-6; left -= frameMs) any = (await sp.advance(Math.min(frameMs, left))).moved || any; return any; } };
+    for (const st of o.plan.script) await performStep(sp, targets, st, replay);
     if (sp.view.mobile) await sp.page.mouse.move(-10, -10);
     return await layersFromPage(sp, { projectDir: o.projectDir, captureId: o.capture.id, at: o.capture.durationSec, named: o.capture.anchors.filter((a) => !a.id.startsWith('control-')).map((a) => ({ sel: a.target.selector, label: a.label })), max: o.max });
   } finally { await sp.close(); }

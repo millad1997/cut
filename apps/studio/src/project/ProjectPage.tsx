@@ -10,7 +10,7 @@ import { Button, cx, Note } from '../ui/index.tsx';
 import { Ideas, type Picks } from './Ideas.tsx';
 import { JobList } from './JobList.tsx';
 import { MakeBar } from './MakeBar.tsx';
-import { orderResults, results, studios } from './model.ts';
+import { batchResults, results, studios } from './model.ts';
 import { ResearchPanel } from './ResearchPanel.tsx';
 import { Results } from './Results.tsx';
 import { SourcePanel } from './SourcePanel.tsx';
@@ -29,7 +29,7 @@ export function ProjectPage({ id }: { id: string }) {
   }, [id]);
 
   const project = payload?.project.id === id ? payload.project : null;
-  const list = useMemo(() => (project ? orderResults(results(project, exports ?? [])) : []), [project, exports]);
+  const batches = useMemo(() => (project ? batchResults(results(project, exports ?? []), jobs) : []), [project, exports, jobs]);
 
   if (status === 'error' && !project) {
     return <div className="page-message"><h1>This project did not open.</h1><p>{error}</p><p><Button onClick={() => void load(id)}>Try again</Button> <a className="link" href={to.home()}>All projects</a></p></div>;
@@ -45,7 +45,7 @@ export function ProjectPage({ id }: { id: string }) {
         {payload!.recovered && <Note>CUT closed unexpectedly last time. Everything up to your last change was recovered.</Note>}
         <MakeBar project={project} jobs={active} picks={picks} onClear={() => setPicks({})} />
         <JobList jobs={jobs} />
-        <Results project={project} list={list} jobs={active} />
+        <Results project={project} batches={batches} jobs={active} />
       </div><div className="work-side">
         <Ideas project={project} jobs={active} picks={picks} onPicks={setPicks} />
         <ResearchPanel project={project} jobs={active} />

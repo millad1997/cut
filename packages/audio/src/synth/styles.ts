@@ -235,14 +235,14 @@ export const STYLES: Style[] = [
   {
     id: 'sunline', label: 'Sunline', mood: 'Loose and warm. Afrobeats rhythm with plucked guitar; suits travel, movement and joy.', bpm: 104, key: 2, minor: false, swing: 0.12,
     chords: [[[5, 'maj9'], [7, 'add9'], [4, 'm7'], [9, 'm7']], [[2, 'm9'], [7, 'sus9'], [0, 'maj9'], [9, 'm7']]], turn: [7, 'sus9'], home: [0, 'maj9'],
-    chordLow: 57, bassLow: 33, pump: 2, room: { decay: 1.1, size: 0.9, damp: 0.5 }, mix: { drums: 0, bass: 0, music: 1, lead: 1 }, trim: -4.3,
+    chordLow: 57, bassLow: 33, pump: 2, room: { decay: 1.1, size: 0.9, damp: 0.5 }, mix: { drums: 0, bass: 0, music: 1, lead: 1 }, trim: -4.5,
     ending: { chord: 'rhodes', bass: 'log', lead: 'pluck', hit: 'kickSoft', soft: 'wash' },
     play(b) {
       const riff = b.pick(1, [[[0, 2, 0.75], [2, 3, 0.6], [3, 4, 0.7], [6, 3, 0.7], [8, 2, 0.6], [11, 4, 0.75], [14, 3, 0.6]], [[0, 4, 0.75], [3, 3, 0.7], [6, 2, 0.7], [7, 3, 0.5], [10, 4, 0.7], [12, 5, 0.65], [14, 3, 0.55]], [[2, 2, 0.6], [3, 3, 0.7], [6, 4, 0.75], [10, 3, 0.65], [11, 2, 0.6], [14, 4, 0.7]]] as [number, number, number][][]);
       for (const [s, t, v] of riff) b.note('pluck', b.tone(t), s, 2.4, v, { pan: -0.28 });
       if (b.on(0.75)) for (const [s, t, v] of riff) if (s >= 6) b.note('pluck', b.tone(t + 2), s, 2, v * 0.6, { pan: 0.42 });
       b.hits('shaker', b.on(0.45) ? 'x--x--x-x--x--x-' : 'x..x..x.x..x..x.', 0.85);
-      if (b.on(0.35)) b.hits('kickSoft', b.fill ? 'X.....o.X...o.x.' : 'X.....o.X.....o.');
+      if (b.on(0.35)) b.hits('kickSoft', b.fill ? 'X...o.o.X...x.x.' : 'X...o.o.X...o.o.');
       if (b.on(0.45)) b.hits('rim', '...x..x....x..x.', 0.95);
       if (b.on(0.45)) for (const [s, d, v] of b.pick(2, [[[0, 0, 0.8], [3, 0, 0.65], [6, 7, 0.75], [8, 0, 0.8], [11, 12, 0.6], [14, 7, 0.65]], [[0, 0, 0.8], [6, 0, 0.75], [7, 12, 0.5], [10, 7, 0.7], [14, 0, 0.7]]] as [number, number, number][][])) b.note('log', b.root + d, s, 2, v);
       if (b.on(0.4)) { b.strum('rhodes', 0, 5, 0.45); b.strum('rhodes', 6, 7, 0.4); }

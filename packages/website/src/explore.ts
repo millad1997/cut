@@ -55,7 +55,7 @@ export interface Demo {
 }
 export interface Exploration { demos: Demo[]; tried: { title: string; result: string }[]; skipped: { name: string; reason: string }[]; ambient: string[] }
 
-const quick = (sp: SitePage): Drive => ({ pass: async (ms) => (await sp.advance(ms)).moved, event: () => {}, touch: () => {}, glide: false });
+const quick = (sp: SitePage): Drive => ({ pass: async (ms) => (await sp.advance(ms)).moved, event: () => {}, touch: () => {}, glide: false, frameMs: 1000 / 30 });
 const REST = { stableMs: 700, timeoutMs: 2600 };
 
 // ───────────────────────────── planning ─────────────────────────────
@@ -132,11 +132,11 @@ export function makePlans(site: SiteUnderstanding, s: Snapshot, today: number, v
   }
 
   const free = usable.filter((c) => !taken.has(c));
-  for (const c of free.filter((x) => x.kind === 'button' && /^\s*[+→▶]\s*$|\b(add|plus|increase|next|more)\b/i.test(x.target.name ?? '') && x.control.type !== 'submit').slice(0, 2)) { taken.add(c); add({ kind: 'stepper', title: c.target.name ?? '+', steps: [tap(c), tap(c), tap(c)].map((x, i) => ({ ...x, id: `${x.id.replace(/-\d$/, '')}-${i + 1}` })) }); }
+  for (const c of free.filter((x) => x.kind === 'button' && /^\s*[+→▶]\s*$|\b(add|plus|increase|next|more)\b/i.test(x.target.name ?? '') && !(x.control.type === 'submit' && x.control.form)).slice(0, 2)) { taken.add(c); add({ kind: 'stepper', title: c.target.name ?? '+', steps: [tap(c), tap(c), tap(c)].map((x, i) => ({ ...x, id: `${x.id.replace(/-\d$/, '')}-${i + 1}` })) }); }
   for (const c of free.filter((x) => x.control.expanded !== null && x.control.expanded === false).slice(0, 2)) { taken.add(c); add({ kind: 'disclosure', title: c.target.name ?? 'Details', steps: [tap(c)] }); }
   for (const c of free.filter((x) => !taken.has(x) && x.kind === 'button' && COMPUTES.test(x.target.name ?? '')).slice(0, 4)) add({ kind: 'button', title: c.target.name ?? 'Button', steps: [tap(c)] });
-  for (const k of site.page.keys.map((x) => ({ ...x, key: keyName(x.key) })).filter((x) => x.key && harmlessKey(x.key)).slice(0, 3)) add({ kind: 'keyboard', title: k.hint || k.key, steps: [step('press', undefined, `Press ${k.key}`, k.key)] });
-  for (const h of site.page.hover.slice(0, 4)) add({ kind: 'hover', title: h.name || 'Hover', view: DESKTOP, steps: [step('hover', { selector: h.sel, name: h.name }, `Point at ${h.name || 'the element'}`)] });
+  for (const k of site.page.keys.map((x) => ({ ...x, key: keyName(x.key) })).filter((x) => x.key && harmlessKey(x.key)).slice(0, 3)) add({ kind: 'keyboard', title: k.hint || k.key, view: DESKTOP, steps: [step('press', undefined, `Press ${k.key}`, k.key)] });
+  for (const h of site.page.hover.slice(0, 4)) add({ kind: 'hover', title: h.name || 'Hover', view: DESKTOP, steps: [step('hover', { selector: h.sel, text: h.name }, `Point at ${h.name || 'the element'}`)] });
   return plans.sort((a, b) => WEIGHT[b.kind] - WEIGHT[a.kind]).slice(0, 14);
 }
 
@@ -164,8 +164,13 @@ export async function openReady(session: SiteSession, site: Pick<SiteUnderstandi
   sp.collect = o.collect === true;
   await sp.open(o.url);
   const targets = new Targets(sp);
-  for (const p of site.prelude) if (await targets.tryResolve(p.target)) await performStep(sp, targets, { id: 'prelude', type: 'tap', target: p.target, label: p.label, waitFor: { stableMs: 300, timeoutMs: 1500 } }, quick(sp));
+  await clearView(sp, targets, site.prelude);
   return { sp, targets };
+}
+/** Closes what stands in front of the page, the same way every time a page is opened. */
+export async function clearView(sp: SitePage, targets: Targets, prelude: SiteUnderstanding['prelude']): Promise<void> {
+  for (const p of prelude) if (await targets.tryResolve(p.target)) await performStep(sp, targets, { id: 'prelude', type: 'tap', target: p.target, label: p.label, waitFor: { stableMs: 300, timeoutMs: 1500 } }, quick(sp));
+  if (prelude.length) { await sp.page.mouse.move(-10, -10); await sp.settle({ stableMs: 200, timeoutMs: 1500 }); }
 }
 
 /** Groups that react, leaving out the ones made of the controls themselves. */
@@ -190,10 +195,10 @@ export async function observe(sp: SitePage, prev: Reading, start: Reading, st: A
   return { now, result: { stepId: st.id, label: st.label, type: st.type, ...(st.value !== undefined ? { value: st.value } : {}), outputs, remaining: remainingAll(start.s, now.s, operated), navigated: moved ? now.s.url : null } };
 }
 
-/** Structural keys of the controls a script uses. */
+/** Structural keys of the controls a script uses. What a pointer reveals sits inside the thing it points at, so that one is not left out. */
 export function keysOf(s: Snapshot, steps: ActionStep[]): string[] {
   const key = (t: Target) => (s.controls.find((c) => c.sels.includes(t.selector)) ?? s.controls.filter((c) => c.role === t.role && c.name === t.name)[t.nth ?? 0])?.k ?? t.selector;
-  return [...new Set(steps.flatMap((x) => (x.target ? [key(x.target)] : [])))];
+  return [...new Set(steps.flatMap((x) => (x.target && x.type !== 'hover' ? [key(x.target)] : [])))];
 }
 
 async function tryPlan(session: SiteSession, site: SiteUnderstanding, plan: Plan, seed: number): Promise<Trial> {
@@ -392,7 +397,10 @@ async function steadyRegion(sp: SitePage, d: Demo): Promise<void> {
   const o = d.outcome;
   if (!o.region) return;
   o.text = (await sp.lib('matches', o.region)).text.slice(0, 400) || o.text;
-  o.region = (await sp.lib('selectorsFor', o.region))[0] ?? o.region;
+  const path = o.region, best = (await sp.lib('selectorsFor', path))[0] ?? path;
+  o.region = best;
+  for (const r of d.results) for (const x of r.outputs) if (x.region === path) x.region = best;
+  if (d.contrast?.outcome.region === path) d.contrast.outcome.region = best;
 }
 
 export function describeResult(d: Pick<Demo, 'outcome' | 'options'>): string {

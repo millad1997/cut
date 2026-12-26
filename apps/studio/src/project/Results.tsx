@@ -4,7 +4,7 @@ import { AlertTriangle, Check, CircleAlert, CircleMinus, Copy, Download, FolderO
 import { createRef, useMemo, useRef, useState, type RefObject } from 'react';
 import { api, url } from '../api.ts';
 import { contentHash } from '../lib/content-hash.ts';
-import { bytes, clock, fileManager, plural } from '../lib/format.ts';
+import { bytes, clock, dayTime, fileManager, plural } from '../lib/format.ts';
 import { to } from '../router.ts';
 import { useJobs } from '../state/jobs.ts';
 import { toast, toastError } from '../state/ui.ts';
@@ -23,7 +23,8 @@ export async function copyText(text: string, what: string): Promise<void> {
   try { await navigator.clipboard.writeText(text); toast(`Copied the ${what}.`, 'ok', { ms: 1800 }); } catch { toast('The browser did not allow copying. Select the text instead.', 'warn'); }
 }
 
-export function Results({ project, list, jobs }: { project: Project; list: Result[]; jobs: Job[] }) {
+export function Results({ project, batches, jobs }: { project: Project; batches: Result[][]; jobs: Job[] }) {
+  const list = batches.flat();
   const [aspect, setAspect] = useState<Aspect>('direction');
   const [all, setAll] = useState(false);
   const phones = useRef(new Map<string, RefObject<PhoneHandle | null>>());
@@ -41,7 +42,12 @@ export function Results({ project, list, jobs }: { project: Project; list: Resul
         {list.some((r) => r.file) && <Button size="sm" tone="plain" onClick={playAll}>{all ? <Pause size={13} /> : <Play size={13} />}{all ? 'Pause all' : 'Play all'}</Button>}
         <GuidesControl />
       </header>
-      <ul className="cuts">{list.map((r) => <CutColumn key={r.cut.id} project={project} r={r} aspect={aspect} jobs={jobs} phone={phoneOf(r.cut.id)} />)}</ul>
+      {batches.map((batch, i) => (
+        <div key={batch[0].cut.id} className="batch">
+          {batches.length > 1 && <p className="batch-when">{i ? 'Made' : 'Newest, made'} {dayTime(batch[0].cut.createdAt)}</p>}
+          <ul className="cuts">{batch.map((r) => <CutColumn key={r.cut.id} project={project} r={r} aspect={aspect} jobs={jobs} phone={phoneOf(r.cut.id)} />)}</ul>
+        </div>
+      ))}
     </section>
   );
 }

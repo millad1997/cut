@@ -94,6 +94,9 @@ describe('animation and expressions', () => {
     expect(mapTime(m, 45)).toBe(2);
     expect(mapTime(m, 75)).toBe(3);
     expect(unmapTime(m, 3)).toBe(75);
+    const jump = [{ f: 0, s: 0 }, { f: 30, s: 1 }, { f: 30, s: 5 }, { f: 60, s: 6 }];
+    expect(unmapTime(jump, 3)).toBeNull();
+    expect(unmapTime(jump, 5.5)).toBe(45);
   });
 });
 

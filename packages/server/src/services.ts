@@ -4,7 +4,7 @@
  *
  * The shapes below are the contracts in docs/ARCHITECTURE.md, limited to what the server calls.
  */
-import type { Asset, Capture, Evidence, ExportRecord, FileRef, Narrator, Progress, Project, RenderSettings, ResearchSnapshot, SiteSummary, StoryIdea, Studio, Transcript, Writer } from '@cut/core';
+import type { Asset, Capture, ChatProposal, Evidence, ExportRecord, FileRef, Narrator, Progress, Project, RenderSettings, ResearchSnapshot, SiteSummary, StoryIdea, Studio, Transcript, Writer } from '@cut/core';
 import { messageOf, UserError } from './errors.ts';
 
 type Job = { signal: AbortSignal };
@@ -52,6 +52,10 @@ export interface ServiceModules {
     createNarrator(): Promise<Narrator | null>;
     createWriter(): Promise<Writer | null>;
   };
+  assist: {
+    propose(o: { project: Project; sequenceId: string; text: string; only?: number[]; writer?: Writer | null; env: { quietSpans(assetId: string): Promise<[number, number][] | null> } }): Promise<ChatProposal>;
+    quietSpans(wave: { perSecond: number; min: number[]; max: number[] }, transcript?: Transcript): [number, number][];
+  };
   renderer: { FONTS: { family: string; weight: number; italic: boolean; pkg: string; file: string }[]; RENDERER_VERSION: string };
 }
 export type ServiceName = keyof ServiceModules;
@@ -66,6 +70,7 @@ const PACKAGES: Record<ServiceName, { spec: string; does: string }> = {
   exporter: { spec: '@cut/export', does: 'Rendering' },
   media: { spec: '@cut/media', does: 'Reading media files' },
   speech: { spec: '@cut/speech', does: 'Speech and writing' },
+  assist: { spec: '@cut/assist', does: 'Direction by chat' },
   renderer: { spec: '@cut/renderer', does: 'Drawing frames' },
 };
 

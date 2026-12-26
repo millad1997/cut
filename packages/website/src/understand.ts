@@ -1,7 +1,9 @@
 /** Works out what a page is: its name, its words, its look and its controls. Site text is only ever quoted, never obeyed. */
 import { hashString, type Target } from '@cut/core';
+import { Targets } from './actions.ts';
 import type { SitePage, SiteSession } from './browser.ts';
 import { throwIfAborted } from './errors.ts';
+import { clearView } from './explore.ts';
 import { classifyControl, neverTouch, readsAsInstruction, sameSite, type ControlKind } from './policy.ts';
 import type { Box, PageControl, PageModel, PageText, Snapshot } from './types.ts';
 
@@ -121,10 +123,11 @@ async function findNotice(sp: SitePage, session: SiteSession): Promise<SiteUnder
   return [{ target: { selector: b.sel, name: b.name }, label: `Close the cookie notice (${b.name})` }];
 }
 
-export async function understand(session: SiteSession, sp: SitePage, page: PageModel, reload: () => Promise<Snapshot>): Promise<{ site: SiteUnderstanding; snapshot: Snapshot }> {
+export async function understand(session: SiteSession, sp: SitePage, page: PageModel, reload: (prelude: SiteUnderstanding['prelude']) => Promise<Snapshot>): Promise<{ site: SiteUnderstanding; snapshot: Snapshot }> {
   const prelude = await findNotice(sp, session);
+  await clearView(sp, new Targets(sp), prelude);
   const snapshot = await sp.snapshot();
-  const reloaded = await reload();
+  const reloaded = await reload(prelude);
   if (snapshot.texts.some((t) => readsAsInstruction(t.t)) || readsAsInstruction(page.description)) session.note('The page contains text written as instructions for software. CUT did not follow it and left it out of the facts.');
   if (readsAsInstruction(page.description)) page.description = '';
   const copy = readCopy(snapshot);

@@ -2,7 +2,7 @@ import { activateOpening, createProject, Cut, DEFAULT_RENDER, makeSequence, make
 import { contentHash as exporterHash } from '@cut/export/plan.ts';
 import { describe, expect, it } from 'vitest';
 import { contentHash, openingHash } from '../src/lib/content-hash.ts';
-import { bestIdeas, chipValue, orderResults, progressOf, results } from '../src/project/model.ts';
+import { bestIdeas, chipValue, batchResults, progressOf, results } from '../src/project/model.ts';
 
 function sample(): Project {
   const p = createProject('test');
@@ -26,6 +26,7 @@ describe('content hash', () => {
   });
 });
 
+const ids = (batches: { cut: { id: string } }[][]) => batches.map((b) => b.map((r) => r.cut.id));
 describe('results', () => {
   const p = sample(), a = openingHash(p, 'main', 'a')!, b = openingHash(p, 'main', 'b')!;
   it('plays the file that matches the cut, not simply the newest', () => {
@@ -48,9 +49,12 @@ describe('results', () => {
     const at = (id: string, ideaId: string, destination: 'tiktok' | 'reels' | 'shorts', createdAt: string) => ({ cut: { ...p.cuts[0], id, ideaId, destination, createdAt }, sequence: p.sequences.main, files: [], openings: {} });
     const old = at('old', 'x', 'tiktok', '2026-12-26T10:00:05Z');
     const three = [at('s', 'x', 'shorts', '2026-12-26T11:00:01Z'), at('t', 'y', 'tiktok', '2026-12-26T11:01:30Z'), at('r', 'z', 'reels', '2026-12-26T11:03:00Z')];
-    expect(orderResults([old, ...three]).map((r) => r.cut.id)).toEqual(['t', 'r', 's', 'old']);
+    expect(ids(batchResults([old, ...three]))).toEqual([['t', 'r', 's'], ['old']]);
+    const job = (id: string, cutIds: string[]) => ({ id, result: { cutIds } }) as unknown as Job;
+    const soon = at('soon', 'w', 'shorts', '2026-12-26T11:04:00Z');
+    expect(ids(batchResults([...three, soon], [job('j1', ['s', 't', 'r']), job('j2', ['soon'])]))).toEqual([['soon'], ['t', 'r', 's']]);
     const matrix = ['x', 'y'].flatMap((i) => (['reels', 'tiktok'] as const).map((d) => at(`${i}-${d}`, i, d, '2026-12-26T12:00:00Z')));
-    expect(orderResults([old, ...matrix]).map((r) => r.cut.id)).toEqual(['x-tiktok', 'x-reels', 'y-tiktok', 'y-reels', 'old']);
+    expect(ids(batchResults([old, ...matrix]))).toEqual([['x-tiktok', 'x-reels', 'y-tiktok', 'y-reels'], ['old']]);
   });
 });
 

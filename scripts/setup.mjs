@@ -35,7 +35,7 @@ export async function findings() {
   const { MODELS, modelStatus, modelsDir, recommendedWriter } = await loadModels();
   for (const m of MODELS) {
     const s = modelStatus(m.id), ready = s.state === 'ready';
-    if (m.tier === 'core') out.push({ id: `model:${m.id}`, label: m.label, essential: true, state: ready ? 'ok' : 'missing', detail: ready ? m.id : `${m.purpose} ${s.state === 'partial' ? `${size(s.downloadedBytes)} of ${size(m.bytes)} downloaded.` : `${size(m.bytes)}.`}`, fix: ready ? undefined : './cut setup' });
+    if (m.tier === 'core') out.push({ id: `model:${m.id}`, label: m.label, essential: true, state: ready ? 'ok' : 'missing', detail: ready ? m.id : `${m.purpose} ${s.state === 'partial' ? `${size(s.downloadedBytes)} of ${size(m.bytes)} downloaded.` : `${size(m.bytes)}.`}` });
     else if (ready) out.push({ id: `model:${m.id}`, label: m.label, state: 'ok', detail: m.id });
   }
   if (!MODELS.some((m) => m.id.startsWith('writer-') && modelStatus(m.id).state === 'ready')) {
@@ -47,16 +47,20 @@ export async function findings() {
 }
 
 export function report(list) {
-  const width = Math.max(...list.map((f) => f.label.length));
+  const width = Math.max(...list.map((f) => f.label.length)), open = list.filter((f) => f.state === 'missing');
+  const models = open.filter((f) => f.id.startsWith('model:')), others = open.filter((f) => !models.includes(f));
   say();
   for (const f of list) {
     const mark = f.state === 'ok' ? green('ready  ') : f.state === 'note' ? yellow('note   ') : red('missing');
     say(`  ${mark}  ${f.label.padEnd(width)}  ${f.state === 'ok' ? dim(f.detail) : f.detail}`);
     if (f.fix) say(`  ${' '.repeat(9 + width)}  ${dim('fix:')} ${f.fix}`);
   }
-  const open = list.filter((f) => f.state === 'missing');
   say();
-  say(open.length ? `${bold('CUT is not complete yet.')} Missing: ${open.map((f) => f.label.toLowerCase()).join(', ')}.` : `${bold('Everything CUT needs is installed.')} Start it with ./cut`);
+  if (!open.length) say(`${bold('Everything CUT needs is installed.')} Start it with ./cut`);
+  else {
+    say(`${bold('CUT is not complete yet.')} Missing: ${[...others.map((f) => f.label.toLowerCase()), ...(models.length ? [`${models.length} speech and picture ${models.length === 1 ? 'model' : 'models'}`] : [])].join('; ')}.`);
+    say('Run ./cut setup to install what is missing. It says so if something needs to be done by hand.');
+  }
   return open.length;
 }
 

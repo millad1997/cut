@@ -142,7 +142,8 @@ export async function recapture(o: RecaptureOptions): Promise<RecaptureResult> {
           try {
             const next = await film(session, relaxed(plan), { projectDir: o.projectDir, signal: o.signal, ...layers });
             await rebase(o.projectDir, plan, next);
-            report('claim-changed', e.message, next.capture);
+            const c = compareShots({ capture: old, steps }, next, plan.kind);
+            report('claim-changed', c.status === 'claim-changed' ? c.detail : e.message, next.capture);
             refresh(next);
             continue;
           } catch (again) { if (!(again instanceof ShotError)) throw again; }

@@ -125,9 +125,9 @@ function compose(plan: Plan, seed: number, seconds: number): Event[] {
     if (fill === 2 && b.on(0.3)) b.note('lift', 60, 0, 15.7, 0.6);
   }
   if (!loop) {
-    const b = barAt(bars, 'turn', 1, 0, true, voice(style.home, key, style.chordLow, chord)), e = style.ending, len = Math.min(3, seconds - bars * bar) / step;
+    const b = barAt(bars, 'turn', 1, 0, true, voice(style.home, key, style.chordLow, chord)), e = style.ending, len = Math.min(3.6, seconds - bars * bar) / step;
     b.strum(e.chord, 0, len, 0.58, { spread: 14, send: 0.35 });
-    b.note(e.bass, b.root, 0, len * 0.7, 0.9);
+    b.note(e.bass, b.root, 0, len, 0.9);
     b.note(e.hit, 60, 0, 1, 1);
     if (e.soft) b.note(e.soft, 60, 0, 16, 0.8);
     if (e.lead) b.note(e.lead, b.tone(0, 1), 0, len, 0.7, { send: 0.4 });

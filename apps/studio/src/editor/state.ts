@@ -1,0 +1,107 @@
+/** What the editor is looking at. The project itself lives in state/project.ts; nothing here is saved with it. */
+import { clipEnd, edit as makeChange, LockedError, type Clip, type Project, type Sequence, type Track } from '@cut/core';
+import { create } from 'zustand';
+import { useProject } from '../state/project.ts';
+import { toast } from '../state/ui.ts';
+
+export type Tool = 'select' | 'slip';
+export type LeftPanel = 'transcript' | 'add';
+export type RightPanel = 'inspector' | 'mixer';
+export type ViewSize = 'fit' | 'phone' | number;
+export type Overlay = 'none' | 'tiktok' | 'reels' | 'shorts' | 'title';
+export interface KeyRef { clipId: string; path: string; f: number }
+
+interface EditorState {
+  seqId: string;
+  /** Timelines this one was opened from, outermost first. */
+  trail: string[];
+  selection: string[];
+  key: KeyRef | null;
+  /** Shown instead of the saved project while something is being dragged. */
+  draft: Project | null;
+  /** Why the change being dragged is not allowed right now. */
+  refused: string | null;
+  range: { in: number | null; out: number | null };
+  loop: boolean;
+  tool: Tool; snapping: boolean; ripple: boolean; scrubAudio: boolean;
+  /** Horizontal zoom in CSS pixels per frame, and the left edge of the timeline in frames. */
+  scale: number; left: number;
+  leftPanel: LeftPanel | null; rightPanel: RightPanel | null; timelineHeight: number;
+  view: ViewSize; overlay: Overlay; scopes: boolean;
+  crop: boolean;
+  help: boolean;
+  set(change: Partial<EditorState>): void;
+}
+
+const KEEP = 'cut.editor';
+type Kept = Pick<EditorState, 'loop' | 'snapping' | 'ripple' | 'scrubAudio' | 'leftPanel' | 'rightPanel' | 'timelineHeight' | 'view' | 'overlay' | 'scopes'>;
+const FRESH: Kept = { loop: false, snapping: true, ripple: false, scrubAudio: true, leftPanel: 'transcript', rightPanel: 'inspector', timelineHeight: 320, view: 'fit', overlay: 'none', scopes: false };
+const kept = (): Partial<Kept> => { try { return JSON.parse(localStorage.getItem(KEEP) ?? '{}') as Partial<Kept>; } catch { return {}; } };
+
+export const useEditor = create<EditorState>((set, get) => ({
+  seqId: '', trail: [], selection: [], key: null, draft: null, refused: null, range: { in: null, out: null }, tool: 'select', scale: 3, left: 0, crop: false, help: false,
+  ...FRESH, ...kept(),
+  set(change) {
+    set(change);
+    const s = get(), next = Object.fromEntries(Object.keys(FRESH).map((k) => [k, s[k as keyof Kept]]));
+    if (Object.keys(change).some((k) => k in FRESH)) try { localStorage.setItem(KEEP, JSON.stringify(next)); } catch { /* private window: the layout is not remembered */ }
+  },
+}));
+
+/** The playhead. `settled` follows it only while nothing is playing, for parts that are too heavy to redraw every frame. */
+export const useHead = create<{ frame: number; settled: number; rate: number }>(() => ({ frame: 0, settled: 0, rate: 0 }));
+
+export const currentProject = (): Project | null => useEditor.getState().draft ?? useProject.getState().payload?.project ?? null;
+export function currentSequence(): Sequence | null { return currentProject()?.sequences[useEditor.getState().seqId] ?? null; }
+export function useEdited(): Project | null {
+  const saved = useProject((s) => s.payload?.project ?? null), draft = useEditor((s) => s.draft);
+  return draft ?? saved;
+}
+export function useSequence(): Sequence | null { const p = useEdited(), id = useEditor((s) => s.seqId); return p?.sequences[id] ?? null; }
+
+export interface Found { track: Track; clip: Clip }
+export function selected(seq: Sequence | null, ids = useEditor.getState().selection): Found[] {
+  if (!seq || !ids.length) return [];
+  const want = new Set(ids);
+  return seq.tracks.flatMap((track) => track.clips.filter((c) => want.has(c.id)).map((clip) => ({ track, clip })));
+}
+export const under = (seq: Sequence, frame: number): Found[] => seq.tracks.flatMap((track) => track.clips.filter((c) => frame >= c.start && frame < clipEnd(c)).map((clip) => ({ track, clip })));
+
+// ───────────── changes ─────────────
+
+type Recipe = (p: Project) => void;
+let pending: Recipe | null = null;
+
+/** Saves a change as one undo step. Refusals are explained in a toast by the project store. */
+export function commit(label: string, recipe: Recipe): boolean { return useProject.getState().edit(label, recipe); }
+
+/**
+ * Shows a change without saving it. Call it as often as the pointer moves, always with the whole change since the drag
+ * began. A step that is not allowed keeps the last allowed one on screen.
+ */
+export function preview(recipe: Recipe): boolean {
+  const base = useProject.getState().payload?.project;
+  if (!base) return false;
+  try {
+    const { project } = makeChange(base, '', recipe);
+    pending = recipe;
+    useEditor.setState({ draft: project, refused: null });
+    return true;
+  } catch (e) {
+    if (!(e instanceof Error)) throw e;
+    useEditor.setState({ refused: e.message });
+    return false;
+  }
+}
+/** Ends a drag. Saves what is on screen, or explains why nothing could change. */
+export function finishPreview(label: string): boolean {
+  const recipe = pending, refused = useEditor.getState().refused;
+  pending = null;
+  let ok = false;
+  if (recipe) ok = commit(label, recipe);
+  else if (refused) toast(refused, 'warn');
+  useEditor.setState({ draft: null, refused: null });
+  return ok;
+}
+export function cancelPreview(): void { pending = null; useEditor.setState({ draft: null, refused: null }); }
+export const isLocked = (e: unknown): e is LockedError => e instanceof LockedError;

@@ -54,20 +54,20 @@ export async function analyzeSite(o: AnalyzeOptions): Promise<SiteAnalysis> {
 async function run(session: SiteSession, o: AnalyzeOptions, say: Progress): Promise<SiteAnalysis> {
   // ── understand ──
   let { sp, model } = await open(session, PHONE);
-  let read = await understand(session, sp, model, () => reload(session, PHONE));
+  let read = await understand(session, sp, model, (p) => reload(session, PHONE, p));
   let phone: View = PHONE;
   if (read.snapshot.docW > PHONE.width && read.snapshot.docW <= 460) {
     // Slightly too wide for a small phone, but a larger one shows all of it.
     phone = { ...PHONE, width: Math.min(440, Math.ceil(read.snapshot.docW)) };
     await sp.close();
     ({ sp, model } = await open(session, phone));
-    read = await understand(session, sp, model, () => reload(session, phone));
+    read = await understand(session, sp, model, (p) => reload(session, phone, p));
   }
   await sp.close();
   if (!read.site.phoneReady) {
     session.note(read.site.phoneNote);
     ({ sp, model } = await open(session, DESKTOP));
-    const wide = await understand(session, sp, model, () => reload(session, DESKTOP));
+    const wide = await understand(session, sp, model, (p) => reload(session, DESKTOP, p));
     await sp.close();
     read = { snapshot: wide.snapshot, site: { ...wide.site, phoneReady: false, phoneNote: read.site.phoneNote } };
   }
@@ -168,8 +168,8 @@ async function open(session: SiteSession, view: View) {
   const sp = await session.page(view);
   return { sp, model: await sp.open() };
 }
-async function reload(session: SiteSession, view: View): Promise<Snapshot> {
-  const { sp } = await openReady(session, { prelude: [] }, view);
+async function reload(session: SiteSession, view: View, prelude: SiteUnderstanding['prelude']): Promise<Snapshot> {
+  const { sp } = await openReady(session, { prelude }, view);
   try { return await sp.snapshot(); } finally { await sp.close(); }
 }
 

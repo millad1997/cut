@@ -8,7 +8,7 @@ import { createCanvas, loadImage } from '@napi-rs/canvas';
 import { Capture, Evidence, SiteSummary, type Project } from '@cut/core';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { analyzeSite, film, filmDemo, layerTime, PHONE, readShot, recapture, SiteError, SiteSession, type DemoFacts, type ShotPlan, type SiteAnalysis } from '../src/index.ts';
-import { explore } from '../src/explore.ts';
+import { explore, openReady } from '../src/explore.ts';
 import { understand } from '../src/understand.ts';
 import { layersFromPage } from '../src/layers.ts';
 import { serveSites } from './server.ts';
@@ -34,7 +34,7 @@ async function tryOut(path: string) {
   const session = await SiteSession.open({ url: new URL(`${srv.url}/${path}`) });
   try {
     const sp = await session.page(PHONE), model = await sp.open();
-    const { site, snapshot } = await understand(session, sp, model, async () => { const q = await session.page(PHONE); await q.open(); const s = await q.snapshot(); await q.close(); return s; });
+    const { site, snapshot } = await understand(session, sp, model, async (prelude) => { const { sp: q } = await openReady(session, { prelude }, PHONE); const s = await q.snapshot(); await q.close(); return s; });
     await sp.close();
     return { session, site, found: await explore(session, site, snapshot) };
   } finally { await session.close(); }
@@ -147,6 +147,16 @@ describe('results stay true to the data', () => {
   });
 });
 
+it('tries sliders, steppers in shadow roots, shortcuts, hover cards and folds, after turning down cookies', async () => {
+  const { site, found } = await tryOut('kitchen/');
+  expect(site.prelude).toEqual([{ target: expect.objectContaining({ selector: '#no' }), label: 'Close the cookie notice (Reject all)' }]);
+  expect(found.ambient).toEqual(['#clock']);
+  const results = Object.fromEntries(found.tried.map((t) => [t.title, t.result]));
+  expect(results).toMatchObject({ 'Buns': '"960 g flour"', 'Add a tray': '"4 trays"', 'Why 60 g each?': expect.stringContaining('Sixty grams'), 'baker\'s percent': expect.stringContaining('share of the flour') });
+  expect(Object.keys(results)).toContain('Press T to see the baker\'s notes.');
+  expect(found.demos.every((d) => d.repeatable)).toBe(true);
+});
+
 it('never touches dangerous controls or follows instructions on the page', async () => {
   srv.writes.length = 0;
   const { session, site, found } = await tryOut('trap/');
@@ -206,7 +216,7 @@ it('tells a plain page from its own words and numbers', async () => {
 
 it('films in real time, and says so, when part of the page cannot be stepped', async () => {
   const projectDir = await dir('live'), spin = `const w=new Worker(URL.createObjectURL(new Blob(['onmessage=e=>{const c=e.data,x=c.getContext("2d");let n=0;setInterval(()=>{x.fillStyle="hsl("+(n+=25)+" 80% 50%)";x.fillRect(0,0,300,300)},40)}'])));const c=document.createElement('canvas');c.width=c.height=300;document.body.prepend(c);const o=c.transferControlToOffscreen();w.postMessage(o,[o])`;
-  edit = (_p, h) => h.replace('</script>', `;${spin}</script>`);
+  edit = (_p, h) => h.replace('</script>', `;{${spin}}</script>`);
   const session = await SiteSession.open({ url: new URL(`${srv.url}/converter/`) });
   try {
     const plan: ShotPlan = { captureId: 'cap_live', name: 'Live', url: session.site.href, view: PHONE, kind: 'tour', script: [{ id: 'start', type: 'hold', value: '900', label: 'Wait' }], anchors: [], prelude: [], clockTime: session.clockTime, fps: 30, operated: [], productName: 'x' };

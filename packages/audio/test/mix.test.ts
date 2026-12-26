@@ -84,7 +84,7 @@ describe('buses', () => {
   it('lowers music by the set amount under the voice, in time for its first word', async () => {
     const x = (await mixSequence(ducked(), 's', src(), { music: 'full', stems: true })).stems.music.channels[0], at = (t: number) => db(rms(x, (t - 0.02) * RATE, (t + 0.02) * RATE)) - db(0.1 * Math.SQRT1_2);
     expect(at(1)).toBeCloseTo(0, 1); expect(at(3)).toBeCloseTo(-10, 1); expect(at(2.03)).toBeLessThan(-8); expect(at(1.9)).toBeGreaterThan(-0.2);
-    expect(at(4.05)).toBeLessThan(-8); expect(at(4.6)).toBeGreaterThan(-1.5); expect(at(5.5)).toBeCloseTo(0, 1);
+    expect(at(4.2)).toBeLessThan(-8); expect(at(4.75)).toBeGreaterThan(-1.5); expect(at(5.5)).toBeCloseTo(0, 1);
     expect(jump(x)).toBeLessThan(0.1 * ((2 * Math.PI * 2000) / RATE) * 1.05);
   });
   it('leaves the music out on request and says when nothing is left', async () => {

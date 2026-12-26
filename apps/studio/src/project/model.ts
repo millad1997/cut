@@ -135,17 +135,19 @@ function makeStage(stages: JobStage[], cutId: string, at: number): JobStage | un
 export const cutSeconds = (s: Sequence): number => framesToSec(s.duration, s.fps);
 const RANK: Record<Cut['destination'], number> = { tiktok: 0, reels: 1, shorts: 2, web: 3, other: 4 };
 /**
- * Newest batch first, so a new take never hides below old ones. Inside a batch, one row per idea with the platforms in a
- * fixed order. Cuts are stored in the order they were made; a long pause or a repeated pair starts a new batch.
+ * Results grouped by the run that made them. Newest batch first, so a new take never hides below old ones. Inside a batch, one row per idea with the platforms in a
+ * fixed order. The job that made a cut says which batch it belongs to. Finished jobs are forgotten after a while; then
+ * the order in the project decides, with a long pause or a repeated pair starting a new batch.
  */
-export function orderResults(list: Result[]): Result[] {
+export function batchResults(list: Result[], jobs: Job[] = []): Result[][] {
+  const madeBy = new Map(jobs.flatMap((j) => (Array.isArray(j.result?.cutIds) ? (j.result.cutIds as string[]).map((id) => [id, j.id] as const) : [])));
   const batches: Result[][] = [];
   for (const r of list) {
     const now = batches.at(-1), last = now?.at(-1);
-    const same = last && Date.parse(r.cut.createdAt) - Date.parse(last.cut.createdAt) < 10 * 60_000 && !now!.some((x) => x.cut.ideaId === r.cut.ideaId && x.cut.destination === r.cut.destination);
+    const same = last && madeBy.get(last.cut.id) === madeBy.get(r.cut.id) && Date.parse(r.cut.createdAt) - Date.parse(last.cut.createdAt) < 10 * 60_000 && !now!.some((x) => x.cut.ideaId === r.cut.ideaId && x.cut.destination === r.cut.destination);
     if (same) now!.push(r); else batches.push([r]);
   }
-  return batches.reverse().flatMap((b) => {
+  return batches.reverse().map((b) => {
     const ideas = [...new Set(b.map((r) => r.cut.ideaId))];
     const matrix = b.length > ideas.length;
     return [...b].sort((x, y) => (matrix ? ideas.indexOf(x.cut.ideaId) - ideas.indexOf(y.cut.ideaId) : 0) || RANK[x.cut.destination] - RANK[y.cut.destination]);
