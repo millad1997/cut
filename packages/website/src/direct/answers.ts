@@ -232,7 +232,7 @@ function withResult(j: Job, r: Round, cause: Rect): Framing {
   return j.f.parted(fr, a, z, r.rest) ?? fr;
 }
 /** The answer as large as it stays sharp. One that needs the page's whole width keeps a clear area for words above it. */
-const close = (j: Job, r: Round, like?: Framing): Framing => (like || r.answer[2] > j.cam.at(r.rest).width * 0.72 ? j.f.shared(r.answer, { sec: r.rest, pad: 14, like, low: true, centre: true }) : j.f.close(r.answer, { sec: r.rest }));
+const close = (j: Job, r: Round, like?: Framing): Framing => (like || r.answer[2] > j.cam.at(r.rest).width * 0.72 ? j.f.shared(r.answer, { sec: r.rest, pad: 14, like, low: true, centre: true }) : j.f.close(r.answer, { sec: r.rest, panel: r.result }));
 
 // ───────────────────────────── openings ─────────────────────────────
 

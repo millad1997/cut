@@ -89,7 +89,7 @@ function onAnswer(s: Scene, like?: Framing): Framing {
   const both = s.tells && s.stated && s.spots.length ? unionRect([...s.spots, s.stated]) : null;
   if (both && s.type < 24 && both[3] < s.f.roomFor(both, s.done)) return s.f.shared(both, { sec: s.done, pad: 8, like });
   if (!s.tells && s.spots.length) return s.f.shared(unionRect(s.spots), { sec: s.done, pad: 8, like, low: true });
-  return s.answer[2] > s.cam.at(s.done).width * 0.72 || like ? s.f.shared(s.answer, { sec: s.done, pad: 14, like, low: true }) : s.f.close(s.answer, { sec: s.done });
+  return s.answer[2] > s.cam.at(s.done).width * 0.72 || like ? s.f.shared(s.answer, { sec: s.done, pad: 14, like, low: true }) : s.f.close(s.answer, { sec: s.done, ...(s.stated && { panel: s.stated }) });
 }
 /** Type this small on the canvas is said again in ours. */
 const LEGIBLE = 84;

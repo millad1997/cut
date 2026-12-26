@@ -48,6 +48,8 @@ export class Cam {
 const SHARP = 1.7;
 /** Breathing room that has to be left between the edge of the picture and a line of type, as a share of its width. */
 const MARGIN = 0.035;
+/** Room between the edge of the picture and a panel that is seen from its side, in page pixels. */
+const CLEAR = 10;
 export interface Weights { top: number; bottom: number; /** Page row from which on the app's own interface covers the picture: what is cut there matters less. */ covered?: number }
 /** How bad a crop looks: a line of type cut through is worst, a shape that just misses the edge comes next, tight margins last. */
 export function price(seen: Seen, [x0, y0, w, h]: Rect, k: Weights): number {
@@ -208,15 +210,19 @@ export class Framer {
   }
 
   /** One thing, as large as it stays sharp, in the middle of the clear part of the frame. */
-  close(target: Rect | Rect[], o: { sec: number; pad?: number; least?: number; like?: Framing }): Framing {
+  close(target: Rect | Rect[], o: { sec: number; pad?: number; least?: number; like?: Framing; /** The panel the subject stands on. Where it is wider than the picture, it begins with a clear margin and runs off the far side. */ panel?: Rect }): Framing {
     const { b } = this, r = rectOf(target), seen = this.cam.at(o.sec), page = seen.width, pad = o.pad ?? 22;
     if (this.page || this.wide) return { ...this.shared(r, { sec: o.sec, pad, least: o.least, like: this.wide ? undefined : o.like ?? this.main }), close: true };
     const box: Rect = b.layout.picture, [, sy, , sh] = b.stage(), ws = this.widths(r, box[2], pad, o.least ?? 0, seen, r[1], r[1] + r[3]), want = ws[0];
     let best = Infinity, view: Vec3 = [page / 2, r[1] + r[3] / 2, page];
-    for (const w of ws) for (const x of this.lefts(r, w, pad, page)) {
-      const px = box[2] / w, middle = r[1] + r[3] / 2 - (sy + sh / 2) / px, end = seen.height - box[3] / px;
+    const on = this.bleed && o.panel && o.panel[1] <= r[1] && o.panel[1] + o.panel[3] >= r[1] + r[3] && o.panel[3] < page ? o.panel : null;
+    /** A panel that ends almost on the edge of the picture looks like a mistake, on either side of it. */
+    const nearMiss = (x: number, w: number) => (on ? [on[0] - x, x + w - on[0] - on[2]].reduce((n, gap) => n + (gap > 0 && gap < CLEAR ? (CLEAR - gap) * 0.5 : gap <= 0 && gap > -6 ? 3 : 0), 0) : 0);
+    for (const w of ws) for (const x of [...this.lefts(r, w, pad, page), ...(on && on[2] + CLEAR > w && r[0] + r[2] + pad / 2 <= on[0] - CLEAR + w ? [Math.max(0, on[0] - CLEAR)] : [])]) {
+      // Together with its panel the subject may sit a little lower than it would alone: less of what lies below, which is often nothing, comes into the picture.
+      const px = box[2] / w, middle = on ? on[1] + on[3] / 2 - (Math.max((sy + sh / 2) / box[3], 0.45) * box[3]) / px : r[1] + r[3] / 2 - (sy + sh / 2) / px, end = seen.height - box[3] / px;
       for (const shift of steps(-34, 34, 4)) {
-        const y = Math.max(0, Math.min(Math.max(0, end), middle + shift)), cost = price(seen, [x, y, w, box[3] / px], { top: this.bleed ? 0.4 : 1, bottom: this.wide ? 1 : 0.1, covered: y + (sy + sh) / px }) + (w > page ? 3 : 0) + (w / want - 1) * 6 + Math.abs(x + w / 2 - r[0] - r[2] / 2) / 90 + Math.abs(shift) / 40 + Math.max(0, (r[3] * box[2]) / w - sh) / 60;
+        const y = Math.max(0, Math.min(Math.max(0, end), middle + shift)), cost = price(seen, [x, y, w, box[3] / px], { top: this.bleed ? 0.4 : 1, bottom: this.wide ? 1 : 0.1, covered: y + (sy + sh) / px }) + nearMiss(x, w) + (w > page ? 3 : 0) + (w / want - 1) * 6 + Math.abs(x + w / 2 - r[0] - r[2] / 2) / 90 + Math.abs(shift) / 40 + Math.max(0, (r[3] * box[2]) / w - sh) / 60;
         if (cost < best) { best = cost; view = this.view(x, y, w, box); }
       }
     }
