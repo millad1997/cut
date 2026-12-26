@@ -5,7 +5,7 @@
  */
 import { clipEnd, Cut, keys, mapTime, type Rect, type Sequence, type TextAnim, type TextClip, type TextStyle, type TimeMap, type Vec2, type Vec3 } from '@cut/core';
 import { poseAt } from '@cut/film/camera.ts';
-import { COLOR, display, f, FPS, GLIDE, LAND, LEAN, LEAVE, plain, span, Table } from './cutting.ts';
+import { COLOR, display, f, FPS, GLIDE, LAND, LEAN, LEAVE, LATER, plain, QUIETER, span, Table } from './cutting.ts';
 import { about, NOTE, under, type Film, type Stuff } from './material.ts';
 import { cornersOf, holdAll, onPage, ROOM, shoot, Space, travel, ASPECT, type Plane, type Pose } from './space.ts';
 
@@ -133,7 +133,7 @@ function project(t: Table, room: Space, s: Stuff): void {
 
 /** CUT uses the page. Before the last friend the camera and the page rest, so that a viewer of the live version can take over. */
 function page(t: Table, room: Space, s: Stuff): number {
-  const start = PARTS.page, n = PARTS.button - start, c = s.desktop, v: [number, number] = [c.viewport.width, c.viewport.height], taps = c.events.filter((e) => e.type === 'tap'), last = taps.findLastIndex((e) => c.script.find((x) => x.id === e.stepId)?.expect) , hit = 120;
+  const start = PARTS.page, n = PARTS.stories - start, c = s.desktop, v: [number, number] = [c.viewport.width, c.viewport.height], taps = c.events.filter((e) => e.type === 'tap'), last = taps.findLastIndex((e) => c.script.find((x) => x.id === e.stepId)?.expect) , hit = 120;
   const list = taps.slice(0, last + 1), first = 14, gap = 15, // The page rests before the last tap; the film can be short here, because the live version stays as long as its viewer likes.
      map = [{ f: 0, s: Math.max(0, list[0].t - 0.4) }];
   const settle = (i: number) => c.events.find((e) => e.type === 'settle' && e.stepId === list[i].stepId)?.t ?? list[i].t + 0.3;
@@ -143,7 +143,7 @@ function page(t: Table, room: Space, s: Stuff): number {
   const screen = room.page(c.id, [0, 0, ...v], n, clean, { name: 'The sample page, in use', scale, radius: 12, pointer: { style: 'arrow', size: 0.8, travel: 12 } }), all = cornersOf([0, 0, 0], v[0] * scale, 720);
   const result = c.anchors.find((a) => a.id === 'result')?.track.findLast((k) => k.rect)?.rect ?? [260, 520, 760, 120], point = onPage(v, result[0] + result[2] / 2, result[1] + result[3] / 2, 0, scale);
   const rest = holdAll(all, { yaw: 0, pitch: 0 }, ASPECT, 0.03);
-  room.scene('Scene', start, n, 'CUT uses the page', [screen], [{ f: 0, at: [-150, 60, 0], see: 760, yaw: 17, pitch: 9, lens: 10, focus: [-220, 60, 0] }, { f: 62, at: [-60, 20, 0], see: 1010, yaw: 8, pitch: 5, lens: 6, focus: [-160, 20, 0] }, { f: 98, ...rest, stop: true, lens: 0 }, { f: hit + 6, ...rest, stop: true, lens: 0 }, { f: hit + 58, at: [point[0] - 40, point[1] + 50, 0], see: 760, yaw: -10, pitch: 6, lens: 10, focus: point, slow: 0.3 }, { f: n, at: [point[0] - 30, point[1] + 50, 0], see: 720, yaw: -7, pitch: 5, lens: 10, focus: point }], { floorY: -404, evidenceId: 'ev_web', beat: 'The page is used' });
+  room.scene('Scene', start, n, 'CUT uses the page', [screen], [{ f: 0, at: [-150, 60, 0], see: 760, yaw: 17, pitch: 9, lens: 10, focus: [-220, 60, 0] }, { f: 62, at: [-60, 20, 0], see: 1010, yaw: 8, pitch: 5, lens: 6, focus: [-160, 20, 0] }, { f: 98, ...rest, stop: true, lens: 0 }, { f: hit + 6, ...rest, stop: true, lens: 0 }, { f: hit + 48, at: [point[0] - 40, point[1] + 50, 0], see: 760, yaw: -10, pitch: 6, lens: 10, focus: point, slow: 0.3 }, { f: n, at: [point[0] - 38, point[1] + 50, 0], see: 748, yaw: -9, pitch: 5, lens: 10, focus: point }], { floorY: -404, evidenceId: 'ev_page', beat: 'The page is used' });
   words(t, 'CUT uses\nthe page.', start + 4, 72, [97, 560], { size: 80, color: '#14211c' });
   list.forEach((e, i) => t.fx('click', start + (i === list.length - 1 ? hit : first + i * gap), { gain: i === list.length - 1 ? 5 : 2, pan: -0.1, params: { pitch: i } }));
   t.fx('success', start + hit + 8, { gain: -2 });
@@ -221,14 +221,14 @@ function splice(t: Table, room: Space, s: Stuff): void {
 /** The finished Reel on one phone. She did the repair, CUT did the finding, and the words beside it say so. */
 function hear(t: Table, room: Space, s: Stuff): void {
   const start = PARTS.hear, n = PARTS.editor - start, file = s.desk.film, all = file.source.sequences[file.made.cut.sequenceId].tracks.flatMap((c) => c.clips), at = (name: string) => all.find((c) => c.kind === 'video' && c.name === name)!, screw = file.cues.find((c) => /loose screw/i.test(c.text))!;
-  const a = 60, b0 = 28, c0 = 66, parts = [{ from: (at('Before').start + 1) / FPS, dur: a, name: 'Before' }, { from: screw.t0 - 0.02, dur: b0, name: 'One loose screw' }, { from: (at('After').start + 1) / FPS, dur: c0, name: 'After, at the same volume' }, { from: (at('Reaction').start + 1) / FPS, dur: n - a - b0 - c0, name: 'The reaction' }];
+  const a = 60, b0 = 28, c0 = 66, parts = [{ from: (at('Before').start + 1) / FPS, dur: a, name: 'Before' }, { from: screw.t0 - 0.02, dur: b0, name: 'One loose screw' }, { from: (at('After').start + LATER) / FPS, dur: c0, name: 'After, at the same volume' }, { from: (at('Reaction').start + 1) / FPS, dur: n - a - b0 - c0, name: 'The reaction' }];
   const h = 520, w = (h * 9) / 16, px = 210, poses: Pose[] = [{ f: 0, at: [10, 4, 0], see: 1090, yaw: -20, pitch: 4, lens: 8, focus: [px, 20, 0] }, { f: a, at: [10, 6, 0], see: 1030, yaw: -13, pitch: 3, lens: 6, focus: [px, 20, 0] }, { f: a + b0 + 34, at: [16, 10, 0], see: 980, yaw: -5, pitch: 2, lens: 4, focus: [px, 20, 0] }, { f: n, at: [20, 12, 0], see: 950, yaw: 2, pitch: 2, lens: 4, focus: [px, 20, 0] }];
   // One phone, playing; the same file is one clip per part, so the timeline shows where it was cut.
   let q = 0;
   for (const p of parts) {
     const phone = room.video(file.asset.id, p.from, [w, h], p.dur, { device: 'phone', name: p.name, pos: [px, 0, 0] });
     room.scene('Scene', start + q, p.dur, p.name, [phone], poses, { floorY: -h / 2 - 34, evidenceId: 'ev_desk_compare', beat: p.name, camera: cameraPart(poses, q, p.dur) });
-    t.sound('Voice', file.asset.id, { start: start + q, duration: p.dur, name: p.name, from: p.from, bus: 'voice', gain: -1.5, fadeIn: 1, fadeOut: 1, evidenceId: 'ev_desk_compare' });
+    t.sound('Voice', file.asset.id, { start: start + q, duration: p.dur, name: p.name, from: p.from, bus: 'voice', gain: QUIETER, fadeIn: 1, fadeOut: 1, evidenceId: 'ev_desk_compare' });
     for (const c of file.cues) if (c.t1 > p.from + 0.1 && c.t0 < p.from + p.dur / FPS - 0.1) { const from = Math.max(0, f(c.t0 - p.from)), to = Math.min(p.dur, f(c.t1 - p.from)); if (to - from > 5) t.cue('Subtitle file only', c.text, start + q + from, to - from); }
     q += p.dur;
   }

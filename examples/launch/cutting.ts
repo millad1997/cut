@@ -18,6 +18,13 @@ export const GLIDE: Ease = { bezier: [0.6, 0, 0.08, 1] }, LAND: Ease = { bezier:
 export const display = (size: number, o: Partial<TextStyle> = {}): TextStyle => ({ family: 'Bricolage Grotesque', weight: 800, italic: false, size, lineHeight: 1.02, tracking: -0.02, color: COLOR.ink, align: 'left', uppercase: false, ...o });
 export const plain = (size: number, o: Partial<TextStyle> = {}): TextStyle => ({ family: 'Geist', weight: 500, italic: false, size, lineHeight: 1.25, tracking: -0.005, color: COLOR.ink, align: 'left', uppercase: false, ...o });
 
+/**
+ * The comparison, in both films. All its parts play by the same amount quieter than in their file, so that the limiter leaves them
+ * alone: it would hold back the plucked strings and not the even hum. The clean phrase is taken up half a second in, where its title
+ * stands still and it is as loud as the stretch that is heard before it.
+ */
+export const QUIETER = -3.5, LATER = 16;
+
 type Kind = 'visual' | 'caption' | 'audio';
 type Base = { start: number; duration: number; name?: string; evidenceId?: string; beat?: string };
 type Place = { x: Anim<number>; y: Anim<number>; scale?: Anim<number>; rotation?: Anim<number>; opacity?: Anim<number>; anchor?: Vec2 };

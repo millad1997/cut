@@ -5,7 +5,7 @@
  * What the film gives CUT credit for is what CUT did. The person in the recording repaired her speaker; CUT found the moments.
  */
 import { Cut, keys, type Anim, type Sequence, type TextAnim, type TextClip, type TextStyle, type Vec2, type VideoClip, type VisualClip } from '@cut/core';
-import { COLOR, display, f, FPS, GLIDE, LAND, LEAVE, plain, seam, span, Table, type Look, type Seam } from './cutting.ts';
+import { COLOR, display, f, FPS, GLIDE, LAND, LATER, LEAVE, plain, QUIETER, seam, span, Table, type Look, type Seam } from './cutting.ts';
 import { about, NOTE, pauseIn, under, type Film, type Stuff } from './material.ts';
 
 const W = 1080, H = 1920, BEAT = 15, full: Vec2 = [W, H];
@@ -73,7 +73,7 @@ export function vertical(s: Stuff): { cut: Cut; sequences: Sequence[] } {
   play(reel, (glad.start + 2) / FPS, two.at, two.sweep - two.at + SWEEP, { name: 'The finished Reel', beat: 'A video and the recording it came from', evidenceId: 'ev_compare', card: true, bus: 'voice', fadeOut: 8, quiet: true });
   // The recording from its first try on. Her head stands where it stood in the finished video; then the whole picture comes into view.
   const joy = (glad as VideoClip).sourceIn + 2 / FPS;
-  t.captions('Subtitle file only', s.words.words.filter((x) => x.t0 >= joy - 0.05 && x.t1 <= joy + (two.sweep + 6 - two.at) / FPS).map((x) => ({ text: x.text, t0: Math.max(0, x.t0 - joy) + two.at / FPS, t1: x.t1 - joy + two.at / FPS })));
+  t.captions('Subtitle file only', s.words.words.filter((x) => x.t0 >= joy - 0.05 && x.t0 < joy + 1.1).map((x) => ({ text: x.text, t0: Math.max(0, x.t0 - joy) + two.at / FPS, t1: Math.min(x.t1 - joy, 1.2) + two.at / FPS })));
   const words = s.words.words, um = words.find((x) => /^um/i.test(x.text))!, sorry = words.find((x) => /^sorry/i.test(x.text))!, again = words.find((x) => x.t0 > sorry.t0 && /^again/i.test(x.text))!;
   const rawFrom = um.t0 - 0.24, rawAt = two.sweep + 4, rawSec = (frame: number) => rawFrom + (frame - rawAt) / FPS;
   const raw = s.raw.video!, u2 = under(reel, glad.start + 20, [raw.width, raw.height]), big: Vec2 = [raw.width * u2.scale * CARD.k, raw.height * u2.scale * CARD.k], headNow = 1420, headThen = 526;
@@ -143,9 +143,9 @@ export function vertical(s: Stuff): { cut: Cut; sequences: Sequence[] } {
 
   // ── 7. The recording as a video. She did the repair; CUT did the finding ─────────────────────────────────────
   const at7 = take, part = (name: string) => reel.source.sequences[reel.made.cut.sequenceId].tracks.flatMap((x) => x.clips).filter((c) => c.kind === 'video' && c.name === name), before = part('Before')[0], after = part('After')[0], screw = reel.cues.find((c) => /loose screw/i.test(c.text))!, bLen = 54, sLen = 27, aLen = 57, line = at7 + bLen + sLen + aLen;
-  play(reel, (before.start + 1) / FPS, at7, bLen, { name: 'Before', beat: 'She repaired it', evidenceId: 'ev_compare', card: true, bus: 'voice' });
-  play(reel, screw.t0 - 0.02, at7 + bLen, sLen, { name: 'One loose screw', beat: 'She repaired it', evidenceId: 'ev_compare', card: true, bus: 'voice' });
-  play(reel, (after.start + 1) / FPS, at7 + bLen + sLen, aLen, { name: 'After, at the same volume', beat: 'CUT found it', evidenceId: 'ev_compare', card: true, bus: 'voice' });
+  play(reel, (before.start + 1) / FPS, at7, bLen, { name: 'Before', beat: 'She repaired it', evidenceId: 'ev_compare', card: true, bus: 'voice', gain: QUIETER });
+  play(reel, screw.t0 - 0.02, at7 + bLen, sLen, { name: 'One loose screw', beat: 'She repaired it', evidenceId: 'ev_compare', card: true, bus: 'voice', gain: QUIETER });
+  play(reel, (after.start + LATER) / FPS, at7 + bLen + sLen, aLen, { name: 'After, at the same volume', beat: 'CUT found it', evidenceId: 'ev_compare', card: true, bus: 'voice', gain: QUIETER });
   say(['She fixed\nthe speaker.'], at7, bLen + sLen, { enter: RISE }); say(['CUT found\nthe story.'], at7 + bLen + sLen, aLen, { enter: RISE }); fine(reel.file, at7, line - at7);
 
   // ── 8. The last line of the third, whole ─────────────────────────────────────────────────────────────────────

@@ -107,7 +107,10 @@ export function directTries(d: Directing): OpeningSpec[] {
       // Where the clip runs out first, the last beat it reaches is used; a few frames of its last picture do no harm, nobody is in it.
       const end = fall <= out + 0.2 ? fall : Math.max(t0 + 0.6, b.snap(out - 0.2) <= out + 0.2 ? b.snap(out - 0.2) : out);
       c.shoot(first.assetId, at0 + t0, end - t0, whole(first, at0 + t0, m.to), { beat: name(first), evidenceId: first.evidenceId });
-      line(`${name(first)}.${halt - t0 > 1.9 ? what : ''}`, t0 + 0.08, Math.max(t0 + 0.7, halt - 0.1), first.evidenceId);
+      // The owner's words are longer, so they leave after two seconds and stay off what moves.
+      const told = halt - t0 > 1.9 ? what : '';
+      if (told) c.things.push(...trail(first, at0 + t0, at0 + t0 + 2.2));
+      line(`${name(first)}.${told}`, t0 + 0.08, told ? Math.min(halt - 0.1, t0 + 2.2) : Math.max(t0 + 0.7, halt - 0.1), first.evidenceId);
       line('It stops here.', halt, end, first.evidenceId);
     } });
     for (const x of attempts.slice(1, -1)) add({ name: 'try', need: 2, sec: 3, least: 2, lay: (n) => { const q = motionOf(x), t0 = b.now, end = beat(t0 + n); c.shoot(x.assetId, Math.max(q.from, q.to + 0.4 - (end - t0)), end - t0, whole(x, q.to - n, q.to), { beat: name(x), evidenceId: x.evidenceId }); line(`${name(x)}.`, t0 + 0.08, end - 0.05, x.evidenceId); } });
