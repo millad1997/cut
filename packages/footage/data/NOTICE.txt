@@ -1,0 +1,23 @@
+words-en.txt.gz: English words, one per line, as "word <tab> commonness <tab> sounds".
+
+Commonness is the SCOWL size divided by 5: 2 is an everyday word, 14 a rare one, 16 means it is only in the pronouncing
+dictionary (mostly names). Sounds are the ARPAbet phones of the CMU Pronouncing Dictionary without stress, one letter each,
+in the order AA AE AH AO AW AY B CH D DH EH ER EY F G HH IH IY JH K L M N NG OW OY P R S SH T TH UH UW V W Y Z ZH.
+
+SCOWL (http://wordlist.aspell.net), by way of the npm package wordlist-english 1.2.1:
+  Copyright 2000-2016 by Kevin Atkinson
+  Permission to use, copy, modify, distribute and sell these word lists, the associated scripts, the output created from the
+  scripts, and its documentation for any purpose is hereby granted without fee, provided that the above copyright notice
+  appears in all copies and that both that copyright notice and this permission notice appear in supporting documentation.
+  Kevin Atkinson makes no representations about the suitability of this array for any purpose. It is provided "as is" without
+  express or implied warranty.
+
+CMU Pronouncing Dictionary (https://github.com/cmusphinx/cmudict), by way of the npm package cmu-pronouncing-dictionary 3.0.0:
+  Copyright (C) 1993-2015 Carnegie Mellon University. All rights reserved.
+  Redistribution and use in source and binary forms, with or without modification, are permitted provided that the following
+  conditions are met: 1. Redistributions of source code must retain the above copyright notice, this list of conditions and
+  the following disclaimer. The contents of this file are deemed to be source code. 2. Redistributions in binary form must
+  reproduce the above copyright notice, this list of conditions and the following disclaimer in the documentation and/or
+  other materials provided with the distribution.
+  THIS SOFTWARE IS PROVIDED BY CARNEGIE MELLON UNIVERSITY "AS IS" AND ANY EXPRESSED OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+  LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED.

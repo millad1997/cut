@@ -4,7 +4,7 @@
  * `layoutFor` scales them. Tracking is a fraction of the type size.
  */
 import type { BrandKit, CaptureClip, Ease, Effect, SynthClip, TextAnim, TextStyle, TextureClip, Transition } from '@cut/core';
-import { contrast, readableOn } from './color.ts';
+import { contrast, luminance, parseHex, readableOn } from './color.ts';
 
 export type CaptionPreset = 'punchy' | 'standard' | 'subtitle';
 export type Pace = 'calm' | 'even' | 'quick';
@@ -200,6 +200,24 @@ export function getLook(id: string, saved: Record<string, unknown> = {}): Look {
   if (own && typeof own === 'object' && 'type' in own && 'framing' in own && 'motion' in own) return own as Look;
   if (LOOKS[id]) return LOOKS[id];
   throw new Error(`There is no look called “${id}”. Available: ${[...LOOK_IDS, ...Object.keys(saved)].join(', ')}.`);
+}
+
+/** Part of one colour in another. */
+function blend(a: string, b: string, share: number): string {
+  const x = parseHex(a), y = parseHex(b);
+  if (!x || !y) return a;
+  return `#${([['r', x.r, y.r], ['g', x.g, y.g], ['b', x.b, y.b]] as const).map(([, m, n]) => Math.round(m + (n - m) * share).toString(16).padStart(2, '0')).join('')}`;
+}
+/**
+ * The same look on another ground, for words that stand next to someone's own page: type, texture and accents are redone so they
+ * still read. The layout, faces, motion and sound stay what they were.
+ */
+export function withGround(look: Look, ground: string): Look {
+  const old = look.palette, ink = contrast(old.ink, ground) >= 7 ? old.ink : readableOn(ground), muted = blend(ink, ground, 0.34), accent = contrast(old.accent, ground) >= 3 ? old.accent : ink;
+  const swap: Record<string, string> = { [old.ground.toLowerCase()]: ground, [old.ink.toLowerCase()]: ink, [old.muted.toLowerCase()]: muted, [old.accent.toLowerCase()]: accent };
+  const redo = <T>(v: T): T => (typeof v === 'string' ? ((swap[v.toLowerCase()] ?? v) as T) : Array.isArray(v) ? (v.map(redo) as T) : v && typeof v === 'object' ? (Object.fromEntries(Object.entries(v).map(([k, x]) => [k, redo(x)])) as T) : v);
+  const texture = look.framing.texture && { ...look.framing.texture, colors: [ground, blend(ground, luminance(ground) > 0.4 ? '#ffffff' : '#000000', 0.35)] };
+  return { ...look, type: redo(look.type), palette: { ...redo(old), accentInk: readableOn(accent) }, framing: { ...look.framing, texture } };
 }
 
 /**

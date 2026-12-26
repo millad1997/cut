@@ -552,14 +552,16 @@ export const Bus = z.object({
   id: z.string(), name: z.string(), gain: z.number().default(0), muted: z.boolean().default(false), solo: z.boolean().default(false),
   fx: audioBase.fx,
   /** Lower this bus while `by` is active. */
-  duck: z.object({ by: z.string(), amount: z.number().default(-10), attackMs: z.number().default(60), releaseMs: z.number().default(320), threshold: z.number().default(-38) }).optional(),
+  duck: z.object({ by: z.string(), amount: z.number().default(-10), attackMs: z.number().default(60), releaseMs: z.number().default(900), threshold: z.number().default(-38),
+    /** Stay down this long after the last sound, so the bed does not surge into every pause between sentences. */
+    holdMs: z.number().default(1800) }).optional(),
 });
 export type Bus = z.infer<typeof Bus>;
 export const DEFAULT_BUSES: Bus[] = [
   { id: 'voice', name: 'Voice', gain: 0, muted: false, solo: false, fx: [] },
   { id: 'source', name: 'Original sound', gain: 0, muted: false, solo: false, fx: [] },
   { id: 'sfx', name: 'Effects', gain: 0, muted: false, solo: false, fx: [] },
-  { id: 'music', name: 'Music', gain: 0, muted: false, solo: false, fx: [], duck: { by: 'voice', amount: -10, attackMs: 60, releaseMs: 320, threshold: -38 } },
+  { id: 'music', name: 'Music', gain: 0, muted: false, solo: false, fx: [], duck: { by: 'voice', amount: -10, attackMs: 60, releaseMs: 900, threshold: -38, holdMs: 1800 } },
 ];
 
 export const Openings = z.object({

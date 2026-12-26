@@ -7,7 +7,7 @@ import type { Capture, Rect } from '@cut/core';
 import { frameOf, openFrame, remember } from './look.ts';
 
 export interface Thing { rect: Rect; kind: 'type' | 'shape'; /** A shape with other things on it. */ panel?: boolean }
-export interface Row { color: string; /** Share of the row in that colour. */ share: number }
+export interface Row { color: string; /** Share of the row in that colour. */ share: number; /** Colour at both ends, when they are the same: the page can be continued sideways there. */ edge: string | null }
 /** Everything in CSS pixels of the page. `rows[y]` describes the line of pixels at y. */
 export interface Seen { width: number; height: number; things: Thing[]; rows: Row[] }
 
@@ -21,10 +21,14 @@ async function measure(projectDir: string, c: Capture, sec: number): Promise<See
   ctx.imageSmoothingQuality = 'high'; ctx.drawImage(img, 0, 0, w, h);
   const d = ctx.getImageData(0, 0, w, h).data, rgb = new Uint32Array(w * h);
   for (let i = 0; i < rgb.length; i++) rgb[i] = (d[i * 4] << 16) | (d[i * 4 + 1] << 8) | d[i * 4 + 2];
-  const rows = Array.from({ length: h }, (_, y): Row => { const m = commonest(rgb, w, 0, y, w, y + 1); return { color: hex(m.color), share: m.share }; });
+  const rows = Array.from({ length: h }, (_, y): Row => { const m = commonest(rgb, w, 0, y, w, y + 1); const a = rgb[y * w], z = rgb[(y + 1) * w - 1]; return { color: hex(m.color), share: m.share, edge: apart(a, z) <= 10 ? hex(a) : null }; });
   const things: Thing[] = [];
   explore(rgb, w, [0, 0, w, h], things, 0);
-  return { width: w, height: h, things, rows };
+  // Not things: the counters inside letters, and the thin arcs that round corners leave.
+  const shapes = things.filter((t) => t.kind === 'shape'), type = things.filter((t) => t.kind === 'type');
+  const inside = ([x, y, tw, th]: Rect, [X, Y, W, H]: Rect) => x >= X && y >= Y && x + tw <= X + W && y + th <= Y + H;
+  const corner = ([x, y, tw, th]: Rect) => tw < 24 && th < 24 && shapes.some(({ rect: [X, Y, W, H] }) => Math.min(Math.abs(x - X), Math.abs(x + tw - X - W)) < 5 && Math.min(Math.abs(y - Y), Math.abs(y + th - Y - H)) < 5);
+  return { width: w, height: h, rows, things: [...shapes, ...type.filter((t) => !corner(t.rect) && !type.some((o) => o !== t && o.rect[2] * o.rect[3] > t.rect[2] * t.rect[3] * 2 && inside(t.rect, o.rect)))] };
 }
 const apart = (a: number, b: number) => Math.abs((a >> 16) - (b >> 16)) + Math.abs(((a >> 8) & 255) - ((b >> 8) & 255)) + Math.abs((a & 255) - (b & 255));
 function commonest(rgb: Uint32Array, w: number, x0: number, y0: number, x1: number, y1: number): { color: number; share: number } {

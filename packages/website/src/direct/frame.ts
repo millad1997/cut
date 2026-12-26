@@ -1,10 +1,11 @@
 /**
- * Where the page and the words sit for one shot. The page always fills its part of the frame at a size a phone can show, and the
- * words get a clean area of their own: on full-bleed looks the page's own ground colour is carried on above the subject, so the
- * site's headline is cropped away instead of being written over.
+ * Where the page and the words sit for one shot. Every crop is chosen by what stands on the page at that moment: the edges of the
+ * picture fall between things, lines of type are always whole, and the subject stays clear of the app's own interface. Words get
+ * an area of their own: on full-bleed looks the page's ground carries on above the subject, elsewhere the look has room for them.
  */
 import type { Capture, Rect, Vec3 } from '@cut/core';
-import { rightLimit, unionRect, viewFor, type CutBuilder, type Recipe, type TextSpot, type ViewKey } from '@cut/director';
+import { contrast, rightLimit, unionRect, type CutBuilder, type Recipe, type TextSpot, type ViewKey } from '@cut/director';
+import { looksWrong, see, slicedBy, type Seen } from './see.ts';
 
 /** One way of framing: a picture box, the camera in it, and where words go meanwhile. */
 export interface Framing {
@@ -14,11 +15,64 @@ export interface Framing {
   words: Rect;
   /** The subject is centred, not hung from the top edge of the picture. */
   close?: boolean;
+  /** A second part of the same page, right below the first: two things that belong together and stand too far apart for one picture. */
+  under?: { box: Rect; view: Vec3 };
+  /** The page's own colour along the top edge of the picture, and at its sides. */
+  ground: string; matte: string;
 }
-export interface Cam { capture: Capture; ground: string | null; /** The page's colour at its lower edge, for pictures that reach past it. */ foot: string | null }
+
+/** One film with everything measured in it that framing needs. */
+export class Cam {
+  readonly capture: Capture;
+  private readonly seen: { t: number; s: Seen }[];
+  private constructor(capture: Capture, seen: { t: number; s: Seen }[]) { this.capture = capture; this.seen = seen; }
+  static async of(projectDir: string, c: Capture, moments: number[]): Promise<Cam> {
+    const at = [...new Set([0, ...moments])].sort((a, b) => a - b), seen: { t: number; s: Seen }[] = [];
+    for (const t of at) seen.push({ t, s: await see(projectDir, c, t) });
+    return new Cam(c, seen);
+  }
+  /** What stood on the page at the last measured moment before `sec`. */
+  at(sec: number): Seen { return (this.seen.findLast((x) => x.t <= sec + 1e-3) ?? this.seen[0]).s; }
+  get ground(): string { return this.at(0).rows[2]?.color ?? '#ffffff'; }
+  get foot(): string { return this.at(0).rows.at(-6)?.color ?? this.ground; }
+}
 
 /** More enlargement than this turns the page's type soft. */
 const SHARP = 1.7;
+/** Breathing room that has to be left between the edge of the picture and a line of type, as a share of its width. */
+const MARGIN = 0.025;
+interface Weights { top: number; bottom: number; /** Page row from which on the app's own interface covers the picture: what is cut there matters less. */ covered?: number }
+/** How bad a crop looks: a line of type cut through is worst, a shape that just misses the edge comes next, tight margins last. */
+function price(seen: Seen, [x0, y0, w, h]: Rect, k: Weights): number {
+  const x1 = x0 + w, y1 = y0 + h, m = w * 0.012, l = x0 <= 0 ? x0 : x0 + m, r = x1 >= seen.width ? x1 : x1 - m;
+  let n = 0;
+  for (const { rect: [x, y, tw, th], kind } of seen.things) {
+    if (x + tw <= x0 || x >= x1 || y + th <= y0 || y >= y1) continue;
+    const type = kind === 'type', dim = y > (k.covered ?? Infinity) ? 0.45 : 1, out = Math.max(l - x, x + tw - r), up = y0 - y, down = y + th - y1, seenV = Math.min(1, (Math.min(y1, y + th) - Math.max(y0, y)) / th);
+    if (seenV > 0.15) {
+      if (out > 0.5) {
+        const lost = out / tw;
+        if (type) n += lost < 0.97 ? 9 * dim : 0;
+        else if (th > 4) n += dim * ((1 - lost) * tw < 12 ? 2 : lost < 0.3 ? 4 : tw / th > 6 && th < 50 ? 5 : 0.7);
+      } else if (type && Math.min(x - x0, x1 - x - tw) < w * MARGIN) n += 1.5 * dim;
+    }
+    if (up > 0.5) n += k.top * (type ? (up / th < 0.97 ? 9 : 0) : th > 60 ? (up / th < 0.15 ? 1.2 : 0.6) : th > 4 ? 3 : 0);
+    if (down > 0.5) n += k.bottom * (type ? (down / th < 0.985 ? 6 : 0) : th > 60 ? 0.4 : th > 4 ? 2 : 0);
+  }
+  return n;
+}
+const round = (v: number) => Math.round(v * 100) / 100;
+const rectOf = (t: Rect | Rect[]): Rect => unionRect(Array.isArray(t[0]) ? (t as Rect[]) : [t as Rect]);
+const steps = (from: number, to: number, by: number): number[] => { const out: number[] = []; for (let v = from; v <= to + 1e-6; v += by) out.push(v); return out.length ? out : [from]; };
+
+export interface ShareOptions {
+  /** Film second whose picture this is. */ sec: number;
+  pad?: number;
+  /** Keeps the box of another shot, so the camera can travel between the two. */ like?: Framing;
+  /** A line or two of the page with our words as the main thing: the two meet in the middle of the frame instead of leaving its lower half empty. */ low?: boolean;
+  /** Never closer than this many CSS pixels across. */ least?: number;
+}
+
 export class Framer {
   readonly b: CutBuilder; readonly recipe: Recipe; readonly cam: Cam;
   readonly wide: boolean;
@@ -26,101 +80,146 @@ export class Framer {
   constructor(b: CutBuilder, recipe: Recipe, cam: Cam) { this.b = b; this.recipe = recipe; this.cam = cam; this.kind = recipe.look.framing.layout; this.wide = b.width > b.height; }
 
   get bleed(): boolean { return this.kind === 'bleed'; }
-  /** Canvas colour behind the words on full-bleed looks. */
-  get ground(): string { return this.cam.ground ?? this.recipe.look.palette.ground; }
-  /** What carries on below the end of the page. */
-  get foot(): string { return this.cam.foot ?? this.ground; }
+  /** The picture reaches the top of the frame and the words stand below it. */
+  get page(): boolean { return this.kind === 'page' && !this.wide; }
   private get k(): number { return this.b.layout.k; }
+  private get safeTop(): number { return this.b.layout.safe[1]; }
   private get bottom(): number { const s = this.b.layout.safe; return s[1] + s[3] - 14 * this.k; }
-  /** Page looks run to the top of the frame, but the app writes its own name there. The page starts just under it. */
-  private get head(): number { return this.kind === 'page' && !this.wide ? Math.round(Math.max(0, this.b.layout.safe[1] - 40 * this.k)) : 0; }
   private get margin(): number { return Math.max(72 * this.k, this.b.layout.safe[0]); }
-
-  /** Carries the page's own colour on where the page itself is cropped away. Every sequence of a cut needs its own, openings included. */
-  paint(b: CutBuilder, seconds: number, /** Stretches in which the page does not reach up to the band above it. */ bare: { from: number; to: number }[] = []): void {
-    const high = this.bleed ? b.height : this.head ? this.head + 2 : 0;
-    let from = 0;
-    const fill = (to: number, color = this.ground) => { if (high && to - from > 0.02) b.add('ground', { kind: 'texture', at: from, dur: to - from, name: 'Page ground', texture: 'solid', colors: [color], box: [b.width, high], transform: { x: b.width / 2, y: high / 2 } }); from = Math.max(from, to); };
-    if (!this.bleed) for (const x of bare) { fill(x.from); fill(x.to, this.recipe.look.palette.ground); }
-    fill(seconds);
-  }
+  /** Where the app writes its own name on pictures that run to the top of the frame: the subject begins below it. */
+  private get head(): number { return Math.round(Math.max(0, this.safeTop - 50 * this.k)); }
 
   /** Wide frames: the picture stands beside a column of words. */
   private get beside(): Rect { const { b } = this, p = b.layout.picture, x = Math.round(b.width * 0.44); return p[0] ? p : [x, 0, b.width - x, b.height]; }
   private get column(): Rect { const h = this.b.height; return [96 * this.k, h * 0.16, this.beside[0] - 150 * this.k, h * 0.68]; }
+  private wordsUnder(split: number): Rect { const y = split + 46 * this.k, { b } = this; return [this.margin, y, rightLimit(b.destination, b.width, b.height, y, this.bottom, this.margin) - this.margin, this.bottom - y]; }
 
-  /** The subject under (or beside) a clear area for words. The subject's top edge sits right at the edge of the picture. */
-  shared(target: Rect | Rect[], o: { pad?: number; /** Keeps the box of another shot, so the camera can travel between the two. */ like?: Framing; /** A line or two of the page with our words as the main thing: the two meet in the middle of the frame instead of leaving its lower half empty. */ low?: boolean } = {}): Framing {
-    const { b, k } = this, r = unionRect(Array.isArray(target[0]) ? (target as Rect[]) : [target as Rect]), page = this.cam.capture.viewport, pad = o.pad ?? 7;
-    const across = Math.min(page.width, Math.max(r[2] + pad * 2, (b.layout.picture[2] / page.dpr) / SHARP));
-    if (this.wide) {
-      const box = this.beside, w = Math.min(page.width, Math.max(across, ((r[3] + pad * 2) * box[2]) / box[3]));
-      return { box: this.bleed ? box : undefined, view: this.lockTop(r, box, w, pad, true), words: this.column };
-    }
-    if (o.like?.box) { return { ...o.like, view: this.lockTop(r, o.like.box, across, pad) }; }
-    if (this.bleed) {
-      const top = b.layout.safe[1], height = (r[3] * b.width) / across, least = top + 370 * k, most = top + (o.low ? 640 : 500) * k;
-      const split = Math.round(Math.min(most, Math.max(least, this.bottom - height - 24 * k))), box: Rect = [0, split, b.width, b.height - split];
-      return { box, view: this.lockTop(r, box, across, pad), words: [this.margin, top + 40 * k, b.width - 2 * this.margin, split - top - 64 * k] };
-    }
-    if (this.kind === 'page') {
-      // The page takes as much height as its subject needs; the words below keep room for two large lines and a name.
-      const split = Math.round(Math.min(this.bottom - 290 * k, Math.max(b.height * 0.46, this.head + ((r[3] + pad * 2) * b.width) / across))), box: Rect = [0, this.head, b.width, split - this.head], y = split + 46 * k;
-      return { box, view: this.lockTop(r, box, across, pad), words: [this.margin, y, rightLimit(b.destination, b.width, b.height, y, this.bottom, this.margin) - this.margin, this.bottom - y] };
-    }
-    const box = b.layout.picture;
-    const [hx, hy, hw] = [b.layout.hook.x - b.layout.hook.maxWidth * b.layout.hook.anchor[0], b.layout.hook.y, b.layout.hook.maxWidth];
-    return { box: undefined, view: this.lockTop(r, box, across, pad), words: [hx, hy, hw, box[1] - hy - 40 * k] };
+  /** Widths worth trying. Past the page's own width its ground carries on at the sides, where that is one plain colour. */
+  private widths(r: Rect, boxW: number, pad: number, least: number, seen: Seen, from: number, to: number): number[] {
+    const min = Math.min(seen.width, Math.max(r[2] + pad * 2, least, boxW / this.cam.capture.viewport.dpr / SHARP)), side = seen.rows[Math.max(0, Math.round(from))]?.edge;
+    const plain = !!side && seen.rows.slice(Math.max(0, Math.round(from)), Math.round(to)).every((x) => x.edge === side);
+    return [...steps(min, seen.width, 4), seen.width, ...(plain ? steps(seen.width + 8, seen.width * 1.32, 8) : [])];
   }
-  private lockTop(r: Rect, box: Rect, across: number, pad: number, centre = false): Vec3 {
-    const page = this.cam.capture.viewport, high = (across * box[3]) / box[2], cx = Math.min(page.width - across / 2, Math.max(across / 2, r[0] + r[2] / 2));
-    const top = centre && r[3] + pad * 2 < high ? r[1] + r[3] / 2 - high / 2 : r[1] - pad;
-    // Past the end of the page its own colour carries on, which is better than slicing whatever stands above the subject.
-    return [round(cx), round(Math.max(top, 0) + high / 2), round(across)];
+  private lefts(r: Rect, w: number, pad: number, page: number): number[] {
+    if (w >= page) return [(page - w) / 2];
+    const a = Math.max(0, r[0] + r[2] + pad - w), z = Math.min(page - w, r[0] - pad), lo = Math.min(a, z), hi = Math.max(a, z);
+    return [...steps(lo, hi, Math.max(2, (hi - lo) / 12)), hi];
+  }
+  private sideColour(seen: Seen, y: number): string { return seen.rows[Math.min(seen.rows.length - 1, Math.max(0, Math.round(y)))].edge ?? this.cam.foot; }
+
+  /** The subject under (or beside, or above) a clear area for words. */
+  shared(target: Rect | Rect[], o: ShareOptions): Framing {
+    const { b, k } = this, r = rectOf(target), pad = o.pad ?? 7, seen = this.cam.at(o.sec), page = seen.width, W = b.width;
+    let best: { cost: number; f: Framing } | null = null;
+    const keep = (cost: number, f: () => Framing) => { if (!best || cost < best.cost - 1e-6) best = { cost, f: f() }; };
+    const wider = (w: number, want: number) => (w > page ? 0.6 + (w / page - 1) * 9 : 0) + (Math.min(w, page) / want - 1) * 7;
+    const aside = (x: number, w: number) => Math.abs(x + w / 2 - r[0] - r[2] / 2) / 90;
+
+    if (this.wide || !(this.bleed || this.page)) {
+      const box = this.wide ? this.beside : b.layout.picture, high = this.wide ? box[3] : Math.min(box[1] + box[3], this.bottom) - box[1], tall = this.wide ? box[3] : box[3] - Math.max(0, box[1] + box[3] - b.height), words = this.wide ? this.column : this.headline;
+      const ws = this.widths(r, box[2], pad, o.least ?? 0, seen, r[1], r[1] + r[3]), want = ws[0];
+      for (const w of ws) for (const x of this.lefts(r, w, pad, page)) {
+        const px = box[2] / w, h = r[3] * px, over = Math.max(0, h + 2 * pad * px - high), ideal = this.wide ? (high - h) / 2 : pad * px;
+        for (const gap of steps(pad, pad + 46, 2)) {
+          const y = this.wide ? r[1] - Math.max(pad, ideal / px) - gap + pad : r[1] - gap;
+          const cost = price(seen, [x, y, w, tall / px], { top: 1, bottom: this.wide ? 1 : 0.15, covered: y + high / px }) + wider(w, want) + aside(x, w) + over / 50 + (gap - pad) / 26 + (y < 0 ? 1 : 0);
+          keep(cost, () => ({ box: this.wide && this.bleed ? box : undefined, view: this.view(x, y, w, box), words, ground: this.recipe.look.palette.ground, matte: this.sideColour(seen, r[1]) }));
+        }
+      }
+      return best!.f;
+    }
+    if (this.page) {
+      // The page takes three fifths of the frame or more; the words below keep room for two large lines.
+      const last = this.bottom - 262 * k, splits = o.like?.box ? [o.like.box[3]] : steps(Math.min(last, b.height * 0.6), last, 14 * k), ws = this.widths(r, W, pad, o.least ?? 0, seen, r[1], r[1] + r[3]), want = ws[0];
+      for (const split of splits) for (const w of ws) for (const x of this.lefts(r, w, pad, page)) {
+        const px = W / w, h = r[3] * px, over = Math.max(0, h + 24 * k - (split - this.head)), ideal = this.head + Math.max(0, (split - this.head - h) * 0.42);
+        for (const top of steps(this.head, Math.max(this.head, Math.min(ideal + 180 * k, split - h - 12 * k)), 10 * k)) {
+          const y = r[1] - top / px, cost = price(seen, [x, y, w, split / px], { top: 0.5, bottom: 1 }) + wider(w, want) + aside(x, w) + over / 50 + Math.abs(top - ideal) / (150 * k);
+          keep(cost, () => ({ box: [0, 0, W, Math.round(split)], view: this.view(x, y, w, [0, 0, W, Math.round(split)]), words: this.wordsUnder(split), ground: this.recipe.look.palette.ground, matte: this.sideColour(seen, r[1]) }));
+        }
+      }
+      return best!.f;
+    }
+    const least = this.safeTop + 340 * k, most = this.safeTop + (o.low ? 640 : 500) * k, ws = this.widths(r, W, pad, o.least ?? 0, seen, r[1] - 40, r[1] + r[3]), want = ws[0];
+    for (const w of ws) for (const x of this.lefts(r, w, pad, page)) {
+      const px = W / w;
+      for (const gap of steps(pad, pad + 40, 2)) {
+        const y = r[1] - gap, high = (r[3] + gap) * px, split = o.like?.box ? o.like.box[1] : Math.round(Math.min(most, Math.max(least, this.bottom - high - 20 * k))), over = Math.max(0, split + high - this.bottom), row = seen.rows[Math.max(0, Math.round(y))];
+        const cost = price(seen, [x, y, w, (b.height - split) / px], { top: 1, bottom: 0.1, covered: y + (this.bottom - split) / px }) + (1 - row.share) * 12 + wider(w, want) + aside(x, w) + over / 110 + (gap - pad) / 26 + (y < 0 ? 1 : 0);
+        keep(cost, () => { const box: Rect = [0, split, W, b.height - split]; return { box, view: this.view(x, y, w, box), words: [this.margin, this.safeTop + 40 * k, W - 2 * this.margin, split - this.safeTop - 64 * k], ground: row.color, matte: this.sideColour(seen, r[1]) }; });
+      }
+    }
+    return best!.f;
+  }
+  private view(x: number, y: number, w: number, box: Rect): Vec3 { return [round(x + w / 2), round(y + (w * box[3]) / box[2] / 2), round(w)]; }
+  private get headline(): Rect { const h = this.b.layout.hook, x = h.x - h.maxWidth * h.anchor[0]; return [x, h.y, h.maxWidth, this.b.layout.picture[1] - h.y - 40 * this.k]; }
+
+  /** Two parts of the page in one picture, the space between them left out when it would push one of them off the frame. */
+  joined(one: Rect, two: Rect, o: ShareOptions): Framing {
+    const [a, z] = one[1] <= two[1] ? [one, two] : [two, one], both = unionRect([a, z]), room = this.roomFor(both, o.sec), seen = this.cam.at(o.sec);
+    if (both[3] <= room || this.wide || !(this.bleed || this.page) || z[1] - (a[1] + a[3]) < 24) return this.shared(both, o);
+    const { b, k } = this, W = b.width, w = seen.width, px = W / w, clear = (y: number, way: -1 | 1, reach: number): number => { for (let d = 0; d <= reach; d++) { const at = Math.round(y + way * d); if (at < 0 || at >= seen.rows.length) break; if (seen.rows[at].share > 0.985 && !seen.things.some(({ rect: t }) => t[3] > 3 && t[1] < at && t[1] + t[3] > at + 1)) return at; } return y; };
+    const a0 = clear(a[1] - 6, -1, 36), a1 = clear(a[1] + a[3] + 8, 1, 14), z0 = Math.max(a1, clear(z[1] - 10, -1, 24)), high = (a1 - a0) * px, low = (z[1] + z[3] - z0) * px;
+    if (this.page) {
+      const split = o.like?.box ? o.like.box[3] : Math.round(Math.min(this.bottom - 262 * k, Math.max(b.height * 0.6, this.head + high + low + 24 * k))), first: Rect = [0, 0, W, Math.round(this.head + high)], second: Rect = [0, first[3], W, split - first[3]];
+      // What stands above the first part may show, but not half of it.
+      const extra = steps(0, Math.max(0, split - first[3] - low - 12 * k), 6 * k).map((v) => ({ v, cost: price(seen, [0, a1 - (first[3] + v) / px, w, 8], { top: 1, bottom: 0 }) + v / (160 * k) })).reduce((m, z) => (z.cost < m.cost ? z : m)).v;
+      first[3] = second[1] = Math.round(first[3] + extra); second[3] = split - first[3];
+      return { box: first, view: this.view(0, a1 - first[3] / px, w, first), words: this.wordsUnder(split), ground: this.recipe.look.palette.ground, matte: this.sideColour(seen, a0), under: { box: second, view: this.view(0, z0, w, second) } };
+    }
+    const least = this.safeTop + 340 * k, split = Math.round(Math.min(this.safeTop + 500 * k, Math.max(least, this.bottom - high - low - 20 * k))), first: Rect = [0, split, W, Math.round(high)], y2 = split + first[3], second: Rect = [0, y2, W, b.height - y2];
+    return { box: first, view: this.view(0, a0, w, first), words: [this.margin, this.safeTop + 40 * k, W - 2 * this.margin, split - this.safeTop - 64 * k], ground: seen.rows[a0].color, matte: this.sideColour(seen, a0), under: { box: second, view: this.view(0, z0, w, second) } };
   }
 
-  /** Where a slow move into a framing starts: a little further out where the page has room, a little closer where it has not. The top edge stays put. */
-  approach(fr: Framing, k = 1.07): Vec3 {
-    const page = this.cam.capture.viewport, [x, y, w] = fr.view, box = fr.box ?? this.b.layout.picture, tall = box[3] / box[2], w2 = w * k <= page.width ? w * k : w * (1 - Math.min(0.1, (k - 1) * 0.6)), locked = !!fr.box && !fr.close;
-    // Coming in from closer, the left edge stays too: that is where lines of text begin.
-    const cx = w2 < w ? x - (w - w2) / 2 : x;
-    return [round(Math.min(page.width - w2 / 2, Math.max(w2 / 2, cx))), round(locked ? y + ((w2 - w) * tall) / 2 : y), round(w2)];
-  }
-  /** The very first picture of an opening on this framing. A loop ends on it. */
-  outset(fr: Framing): Vec3 { return this.arrive(fr, 2)[0].view; }
-  /**
-   * Camera for the first picture of a cut: it lands in the first half second, which is when people decide whether anything is
-   * happening here, then keeps creeping until it stands where the next shot begins.
-   */
-  arrive(fr: Framing, until: number, k = 1.2): ViewKey[] {
-    const rest = this.approach(fr, 1.035), land = Math.min(0.6, until * 0.4);
-    return [{ t: 0, view: this.approach(fr, k), ease: 'outCubic' }, { t: land, view: rest, ease: 'linear' }, { t: until, view: fr.view }];
-  }
   /** One thing, as large as it stays sharp, in the middle of the clear part of the frame. */
-  close(target: Rect | Rect[], o: { pad?: number; least?: number; /** An answer in its own panel: the picture begins just above the panel instead of slicing whatever stands over it. */ panel?: boolean } = {}): Framing {
-    const { b, k } = this, page = this.cam.capture.viewport, custom = this.kind === 'page' && !this.wide;
-    const box: Rect = this.wide && this.bleed ? [0, 0, b.width, b.height] : custom ? [0, this.head, b.width, this.pageSplit - this.head] : b.layout.picture;
-    const stage: Rect = custom ? [0, 0, box[2], box[3] - 30 * k] : b.stage();
-    const minWidth = Math.max(o.least ?? 0, box[2] / page.dpr / SHARP);
-    const view = viewFor(target, [box[2], box[3]], { page, pad: o.pad ?? 26, stage, minWidth }), r = unionRect(Array.isArray(target[0]) ? (target as Rect[]) : [target as Rect]), px = box[2] / view[2];
-    if (!this.bleed && !this.wide && o.panel) view[1] = round(Math.max(0, r[1] - 30) + box[3] / px / 2);
-    return { close: true, box: custom ? box : undefined, view, words: this.wordsBelow(box, [box[1] + (r[1] - view[1]) * px + box[3] / 2, r[3] * px]) };
+  close(target: Rect | Rect[], o: { sec: number; pad?: number; least?: number; like?: Framing }): Framing {
+    const { b, k } = this, r = rectOf(target), seen = this.cam.at(o.sec), page = seen.width, pad = o.pad ?? 22;
+    if (this.page) return { ...this.shared(r, { sec: o.sec, pad, least: o.least, like: o.like ?? this.main }), close: true };
+    const box: Rect = this.wide && this.bleed ? [0, 0, b.width, b.height] : b.layout.picture, [, sy, , sh] = b.stage(), ws = this.widths(r, box[2], pad, o.least ?? 0, seen, r[1], r[1] + r[3]), want = ws[0];
+    let best = Infinity, view: Vec3 = [page / 2, r[1] + r[3] / 2, page];
+    for (const w of ws) for (const x of this.lefts(r, w, pad, page)) {
+      const px = box[2] / w, middle = r[1] + r[3] / 2 - (sy + sh / 2) / px, end = seen.height - box[3] / px;
+      for (const shift of steps(-34, 34, 4)) {
+        const y = Math.max(0, Math.min(Math.max(0, end), middle + shift)), cost = price(seen, [x, y, w, box[3] / px], { top: this.bleed ? 0.4 : 1, bottom: this.wide ? 1 : 0.1, covered: y + (sy + sh) / px }) + (w > page ? 3 : 0) + (w / want - 1) * 6 + Math.abs(x + w / 2 - r[0] - r[2] / 2) / 90 + Math.abs(shift) / 40 + Math.max(0, (r[3] * box[2]) / w - sh) / 60;
+        if (cost < best) { best = cost; view = this.view(x, y, w, box); }
+      }
+    }
+    const px = box[2] / view[2], top = box[1] + (r[1] - view[1]) * px + box[3] / 2;
+    return { close: true, box: undefined, view, words: this.wordsNear(top, r[3] * px), ground: this.cam.ground, matte: this.sideColour(seen, r[1]) };
   }
-  private pageSplit = 0;
+  private main: Framing | undefined;
   /** Close shots keep the division of the frame that the cut's main shared shot has. */
-  settle(fr: Framing): void { if (fr.box) this.pageSplit = fr.box[1] + fr.box[3]; }
+  settle(fr: Framing): void { if (fr.box && !fr.under) this.main = fr; }
   /** Height in page pixels that stays clear of the app's own interface when a subject this wide is on screen. */
-  roomFor(r: Rect): number { const fr = this.shared(r), box = fr.box ?? this.b.layout.picture; return ((Math.min(box[1] + box[3], this.wide ? Infinity : this.bottom) - box[1]) * fr.view[2]) / box[2] - 10; }
-  private wordsBelow(box: Rect, /** Top and height of the subject on the canvas. */ [top, high]: [number, number]): Rect {
+  roomFor(r: Rect, sec: number): number {
+    const { b, k } = this, w = Math.min(this.cam.at(sec).width, Math.max(r[2] + 14, b.width / this.cam.capture.viewport.dpr / SHARP));
+    if (this.wide || !(this.bleed || this.page)) { const box = this.wide ? this.beside : b.layout.picture; return ((Math.min(box[1] + box[3], this.wide ? Infinity : this.bottom) - box[1]) * w) / box[2] - 12; }
+    return ((this.page ? this.bottom - 262 * k - this.head : this.bottom - this.safeTop - 340 * k) * w) / b.width - 12;
+  }
+  private wordsNear(/** Top and height of the subject on the canvas. */ top: number, high: number): Rect {
     const { b, k } = this;
     if (this.wide) return this.column;
-    if (this.kind === 'page') { const y = box[1] + box[3] + 46 * k; return [this.margin, y, rightLimit(b.destination, b.width, b.height, y, this.bottom, this.margin) - this.margin, this.bottom - y]; }
-    if (this.bleed) {
-      // The words stop above the subject. Near the top of a page there may be no room for that, and they go under it.
-      const y = b.layout.safe[1] + 40 * k, tall = 360 * k, room = Math.min(tall, top - y - 50 * k), under = top + high + 70 * k;
-      return room >= 200 * k || under + tall > this.bottom ? [this.margin, y, b.width - 2 * this.margin, Math.max(200 * k, room)] : [this.margin, under, b.width - 2 * this.margin, tall];
-    }
-    const h = b.layout.hook; return [h.x - h.maxWidth * h.anchor[0], h.y, h.maxWidth, b.layout.picture[1] - h.y - 40 * k];
+    if (!this.bleed) return this.headline;
+    // The words stop above the subject. Near the top of a page there may be no room for that, and they go under it.
+    const y = this.safeTop + 40 * k, tall = 360 * k, room = Math.min(tall, top - y - 50 * k), under = top + high + 70 * k;
+    return room >= 200 * k || under + tall > this.bottom ? [this.margin, y, b.width - 2 * this.margin, Math.max(200 * k, room)] : [this.margin, under, b.width - 2 * this.margin, tall];
+  }
+
+  /**
+   * Camera for the first picture of a cut. The first frame is the cover and has to be a finished picture, so the camera never starts
+   * closer than it ends: it comes in from the whole width of the page where there is any, and otherwise stands still.
+   */
+  arrive(fr: Framing, until: number, /** The subject of the shot: it may not leave the picture on the way. */ sec: number): ViewKey[] {
+    const page = this.cam.at(sec).width, w = Math.min(page, fr.view[2] * 1.16);
+    if (fr.under || w < fr.view[2] * 1.035) return [{ t: 0, view: fr.view }];
+    const box = fr.box ?? this.b.layout.picture, tall = box[3] / box[2], top = fr.view[1] - (fr.view[2] * tall) / 2, x = Math.min(page - w / 2, Math.max(w / 2, fr.view[0]));
+    const wide: Vec3 = [round(x), round(fr.close ? fr.view[1] : top + (w * tall) / 2), round(w)], wrong = slicedBy(this.cam.at(sec), this.visible({ ...fr, view: wide }), ['left', 'right']).some(looksWrong), from: Vec3 = wrong && page > w ? [page / 2, round(fr.close ? fr.view[1] : top + (page * tall) / 2), page] : wide;
+    return [{ t: 0, view: from, ease: 'outCubic' }, { t: Math.min(0.7, until * 0.4), view: fr.view }];
+  }
+  /** Page area that a framing shows, without what the app covers at the bottom. */
+  visible(fr: Pick<Framing, 'box' | 'view'>): Rect {
+    const box = fr.box ?? (this.wide && this.bleed ? this.beside : this.b.layout.picture), px = box[2] / fr.view[2], high = Math.max(40, Math.min(box[1] + box[3], this.wide ? Infinity : this.bottom) - box[1]);
+    return [fr.view[0] - fr.view[2] / 2, fr.view[1] - box[3] / px / 2, fr.view[2], high / px];
   }
 
   /** A text spot that fills a words area the way this look sets its headlines. */
@@ -129,4 +228,9 @@ export class Framer {
     return { x: Math.round(words[0] + words[2] * ax), y: Math.round(words[1] + words[3] * v), anchor: [ax, v], align, maxWidth: Math.round(words[2]), maxHeight: Math.round(words[3]), maxLines: o.lines ?? (this.wide ? 6 : 4) };
   }
 }
-const round = (v: number) => Math.round(v * 100) / 100;
+
+/** A finger people can see: the first colour that stands out from the page it moves over. */
+export function pointerColour(page: string, look: Recipe['look']): string {
+  const { accent, ink, panel } = look.palette;
+  return [accent, ink, panel, '#101114', '#ffffff'].find((c) => /^#[0-9a-f]{6}$/i.test(c) && contrast(c, page) >= 3) ?? '#101114';
+}

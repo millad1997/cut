@@ -203,7 +203,10 @@ class Voice {
 // ───────────────────────────── buses ─────────────────────────────
 
 /** Music stays down through pauses this short, so it does not surge between words. */
-const HOLD_SEC = 0.25;
+/** A gap this long before the next clip is a real break, and the music may come back up. */
+const SOON_SEC = 2.5;
+/** Never shorter, or the music would flutter between syllables. */
+const LEAST_HOLD_SEC = 0.25;
 /** Follows a key signal and returns the gain for the bus it lowers. */
 class Ducker {
   private spec: NonNullable<Bus['duck']>; private power = 0; private db = 0; private last = 1; private held = 0; private fall = poleFor(12); private att: number; private rel: number;
@@ -213,8 +216,10 @@ class Ducker {
     // attackMs / releaseMs are the time to cover 90% of the change.
     this.att = poleFor(spec.attackMs / 2.3, RATE / Ducker.STEP); this.rel = poleFor(spec.releaseMs / 2.3, RATE / Ducker.STEP);
   }
-  run(l: Float32Array, r: Float32Array, n: number, out: Float32Array): void {
-    const { STEP } = Ducker, { amount, threshold } = this.spec, hold = (HOLD_SEC * RATE) / STEP;
+  /** `over`: nothing more is coming on the bus it listens to, so there is no next sentence to wait for. */
+  run(l: Float32Array, r: Float32Array, n: number, out: Float32Array, over: boolean): void {
+    const { STEP } = Ducker, { amount, threshold } = this.spec, least = (LEAST_HOLD_SEC * RATE) / STEP, hold = Math.max(least, ((this.spec.holdMs ?? 0) / 1000) * (RATE / STEP));
+    if (over) this.held = Math.min(this.held, least);
     for (let i = 0; i < n; i += STEP) {
       const to = Math.min(n, i + STEP);
       for (let j = i; j < to; j++) { const x = (l[j] * l[j] + r[j] * r[j]) / 2; this.power += (x - this.power) * this.fall; }
@@ -300,7 +305,7 @@ class Mixer {
         scale(b.l, n, g); scale(b.r, n, g);
         b.align[0].run(b.l, n); b.align[1].run(b.r, n);
       }
-      for (const b of runs) if (b.duck) { const key = runs.find((k) => k.bus.id === b.bus.duck!.by); b.duck.run(key?.l ?? silent, key?.r ?? silent, n, b.curve); }
+      for (const b of runs) if (b.duck) { const key = runs.find((k) => k.bus.id === b.bus.duck!.by); b.duck.run(key?.l ?? silent, key?.r ?? silent, n, b.curve, !key || (!key.live.length && !(key.waiting[0]?.from0 < pos + SOON_SEC * RATE))); }
       const skip = Math.max(0, late - (pos - begin));
       const master = [new Float32Array(Math.max(0, n - skip)), new Float32Array(Math.max(0, n - skip))], buses: Float32Array[][] = [];
       for (const b of runs) {

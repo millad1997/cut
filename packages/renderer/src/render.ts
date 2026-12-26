@@ -1,4 +1,4 @@
-import { clipEnd, fpsNumber, isAnimated, type AnimContext, type CaptionClip, type Clip, type Project, type Rect, type Sequence, type Track, type Vec3, type VisualClip } from '@cut/core';
+import { at as valueAt, clipEnd, fpsNumber, isAnimated, type AnimContext, type CaptionClip, type Clip, type Project, type Rect, type Sequence, type Track, type Vec3, type VisualClip } from '@cut/core';
 import { asImage, cacheFor, context } from './cache.ts';
 import { drawCaption, captionRect } from './captions.ts';
 import { captureInsets, drawCapture } from './capture.ts';
@@ -188,12 +188,38 @@ function coversFrame(ctx: Ctx2D, env: Env, base: Mat, c: VisualClip, at: Placeme
   return r[0] <= 0.5 && r[1] <= 0.5 && r[0] + r[2] >= ctx.canvas.width - 0.5 && r[1] + r[3] >= ctx.canvas.height - 0.5;
 }
 
+/** Where a picture sits when it does not fill the sequence, in sequence pixels. Null when it fills it, is tilted, or has no edges of its own. */
+function frameOf(env: Env, c: VisualClip): Rect | null {
+  if (!isSolid(c) || c.kind === 'adjustment' || (c.kind === 'capture' && c.device !== 'none')) return null;
+  const [w, h] = boxSize(env, c), at = place(env, c.transform, w, h, env.frame - c.start, animContext(env, c));
+  if (at.tilt || !isAxisAligned(at.matrix)) return null;
+  const r = mapRect(at.matrix, [0, 0, w, h]);
+  return r[0] <= 0.5 && r[1] <= 0.5 && r[0] + r[2] >= env.seq.width - 0.5 && r[1] + r[3] >= env.seq.height - 0.5 ? null : r;
+}
+/** Corner radius of a framed picture, wherever its kind keeps it. */
+function cornerOf(env: Env, c: VisualClip, f: number, a: AnimContext): number {
+  if (c.kind === 'capture') return Math.max(0, valueAt(c.radius, f, a));
+  const e = c.effects.find((x) => x.type === 'rounded' && x.enabled);
+  return e ? Math.max(0, readParams(env, 'rounded', e.params, f, a).num('radius')) : 0;
+}
+/** Transitions that move the picture. Inside a frame they must stay inside it. */
+const TRAVELS = new Set(['zoom', 'whip', 'slide', 'match']);
+
 function drawClip(ctx: Ctx2D, env: Env, track: Track, c: VisualClip): void {
   const f = env.frame - c.start, a = animContext(env, c), { width: W, height: H } = env.seq;
-  const phases = phasesAt(track, c, env.frame - env.sub);
+  let phases = phasesAt(track, c, env.frame - env.sub);
+  const travels = phases.some((p) => TRAVELS.has(p.t.type)), frame = travels ? frameOf(env, c) : null;
+  if (frame) {
+    const now = env.frame - env.sub, other = track.clips.find((o): o is VisualClip => o.id !== c.id && o.enabled && isVisual(o) && now >= o.start && now < clipEnd(o));
+    const theirs = other && phases.some((p) => p.paired) ? frameOf(env, other) : frame;
+    const same = theirs && theirs.every((v, i) => Math.abs(v - frame[i]) <= 0.02 * Math.max(W, H));
+    // Two differently shaped frames cannot share one move without spilling over the page, so the edit is a plain cut.
+    if (!same) { if (phases.some((p) => p.side === 'out')) return; phases = []; }
+  }
   // An adjustment has no picture of its own to move, so every transition fades its strength.
-  const x = phases.length ? combine(phases.map((p) => effectuate(c.kind === 'adjustment' ? { ...p, t: { ...p.t, type: 'dissolve' }, paired: false } : p, W, H, isSolid(c)))) : NEUTRAL;
+  const x = phases.length ? combine(phases.map((p) => effectuate(c.kind === 'adjustment' ? { ...p, t: { ...p.t, type: 'dissolve' }, paired: false } : p, frame?.[2] ?? W, frame?.[3] ?? H, isSolid(c)))) : NEUTRAL;
   if (x.opacity <= 0.002) return;
+  const centreX = frame ? frame[0] + frame[2] / 2 : W / 2, centreY = frame ? frame[1] + frame[3] / 2 : H / 2;
   const matte = c.mask?.type === 'clip' ? c.mask : null;
   const base = currentMatrix(ctx), k = matScale(base);
 
@@ -205,8 +231,12 @@ function drawClip(ctx: Ctx2D, env: Env, track: Track, c: VisualClip): void {
     if (x.wipe.edge) { const t = 0.012 * Math.min(W, H), e = dir === 'right' || dir === 'down' ? (from > 0 ? s0 - t : s1) : from > 0 ? s1 : s0 - t; ctx.fillStyle = x.wipe.edge; if (horizontal) ctx.fillRect(e, 0, t, H); else ctx.fillRect(0, e, W, t); }
     ctx.beginPath(); if (horizontal) ctx.rect(s0, 0, s1 - s0, H); else ctx.rect(0, s0, W, s1 - s0); ctx.clip();
   }
+  if (frame && phases.length) {
+    const r = cornerOf(env, c, f, a);
+    ctx.beginPath(); ctx.roundRect(frame[0], frame[1], frame[2], frame[3], r); ctx.clip();
+  }
   if (!matte && !needsSurface(x)) {
-    if (x.dx || x.dy || x.scale !== 1) ctx.transform(...mul(translate(W / 2 + x.dx, H / 2 + x.dy), mul(scaling(x.scale), translate(-W / 2, -H / 2))));
+    if (x.dx || x.dy || x.scale !== 1) ctx.transform(...mul(translate(centreX + x.dx, centreY + x.dy), mul(scaling(x.scale), translate(-centreX, -centreY))));
     drawMoving(ctx, phases.length ? { ...env, moving: true } : env, c, f, a, x.opacity);
     ctx.restore();
     return;
@@ -219,7 +249,7 @@ function drawClip(ctx: Ctx2D, env: Env, track: Track, c: VisualClip): void {
   ctx.globalAlpha *= x.opacity;
   ctx.globalCompositeOperation = COMPOSITE[c.blend];
   const [w, h] = boxSize(env, c);
-  compositeTransition(ctx, env, s, x, k, apply(base, W / 2, H / 2), coversFrame(ctx, env, base, c, place(env, c.transform, w, h, f, a)));
+  compositeTransition(ctx, env, s, x, k, apply(base, centreX, centreY), coversFrame(ctx, env, base, c, place(env, c.transform, w, h, f, a)));
   env.cache.release(s);
   ctx.restore();
 }

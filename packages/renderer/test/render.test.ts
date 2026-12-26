@@ -72,6 +72,22 @@ describe('transitions', () => {
     const s = draw(pair({ type: 'dissolve', ease: 'linear' }, { type: 'dissolve' }), 24, { scale: 0.1 }).at(540, 960), share = 5 / 11;
     expect(close(s, [255 * (1 - share), 0, 255 * share, 255], 2)).toBe(true);
   });
+  it('keeps a moving transition inside the picture frame, and cuts plainly between frames of different shape', () => {
+    const p = project(), box = { x: 540, y: 1200, scale: 1, rotation: 0, anchor: [0.5, 0.5], opacity: 1 }; // the picture spans 90–990 × 700–1700
+    const solid = (id: string, color: string, start: number, duration: number, size: [number, number], o = {}) => clip('texture', id, { texture: 'solid', colors: [color], start, duration, box: size, transform: box, ...o });
+    for (const type of ['zoom', 'whip', 'slide', 'match'] as const) for (const dir of ['in', 'out', 'left', 'up'] as const) {
+      sequence(p, [[solid('a', '#ff0000', 0, 30, [900, 1000]), solid('b', '#0000ff', 20, 40, [900, 1000], { in: { type, frames: 10, dir } })]], { background: '#ffffff' });
+      for (const f of [21, 24, 26, 29]) {
+        const s = draw(p, f);
+        for (const [x, y] of [[540, 640], [40, 1200], [1040, 1200], [540, 1780]]) expect(close(s.at(x, y), [255, 255, 255, 255]), `${type} ${dir} frame ${f} spilled to ${x},${y}`).toBe(true);
+        expect(close(s.at(540, 1200), [255, 255, 255, 255]), `${type} ${dir} frame ${f} left a hole`).toBe(false);
+      }
+    }
+    sequence(p, [[solid('a', '#ff0000', 0, 30, [900, 1000]), solid('b', '#0000ff', 20, 40, [900, 500], { in: { type: 'zoom', frames: 10, dir: 'in' } })]], { background: '#ffffff' });
+    expect(close(draw(p, 19).at(540, 760), [255, 0, 0, 255])).toBe(true);
+    expect(close(draw(p, 20).at(540, 760), [255, 255, 255, 255])).toBe(true);
+    expect(close(draw(p, 20).at(540, 1200), [0, 0, 255, 255])).toBe(true);
+  });
   it('keeps the frame covered through every moving transition', () => {
     for (const type of ['whip', 'zoom', 'slide', 'blur', 'match', 'wipe'] as const) for (let f = 20; f < 30; f += 3) {
       const s = draw(pair({ type }), f, { scale: 0.1 });

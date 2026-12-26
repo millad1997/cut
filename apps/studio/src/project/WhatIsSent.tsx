@@ -5,5 +5,5 @@ import { buildQuery } from '@cut/research/query.ts';
 export function WhatIsSent({ project }: { project: Project }) {
   const q = buildQuery({ ...project, settings: { ...project.settings, research: 'on' } });
   if (!q.allowed) return <p><b>{project.brief.topic ? 'CUT cannot put this topic into everyday words without risking a private name, so nothing can be looked up yet. Try a plainer one under About, such as “group travel”.' : 'There is no topic yet, so there is nothing to look up. Add one under About.'}</b></p>;
-  return <div className="sent"><p>Research now would send exactly this:</p><p className="why-sent">{[...q.terms, ...(q.region ? [q.market] : [])].map((t) => <code key={t}>{t}</code>)}</p></div>;
+  return <div className="sent"><p>Research now sends no more than these words:</p><p className="why-sent">{[...q.terms, ...(q.region ? [q.market] : [])].map((t) => <code key={t}>{t}</code>)}</p></div>;
 }

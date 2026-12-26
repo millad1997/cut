@@ -2,7 +2,7 @@
 import type { CaptionClip, NarrationResult, Sequence, StudioContext, TimedWord, Track } from '@cut/core';
 import { readingSec, type CutBuilder } from '@cut/director';
 
-export interface Said { id: string; text: string }
+export interface Said { id: string; text: string; /** How to say it, where the written form reads badly aloud. */ aloud?: string }
 
 /** A spoken line. Its words are always on screen in another form, as a headline, a count or the page's own type, so nothing is drawn twice; the subtitle files still need it. */
 interface Cue { text: string; t0: number; t1: number; words: TimedWord[] }
@@ -18,7 +18,7 @@ export class Voice {
     const unique = lines.filter((l, i) => l.text.trim() && lines.findIndex((x) => x.id === l.id) === i);
     if (!narrate || !ctx.narrator || !unique.length) return new Voice(unique, null);
     ctx.onProgress({ stage: 'direct', label: 'Recording the narration', progress: 0.2 });
-    return new Voice(unique, await ctx.narrator.speak({ projectDir: ctx.projectDir, lines: unique.map((l) => ({ ...l, text: speakable(l.text) })), voice: ctx.project.brief.narrator, speed, signal: ctx.signal }));
+    return new Voice(unique, await ctx.narrator.speak({ projectDir: ctx.projectDir, lines: unique.map((l) => ({ id: l.id, text: speakable(l.aloud ?? l.text) })), voice: ctx.project.brief.narrator, speed, signal: ctx.signal }));
   }
   has(id: string): boolean { return this.texts.has(id); }
   text(id: string): string { return this.texts.get(id) ?? ''; }
@@ -48,18 +48,12 @@ export class Voice {
     });
     return { id: b.id('trk'), kind: 'caption', name: 'Subtitle file only', locked: false, hidden: false, muted: false, solo: false, height: 44, lang: 'en', burnIn: false, clips };
   }
-  /** Times of a line's words from its start, for laying single words on single actions. Null when nothing is spoken. */
+  /** When each word of a line is said, from its start, for lighting things up as they are named. Null when nothing is spoken. */
   words(id: string): TimedWord[] | null { const l = this.line(id); return l ? l.words.map((w) => ({ text: w.text, t0: w.t0 - l.t0, t1: w.t1 - l.t0 })) : null; }
-  /** Says one word of a recorded list on its own. */
-  sayWord(b: CutBuilder, id: string, index: number, at: number): void {
-    const l = this.line(id), w = l?.words[index];
-    if (!l || !w) return;
-    const next = l.words[index + 1]?.t0 ?? l.t1 + 0.2, one: NarrationResult = { asset: this.take!.asset, lines: [{ id: 'w', text: w.text, t0: w.t0, t1: Math.min(w.t1, next - 0.15), words: [w] }] };
-    b.narrate(one, [{ id: 'w', at }], { captions: false });
-    this.cue(b, { text: w.text.replace(/,$/, ''), t0: at, t1: at + one.lines[0].t1 - w.t0, words: [{ text: w.text, t0: at, t1: at + one.lines[0].t1 - w.t0 }] });
-  }
 }
+/** Two short fragments in a row are said in one breath: "Six friends. Eight weekends." would come with a full stop's silence. */
+const flowing = (s: string): string => s.replace(/^((?:\S+ ){0,2}\S+)\. (?=(?:\S+ ){0,2}\S+[.] \p{Lu})/u, '$1, ');
 const MONTHS: Record<string, string> = { Jan: 'January', Feb: 'February', Mar: 'March', Apr: 'April', Jun: 'June', Jul: 'July', Aug: 'August', Sep: 'September', Sept: 'September', Oct: 'October', Nov: 'November', Dec: 'December' };
 const DAYS: Record<string, string> = { Mon: 'Monday', Tue: 'Tuesday', Tues: 'Tuesday', Wed: 'Wednesday', Thu: 'Thursday', Thur: 'Thursday', Thurs: 'Thursday', Fri: 'Friday', Sat: 'Saturday', Sun: 'Sunday' };
 /** Calendar shorthand written out, because a voice reads "Feb" as a word. */
-const speakable = (s: string): string => s.replace(/\b(Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sept?|Oct|Nov|Dec)\b\.?(?=\s+\d)/g, (_, m: string) => MONTHS[m]).replace(/\b(Mon|Tues?|Wed|Thu|Thurs?|Fri|Sat|Sun)\b\.?(?=\s*(?:$|[,;&–-]|\d|(?:and|to|or)\b))/g, (_, d: string) => DAYS[d]);
+const speakable = (s: string): string => flowing(s).replace(/^[“"]|[”"]$/g, '').replace(/\b(Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sept?|Oct|Nov|Dec)\b\.?(?=\s+\d)/g, (_, m: string) => MONTHS[m]).replace(/\b(Mon|Tues?|Wed|Thu|Thurs?|Fri|Sat|Sun)\b\.?(?=\s*(?:$|[,;&–-]|\d|(?:and|to|or)\b))/g, (_, d: string) => DAYS[d]);

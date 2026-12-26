@@ -732,8 +732,8 @@ export class CutBuilder {
     const has = (r: Role) => (this.lanes.get(r) ?? []).some((l) => l.length > 0);
     const duck = this.look.framing.layout === 'bleed' ? -11 : -9;
     for (const b of buses) {
-      if (b.id === 'music') b.duck = { by: has('voice') || !has('source') ? 'voice' : 'source', amount: duck, attackMs: 60, releaseMs: 380, threshold: -38 };
-      if (b.id === 'source' && has('voice') && has('source')) b.duck = { by: 'voice', amount: -12, attackMs: 80, releaseMs: 300, threshold: -38 };
+      if (b.id === 'music') b.duck = { by: has('voice') || !has('source') ? 'voice' : 'source', amount: duck, attackMs: 60, releaseMs: 900, threshold: -38, holdMs: 1800 };
+      if (b.id === 'source' && has('voice') && has('source')) b.duck = { by: 'voice', amount: -12, attackMs: 80, releaseMs: 300, threshold: -38, holdMs: 250 };
     }
     return buses;
   }
