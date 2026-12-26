@@ -165,11 +165,14 @@ What could not be looked at in a recording stands in `asset.meta.skipped`, in se
 Each exports `studio: Studio` (see `core/src/services.ts`) plus its own analysis:
 ```ts
 // website
-function analyzeSite(o: { url; projectDir; signal; onProgress; storageState? }): Promise<{ site: SiteSummary; captures: Capture[]; evidence: Evidence[] }>;
-function recapture(o: { project; projectDir; captureIds?; ... }): Promise<{ captures: Capture[]; changes: { captureId; status; detail }[] }>;
+function analyzeSite(o: { url; projectDir; signal; onProgress; storageState?; mayChange? }): Promise<{ site: SiteSummary; captures: Capture[]; evidence: Evidence[]; notes; stopped? }>;
+function recapture(o: { project; projectDir; captureIds?; mayChange?; ... }): Promise<{ captures: Capture[]; changes: { captureId; status; detail }[]; notes; stopped? }>;
 // footage
 function analyzeFootage(o: { assets: Asset[]; project; projectDir; signal; onProgress }): Promise<{ transcripts: Transcript[]; evidence: Evidence[]; analyses: Record<string, FootageAnalysis> }>;
 ```
+
+Sites are only read: `policy.ts` decides about every request, and `gate.ts`, `guard.ts` and `frames.ts` hold the same rules at the network, inside the page and on open sockets. A person can mark a site on this computer or the private network as a demo CUT may change; `mayChange` carries that permission as a function that is asked before every request, and deletions are refused all the same.
+The permission is kept in `cut.sqlite` by project and origin (`DemoSites`), never in the project, so undo, versions, copies and folders from elsewhere cannot bring it back. `isLocalHost` in `@cut/core` is the one place that decides what counts as this computer or the private network.
 
 ### HTTP API
 JSON unless noted. Errors are `{ error, hint? }` with a 4xx/5xx status. Bound to 127.0.0.1; requests with a foreign `Origin` or `Host` are refused.
@@ -190,6 +193,7 @@ POST   /api/projects/:id/versions/:v/restore         → ProjectPayload
 GET    /api/projects/:id/versions/:v                 { project }       for comparison
 POST   /api/projects/:id/site                        { url } → Job
 POST   /api/projects/:id/recapture                   { captureIds? } → Job
+GET    /api/projects/:id/demo-sites                  { demoSites }     sites CUT may change; PUT { url, allow } → { demoSites, stopped }, which answers a withdrawal once no work uses it any more
 POST   /api/projects/:id/media                       multipart upload, or { paths: string[] } to reference files in place → Job
 POST   /api/projects/:id/assets/:a/relink            { path } → Asset
 POST   /api/projects/:id/assets/:a/listen            studies a recording again, parts that were left out included → Job

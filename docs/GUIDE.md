@@ -16,9 +16,11 @@ While CUT works, it keeps a Mac from falling asleep by itself. Closing the lid s
 2. CUT opens the page in a separate, empty browser, tries what it does, and films it. It never logs in, and it stays on the site you gave it.
 3. Press **Make my cuts**.
 
-**On your own computer or network, the page's buttons really work.** For `localhost` and private addresses, CUT may press any button it finds, and the page may save, change or delete data. Give it a copy with sample data, never a live admin page.
+**CUT only reads.** It refuses what a page tries to send, on your own computer as on the internet, and a note says when something did not work because of that. Some servers change something when an address is merely opened. CUT looks out for that and lists the pages it opened by itself, but it cannot recognise every one, so do not point it at something that runs for real.
 
-On public sites CUT stops ordinary requests that would post, buy or delete something. It cannot yet stop messages a page sends over a live connection, such as a chat box. The page also loads its pictures, fonts and trackers from other addresses, as in any browser, so CUT’s visit can show up in its statistics.
+A site on your computer or private network can be marked as a demo CUT may change, from its menu or beside that note. Its buttons then save for real, all but deletions. CUT avoids buttons it recognises as delete, pay, send, publish or sign out, but it can miss some, so mark only sites whose data you can lose. The mark holds for this project on this computer. Undo, older versions and copies do not bring it back, and taking it back stops the work that uses it.
+
+A public page still loads its texts, pictures and fonts from the addresses it needs, so CUT’s visit can show up in its statistics. Known trackers are left out.
 
 If the page needs a login, CUT stops and says so.
 
