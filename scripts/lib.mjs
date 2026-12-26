@@ -89,14 +89,20 @@ export function toolDirs(env = process.env) {
   const brew = env.HOMEBREW_PREFIX ? [env.HOMEBREW_PREFIX] : ['/opt/homebrew', '/usr/local'];
   return [join(homedir(), '.cut', 'bin'), ...brew.map((d) => join(d, 'opt', 'ffmpeg-full', 'bin')), ...(env.PATH ?? '/usr/bin').split(delimiter).filter(Boolean), ...brew.map((d) => join(d, 'bin')), '/opt/local/bin'];
 }
+/** Whether this version lacks options CUT uses. packages/media/src/tools.ts has the same rule. */
+export function tooOld(version) {
+  const m = /^n?(\d{1,2})\.(\d+)/.exec(version);
+  return !!m && (Number(m[1]) < 5 || (Number(m[1]) === 5 && Number(m[2]) < 1));
+}
 const MUST = { libx264: 'H.264 video', aac: 'AAC sound' }, NICE = { 'libvpx-vp9': 'WebM', prores_ks: 'transparent MOV', gif: 'GIF', png: 'PNG sequences' };
-/** Runs one ffmpeg to see what it can do. `rank`: 3 can do everything needed, 2 only with Apple's encoder, 1 lacks something, 0 does not run. */
+/** Runs one ffmpeg to see what it can do. `rank`: 3 can do everything needed, 2 only with Apple's encoder, 1 is too old or lacks something, 0 does not run. */
 function tryFfmpeg(ffmpeg, ffprobe) {
   const v = read(ffmpeg, ['-hide_banner', '-version']);
   if (!v.ok) return { ffmpeg, ffprobe, rank: 0, killed: v.signal === 'SIGKILL', why: v.err.split('\n')[0] || (v.signal ? `the system stopped it (${v.signal}).` : 'it ended without saying why.') };
   const has = new Set(Array.from(read(ffmpeg, ['-hide_banner', '-encoders']).out.matchAll(/^ [A-Z.]{6} (\S+)/gm), (m) => m[1]));
+  const version = /version (\S+)/.exec(v.out)?.[1] ?? 'unknown version', old = tooOld(version);
   const lacks = Object.keys(MUST).filter((k) => !has.has(k)), apple = MAC && has.has('h264_videotoolbox') && lacks.join() === 'libx264';
-  return { ffmpeg, ffprobe, rank: !lacks.length ? 3 : apple ? 2 : 1, version: /version (\S+)/.exec(v.out)?.[1] ?? 'unknown version', has, lacks };
+  return { ffmpeg, ffprobe, rank: old ? 1 : !lacks.length ? 3 : apple ? 2 : 1, version, old, has, lacks };
 }
 /** Homebrew's own copy, and the name of its package. */
 const CELLAR = /\/Cellar\/(ffmpeg[^/]*)\//;
@@ -128,6 +134,7 @@ export function checkFfmpeg() {
   const cannot = (o) => Object.keys(o).filter((k) => !has.has(k)).map((k) => `${o[k]} (${k})`), nice = cannot(NICE);
   // Installing the same Homebrew package again would give the same program, so the complete one is needed.
   const full = !MAC ? 'Install a complete build of ffmpeg.' : t.brewed ? 'brew install ffmpeg-full' : install;
+  if (t.old) return [{ ...base, state: 'missing', detail: `${ffmpeg} is version ${t.version}. CUT needs 5.1 or newer.`, fix: other || (!MAC ? 'Install ffmpeg 5.1 or newer (https://ffmpeg.org/download.html).' : cellar ? `brew upgrade ${cellar}` : install) }];
   const out = [rank === 1
     ? { ...base, state: 'missing', detail: `${ffmpeg} cannot write ${cannot(MUST).join(' or ')}.`, fix: other || full }
     : { ...base, state: 'ok', detail: `ffmpeg ${t.version} at ${ffmpeg}` }];

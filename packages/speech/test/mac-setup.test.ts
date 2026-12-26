@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { findTool, toolDirs } from '../../media/src/tools.ts';
+import { findTool, toolDirs, tooOld } from '../../media/src/tools.ts';
 
 const REPO = fileURLToPath(new URL('../../../', import.meta.url));
 let root: string;
@@ -64,6 +64,17 @@ describe('ffmpeg on a Mac', () => {
     brewed('ffmpeg', ['libx264']);   // Homebrew's own copy is the one that lacks something: the same again would not help
     expect(check()[0]).toMatchObject({ state: 'missing', fix: 'brew install ffmpeg-full' });
     expect(check({ CUT_FFMPEG: join(root, 'bin/ffmpeg'), CUT_FFPROBE: join(root, 'bin/ffprobe') })[0]).toMatchObject({ state: 'missing', fix: 'unset CUT_FFMPEG CUT_FFPROBE' });
+  });
+  it('is refused when it is too old, unless there is a newer one', async () => {
+    const lib = await import(`${REPO}scripts/lib.mjs`) as { tooOld(v: string): boolean };
+    for (const [v, old] of [['4.2.7', true], ['n4.4.1', true], ['5.0.1-tessus', true], ['5.1', false], ['6.1.1-3ubuntu5', false], ['n7.1', false], ['11.0', false], ['N-118000-g1a2b3c', false], ['2025-01-05-git-19c95ecbff', false], ['', false]] as const) expect([lib.tooOld(v), tooOld(v)], v).toEqual([old, old]);
+    const at = (dir: string) => { tools(dir); program(`${dir}/ffmpeg`, readFileSync(join(root, dir, 'ffmpeg'), 'utf8').replace('version 9.1', 'version 4.2.7')); };
+    at('bin');
+    expect(check()).toMatchObject([{ state: 'missing', detail: expect.stringMatching(/bin\/ffmpeg is version 4\.2\.7\. CUT needs 5\.1/), fix: 'brew install ffmpeg' }]);
+    brewed('ffmpeg');
+    expect(check()[0]).toMatchObject({ state: 'ok', detail: expect.stringContaining('brew/bin/ffmpeg') });
+    rmSync(join(root, 'bin'), { recursive: true }); at('brew/Cellar/ffmpeg/9.1/bin');
+    expect(check()[0]).toMatchObject({ state: 'missing', fix: 'brew upgrade ffmpeg' });
   });
   it('may lack libx264 when it has Apple’s encoder', () => {
     brewed('ffmpeg', ['aac', 'h264_videotoolbox', 'libvpx-vp9', 'prores_ks', 'gif', 'png']);

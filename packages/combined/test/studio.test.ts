@@ -20,7 +20,9 @@ async function cut(ctx: StudioContext, shape: string, o: Partial<DirectOptions> 
 }
 /** The invented recording and site, directed once per kind of cut and looked at by several tests. */
 const kept = new Map<string, Promise<{ ctx: StudioContext; p: CutPlan }>>();
-const made = (shape: string, o: DirectOptions): Promise<{ ctx: StudioContext; p: CutPlan }> => { const k = JSON.stringify([shape, o]); let v = kept.get(k); if (!v) kept.set(k, (v = invented().then(async (ctx) => ({ ctx, p: await cut(ctx, shape, o) })))); return v; };
+const made = (shape: string, o: DirectOptions): Promise<{ ctx: StudioContext; p: CutPlan }> => { const k = JSON.stringify([shape, o]); let v = kept.get(k); if (!v) kept.set(k, (v = labelled().then(async (ctx) => ({ ctx, p: await cut(ctx, shape, o) })))); return v; };
+/** Real films label a press with the whole step. */
+const labelled = async (o?: Parameters<typeof invented>[0]): Promise<StudioContext> => { const ctx = await invented(o); for (const e of ctx.project.captures.cap.events) if (e.type === 'tap') e.label = `Tap ${e.label}`; return ctx; };
 const track = (p: CutPlan, name: string, seq = 0) => p.sequences[seq].tracks.find((t) => t.name === name)?.clips ?? [];
 const voices = (p: CutPlan, seq = 0) => p.sequences[seq].tracks.filter((t) => t.kind === 'audio').flatMap((t) => t.clips).filter((c): c is AudioClip => c.kind === 'audio' && c.bus === 'voice').sort((a, b) => a.start - b.start);
 const film = (p: CutPlan) => p.sequences[0].tracks.flatMap((t) => t.clips).filter((c): c is CaptureClip => c.kind === 'capture');
@@ -96,7 +98,7 @@ describe('the cut', () => {
     const six: Choosing = { ...ONE, inputs: ['volunteer', 'volunteers', ['Nadia', 'Piotr', 'Wen', 'Ada', 'Boris', 'Ollie']], allows: [[0, 1, 2, 4], [1, 2, 4], [1, 2, 3, 4], [1, 2], [0, 1, 2], [2]] };
     const talk = TALK.map(([s, t, g]) => [s, t.replace(/four/g, 'six'), g]) as typeof TALK, ctx = await invented({ site: six, talk });
     for (const [shape, destination] of [['answer', 'reels'], ['show', 'shorts'], ['person', 'tiktok'], ['product', 'reels']] as const) {
-      const p = await cut(ctx, shape, { destination }), s = p.sequences[0], paid = p.cut.promise!.paidAtFrame + 14, press = pressesIn(s, ctx.project.captures).find((x) => x.name === 'Ollie')!.seen;
+      const p = await cut(ctx, shape, { destination }), s = p.sequences[0], paid = p.cut.promise!.paidAtFrame + 14, press = pressesIn(s, ctx.project.captures).find((x) => x.name.endsWith('Ollie'))!.seen;
       const at = (f: number) => { const clip = s.tracks.flatMap((t) => t.clips).find((c): c is CaptureClip => c.kind === 'capture' && c.start <= f && c.start + c.duration > f)!, r = captureRect(clip, { rect: [14, 600, 374, 110] }, undefined, f - clip.start, FPS)!, top = (clip.transform.y as number) - clip.box[1] / 2; return { wide: r[2], whole: r[1] >= top && r[1] + r[3] <= top + clip.box[1] }; };
       expect(at(paid).whole, shape).toBe(true); expect(at(press).whole, `${shape} at the press`).toBe(true); expect(at(paid).wide, shape).toBeGreaterThan(at(press).wide * 0.98);
     }

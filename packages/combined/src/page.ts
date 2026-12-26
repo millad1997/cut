@@ -11,7 +11,7 @@ import { mainSteps, restUntil, stepTime, trialsOf, type Shown } from '@cut/websi
 import { crop, type Crop } from './crop.ts';
 import type { Place } from './stage.ts';
 
-export interface Tap { id: string; name: string; t0: number; shown: number; /** The last moment at which nothing but this step has happened. */ rest: number; rect: Rect; /** Top of the control with the caption that names it. */ top: number; point: [number, number]; left?: number; action: string; /** What the page answers after this step. */ answer?: Answer }
+export interface Tap { id: string; name: string; t0: number; shown: number; /** The first picture in which the page has answered. */ reacts: number; /** The last moment at which nothing but this step has happened. */ rest: number; rect: Rect; /** Top of the control with the caption that names it. */ top: number; point: [number, number]; left?: number; action: string; /** What the page answers after this step. */ answer?: Answer }
 export interface Answer { area: Rect; /** The type in it that says it. */ type: Rect; /** Everything drawn in it and just under it, so that nothing is put on top. */ ink: Rect[] }
 /** One part of the film that belongs to one sentence: which taps, and when each of them lands in the cut. */
 export interface Act { from: number; taps: { tap: Tap; at: number; /** End of the word it lands on. Nothing but the press itself is heard over a name. */ said?: number }[]; /** The outcome has to be readable by then. */ by?: number }
@@ -34,7 +34,7 @@ export class Film {
       // A page is sometimes only declared at rest in the very instant of the next press. Held there, the finger would press at
       // the start of the wait and the page would answer at its end.
       const rest = Math.max(t.shown, Math.min(restUntil(c, s.id), next(t.t0) - 0.05));
-      return { id: s.id, name: s.name, t0: t.t0, shown: t.shown, rest, rect, top: rect[1], point: e?.point ?? [rect[0] + rect[2] / 2, rect[1] + rect[3] / 2], left: s.left, action: s.action };
+      return { id: s.id, name: s.name, t0: t.t0, shown: t.shown, reacts: Math.min(rest, c.frames.find((f) => f.t > t.t0 + 1e-3)?.t ?? t.shown), rest, rect, top: rect[1], point: e?.point ?? [rect[0] + rect[2] / 2, rect[1] + rect[3] / 2], left: s.left, action: s.action };
     });
     const done = taps.at(-1)?.rest ?? 0, options = at('options', done), stated = at('result', done), answers = c.anchors.filter((a) => /^answer(-\d+)?$/.test(a.id)).flatMap((a) => { const r = at(a.id, done); return r ? [r] : []; });
     const answer = stated ?? (answers.length ? unionRect(answers) : options ?? taps.at(-1)?.rect ?? [0, 0, c.viewport.width, c.viewport.height]);
@@ -142,12 +142,17 @@ export class Film {
       const first = act.taps[0], end = acts[k + 1]?.from ?? until, i = this.taps.indexOf(first.tap), lead = i > 0 ? this.taps[i - 1].rest : this.start;
       hold(src, now, act.from);
       const begin = Math.max(now, act.from), pins: Pin[] = [{ src: Math.max(lead, first.tap.t0 - Math.max(0.05, Math.min(1.2, first.at - begin))), at: begin }];
-      for (const { tap, at } of act.taps) if (fr(at) > fr(pins.at(-1)!.at)) pins.push({ src: tap.t0, at });
+      act.taps.forEach(({ tap, at }, n) => {
+        if (fr(at) > fr(pins.at(-1)!.at)) pins.push({ src: tap.t0, at });
+        // However much time there is until the next one, the page answers a press as fast as it really did.
+        const answered = at + tap.reacts - tap.t0, room = (act.taps[n + 1]?.at ?? Infinity) - 0.1;
+        if (answered < room && fr(answered) > fr(pins.at(-1)!.at)) pins.push({ src: tap.reacts, at: answered });
+      });
       const last = act.taps.at(-1)!, settle = last.tap.rest - last.tap.t0;
       // Slow pages: what is said must already be on screen.
-      if (act.by !== undefined && last.at + last.tap.shown - last.tap.t0 > act.by && fr(act.by) > fr(last.at)) pins.push({ src: last.tap.shown + 0.03, at: act.by });
+      if (act.by !== undefined && last.at + last.tap.shown - last.tap.t0 > act.by && fr(act.by) > fr(pins.at(-1)!.at)) pins.push({ src: last.tap.shown + 0.03, at: act.by });
       const rests = Math.min(end, Math.max(last.at + Math.min(settle, 0.9), (act.by ?? 0) + 0.3));
-      pins.push({ src: last.tap.rest, at: Math.max(rests, last.at + 0.1) });
+      pins.push({ src: last.tap.rest, at: Math.max(rests, last.at + 0.1, pins.at(-1)!.at + 0.04) });
       out.push(...playPins(this.c, pins, k === acts.length - 1 && this.taps.indexOf(last.tap) === this.taps.length - 1));
       now = pins.at(-1)!.at; src = last.tap.rest;
     });

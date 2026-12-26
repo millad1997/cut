@@ -5,7 +5,7 @@ import { fpsNumber, getSequence, type Project, type RenderSettings } from '@cut/
 import { abortError, ffmpeg, ffmpegHas, ffprobe, MediaError } from '@cut/media';
 import { chooseFormat, clock, workerCount, type Format } from './formats.ts';
 import { slim } from './engine.ts';
-import { contentHash, planRender, type Chunk, type RenderPlan } from './plan.ts';
+import { contentHash, planRender, seeThrough, type Chunk, type RenderPlan } from './plan.ts';
 import { EncoderError, renderChunks } from './pool.ts';
 import { cachedMix } from './sound.ts';
 import { pictureName } from './worker.ts';
@@ -51,8 +51,8 @@ export async function renderWith(o: RenderOptions, format: Format, spare: Format
 }
 
 async function render(o: RenderOptions, format: Format): Promise<RenderResult> {
-  const { project, projectDir, settings } = o;
-  const plan = await planRender(o, format);
+  const { projectDir, settings } = o, project = settings.alpha ? seeThrough(o.project, o.sequenceId) : o.project;
+  const plan = await planRender({ ...o, project }, format);
   const warnings: string[] = [];
   const tell = (stage: string, frame: number, fps = 0) => o.onProgress?.({ frame, total: plan.frames, stage, fps });
 
@@ -118,7 +118,7 @@ async function render(o: RenderOptions, format: Format): Promise<RenderResult> {
   return {
     file: o.outFile, bytes: await sizeOf(o.outFile), width: plan.width, height: plan.height, frames: plan.frames, fps: fpsNumber(plan.fps), durationSec: (plan.frames * plan.fps.den) / plan.fps.num,
     encoder: format.encoder, hasAudio: mix !== null, ...(mix && mix.lufs > -69 && { loudness: { lufs: mix.lufs, truePeak: mix.truePeak } }),
-    contentHash: contentHash(project, o.sequenceId), warnings: [...new Set(warnings)], chunks: { total: plan.chunks.length, reused: plan.chunks.length - todo.length },
+    contentHash: contentHash(o.project, o.sequenceId), warnings: [...new Set(warnings)], chunks: { total: plan.chunks.length, reused: plan.chunks.length - todo.length },
   };
 }
 

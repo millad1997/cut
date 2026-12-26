@@ -18,6 +18,7 @@ import { Gate, type Guest } from './gate.ts';
 import { guardFor, guardScript, readReport } from './guard.ts';
 import { guardPage, installPageLib, type PageLib } from './inpage.ts';
 import { accessProblem, decideRequest, isDemo, isLocalHost, robotsAllows, sameSite, type BlockKind, type MayChange } from './policy.ts';
+import { isWrite } from './report.ts';
 import type { PageModel, Snapshot } from './types.ts';
 
 export interface View { width: number; height: number; dpr: number; mobile: boolean }
@@ -111,6 +112,8 @@ export class SiteSession {
       userAgent: `Mozilla/5.0 (${platform}) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${version} ${view.mobile ? 'Mobile ' : ''}Safari/537.36 CUT/0.1`,
       ...(this.storageState ? { storageState: this.storageState } : {}),
     });
+    // A worker script that carries the guard no longer counts as coming from this computer, and Chromium would then keep it from its own server.
+    if (this.local) await context.grantPermissions(['local-network-access'], { origin: this.site.origin }).catch(() => { /* an older Chrome has neither the check nor the permission */ });
     await context.addInitScript({ content: this.guest.script });
     await context.addInitScript(guardPage, o.seed ?? 1);
     const page = await context.newPage();
@@ -165,7 +168,7 @@ export class SiteSession {
         await route.abort(main ? 'aborted' : 'blockedbyclient');
         return;
       }
-      if (this.demo && !/^(GET|HEAD|OPTIONS)$/.test(req.method())) this.written++;
+      if (this.demo && isWrite(req.method(), req.postData())) this.written++;
       const hit = req.method() === 'GET' ? this.cache.get(req.url()) : undefined;
       if (hit) await route.fulfill(hit); else await route.continue();
     } catch { /* the page went away while the request was being decided */ }

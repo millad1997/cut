@@ -1,7 +1,8 @@
 import { clipEnd, createProject, framesToSec, LockedError, Project, type AudioClip, type CaptionClip, type VideoClip } from '@cut/core';
 import { describe, expect, test } from 'vitest';
 import { applyCleanup, insertMaster, planCleanup, planMaster } from '../../src/long/master.ts';
-import { addOwn, chapterTimes, compareExcerpt, editLongform, frameOf, keepPart, keptParts, longform, nextBest, nudgeSelect, putBack, sameMusic, secondAt, setStatus, swapSelect, takeOut, type Select } from '../../src/long/model.ts';
+import { addOwn, chapterTimes, compareExcerpt, editLongform, frameOf, keepPart, keptParts, longform, putAllBack, nextBest, nudgeSelect, putBack, sameMusic, secondAt, setStatus, swapSelect, takeOut, type Select } from '../../src/long/model.ts';
+import { madeFrom } from '../../src/long/selects.ts';
 import { reels } from '../../src/material.ts';
 import { findStories } from '../../src/stories.ts';
 import { talk } from '../helpers.ts';
@@ -72,6 +73,12 @@ describe('selects', () => {
   test('swapping takes the next best that does not use the same seconds', () => { const { p, id } = list(); expect(nextBest(longform(p).selects!, 'one')!.id).toBe('twin'); setStatus(p, 'one', 'approved'); expect(p.sequences[id].markers.some((m) => m.data?.select === 'one' && m.label.startsWith('Approved'))).toBe(true); expect(swapSelect(p, 'one').id).toBe('twin'); expect(swapSelect(p, 'twin').id).toBe('two'); expect(() => swapSelect(p, 'two')).toThrow(/nothing else/); });
   test('an end moves by whole words and never into one', () => { const { p } = list(), w = p.transcripts.tr_a.words, s = () => longform(p).selects!.items[0]; const t0 = s().t0; nudgeSelect(p, 'one', 'in', 'word', 1); expect(s().t0).toBeGreaterThan(t0); expect(w.some((x) => s().t0 > x.t0 && s().t0 < x.t1)).toBe(false); nudgeSelect(p, 'one', 'out', 'sentence', 1); const last = w.findLast((x) => x.t1 <= s().t1)!; expect(last.text).toMatch(/[.?!]$/); });
   test('holding subtitles holds the edit points under them', () => { const { p, id } = project(); keepPart(p, id, 'captions', true); expect(keptParts(p.sequences[id])).toEqual(['trims', 'captions']); keepPart(p, id, 'trims', false); expect(keptParts(p.sequences[id])).toEqual([]); });
+  test('what was put back stays in when cleaned again, and a level starts afresh once everything is back', () => {
+    const { p, id, r } = project(), plan = planCleanup(r, 'tight'), m = () => longform(p).masters[id], all = applyCleanup(p, id, 'tight', plan).removed; expect(all).toBeGreaterThan(1);
+    putBack(p, id, m().removals[0].id); expect(applyCleanup(p, id, 'tight', plan).removed).toBe(all - 1);
+    putAllBack(p, id, m().removals.map((x) => x.id)); solid(p, id); expect(applyCleanup(p, id, 'tight', plan).removed).toBe(all);
+  });
+  test('the full version does not count as a cut made from every passage', () => { const { p, id } = project(); p.cuts = [{ id: 'cut_m', sequenceId: id } as Project['cuts'][number]]; expect(madeFrom(p)).toEqual([]); });
   test('a passage chosen by hand is approved, but not one that somebody asked to leave out', () => {
     const { p } = list(); expect(addOwn(p, 'a', 1, 6)).toMatchObject({ status: 'approved', own: true, cautions: [] });
     expect(addOwn(p, 'a', 10, 14, 'The speaker asked to leave this out.')).toMatchObject({ status: 'proposed', cautions: ['The speaker asked to leave this out.'] });

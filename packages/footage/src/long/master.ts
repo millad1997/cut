@@ -94,7 +94,8 @@ export interface CleanupResult { removed: number; seconds: number; kept: { remov
 export function applyCleanup(d: Project, seqId: string, level: MasterInfo['level'], plan: Removal[]): CleanupResult {
   const m = editLongform(d).masters[seqId], seq = d.sequences[seqId];
   if (!m || !seq) throw new Error('That master is no longer in the project.');
-  const refused = m.removals.filter((r) => !r.out && m.level !== 'none').map((r) => [r.from, r.to]);
+  // What somebody put back stays in. When everything is back in, choosing a level starts afresh.
+  const refused = !m.removals.some((r) => r.out) ? [] : m.removals.filter((r) => !r.out && m.level !== 'none').map((r) => [r.from, r.to]);
   putAllBack(d, seqId, m.removals.filter((r) => r.out).map((r) => r.id));
   m.level = level;
   m.removals = level === 'none' ? [] : plan.map((r) => ({ ...r }));

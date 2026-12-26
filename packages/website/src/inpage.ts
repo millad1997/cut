@@ -4,6 +4,7 @@
  *
  * The page is never trusted: nothing read here is executed or followed, only returned as data.
  */
+import type { ControlFacts } from './policy.ts';
 import type { Activity, Box, GroupItem, ItemGroup, PageControl, PageModel, PageText, Snapshot, TrackedBox } from './types.ts';
 
 /** Methods available in the page as `window.__cut`. */
@@ -22,6 +23,13 @@ export interface PageLib {
   describe(sel: string): { role: string; name: string; tag: string; type: string; value: string; min: number; max: number; box: Box; state: string } | null;
   /** Finds visible controls by role and accessible name, returning a selector for each. */
   findByName(role: string, name: string): string[];
+  /**
+   * What an operation would act on right now, for the policy to judge: the control itself, a smaller control that sits where the
+   * finger lands, and for Enter the button it stands for. Without a selector, whatever has the focus. Empty when there is none.
+   */
+  facts(sel: string | null, at?: { x?: number; y?: number; enter?: boolean }): ControlFacts[];
+  /** Keys the page documents, with what it says about them. */
+  keys(): PageModel['keys'];
   /** What a tap at the middle of an element would land on: null when it is the element itself. */
   coveredBy(sel: string, x: number, y: number): string | null;
   /** Where a person would put a finger on a wide control: on its tick or its label. Null when the middle is as good. */
@@ -477,6 +485,29 @@ export function installPageLib(): void {
     return out;
   };
   const scopeOf = (el: Element) => { const s = el.closest('form,fieldset,section,article,[role=group],[role=region],main'); return s ? pathOf(s) : 'body'; };
+  const typeOf = (e: Element) => (e.getAttribute('type') ?? (e.tagName === 'BUTTON' ? (e as HTMLButtonElement).type : e.tagName === 'INPUT' ? 'text' : '')).toLowerCase();
+  /** Everything the policy goes by. Planning reads it from the snapshot and every touch reads it again, so both have to see the same. */
+  const factsOf = (e: Element) => ({
+    role: roleOf(e), name: nameOf(e), tag: e.tagName.toLowerCase(), type: typeOf(e), disabled: (e as HTMLInputElement).disabled === true || e.getAttribute('aria-disabled') === 'true', pressed: tri(e.getAttribute('aria-pressed')),
+    inputName: e.getAttribute('name') ?? '', autocomplete: e.getAttribute('autocomplete') ?? '', form: formFacts(e), href: e.tagName === 'A' ? (e as HTMLAnchorElement).href : '', download: e.hasAttribute('download'),
+  });
+  const deepHit = (x: number, y: number): Element | null => {
+    let hit = document.elementFromPoint(x, y);
+    while (hit?.shadowRoot) { const inner = hit.shadowRoot.elementFromPoint(x, y); if (!inner || inner === hit) break; hit = inner; }
+    return hit;
+  };
+  const readKeys = (): PageModel['keys'] => {
+    const keys: PageModel['keys'] = [];
+    for (const e of document.querySelectorAll('kbd,[aria-keyshortcuts]')) {
+      const key = e.tagName === 'KBD' ? clean(e.textContent) : clean(e.getAttribute('aria-keyshortcuts'));
+      if (key && key.length < 24 && !keys.some((k) => k.key === key)) keys.push({ key, hint: clip(e.tagName === 'KBD' ? clean((e.closest('p,li,label,div') ?? e).textContent) : nameOf(e), 120) });
+    }
+    for (const t of document.body ? (document.body.innerText.match(/\b(press|hit)\s+(the\s+)?["'“]?([A-Z?/]|space|esc(ape)?|enter|arrow keys?)["'”]?(?=[\s.,)!]|$)[^.\n]{0,60}/gi) ?? []) : []) {
+      const key = /\b(?:press|hit)\s+(?:the\s+)?["'“]?([A-Za-z?/]+)/i.exec(t)?.[1];
+      if (key && !keys.some((k) => k.key.toLowerCase() === key.toLowerCase())) keys.push({ key, hint: clip(clean(t), 120) });
+    }
+    return keys;
+  };
   const readControls = (elements: Element[]): PageControl[] => {
     const out: PageControl[] = [];
     for (const e of elements) {
@@ -484,21 +515,21 @@ export function installPageLib(): void {
       if ((e as HTMLInputElement).type === 'hidden') continue;
       const face = faceOf(e);
       if (!face) continue;
-      const i = e as HTMLInputElement, tag = e.tagName.toLowerCase(), role = roleOf(e);
+      const i = e as HTMLInputElement, tag = e.tagName.toLowerCase();
       const isBox = tag === 'input' && /^(checkbox|radio)$/.test(i.type);
       const holder = isBox ? (face === e ? e.parentElement : face.parentElement) : e.parentElement;
       const outer = holder && holder.childElementCount === 1 && holder.parentElement ? holder.parentElement : holder;
       const dl = tag === 'input' && i.list ? [...i.list.options].map((o) => o.value).slice(0, 20) : [];
       out.push({
-        k: pathOf(e), sels: selectorsOf(e), role, name: nameOf(e), tag, type: (e.getAttribute('type') ?? (tag === 'button' ? (e as HTMLButtonElement).type : tag === 'input' ? 'text' : '')).toLowerCase(),
+        ...factsOf(e), k: pathOf(e), sels: selectorsOf(e),
         value: i.type === 'password' ? '' : clip(String(i.value ?? e.getAttribute('aria-valuenow') ?? ''), 200),
-        checked: isBox ? i.checked : tri(e.getAttribute('aria-checked')), pressed: tri(e.getAttribute('aria-pressed')), selected: tri(e.getAttribute('aria-selected')),
-        expanded: tag === 'summary' ? (e.parentElement as HTMLDetailsElement).open === true : tri(e.getAttribute('aria-expanded')), disabled: i.disabled === true || e.getAttribute('aria-disabled') === 'true',
+        checked: isBox ? i.checked : tri(e.getAttribute('aria-checked')), selected: tri(e.getAttribute('aria-selected')),
+        expanded: tag === 'summary' ? (e.parentElement as HTMLDetailsElement).open === true : tri(e.getAttribute('aria-expanded')),
         r: boxOf(face), parent: outer ? pathOf(outer) : '', scope: scopeOf(e), label: outer ? groupLabel(outer).text : '',
         placeholder: clean(e.getAttribute('placeholder')), min: e.getAttribute('min') ?? e.getAttribute('aria-valuemin') ?? '', max: e.getAttribute('max') ?? e.getAttribute('aria-valuemax') ?? '', step: e.getAttribute('step') ?? '', pattern: e.getAttribute('pattern') ?? '',
-        inputName: e.getAttribute('name') ?? '', autocomplete: e.getAttribute('autocomplete') ?? '', list: dl,
+        list: dl,
         options: tag === 'select' ? [...(e as unknown as HTMLSelectElement).options].filter((o) => !o.disabled).slice(0, 60).map((o) => ({ value: o.value, label: clean(o.textContent) })) : [],
-        form: formFacts(e), href: tag === 'a' ? (e as HTMLAnchorElement).href : '', download: e.hasAttribute('download'), keys: e.getAttribute('aria-keyshortcuts') ?? '', cls: clean(e.getAttribute('class')),
+        keys: e.getAttribute('aria-keyshortcuts') ?? '', cls: clean(e.getAttribute('class')),
       });
     }
     return out;
@@ -549,15 +580,7 @@ export function installPageLib(): void {
       }
       const roles: Record<string, number> = {};
       for (const e of list) { const r = roleOf(e); if (r) roles[r] = (roles[r] ?? 0) + 1; }
-      const keys: PageModel['keys'] = [];
-      for (const e of document.querySelectorAll('kbd,[aria-keyshortcuts]')) {
-        const key = e.tagName === 'KBD' ? clean(e.textContent) : clean(e.getAttribute('aria-keyshortcuts'));
-        if (key && key.length < 24 && !keys.some((k) => k.key === key)) keys.push({ key, hint: clip(e.tagName === 'KBD' ? clean((e.closest('p,li,label,div') ?? e).textContent) : nameOf(e), 120) });
-      }
-      for (const t of document.body ? (document.body.innerText.match(/\b(press|hit)\s+(the\s+)?["'“]?([A-Z?/]|space|esc(ape)?|enter|arrow keys?)["'”]?(?=[\s.,)!]|$)[^.\n]{0,60}/gi) ?? []) : []) {
-        const key = /\b(?:press|hit)\s+(?:the\s+)?["'“]?([A-Za-z?/]+)/i.exec(t)?.[1];
-        if (key && !keys.some((k) => k.key.toLowerCase() === key.toLowerCase())) keys.push({ key, hint: clip(clean(t), 120) });
-      }
+      const keys = readKeys();
       const hover: PageModel['hover'] = [];
       // The hidden part would otherwise end up in the name of the thing that hides it.
       const ownText = (e: Element) => clean([...e.childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent).join(' '));
@@ -658,11 +681,29 @@ export function installPageLib(): void {
     findByName(role, name) {
       return roots.flatMap((r) => [...r.querySelectorAll(CONTROL)]).filter((e) => roleOf(e) === role && nameOf(e) === name && faceOf(e) !== null).map((e) => selectorsOf(e)[0]);
     },
+    facts(sel, at = {}) {
+      let el: Element | null = sel === null ? document.activeElement : one(sel);
+      if (sel === null) while (el?.shadowRoot?.activeElement) el = el.shadowRoot.activeElement;
+      if (!el || (sel === null && !el.matches(CONTROL) && !(el as HTMLElement).isContentEditable)) return [];
+      const own = factsOf(el), out = [{ ...own, role: own.role || ((el as HTMLElement).isContentEditable ? 'textbox' : '') }];
+      if (at.x !== undefined && at.y !== undefined) {
+        const hit = deepHit(at.x, at.y)?.closest(CONTROL), label = hit ? null : deepHit(at.x, at.y)?.closest('label');
+        const lands = hit ?? (label as HTMLLabelElement | null)?.control;
+        if (lands && lands !== el && !lands.contains(el)) out.push(factsOf(lands));
+      }
+      const form = at.enter && /^(INPUT|SELECT)$/.test(el.tagName) ? (el as HTMLInputElement).form : null;
+      if (form) {
+        const button = [...form.elements].find((x) => (x as HTMLButtonElement).type === 'submit' || (x as HTMLInputElement).type === 'image');
+        // A form without a button still goes off, under the name of the field.
+        out.push(button ? factsOf(button) : { ...factsOf(el), role: 'button', tag: 'button', type: 'submit', pressed: null });
+      }
+      return out;
+    },
+    keys: readKeys,
     coveredBy(sel, x, y) {
       const el = one(sel), face = el ? faceOf(el) : null;
       if (!el || !face) return 'nothing';
-      let hit = document.elementFromPoint(x, y);
-      while (hit?.shadowRoot) { const inner = hit.shadowRoot.elementFromPoint(x, y); if (!inner || inner === hit) break; hit = inner; }
+      const hit = deepHit(x, y);
       if (!hit) return 'nothing';
       if (face.contains(hit) || el.contains(hit) || hit.contains(el) && hit.tagName === 'LABEL') return null;
       for (let e: Element | null = hit; e; e = e.parentElement ?? ((e.getRootNode() as ShadowRoot).host ?? null)) if (e === face || e === el) return null;

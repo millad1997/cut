@@ -94,7 +94,7 @@ export async function exportKit(o: ExportKitOptions): Promise<ExportRecord> {
     sidecars.push({ kind: 'project', file: `${base}.cut` });
 
     stage('Checking the finished file');
-    const qa = await inspectExport(join(staging, main), { width: r.width, height: r.height, fps: r.fps, durationSec: r.durationSec, audio: r.hasAudio, audible: hasSound(p, o.sequenceId), loudness: r.loudness, container: s.container }, { signal });
+    const qa = await inspectExport(join(staging, main), { width: r.width, height: r.height, fps: r.fps, durationSec: r.durationSec, audio: r.hasAudio, audible: hasSound(p, o.sequenceId), loudness: r.loudness, container: s.container, alpha: s.alpha }, { signal });
     if (warnings.length) qa.push({ id: 'render-notes', label: 'Notes from rendering', status: 'warn', detail: warnings.join(' ') });
 
     const folder = await place(staging, exportsDir, base);

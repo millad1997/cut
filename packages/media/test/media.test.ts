@@ -62,6 +62,7 @@ describe('paths and messages', () => {
   it('turns ffmpeg output into something a person can act on', () => {
     expect(explain('[mov,mp4] moov atom not found\nx: Invalid data found when processing input', []).message).toMatch(/cut off before it was finished/);
     expect(explain("Unknown encoder 'libx264'", []).message).toMatch(/missing: libx264/);
+    expect(explain("Unrecognized option 'fps_mode'.\nError splitting the argument list: Option not found", [])).toMatchObject({ message: expect.stringContaining('5.1 or newer'), hint: expect.stringContaining('brew upgrade') });
     expect(explain('av_interleaved_write_frame(): No space left on device', []).message).toBe('The disk is full.');
     expect(explain('Something odd\nConversion failed!', []).message).toBe('ffmpeg could not finish: Something odd');
     expect(explain('', [], 'SIGKILL').message).toMatch(/stopped by the system/);

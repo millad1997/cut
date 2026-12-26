@@ -160,12 +160,15 @@ export async function layersFromPage(sp: SitePage, o: { projectDir: string; capt
 
 /** Replays a stored shot to its end and separates the page there. */
 export async function extractLayers(session: SiteSession, o: { capture: Capture; plan: ShotPlan; projectDir: string; max?: number }): Promise<DomLayer[]> {
+  return session.withFreshPage(() => replay(session, o));
+}
+async function replay(session: SiteSession, o: Parameters<typeof extractLayers>[1]): Promise<DomLayer[]> {
   const { sp, targets } = await openReady(session, o.plan, o.plan.view, { url: o.plan.url });
   try {
     // Same steps in the same time as the film, without taking pictures.
     const frameMs = 1000 / o.plan.fps;
-    const replay: Drive = { glide: true, frameMs, event: () => {}, touch: () => {}, pass: async (ms) => { let any = false; for (let left = ms; left > 1e-6; left -= frameMs) any = (await sp.advance(Math.min(frameMs, left))).moved || any; return any; } };
-    for (const st of o.plan.script) await performStep(sp, targets, st, replay);
+    const drive: Drive = { glide: true, frameMs, event: () => {}, touch: () => {}, pass: async (ms) => { let any = false; for (let left = ms; left > 1e-6; left -= frameMs) any = (await sp.advance(Math.min(frameMs, left))).moved || any; return any; } };
+    for (const st of o.plan.script) await performStep(sp, targets, st, drive);
     if (sp.view.mobile) await sp.mouse.move(-10, -10);
     return await layersFromPage(sp, { projectDir: o.projectDir, captureId: o.capture.id, at: o.capture.durationSec, named: o.capture.anchors.filter((a) => !a.id.startsWith('control-')).map((a) => ({ sel: a.target.selector, label: a.label })), max: o.max });
   } finally { await sp.close(); }

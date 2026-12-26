@@ -39,6 +39,7 @@ export interface ServiceModules {
   };
   media: {
     tools: { ffmpeg: string; ffprobe: string };
+    tooOld(version: string): boolean;
     ffmpeg(args: string[], o?: { signal?: AbortSignal; input?: Buffer; capture?: 'stdout' }): Promise<Buffer>;
     importAsset(file: string, o?: { origin?: Asset['origin']; name?: string; projectDir?: string; signal?: AbortSignal }): Promise<Asset>;
     buildDerived(asset: Asset, projectDir: string, o: Job & { onProgress(p: { stage: string; label?: string; progress: number }): void }): Promise<Asset['derived']>;

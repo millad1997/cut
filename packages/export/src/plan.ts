@@ -97,6 +97,30 @@ function pictureScale(a: Asset | undefined, c: VideoClip): number {
   return c.fit === 'contain' ? Math.min(kx, ky) : Math.max(kx, ky);
 }
 
+/**
+ * The same timeline without its backdrop, for a see-through export: the plain colour or pattern that fills the frame behind everything
+ * else. Nested timelines that fill the frame, such as openings, bring one of their own.
+ */
+export function seeThrough(p: Project, seqId: string): Project {
+  const sequences = { ...p.sequences }, still = (v: unknown): v is number => typeof v === 'number';
+  const visit = (id: string, depth: number) => {
+    const s = p.sequences[id];
+    if (!s || depth > 8) return;
+    const fills = (c: Clip): boolean => {
+      if (!('box' in c) || !('transform' in c)) return false;
+      const { x, y, scale, rotation, anchor } = c.transform, [w, h] = c.box;
+      if (!still(x) || !still(y) || !still(scale) || rotation !== 0) return false;
+      const left = x - anchor[0] * w * scale, top = y - anchor[1] * h * scale;
+      return left <= 0.5 && top <= 0.5 && left + w * scale >= s.width - 0.5 && top + h * scale >= s.height - 0.5;
+    };
+    const lowest = s.tracks.find((t) => t.kind === 'visual' && !t.hidden && t.clips.length);
+    sequences[id] = { ...s, background: 'transparent', tracks: s.tracks.map((t) => (t === lowest ? { ...t, clips: t.clips.filter((c) => c.kind !== 'texture' || !fills(c)) } : t)) };
+    for (const t of s.tracks) for (const c of t.clips) if (c.kind === 'sequence' && fills(c)) visit(c.sequenceId, depth + 1);
+  };
+  visit(seqId, 0);
+  return { ...p, sequences };
+}
+
 const overlaps = (c: Clip, from: number, to: number) => c.start < to && clipEnd(c) > from;
 
 /** Everything in a sequence that can affect the picture between two frames, as plain data. */

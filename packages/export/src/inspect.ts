@@ -11,6 +11,8 @@ export interface Expected {
   audible?: boolean;
   loudness?: { lufs: number; truePeak: number };
   container?: RenderSettings['container'];
+  /** A see-through background was asked for. */
+  alpha?: boolean;
 }
 
 const LONG = 64;
@@ -42,12 +44,21 @@ async function decode(file: string, p: ProbeResult, signal?: AbortSignal): Promi
   return { frames, mean, spread, change, lufs: value(/I:\s+(-?[\d.]+|-inf) LUFS/), truePeak: value(/Peak:\s+(-?[\d.]+|-inf) dBFS/), problems };
 }
 
+/** Looks at what a file asked for with a see-through background really lets through. */
+async function inspectAlpha(input: string[], signal?: AbortSignal): Promise<QaCheck> {
+  const { stdout } = await runFfmpeg([...input, '-map', '0:v:0', '-vf', `scale=${LONG}:${LONG}:flags=area,format=yuva444p,alphaextract,format=gray`, '-fps_mode', 'passthrough', '-f', 'rawvideo', 'pipe:1'], { capture: 'stdout', signal });
+  let clear = 0, most = 0;
+  for (const v of stdout) { clear += 255 - v; most = Math.max(most, 255 - v); }
+  return most > 4 ? check('alpha', 'See-through background', 'pass', `${Math.max(1, Math.round((clear / stdout.length / 255) * 100))}% of the picture is see-through.`)
+    : check('alpha', 'See-through background', 'warn', 'Nothing in this file is see-through. The backdrop was left out, but the shots fill the whole frame.');
+}
+
 const sec = (n: number) => `${n.toFixed(2)} s`;
 const check = (id: string, label: string, status: QaCheck['status'], detail: string, frame?: number): QaCheck => ({ id, label, status, detail, ...(frame !== undefined && { frame }) });
 
 /** Opens the finished file the way a player would and compares it with what was asked for. */
 export async function inspectExport(file: string, e: Expected, o: { signal?: AbortSignal } = {}): Promise<QaCheck[]> {
-  if ((await stat(file)).isDirectory()) return inspectPictures(file, e);
+  if ((await stat(file)).isDirectory()) return inspectPictures(file, e, o.signal);
   const checks: QaCheck[] = [], frameSec = 1 / e.fps;
   let p: ProbeResult;
   try { p = await probe(file); } catch (err) { return [check('decode', 'File opens', 'fail', (err as Error).message)]; }
@@ -72,6 +83,9 @@ export async function inspectExport(file: string, e: Expected, o: { signal?: Abo
   const rate = e.container === 'gif' ? seen.frames / v.durationSec : v.fps;
   const fpsOk = Math.abs(rate - e.fps) < (e.container === 'gif' ? 0.5 : 0.02) && (!v.vfr || e.container === 'gif');
   checks.push(check('fps', 'Frame rate', fpsOk ? 'pass' : 'fail', fpsOk ? `${round(rate)} frames per second${e.container === 'gif' ? '' : ', evenly spaced'}` : `The file runs at ${round(rate)} frames per second${v.vfr ? ' with uneven timing' : ''}; ${round(e.fps)} was expected.`));
+
+  // Only this decoder reads the transparency of a WebM.
+  if (e.alpha) checks.push(await inspectAlpha([...(e.container === 'webm' ? ['-c:v', 'libvpx-vp9'] : []), '-i', file], o.signal));
 
   if (e.container === 'mp4' || e.container === undefined) {
     const ok = v.codec === 'h264' && v.pixFmt === 'yuv420p' && v.colorSpace === 'bt709' && v.colorRange === 'tv';
@@ -131,12 +145,13 @@ async function trackTimes(file: string, p: ProbeResult, signal?: AbortSignal): P
   return { video: span(p.videoIndex!, 1), audio: span(p.audioIndex!, p.audio!.sampleRate) };
 }
 
-async function inspectPictures(dir: string, e: Expected): Promise<QaCheck[]> {
+async function inspectPictures(dir: string, e: Expected, signal?: AbortSignal): Promise<QaCheck[]> {
   const names = (await readdir(dir)).filter((n) => n.endsWith('.png')).sort(), wanted = Math.round(e.durationSec * e.fps);
   const checks = [check('decode', 'All pictures written', names.length === wanted ? 'pass' : 'fail', `${names.length} of ${wanted} pictures.`)];
   if (!names.length) return checks;
   const first = await probe(join(dir, names[0])), last = await probe(join(dir, names.at(-1)!));
   const ok = [first, last].every((x) => x.image?.width === e.width && x.image.height === e.height);
   checks.push(check('size', 'Picture size', ok ? 'pass' : 'fail', `${first.image?.width}×${first.image?.height}`));
+  if (e.alpha) checks.push(await inspectAlpha(['-i', join(dir, 'frame_%06d.png')], signal));
   return checks;
 }

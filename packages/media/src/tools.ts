@@ -13,6 +13,12 @@ export function toolDirs(env: NodeJS.ProcessEnv = process.env): string[] {
   return [join(homedir(), '.cut', 'bin'), ...brew.map((d) => join(d, 'opt', 'ffmpeg-full', 'bin')), ...(env.PATH ?? '/usr/bin').split(delimiter).filter(Boolean), ...brew.map((d) => join(d, 'bin')), '/opt/local/bin'];
 }
 
+/** CUT uses options that ffmpeg learned in 5.1. Builds that name a date or a commit instead of a version are taken as new. scripts/lib.mjs has the same rule. */
+export function tooOld(version: string): boolean {
+  const m = /^n?(\d{1,2})\.(\d+)/.exec(version);
+  return !!m && (Number(m[1]) < 5 || (Number(m[1]) === 5 && Number(m[2]) < 1));
+}
+
 function runnable(file: string): boolean {
   try {
     accessSync(file, constants.X_OK);

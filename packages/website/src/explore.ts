@@ -4,10 +4,11 @@
  */
 import type { ActionStep, Target } from '@cut/core';
 import { performStep, Targets, type Drive } from './actions.ts';
-import { DESKTOP, PHONE, type SitePage, type SiteSession, type View } from './browser.ts';
-import { ShotError, throwIfAborted } from './errors.ts';
+import { DESKTOP, PHONE, type Blocked, type SitePage, type SiteSession, type View } from './browser.ts';
+import { isCrash, ShotError, throwIfAborted } from './errors.ts';
 import { ambientKeys, answering, cornerLabel, judgeOutcome, normaliseGroups, outputChanges, remainingIn, type Outcome, type OutputChange, type Remaining } from './observe.ts';
-import { COMPUTES, harmlessKey } from './policy.ts';
+import { COMPUTES, harmlessKey, keyDoes, keyName, neverTouch } from './policy.ts';
+import { saysItFailed, writesDuring } from './report.ts';
 import type { Snapshot } from './types.ts';
 import type { SiteControl, SiteUnderstanding } from './understand.ts';
 import { dateFor, numbersFor, slidesFor, wantsNumber, wordsFor } from './values.ts';
@@ -53,7 +54,7 @@ export interface Demo {
   repeatable: boolean; varies: boolean;
   score: number; why: string[];
 }
-export interface Exploration { demos: Demo[]; tried: { title: string; result: string }[]; skipped: { name: string; reason: string }[]; ambient: string[] }
+export interface Exploration { demos: Demo[]; tried: { title: string; result: string }[]; skipped: { name: string; reason: string }[]; ambient: string[]; /** Refused writes of ideas that then led to nothing: what CUT would need leave for. */ held?: Blocked[] }
 
 const quick = (sp: SitePage): Drive => ({ pass: async (ms) => (await sp.advance(ms)).moved, event: () => {}, touch: () => {}, glide: false, frameMs: 1000 / 30 });
 const REST = { stableMs: 700, timeoutMs: 2600 };
@@ -61,6 +62,8 @@ const REST = { stableMs: 700, timeoutMs: 2600 };
 // ───────────────────────────── planning ─────────────────────────────
 
 const pattern = (k: string) => k.replace(/:nth-of-type\(\d+\)/g, '');
+/** Menus that hold actions ("Delete", "Archive") are menus of buttons. */
+const choosable = (c: SiteControl) => c.control.options.filter((o) => o.value !== c.control.value && o.label && !neverTouch(o.label, 'choice'));
 const isOn = (c: SiteControl) => Boolean(c.control.checked ?? c.control.pressed ?? c.control.selected);
 
 export function makePlans(site: SiteUnderstanding, s: Snapshot, today: number, view: View = site.phoneReady ? PHONE : DESKTOP): Plan[] {
@@ -113,7 +116,7 @@ export function makePlans(site: SiteUnderstanding, s: Snapshot, today: number, v
     if (!first.length) return null;
     const button = usable.find((c) => c.kind === 'button' && !taken.has(c) && inScope(c) && COMPUTES.test(c.target.name ?? '') && !/\b(reset|clear|start over)\b/i.test(c.target.name ?? ''));
     const menu = fields.find((c) => c.kind === 'select');
-    const choices = menu ? menu.control.options.filter((o) => o.value !== menu.control.value && o.label).slice(0, 2).map((o) => step('select', menu.target, `Choose ${o.label} in ${menu.target.name}`, o.value)) : [];
+    const choices = menu ? choosable(menu).slice(0, 2).map((o) => step('select', menu.target, `Choose ${o.label} in ${menu.target.name}`, o.value)) : [];
     const enter = typed.some((c) => c.control.form) ? [] : [step('press', first.at(-1)!.target, 'Press Enter', 'Enter')];
     const names = [...new Set(typed.map((c) => c.target.name ?? ''))].filter(Boolean);
     add({ kind: 'input', title: listWords(names, 3) || 'Input', steps: [...first, ...(choices.length ? choices : second ? [second] : [])], fallback: button ? [tap(button)] : enter, unless });
@@ -126,7 +129,7 @@ export function makePlans(site: SiteUnderstanding, s: Snapshot, today: number, v
     const filled = fill(fields, (c) => c.control.scope === scope, together ?? undefined);
     for (const c of fields.filter((x) => x.kind === 'range').slice(0, 3)) add({ kind: 'slider', title: c.target.name ?? 'Slider', steps: slidesFor(c.control).map((v) => step('slide', c.target, `Move ${c.target.name} to ${v}`, v)) });
     if (!filled) for (const c of fields.filter((x) => x.kind === 'select').slice(0, 3)) {
-      const steps = c.control.options.filter((o) => o.value !== c.control.value && o.label).slice(0, 3).map((o) => step('select', c.target, `Choose ${o.label} in ${c.target.name}`, o.value));
+      const steps = choosable(c).slice(0, 3).map((o) => step('select', c.target, `Choose ${o.label} in ${c.target.name}`, o.value));
       if (steps.length) add({ kind: 'select', title: c.target.name ?? 'Menu', steps });
     }
   }
@@ -135,16 +138,9 @@ export function makePlans(site: SiteUnderstanding, s: Snapshot, today: number, v
   for (const c of free.filter((x) => x.kind === 'button' && /^\s*[+→▶]\s*$|\b(add|plus|increase|next|more)\b/i.test(x.target.name ?? '') && !(x.control.type === 'submit' && x.control.form)).slice(0, 2)) { taken.add(c); add({ kind: 'stepper', title: c.target.name ?? '+', steps: [tap(c), tap(c), tap(c)].map((x, i) => ({ ...x, id: `${x.id.replace(/-\d$/, '')}-${i + 1}` })) }); }
   for (const c of free.filter((x) => x.control.expanded !== null && x.control.expanded === false).slice(0, 2)) { taken.add(c); add({ kind: 'disclosure', title: c.target.name ?? 'Details', steps: [tap(c)] }); }
   for (const c of free.filter((x) => !taken.has(x) && x.kind === 'button' && COMPUTES.test(x.target.name ?? '')).slice(0, 4)) add({ kind: 'button', title: c.target.name ?? 'Button', steps: [tap(c)] });
-  for (const k of site.page.keys.map((x) => ({ ...x, key: keyName(x.key) })).filter((x) => x.key && harmlessKey(x.key)).slice(0, 3)) add({ kind: 'keyboard', title: k.hint || k.key, view: DESKTOP, steps: [step('press', undefined, `Press ${k.key}`, k.key)] });
+  for (const k of site.page.keys.map((x) => ({ ...x, key: keyName(x.key) })).filter((x) => x.key && harmlessKey(x.key) && !keyDoes(x.key, site.page.keys)).slice(0, 3)) add({ kind: 'keyboard', title: k.hint || k.key, view: DESKTOP, steps: [step('press', undefined, `Press ${k.key}`, k.key)] });
   for (const h of site.page.hover.slice(0, 4)) add({ kind: 'hover', title: h.name || 'Hover', view: DESKTOP, steps: [step('hover', { selector: h.sel, text: h.name }, `Point at ${h.name || 'the element'}`)] });
   return plans.sort((a, b) => WEIGHT[b.kind] - WEIGHT[a.kind]).slice(0, 14);
-}
-
-export function keyName(shown: string): string {
-  const k = shown.trim().replace(/⌘|\bcmd\b|\bcommand\b|\bctrl\b|\bcontrol\b/gi, 'ControlOrMeta').replace(/⇧/g, 'Shift').replace(/⌥/g, 'Alt').replace(/\s*\+\s*|\s+/g, '+');
-  const named: Record<string, string> = { esc: 'Escape', escape: 'Escape', space: 'Space', arrow: 'ArrowRight', '→': 'ArrowRight', '←': 'ArrowLeft', '↑': 'ArrowUp', '↓': 'ArrowDown' };
-  const plain = named[k.toLowerCase()] ?? k.replace(/ControlOrMeta(?=[A-Za-z]$)/, 'ControlOrMeta+');
-  return /^[A-Z]$/.test(plain) ? plain.toLowerCase() : plain;
 }
 
 // ───────────────────────────── trying ─────────────────────────────
@@ -169,7 +165,7 @@ export async function openReady(session: SiteSession, site: Pick<SiteUnderstandi
 }
 /** Closes what stands in front of the page, the same way every time a page is opened. */
 export async function clearView(sp: SitePage, targets: Targets, prelude: SiteUnderstanding['prelude']): Promise<void> {
-  for (const p of prelude) if (await targets.tryResolve(p.target)) await performStep(sp, targets, { id: 'prelude', type: 'tap', target: p.target, label: p.label, waitFor: { stableMs: 300, timeoutMs: 1500 } }, quick(sp));
+  for (const p of prelude) if (await targets.tryResolve(p.target)) await performStep(sp, targets, { id: 'prelude', type: 'tap', target: p.target, label: p.label, waitFor: { stableMs: 300, timeoutMs: 1500 } }, quick(sp), { notice: true });
   if (prelude.length) { await sp.mouse.move(-10, -10); await sp.settle({ stableMs: 200, timeoutMs: 1500 }); }
 }
 
@@ -302,7 +298,7 @@ const signature = (results: StepResult[], o: Outcome) => JSON.stringify([o.type,
 
 export async function explore(session: SiteSession, site: SiteUnderstanding, start: Snapshot, o: { view?: View; signal?: AbortSignal; budgetMs?: number; keep?: number; onProgress?: (done: number, total: number, label: string) => void } = {}): Promise<Exploration> {
   const plans = makePlans(site, start, session.clockTime, o.view), keep = o.keep ?? 3, until = Date.now() + (o.budgetMs ?? 35_000);
-  const out: Exploration = { demos: [], tried: [], skipped: site.controls.filter((c) => !c.allowed).map((c) => ({ name: c.target.name || c.target.selector, reason: c.reason ?? 'not allowed' })), ambient: [] };
+  const out: Exploration = { demos: [], tried: [], skipped: site.controls.filter((c) => !c.allowed).map((c) => ({ name: c.target.name || c.target.selector, reason: c.reason ?? 'not allowed' })), ambient: [], held: [] };
   const found: { plan: Plan; demo: Demo }[] = [];
   for (const [i, plan] of plans.entries()) {
     throwIfAborted(o.signal);
@@ -310,16 +306,20 @@ export async function explore(session: SiteSession, site: SiteUnderstanding, sta
     if (plan.unless && found.some((f) => f.plan.id === plan.unless)) continue;
     o.onProgress?.(i, plans.length, plan.title);
     let t: Trial;
-    try { t = await tryPlan(session, site, plan, 1); }
+    const mark = session.blocked.length, refused = () => writesDuring(session.blocked.slice(mark));
+    try { t = await session.withFreshPage(() => tryPlan(session, site, plan, 1)); }
     catch (e) {
       if (!(e instanceof ShotError)) throw e;
+      if (!isCrash(e)) out.held!.push(...refused());
       out.tried.push({ title: plan.title, result: e.message });
       continue;
     }
     try {
       for (const k of t.ambient) if (!out.ambient.includes(k)) out.ambient.push(k);
       const { outcome, nouns } = judge(plan, t);
-      if (outcome.type === 'nothing') { out.tried.push({ title: plan.title, result: 'nothing on the page changed' }); continue; }
+      if (outcome.type === 'nothing') { out.held!.push(...refused()); out.tried.push({ title: plan.title, result: 'nothing on the page changed' }); continue; }
+      // An apology for a request CUT refused is not what the product does.
+      if (refused().length && saysItFailed(outcome.text) && !saysItFailed(outcome.before)) { out.held!.push(...refused()); out.tried.push({ title: plan.title, result: `did not work without the requests CUT refused: ${describeResult({ outcome })}` }); continue; }
       const { score, why } = rate(plan, t, outcome);
       const demo: Demo = {
         id: plan.id, kind: plan.kind, title: plan.title, view: plan.view, steps: t.steps, results: t.results, outcome, without: [], contrast: null, repeatable: false, varies: false, score, why,
@@ -327,7 +327,7 @@ export async function explore(session: SiteSession, site: SiteUnderstanding, sta
         ...(outcome.counted ? { options: { label: nouns.optionLabel, noun: nouns.option, count: nouns.optionCount, key: outcome.counted.key, sel: nouns.optionSel, names: nouns.optionNames } } : {}),
       };
       if (plan.kind === 'toggles' && isSingleChoice(t.results)) demo.kind = 'choices';
-      if (demo.kind === 'toggles' && outcome.counted && t.steps.length >= 2 && t.steps.length <= 8) demo.without = await leaveOneOut(t, plan, outcome.counted);
+      if (demo.kind === 'toggles' && outcome.counted && t.steps.length >= 2 && t.steps.length <= 8) demo.without = await leaveOneOut(t, plan, outcome.counted).catch((e) => { if (e instanceof ShotError) return []; throw e; });
       out.tried.push({ title: plan.title, result: describeResult(demo) });
       found.push({ plan, demo });
     } finally { await t.sp.close(); }
@@ -341,7 +341,7 @@ export async function explore(session: SiteSession, site: SiteUnderstanding, sta
     o.onProgress?.(plans.length, plans.length, `Checking "${demo.title}" again`);
     const steps = decisiveLast(demo);
     let t: Trial;
-    try { t = await tryPlan(session, site, { ...plan, steps, fallback: undefined }, 2); }
+    try { t = await session.withFreshPage(() => tryPlan(session, site, { ...plan, steps, fallback: undefined }, 2)); }
     catch (e) { if (!(e instanceof ShotError)) throw e; out.tried.push({ title: demo.title, result: `did not work a second time: ${e.message}` }); continue; }
     try {
       const again = judge(plan, t).outcome;

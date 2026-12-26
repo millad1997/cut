@@ -1,7 +1,7 @@
 import { copyFileSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, truncateSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { activateOpening, DEFAULT_RENDER, type Project, type RenderSettings } from '@cut/core';
+import { activateOpening, DEFAULT_RENDER, type Clip, type Project, type RenderSettings } from '@cut/core';
 import { buildDerived, importAsset, openFrameReader, probe } from '@cut/media';
 import { cfr, flashBeep, OUT, readBarcode, vfr, vfrKept } from '../../media/test/testmedia.ts';
 import { inspectExport } from '../src/inspect.ts';
@@ -242,6 +242,25 @@ describe('formats', () => {
     expect(f.data[i + 3]).toBeGreaterThan(249);
     [224, 64, 48].forEach((c, k) => expect(Math.abs(f.data[i + k] - c), `${[...f.data.subarray(i, i + 4)]}`).toBeLessThan(9));
     reader.close();
+  });
+  it('leaves the backdrop out of a see-through export, and says so when the shots cover everything', async () => {
+    const backdrop = (n: number): Clip => ({ ...shape(0, n, 320, 320, ''), kind: 'texture', texture: 'solid', colors: ['#20304a'], params: {}, seed: 1 }) as unknown as Clip;
+    // Like a cut CUT directs: a ground, a card on it, and an opening that brings a ground of its own.
+    const q = project({ width: 320, height: 320, duration: 40, visual: [[backdrop(40)], [shape(0, 40, 160, 160, '#e04030')], [nested('open', 0, 10, 320, 320)]] });
+    q.sequences.open = { ...project({ width: 320, height: 320, duration: 10, visual: [[backdrop(10)], [shape(0, 10, 80, 80, '#40e030')]] }).sequences.main, id: 'open', role: 'opening' };
+    const alphaAt = async (dir: string, n: number, x: number, y: number) => { const { loadImage, createCanvas } = await import('@napi-rs/canvas'), c = createCanvas(320, 320).getContext('2d'); c.drawImage(await loadImage(join(dir, `frame_${String(n).padStart(6, '0')}.png`)), 0, 0); return c.getImageData(x, y, 1, 1).data[3]; };
+    const asked = { width: 320, height: 320, fps: 30, durationSec: 40 / 30, alpha: true, audio: false }, said = async (file: string, container: RenderSettings['container']) => (await inspectExport(file, { ...asked, container })).find((c) => c.id === 'alpha')!;
+    const png = await run(q, 'see-through', { container: 'png', alpha: true });
+    for (const n of [1, 30]) expect([await alphaAt(png.file, n, 310, 310), await alphaAt(png.file, n, 40, 40)], `frame ${n}`).toEqual([0, 255]);
+    expect(await said(png.file, 'png')).toMatchObject({ status: 'pass', detail: expect.stringMatching(/^7\d% of the picture/) });
+    for (const container of ['webm', 'mov'] as const) expect(await said((await run(q, `see-through.${container}`, { container, alpha: true })).file, container)).toMatchObject({ status: 'pass', detail: expect.stringMatching(/^7\d% of the picture/) });
+    // The project itself is still the one that was exported, and a normal export keeps its ground.
+    expect(png.contentHash).toBe((await run(q, 'with-ground', { container: 'png' })).contentHash);
+    expect(await alphaAt(join(dir, 'with-ground'), 30, 310, 310)).toBe(255);
+
+    Object.assign(q.sequences.main.tracks[1].clips[0], shape(0, 40, 320, 320, '#e04030'));
+    q.sequences.main.tracks.pop();
+    expect(await said((await run(q, 'covered.webm', { container: 'webm', alpha: true })).file, 'webm')).toMatchObject({ status: 'warn', detail: expect.stringContaining('Nothing in this file is see-through') });
   });
   it('gif', async () => {
     const r = await run(p, 'loop.gif', { container: 'gif', fps: 15 });

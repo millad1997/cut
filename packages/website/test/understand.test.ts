@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { keyName, decisiveLast, type Demo } from '../src/explore.ts';
+import { decisiveLast, type Demo } from '../src/explore.ts';
+import { keyName } from '../src/policy.ts';
 import type { PageControl, PageModel, Snapshot } from '../src/types.ts';
 import { findClaims, pagesWorthVisiting, productName, readStory, steadyTarget, type CopyBlock } from '../src/understand.ts';
 import { dateFor, numbersFor, slidesFor, wantsNumber, wordsFor } from '../src/values.ts';

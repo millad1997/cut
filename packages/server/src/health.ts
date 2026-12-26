@@ -21,7 +21,9 @@ async function capabilities(app: App): Promise<Capability[]> {
 async function ffmpeg(app: App): Promise<Capability[]> {
   const base = { id: 'ffmpeg', label: 'Video tools (ffmpeg)', local: true };
   try {
-    const { tools } = await app.services.use('media', 'tools');
+    const { tools, ffmpeg, tooOld } = await app.services.use('media', 'tools', 'ffmpeg', 'tooOld');
+    const version = /version (\S+)/.exec((await ffmpeg(['-version'], { capture: 'stdout' })).toString())?.[1] ?? '';
+    if (tooOld(version)) return [{ ...base, status: 'missing', detail: `${tools.ffmpeg} is version ${version}. CUT needs 5.1 or newer, so recordings cannot be opened.`, fix: { label: 'Update ffmpeg', action: 'command', value: process.platform === 'darwin' ? 'brew upgrade ffmpeg' : './cut doctor' } }];
     return [{ ...base, status: 'ready', detail: `${tools.ffmpeg} and ${tools.ffprobe}` }];
   } catch (e) {
     return [{ ...base, status: 'missing', detail: [messageOf(e), hintOf(e)].filter(Boolean).join(' '), fix: { label: 'Install ffmpeg', action: 'command', value: process.platform === 'darwin' ? 'brew install ffmpeg' : 'sudo apt install ffmpeg' } }];

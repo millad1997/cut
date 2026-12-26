@@ -5,19 +5,28 @@
 import { newId, type Capture, type Evidence, type Progress, type Project } from '@cut/core';
 import { launchBrowser, SiteSession, type StorageState } from './browser.ts';
 import { film, readShot, writeShot, type Film, type FilmedStep, type ShotPlan } from './capture.ts';
-import { ShotError, throwIfAborted } from './errors.ts';
+import { isCrash, ShotError, throwIfAborted } from './errors.ts';
 import { demoEvidence } from './evidence.ts';
 import { layersFromPage } from './layers.ts';
-import { parseSiteUrl } from './policy.ts';
+import { parseSiteUrl, type MayChange } from './policy.ts';
+import { allowed, stoppedBy, writesDuring, type Stopped } from './report.ts';
 
 export type ShotChange = { captureId: string; status: Capture['status']; detail: string };
-export interface RecaptureOptions { project: Pick<Project, 'captures' | 'evidence'>; projectDir: string; captureIds?: string[]; signal?: AbortSignal; onProgress?: Progress; storageState?: StorageState }
+export interface RecaptureOptions {
+  project: Pick<Project, 'captures' | 'evidence'>; projectDir: string; captureIds?: string[]; signal?: AbortSignal; onProgress?: Progress; storageState?: StorageState;
+  /** Origins the user marked as demos CUT may change (`project.settings.demoSites`). Every other site is only read. */
+  mayChange?: MayChange;
+}
 export interface RecaptureResult {
   captures: Capture[]; changes: ShotChange[];
   /** Facts read again from the new film. Ids match the old ones, so replace them in the project. */
   evidence: Evidence[];
   /** Facts that no longer have anything to stand on. */
   withdrawn: { evidenceId: string; claim: string; captureId: string }[];
+  /** Sentences for the user about what CUT refused or let through. */
+  notes: string[];
+  /** A shot could not be repeated because CUT only reads the site. */
+  stopped?: Stopped;
 }
 
 const short = (t: string) => (t.length > 140 ? `${t.slice(0, 137)}...` : t);
@@ -86,12 +95,12 @@ async function rebase(projectDir: string, plan: ShotPlan, now: Film): Promise<vo
     return { ...s, ...(s.waitFor?.text ? { waitFor: { ...s.waitFor, text: (said ?? '').slice(0, 80) || undefined } } : {}), ...(s.expect?.text ? { expect: { ...s.expect, text: (said ?? '').slice(0, 120) || undefined } } : {}) };
   });
   now.capture.script = script;
-  now.plan = { ...plan, script };
+  now.plan = { ...plan, readOnly: now.plan.readOnly, script };
   await writeShot(projectDir, now);
 }
 
 export async function recapture(o: RecaptureOptions): Promise<RecaptureResult> {
-  const out: RecaptureResult = { captures: [], changes: [], evidence: [], withdrawn: [] };
+  const out: RecaptureResult = { captures: [], changes: [], evidence: [], withdrawn: [], notes: [] };
   const wanted = o.captureIds ?? Object.keys(o.project.captures);
   const list = wanted.map((id) => { const c = o.project.captures[id]; if (!c) throw new Error(`There is no capture "${id}" in this project.`); return c; });
   if (!list.length) return out;
@@ -104,9 +113,18 @@ export async function recapture(o: RecaptureOptions): Promise<RecaptureResult> {
       throwIfAborted(o.signal);
       o.onProgress?.({ stage: 'recapture', label: 'Filming again', progress: i / list.length, detail: old.name });
       const stored = await readShot(o.projectDir, old.id), plan = stored?.plan ?? planFrom(old), steps = stored?.steps ?? [];
-      const session = await SiteSession.open({ url: parseSiteUrl(plan.url), storageState: o.storageState, signal: o.signal, clockTime: plan.clockTime, browser });
+      const session = await SiteSession.open({ url: parseSiteUrl(plan.url), mayChange: o.mayChange, storageState: o.storageState, signal: o.signal, clockTime: plan.clockTime, browser });
       const facts = Object.values(o.project.evidence).filter((e) => e.source.captureId === old.id);
       const report = (status: Capture['status'], detail: string, c: Capture) => { out.captures.push({ ...c, status, issues: status === 'ok' ? c.issues : [...c.issues.filter((x) => x.startsWith('Filmed in real time') || x.startsWith('The page is ')), detail] }); out.changes.push({ captureId: old.id, status, detail }); };
+      /**
+       * This shot was made when the site could still be changed, and now something it does was refused. Then a different result says
+       * nothing about the site, so the shot and its facts stay as they are.
+       */
+      const held = (): Stopped | null => {
+        const acts = new Set(plan.script.filter((s) => isAct({ type: s.type } as FilmedStep)).map((s) => s.label || s.type));
+        return session.local && plan.readOnly !== true ? stoppedBy(writesDuring(session.blocked).filter((b) => acts.has(b.during)), session) : null;
+      };
+      const keep = (why: Stopped) => { out.stopped ??= why; report('failed', `${why.sentence} The earlier shot was kept.`, old); };
       const layers = old.layers.length ? { atEnd: async (sp: Parameters<typeof layersFromPage>[0], f: Film) => { f.capture.layers = await layersFromPage(sp, { projectDir: o.projectDir, captureId: old.id, at: plan.kind === 'page' ? 0 : f.capture.durationSec, named: f.capture.anchors.filter((a) => !a.id.startsWith('control-')).map((a) => ({ sel: a.target.selector, label: a.label })) }); } } : {};
       const refresh = (f: Film) => {
         if (plan.demo) {
@@ -126,8 +144,9 @@ export async function recapture(o: RecaptureOptions): Promise<RecaptureResult> {
       try {
         if (!checked.has(session.site.host)) { await session.checkRobots(); checked.add(session.site.host); }
         const next = await film(session, plan, { projectDir: o.projectDir, signal: o.signal, ...layers });
-        const c = compareShots({ capture: old, steps }, next, plan.kind);
-        if (c.status === 'ok') report('ok', c.detail, { ...old, status: 'ok', issues: next.capture.issues });
+        const c = compareShots({ capture: old, steps }, next, plan.kind), stopped = c.status === 'ok' || c.status === 'stale' ? null : held();
+        if (stopped) { await writeShot(o.projectDir, { ...next, plan, steps }); keep(stopped); }
+        else if (c.status === 'ok') report('ok', c.detail, { ...old, status: 'ok', issues: next.capture.issues });
         else if (c.status === 'stale') {
           // The verdict describes the old footage. The new footage is current, so it is not marked.
           out.captures.push({ ...next.capture, status: 'ok' });
@@ -136,7 +155,9 @@ export async function recapture(o: RecaptureOptions): Promise<RecaptureResult> {
         } else { report(c.status, c.detail, next.capture); refresh(next); }
       } catch (e) {
         throwIfAborted(o.signal);
-        if (!(e instanceof ShotError)) throw e;
+        if (!(e instanceof ShotError)) { if (!isCrash(e)) throw e; report('failed', 'The browser page crashed while this was filmed. The earlier shot was kept.', old); continue; }
+        const stopped = isCrash(e) ? null : held();
+        if (stopped) { keep(stopped); continue; }
         if (e.kind === 'claim-changed') {
           // Film what the page does now, so the difference can be seen and not only read.
           try {
@@ -149,9 +170,15 @@ export async function recapture(o: RecaptureOptions): Promise<RecaptureResult> {
           } catch (again) { if (!(again instanceof ShotError)) throw again; }
         }
         report(e.kind, `${e.message} The earlier shot was kept.`, old);
-        for (const f of facts) out.withdrawn.push({ evidenceId: f.id, claim: f.claim, captureId: old.id });
-      } finally { await session.close(); }
+        // A page that crashed, or a control CUT may not press, disproves nothing. Only a page seen without the fact does.
+        if (e.kind !== 'failed') for (const f of facts) out.withdrawn.push({ evidenceId: f.id, claim: f.claim, captureId: old.id });
+      } finally {
+        const n = allowed(session);
+        if (n && !out.notes.includes(n)) out.notes.push(n);
+        await session.close();
+      }
     }
+    if (out.stopped) out.notes.push(out.stopped.sentence);
     o.onProgress?.({ stage: 'recapture', progress: 1, detail: `${out.changes.filter((c) => c.status !== 'ok').length} of ${list.length} shots changed` });
     return out;
   } finally {

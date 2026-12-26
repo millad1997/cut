@@ -162,5 +162,6 @@ function explain(q: SelectRequest, strong: number, bench: Select[], aside: LeftO
 
 /** Cuts that already exist, with the source seconds they use, for the overlap warnings. */
 export function madeFrom(p: Project): { assetId: string; t0: number; t1: number; cutId: string }[] {
-  return p.cuts.flatMap((cut) => { const s = p.sequences[cut.sequenceId], fps = s ? s.fps.num / s.fps.den : 30; return (s?.tracks ?? []).filter((t) => t.kind === 'audio').flatMap((t) => t.clips.flatMap((c) => (c.kind === 'audio' && c.bus === 'voice' ? [{ assetId: c.assetId, t0: c.sourceIn, t1: c.sourceIn + (c.duration / fps) * c.speed, cutId: cut.id }] : []))); }).filter((x) => x.t1 - x.t0 > 1);
+  // The full version holds every passage, so it says nothing about any of them.
+  return p.cuts.filter((c) => p.sequences[c.sequenceId]?.role !== 'master').flatMap((cut) => { const s = p.sequences[cut.sequenceId], fps = s ? s.fps.num / s.fps.den : 30; return (s?.tracks ?? []).filter((t) => t.kind === 'audio').flatMap((t) => t.clips.flatMap((c) => (c.kind === 'audio' && c.bus === 'voice' ? [{ assetId: c.assetId, t0: c.sourceIn, t1: c.sourceIn + (c.duration / fps) * c.speed, cutId: cut.id }] : []))); }).filter((x) => x.t1 - x.t0 > 1);
 }

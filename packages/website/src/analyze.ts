@@ -5,17 +5,23 @@ import { join } from 'node:path';
 import { hashString, newId, type Capture, type Evidence, type Progress, type SiteSummary } from '@cut/core';
 import { DESKTOP, PHONE, SiteSession, type Blocked, type SitePage, type StorageState, type View } from './browser.ts';
 import { filmDemo, filmPage, filmTour, type Film, type PageSpot, type ShotPlan } from './capture.ts';
-import { ShotError, SiteError, throwIfAborted } from './errors.ts';
+import { isCrash, ShotError, SiteError, throwIfAborted } from './errors.ts';
 import { copyEvidence, demoEvidence, factsOf, listEvidence, type DemoFacts } from './evidence.ts';
 import { explore, openReady, type Demo, type Exploration } from './explore.ts';
 import { layersFromPage } from './layers.ts';
-import { parseSiteUrl } from './policy.ts';
+import { parseSiteUrl, type MayChange } from './policy.ts';
+import { allowed, refusals, saysItFailed, stoppedBy, writesDuring, type Stopped } from './report.ts';
 import type { Snapshot } from './types.ts';
 import { pagesWorthVisiting, readStates, understand, visit, type CopyBlock, type SiteUnderstanding, type VisitedPage } from './understand.ts';
 import { slug } from './words.ts';
 
 export interface AnalyzeOptions {
   url: string; projectDir: string; signal?: AbortSignal; onProgress?: Progress;
+  /**
+   * Origins the user marked as demos CUT may change (`project.settings.demoSites`), or `true` for this site. Writes to exactly that origin then
+   * pass. It has no effect on a public site. Without it CUT only reads.
+   */
+  mayChange?: MayChange;
   /** Cookies and storage the user chose to hand over. CUT never signs in by itself. */
   storageState?: StorageState;
   /** Upper limit for trying things, in ms. */
@@ -27,8 +33,10 @@ export interface SiteModel {
   /** Every take. `facts` holds the times and results as they are in that take, so a second angle can be cut to the same beats. */
   shots: { captureId: string; name: string; angle: 'phone' | 'desktop'; kind: ShotPlan['kind']; demoId?: string; facts?: DemoFacts }[];
   blocked: Blocked[]; notes: string[]; clockTime: number;
+  /** Something did not work because CUT refused a write. */
+  stopped?: Stopped;
 }
-export interface SiteAnalysis { site: SiteSummary; captures: Capture[]; evidence: Evidence[]; model: SiteModel; /** Sentences for the user about limits CUT ran into. */ notes: string[] }
+export interface SiteAnalysis { site: SiteSummary; captures: Capture[]; evidence: Evidence[]; model: SiteModel; /** Sentences for the user about limits CUT ran into. */ notes: string[]; /** The note about something that did not work because CUT only reads, with what an interface needs to offer the way out. */ stopped?: Stopped }
 
 /** Scores below this are kept in the model but are too weak to carry a video. */
 const WORTH_FILMING = 0.3;
@@ -36,7 +44,7 @@ const WORTH_FILMING = 0.3;
 export async function analyzeSite(o: AnalyzeOptions): Promise<SiteAnalysis> {
   const url = parseSiteUrl(o.url), say: Progress = o.onProgress ?? (() => {});
   say({ stage: 'open', label: 'Opening the site', progress: 0, detail: url.host });
-  const session = await SiteSession.open({ url, storageState: o.storageState, signal: o.signal });
+  const session = await SiteSession.open({ url, mayChange: o.mayChange, storageState: o.storageState, signal: o.signal });
   // Closing the browser ends whatever it is waiting for, so a cancel takes effect at once.
   const stop = () => { session.close().catch(() => {}); };
   o.signal?.addEventListener('abort', stop, { once: true });
@@ -45,6 +53,7 @@ export async function analyzeSite(o: AnalyzeOptions): Promise<SiteAnalysis> {
     return await run(session, o, say);
   } catch (e) {
     throwIfAborted(o.signal);
+    if (isCrash(e)) throw new SiteError('crashed', e instanceof ShotError ? e.message : `The browser page of ${url.host} crashed.`, 'Close other programs to free memory, then try again.');
     throw e instanceof ShotError ? new SiteError('browser', e.message, 'Check that the page works in your own browser, then try again.') : e;
   } finally {
     o.signal?.removeEventListener('abort', stop);
@@ -54,39 +63,37 @@ export async function analyzeSite(o: AnalyzeOptions): Promise<SiteAnalysis> {
 
 async function run(session: SiteSession, o: AnalyzeOptions, say: Progress): Promise<SiteAnalysis> {
   // ── understand ──
-  let { sp, model } = await open(session, PHONE);
-  let read = await understand(session, sp, model, (p) => reload(session, PHONE, p));
-  let phone: View = PHONE;
+  const look = (view: View) => session.withFreshPage(async () => {
+    const { sp, model } = await open(session, view);
+    try { return await understand(session, sp, model, (p) => reload(session, view, p)); } finally { await sp.close(); }
+  });
+  let read = await look(PHONE), phone: View = PHONE;
   if (read.snapshot.docW > PHONE.width && read.snapshot.docW <= 460) {
     // Slightly too wide for a small phone, but a larger one shows all of it.
     phone = { ...PHONE, width: Math.min(440, Math.ceil(read.snapshot.docW)) };
-    await sp.close();
-    ({ sp, model } = await open(session, phone));
-    read = await understand(session, sp, model, (p) => reload(session, phone, p));
+    read = await look(phone);
   }
-  await sp.close();
   if (!read.site.phoneReady) {
     session.note(read.site.phoneNote);
-    ({ sp, model } = await open(session, DESKTOP));
-    const wide = await understand(session, sp, model, (p) => reload(session, DESKTOP, p));
-    await sp.close();
+    const wide = await look(DESKTOP);
     read = { snapshot: wide.snapshot, site: { ...wide.site, phoneReady: false, phoneNote: read.site.phoneNote } };
   }
   const { site, snapshot } = read;
   const view = site.phoneReady ? phone : DESKTOP;
   say({ stage: 'understand', label: 'Reading the site', progress: 0.4, detail: site.productName });
-  ({ sp } = await open(session, DESKTOP));
-  await readStates(sp, site.controls.filter((c) => c.kind !== 'link'));
-  // Hover effects only exist where there is a mouse.
-  if (view.mobile) site.page.hover = (await sp.lib('model')).hover;
-  await sp.close();
+  await session.withFreshPage(async () => {
+    const { sp } = await open(session, DESKTOP);
+    try {
+      await readStates(sp, site.controls.filter((c) => c.kind !== 'link'));
+      // Hover effects only exist where there is a mouse.
+      if (view.mobile) site.page.hover = (await sp.lib('model')).hover;
+    } finally { await sp.close(); }
+  });
 
   const pages: VisitedPage[] = [];
   for (const u of pagesWorthVisiting(site.page, session.site, 3).filter((x) => session.mayVisit(new URL(x)))) {
-    const page = await session.page(view);
-    try { pages.push(await visit(session, page, u, o.signal)); }
+    try { pages.push(await session.withFreshPage(async () => { const page = await session.page(view); try { return await visit(session, page, u, o.signal); } finally { await page.close(); } })); }
     catch (e) { throwIfAborted(o.signal); session.note(`${new URL(u).pathname} could not be read: ${e instanceof Error ? e.message : String(e)}`); }
-    finally { await page.close(); }
   }
   site.claims.push(...pages.flatMap((p) => p.claims).filter((c) => !site.claims.some((x) => x.text === c.text)));
   say({ stage: 'understand', progress: 1, detail: `${site.controls.length} controls, ${pages.length + 1} ${pages.length ? 'pages' : 'page'}` });
@@ -145,11 +152,14 @@ async function run(session: SiteSession, o: AnalyzeOptions, say: Progress): Prom
   if (site.description && !evidence.some((e) => e.source.quote === site.description)) {
     evidence.push({ id: newId('ev'), studio: 'website', kind: 'copy', roles: ['context'], claim: `${site.productName} describes itself as: "${site.description}"`, basis: 'attributed', source: { url: site.url, quote: site.description }, strength: 0.4, context: [], data: { page: site.url, role: 'description' } });
   }
-  if (session.blocked.length) session.note(`CUT stopped ${session.blocked.length} ${session.blocked.length === 1 ? 'request' : 'requests'} that could have changed something or left the site.`);
+  // A page that opens nearly empty, or with an apology, usually asked its server for the content in a way that could also change it.
+  const bare = site.page.textLength < 200 || snapshot.texts.some((t) => t.t.length < 200 && saysItFailed(t.t));
+  const stopped = stoppedBy(exploration.held ?? [], session) ?? (bare ? stoppedBy(writesDuring(session.blocked, true), session) : null) ?? undefined;
+  for (const n of [refusals(session.blocked), allowed(session), stopped?.sentence]) if (n) session.note(n);
 
   // ── write down ──
   const full: SiteModel = {
-    version: 1, site, pages, exploration, blocked: session.blocked, notes: session.notes, clockTime: session.clockTime,
+    version: 1, site, pages, exploration, blocked: session.blocked, notes: session.notes, clockTime: session.clockTime, ...(stopped ? { stopped } : {}),
     shots: films.map(({ film, demo }) => ({ captureId: film.capture.id, name: film.capture.name, ...(demo ? { demoId: demo.id, facts: factsOf(demo, film) } : {}), angle: film.plan.view.mobile ? 'phone' : 'desktop', kind: film.plan.kind })),
   };
   const modelFile = `captures/site-${hashString(site.url).slice(0, 12)}.json`;
@@ -162,7 +172,7 @@ async function run(session: SiteSession, o: AnalyzeOptions, say: Progress): Prom
     pages: [{ url: site.url, title: site.title, fingerprint: still?.capture.fingerprint.text ?? '' }, ...pages.map((p) => ({ url: p.url, title: p.title, fingerprint: p.fingerprint }))],
     claims: site.claims.map((c) => ({ text: c.text, url: c.url, verified: false })), modelFile, capturedAt: new Date().toISOString(),
   };
-  return { site: summary, captures: films.map((f) => f.film.capture), evidence, model: full, notes: session.notes };
+  return { site: summary, captures: films.map((f) => f.film.capture), evidence, model: full, notes: session.notes, ...(stopped ? { stopped } : {}) };
 }
 
 /** The full model behind a site summary, or null when its file was removed. */

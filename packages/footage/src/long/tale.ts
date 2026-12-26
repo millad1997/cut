@@ -3,7 +3,7 @@
  * which they were made, the words they share show what the story is about, and passages are chosen by the work they do in it.
  * Nothing is moved to where it did not happen: a later sentence is never placed before an earlier one.
  */
-import { clipEnd, hashString, shiftLocalTimes, type CutPlan, type Destination, type Evidence, type StoryIdea, type StudioContext, type VideoClip } from '@cut/core';
+import { framesToSec, clipEnd, hashString, shiftLocalTimes, type CutPlan, type Destination, type Evidence, type StoryIdea, type StudioContext, type VideoClip } from '@cut/core';
 import { CutBuilder, cutScope, finishCut, recipeFor } from '@cut/director';
 import { sameSetup } from '@cut/media';
 import { Cutter, STILL, type Framing } from '../cutter.ts';
@@ -166,6 +166,8 @@ export async function directTale(ctx: StudioContext, o: TaleOptions): Promise<Ta
   ctx.onProgress({ stage: 'plan', label: 'Checking it', progress: 0.85 });
   const plan = await finishCut(known, { idea, recipe, builder: b, evidence: found, covers: [{ at: 1, label: 'Beginning' }, { at: b.sec(b.promise?.paidAtFrame ?? 0) + 0.4, label: 'End' }], name: idea.title, warnings: [...tale.notes, ...(tale.because.includes('Check') ? [tale.because] : [])] });
   const main = plan.sequences[0], shots = new Set(main.tracks.flatMap((t) => t.clips.filter((x) => x.kind === 'video').map((x) => x.start))).size;
+  // The same recordings can become a short and a long piece, so each says how long it is.
+  const long = framesToSec(plan.sequences[0].duration, plan.sequences[0].fps), named = `${idea.title} (${long < 100 ? `${Math.round(long)} s` : `${Math.round(long / 6) / 10} min`})`; plan.cut.name = named; plan.sequences[0].name = named;
   plan.cut.direction = { ...plan.cut.direction, text: `Complete subtitles${dated.size ? ', and the date wherever a new day begins' : ''}.`, opening: `Begins with “${lead.text}”`, shots: `${shots} shots from ${new Set(told.map((t) => t.block.reel.asset.id)).size + shown} recordings. ${tale.because}`, sound: `${plan.cut.direction.sound} The next voice is heard a moment before its picture.`, ending: `Ends on “${last.block.lines[last.block.lines.length - 1].text}”` };
   return { ...plan, idea, tale };
 }

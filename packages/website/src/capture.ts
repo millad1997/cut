@@ -29,6 +29,8 @@ export interface ShotPlan {
   /** Keys of the controls the script uses, so their own look is not read as a result. */
   operated: string[];
   productName: string;
+  /** Whether everything the page sent to change something was refused. Missing in shots from the time when local sites could still be changed. */
+  readOnly?: boolean;
   /** The demonstration being filmed, so its facts can be read again after a reshoot. */
   demo?: Demo;
 }
@@ -233,8 +235,10 @@ async function usedFiles(sp: SitePage): Promise<Capture['fingerprint']['resource
 /** Opens a fresh page and films a stored plan. Used for first takes and for reshoots alike. */
 export async function film(session: SiteSession, plan: ShotPlan, o: FilmOptions): Promise<Film> {
   if (plan.kind === 'page') return stillFromPlan(session, plan, o);
-  const { sp, targets } = await openReady(session, plan, plan.view, { url: plan.url, collect: true });
-  try { return await roll(sp, targets, plan, o); } finally { await sp.close(); }
+  return session.withFreshPage(async () => {
+    const { sp, targets } = await openReady(session, plan, plan.view, { url: plan.url, collect: true });
+    try { return await roll(sp, targets, { ...plan, readOnly: !session.demo }, o); } finally { await sp.close(); }
+  });
 }
 
 // ───────────────────────────── from a demonstration to a script ─────────────────────────────
@@ -299,6 +303,9 @@ export async function scriptFor(sp: SitePage, demo: Demo, headline: Target | nul
 }
 
 export async function filmDemo(session: SiteSession, site: SiteUnderstanding, demo: Demo, view: View, o: FilmOptions & { name?: string; /** Leaves out the contrasting case. */ brief?: boolean }): Promise<Film> {
+  return session.withFreshPage(() => demoFilm(session, site, demo, view, o));
+}
+async function demoFilm(session: SiteSession, site: SiteUnderstanding, demo: Demo, view: View, o: Parameters<typeof filmDemo>[4]): Promise<Film> {
   const { sp, targets } = await openReady(session, site, view, { collect: true });
   try {
     const s = await sp.snapshot();
@@ -306,7 +313,7 @@ export async function filmDemo(session: SiteSession, site: SiteUnderstanding, de
     const { script, anchors } = await scriptFor(sp, demo, h ? { selector: h.selector, text: h.text } : null, o);
     const plan: ShotPlan = {
       captureId: newId('cap'), name: o.name ?? `${demo.title} (${view.mobile ? 'phone' : 'desktop'})`, url: site.url, view, kind: 'demo', script, anchors, prelude: site.prelude,
-      clockTime: session.clockTime, fps: o.fps ?? 30, operated: keysOf(s, demo.steps), productName: site.productName, demo,
+      clockTime: session.clockTime, fps: o.fps ?? 30, operated: keysOf(s, demo.steps), productName: site.productName, readOnly: !session.demo, demo,
     };
     const f = await roll(sp, targets, plan, o), counted = demo.outcome.counted;
     if (counted) {
@@ -341,7 +348,8 @@ export async function filmPage(session: SiteSession, site: Pick<SiteUnderstandin
   }, o);
 }
 
-async function stillFromPlan(session: SiteSession, plan: ShotPlan, o: FilmOptions): Promise<Film> {
+const stillFromPlan = (session: SiteSession, plan: ShotPlan, o: FilmOptions): Promise<Film> => session.withFreshPage(() => pageStill(session, { ...plan, readOnly: !session.demo }, o));
+async function pageStill(session: SiteSession, plan: ShotPlan, o: FilmOptions): Promise<Film> {
   const { sp } = await openReady(session, plan, plan.view, { url: plan.url, collect: true });
   try {
     await wakePage(sp);

@@ -46,6 +46,7 @@ export function ExportDialog({ project, r, onClose }: { project: Project; r: Pic
           <Field label="Encoder" hint="Hardware is faster where this computer has it. Software gives the same result everywhere.">{() => <Segmented label="Encoder" value={s.encoder} options={[{ value: 'auto', label: 'Automatic' }, { value: 'hardware', label: 'Hardware' }, { value: 'software', label: 'Software' }]} onChange={(encoder) => set({ encoder })} />}</Field>
           {!silent && <Checkbox label="Also save each sound track separately" checked={s.stems} onChange={(stems) => set({ stems })} />}
           <Checkbox label="See-through background" disabled={!canAlpha} checked={canAlpha && s.alpha} onChange={(alpha) => set({ alpha })} />
+          {canAlpha && s.alpha && <p className="quiet">The backdrop is left out. Shots that fill the whole frame still cover everything behind them.</p>}
           {sequence.openings && <p className="quiet">Uses opening {'ABCDEF'[sequence.openings.variants.findIndex((v) => v.id === sequence.openings!.active)]}. The body starts at {framesToSec(sequence.openings.handoff, sequence.fps).toFixed(1)} s.</p>}
         </div></details>
       </div>

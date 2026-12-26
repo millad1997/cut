@@ -4,7 +4,7 @@ import { Targets } from './actions.ts';
 import type { SitePage, SiteSession } from './browser.ts';
 import { throwIfAborted } from './errors.ts';
 import { clearView } from './explore.ts';
-import { classifyControl, neverTouch, readsAsInstruction, sameSite, type ControlKind } from './policy.ts';
+import { classifyControl, mayFollow, readsAsInstruction, sameSite, turnsNoticeDown, type ControlKind } from './policy.ts';
 import type { Box, PageControl, PageModel, PageText, Snapshot } from './types.ts';
 
 export type CopyRole = 'headline' | 'heading' | 'lead' | 'body' | 'list' | 'quote' | 'price' | 'label';
@@ -125,11 +125,10 @@ export function readControls(s: Snapshot, reloaded: Snapshot, site: URL): SiteCo
   });
 }
 
-const REFUSE = /\b(reject|decline|refuse|deny|disagree|only (necessary|essential|required)|(necessary|essential|required) (cookies )?only|no,? thanks|continue without)\b/i, CLOSE = /^(close|dismiss|got it|hide|×|x|✕)$/i;
 async function findNotice(sp: SitePage, session: SiteSession): Promise<SiteUnderstanding['prelude']> {
   const n = await sp.lib('notice');
   if (!n) return [];
-  const b = n.buttons.find((x) => REFUSE.test(x.name)) ?? n.buttons.find((x) => CLOSE.test(x.name));
+  const b = n.buttons.find((x) => turnsNoticeDown(x.name) === 2) ?? n.buttons.find((x) => turnsNoticeDown(x.name) === 1);
   if (!b) { session.note('A cookie notice covers part of the page and only offers to accept. CUT did not accept it for you, so it stays in the picture.'); return []; }
   return [{ target: { selector: b.sel, name: b.name }, label: `Close the cookie notice (${b.name})` }];
 }
@@ -179,7 +178,7 @@ export async function readStates(sp: SitePage, controls: SiteControl[]): Promise
   }
 }
 
-/** Same-site pages a visitor would look at next: navigation first, no accounts, carts, files or anchors. */
+/** Same-site pages a visitor would look at next: navigation first, no accounts, carts, files or anchors, and nothing that acts when it is opened. */
 export function pagesWorthVisiting(p: PageModel, site: URL, max = 4): string[] {
   const here = new URL(p.url), seen = new Set([here.origin + here.pathname]), out: string[] = [];
   for (const l of [...p.links].sort((a, b) => Number(b.nav) - Number(a.nav))) {
@@ -188,7 +187,7 @@ export function pagesWorthVisiting(p: PageModel, site: URL, max = 4): string[] {
     const key = u.origin + u.pathname;
     if (seen.has(key) || !sameSite(u, site) || !/^https?:$/.test(u.protocol)) continue;
     if (/\.(pdf|zip|dmg|exe|pkg|png|jpe?g|gif|svg|mp4|mp3|csv|xml|json|rss)$/i.test(u.pathname) || /\/(log-?in|log-?out|sign-?(in|up|out)|cart|checkout|account|auth|admin|privacy|terms|legal|cookies?|imprint)(\/|$|\.)/i.test(u.pathname)) continue;
-    if (neverTouch(l.text)) continue;
+    if (!mayFollow(u, l.text, site)) continue;
     seen.add(key);
     out.push(key + u.search);
     if (out.length >= max) break;

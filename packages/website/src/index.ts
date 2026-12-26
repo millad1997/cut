@@ -1,7 +1,8 @@
 export { analyzeSite, readModel, spotsOf, type AnalyzeOptions, type SiteAnalysis, type SiteModel } from './analyze.ts';
 export { recapture, compareShots, carryEvidence, type RecaptureOptions, type RecaptureResult, type ShotChange } from './recapture.ts';
 export { SiteError, ShotError, type SiteErrorCode } from './errors.ts';
-export { parseSiteUrl, isLocalHost, classifyControl, decideRequest, robotsAllows, accessProblem, type ControlVerdict, type ControlKind } from './policy.ts';
+export { parseSiteUrl, isLocalHost, classifyControl, decideRequest, robotsAllows, accessProblem, isDemo, type BlockKind, type ControlVerdict, type ControlKind, type MayChange } from './policy.ts';
+export type { Stopped } from './report.ts';
 export { factsOf, outcomeClaim, type DemoFacts, type CountedSet, type FactStep } from './evidence.ts';
 export type { Demo, DemoKind, Contrast, Exploration, StepResult } from './explore.ts';
 export type { Outcome, OutcomeType, OutputChange, Remaining } from './observe.ts';

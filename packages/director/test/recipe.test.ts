@@ -53,6 +53,15 @@ describe('looks', () => {
 
 describe('recipeFor', () => {
   const ctx = (o = {}) => ({ project: project(o), narrator, research: null });
+  it('never says that nobody speaks in a recording nobody listened to', () => {
+    const p = project(), from = evidence('film', 'It moves.', { studio: 'footage', kind: 'visual', basis: 'observed', source: { assetId: 'rec' } }), x = idea({ studio: 'footage', evidence: ['film'] });
+    p.evidence.film = from;
+    p.assets.rec = { id: 'rec', kind: 'video', name: 'rec', origin: 'import', file: { path: '/rec.mp4', scope: 'original' }, derived: {}, offline: false, rights: { provenance: '', allowed: {} }, tags: [], testAsset: true, meta: {} };
+    const said = () => { const r = recipeFor('tiktok', x, { project: p, narrator, research: null }); return { voice: r.reasons.find((y) => y.axis === 'voice')!.because, warnings: r.warnings.join() }; };
+    expect(said()).toEqual({ voice: expect.stringContaining('Nobody speaks'), warnings: '' });
+    p.assets.rec.meta.unheard = true;
+    expect(said()).toEqual({ voice: expect.stringContaining('could not listen'), warnings: expect.stringContaining('Listen again') });
+  });
   it('directs the same idea differently on every axis, for every kind of story', () => {
     for (const archetype of Archetype.options as A[]) for (const variation of [0, 1, 2]) {
       const r = DEST.map((d) => recipeFor(d, idea({ archetype }), ctx(), { variation }));

@@ -145,6 +145,7 @@ const CAUSES: [RegExp, string, string?][] = [
   [/No such file or directory/i, 'The file could not be found.', 'It may have been moved or its disk is not connected.'],
   [/Unknown encoder '([^']+)'|Encoder ([^ ]+) not found/i, 'This copy of ffmpeg cannot write the requested format.', 'Install a complete build ("brew install ffmpeg-full" on macOS).'],
   [/No such filter: '([^']+)'/i, 'This copy of ffmpeg is missing a feature CUT needs.', 'Install a complete build ("brew install ffmpeg-full" on macOS).'],
+  [/Option not found|Unrecognized option/i, 'This copy of ffmpeg does not know an option CUT uses. CUT needs ffmpeg 5.1 or newer.', 'Update it ("brew upgrade ffmpeg" on macOS), then start CUT again.'],
   [/Decoder .* not found|Unknown decoder|Could not find codec parameters/i, 'This file uses a format ffmpeg cannot read.'],
   [/matches no streams|does not contain any stream/i, 'The file does not contain the picture or sound that was asked for.'],
   [/Invalid data found when processing input|End of file/i, 'This file is damaged, or it is not a media file.'],

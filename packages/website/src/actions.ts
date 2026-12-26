@@ -1,7 +1,13 @@
-/** Performs one scripted step on the page. Exploration and filming share this code, so what was tried is what is filmed. */
+/**
+ * Performs one scripted step on the page. Exploration and filming share this code, so what was tried is what is filmed.
+ *
+ * A script is a plan made earlier, on a page that may have changed since. So the policy is asked again about the control as it is
+ * now, after the pointer has arrived and right before the first event the page could act on. See `permit`.
+ */
 import type { ActionStep, CaptureEvent, Target } from '@cut/core';
 import type { SitePage } from './browser.ts';
 import { ShotError } from './errors.ts';
+import { classifyControl, harmlessKey, keyDoes, mayFollow, neverTouch, sameName, turnsNoticeDown } from './policy.ts';
 import type { Box } from './types.ts';
 
 /** How page time passes during a step: exploration skips ahead, filming takes pictures. */
@@ -27,27 +33,50 @@ export class Targets {
   private readonly found = new Map<string, string>();
   constructor(sp: SitePage) { this.sp = sp; }
 
-  async tryResolve(t: Target): Promise<string | null> {
+  /** The selector of the control a script means, or null when it is not there. A control with other words on it is not the one it was. */
+  async tryResolve(t: Target): Promise<string | null> { const r = await this.look(t); return typeof r === 'string' ? r : null; }
+
+  private async look(t: Target): Promise<string | { nowCalled: string } | null> {
     const had = this.found.get(t.selector);
     if (had) return had;
     const keep = (sel: string) => { this.found.set(t.selector, sel); return sel; };
     const here = (await this.sp.lib('count', t.selector)) === 1 ? await this.sp.lib('describe', t.selector) : null;
-    if (here && (!t.name || here.name === t.name) && (!t.role || here.role === t.role)) return keep(t.selector);
+    if (here && (!t.name || sameName(here.name, t.name)) && (!t.role || here.role === t.role)) return keep(t.selector);
     if (t.role && t.name) {
       const same = await this.sp.lib('findByName', t.role, t.name);
       if (same.length === 1) return keep(same[0]);
       if (same.length > 1 && t.nth !== undefined && same[t.nth]) return keep(same[t.nth]);
     }
-    // An id or test id still identifies a relabelled control; a position in the page does not.
-    if (here && (!t.role || here.role === t.role) && !/:nth-of-type/.test(t.selector)) return keep(t.selector);
+    // The same id with other words on it may do something else entirely: "Count items" can have become "Delete all items".
+    if (here && t.name && (!t.role || here.role === t.role) && !/:nth-of-type/.test(t.selector)) return { nowCalled: here.name };
     if (!t.role && !t.name && (await this.sp.lib('count', t.selector)) >= 1) return keep(t.selector);
     return null;
   }
   async resolve(t: Target, stepId?: string): Promise<string> {
-    const sel = await this.tryResolve(t);
+    const sel = await this.look(t);
+    if (sel && typeof sel !== 'string') throw new ShotError('claim-changed', `The ${describeTarget(t)} now says "${sel.nowCalled.slice(0, 80)}", so CUT did not use it.`, stepId);
     if (!sel) throw new ShotError('missing-anchor', `The ${describeTarget(t)} is not on the page.`, stepId);
     return sel;
   }
+}
+
+export interface StepOptions { /** The step turns down a cookie notice, the one place where a button called "Reject all" is meant to be pressed. */ notice?: boolean }
+
+const follows = (href: string | null | undefined, name: string, site: URL): boolean => { try { return !href || mayFollow(new URL(href), name, site); } catch { return false; } };
+/**
+ * Asks the policy about whatever an operation would act on at this moment, and stops the step when it says no. A control that is
+ * switched off does nothing when pressed, so that alone is no reason to stop.
+ */
+async function permit(sp: SitePage, step: ActionStep, sel: string | null, o: StepOptions & { x?: number; y?: number; enter?: boolean } = {}): Promise<ReturnType<typeof classifyControl>[]> {
+  const { notice, ...at } = o, seen = await sp.lib('facts', sel, at);
+  return seen.map((f, i) => {
+    if (notice && turnsNoticeDown(f.name)) return { allow: true, kind: 'button' };
+    // A tab or a row often holds its text in a link. That is part of the control, as long as the link only shows something.
+    if (i > 0 && f.tag === 'a' && follows(f.href, f.name, sp.site)) return { allow: true, kind: 'link' };
+    const v = classifyControl({ ...f, disabled: false }, sp.site);
+    if (!v.allow) throw new ShotError('failed', `CUT did not use ${f.name ? `"${f.name.slice(0, 80)}"` : `the ${describeTarget(step.target)}`}, because ${v.reason}.`, step.id);
+    return v;
+  });
 }
 
 const smooth = (p: number) => (p < 0.5 ? 4 * p * p * p : 1 - Math.pow(-2 * p + 2, 3) / 2);
@@ -85,17 +114,28 @@ async function checkUncovered(sp: SitePage, sel: string, x: number, y: number, s
   if (cover) throw new ShotError('failed', `The ${describeTarget(step.target)} is covered by something else on the page ("${cover}"), so it cannot be used.`, step.id);
 }
 
-async function press(sp: SitePage, drive: Drive, sel: string, box: Box, step: ActionStep, type: 'tap' | 'select' = 'tap'): Promise<void> {
+async function press(sp: SitePage, drive: Drive, sel: string, box: Box, step: ActionStep, o: StepOptions = {}): Promise<void> {
   // A row that is one big button is pressed where a person would press it, or the film seems to choose whatever is in its middle.
   const [x, y] = (await sp.lib('pressPoint', sel)) ?? [box[0] + box[2] / 2, box[1] + box[3] / 2];
   await checkUncovered(sp, sel, x, y, step);
   await sp.mouse.move(x, y);
-  drive.event({ type, point: [x, y], rect: box, label: step.label || step.target?.name });
+  await permit(sp, step, sel, { ...o, x, y });
+  drive.event({ type: 'tap', point: [x, y], rect: box, label: step.label || step.target?.name });
   await sp.mouse.down();
   drive.touch();
   await drive.pass(PRESS_MS);
+  // The page acts on the release, and time has passed. A finger that slides off a button does not press it.
+  try { await permit(sp, step, sel, { ...o, x, y }); } catch (e) { await sp.mouse.move(-10, -10); await sp.mouse.up(); throw e; }
   await sp.mouse.up();
   drive.touch();
+}
+
+const TYPED = new Set(['text', 'number', 'date', 'select']);
+/** Typed letters go wherever the focus is. Outside a field each of them could be a shortcut of the page. */
+async function typeKey(sp: SitePage, step: ActionStep, send: () => Promise<void>): Promise<void> {
+  const on = await permit(sp, step, null);
+  if (!on.length || !TYPED.has(on[0].kind)) throw new ShotError('failed', `The ${describeTarget(step.target)} does not take typed text.`, step.id);
+  await send();
 }
 
 async function typeText(sp: SitePage, drive: Drive, sel: string, box: Box, step: ActionStep): Promise<void> {
@@ -109,11 +149,11 @@ async function typeText(sp: SitePage, drive: Drive, sel: string, box: Box, step:
     await drive.pass(drive.frameMs);
     return;
   }
-  if (d.value) { await sp.keyboard.press('ControlOrMeta+A'); drive.touch(); await drive.pass(KEY_MS); }
-  if (!value && d.value) { await sp.keyboard.press('Backspace'); drive.touch(); }
+  if (d.value) { await typeKey(sp, step, () => sp.keyboard.press('ControlOrMeta+A')); drive.touch(); await drive.pass(KEY_MS); }
+  if (!value && d.value) { await typeKey(sp, step, () => sp.keyboard.press('Backspace')); drive.touch(); }
   let soFar = '';
   for (const ch of value) {
-    await sp.keyboard.type(ch);
+    await typeKey(sp, step, () => sp.keyboard.type(ch));
     soFar += ch;
     drive.touch();
     drive.event({ type: 'type', rect: box, text: soFar, label: step.label });
@@ -135,6 +175,7 @@ async function slide(sp: SitePage, drive: Drive, sel: string, box: Box, step: Ac
   const y = box[1] + box[3] / 2, x0 = native ? xOf(Number.isFinite(from) ? from : d.min) : box[0] + box[2] / 2, x1 = xOf(goal);
   await checkUncovered(sp, sel, x0, y, step);
   await sp.mouse.move(x0, y);
+  await permit(sp, step, sel, { x: x0, y });
   drive.event({ type: 'slide', point: [x0, y], rect: box, label: step.label, text: d.value });
   await sp.mouse.down();
   drive.touch();
@@ -143,6 +184,7 @@ async function slide(sp: SitePage, drive: Drive, sel: string, box: Box, step: Ac
   await sp.mouse.up();
   let now = Number((await sp.lib('describe', sel))?.value);
   for (let i = 0; i < 60 && native && Number.isFinite(now) && now !== goal; i++) {
+    await permit(sp, step, null);
     await sp.keyboard.press(now < goal ? 'ArrowRight' : 'ArrowLeft');
     const next = Number((await sp.lib('describe', sel))?.value);
     if (next === now || Math.sign(goal - next) !== Math.sign(goal - now)) break;
@@ -151,6 +193,28 @@ async function slide(sp: SitePage, drive: Drive, sel: string, box: Box, step: Ac
   drive.touch();
   drive.event({ type: 'slide', point: [x1, y], rect: box, label: step.label, text: String((await sp.lib('describe', sel))?.value ?? goal) });
   await drive.pass(drive.frameMs);
+}
+
+/**
+ * One key on its own. Enter, and Space on anything but a field, press the control that has the focus, so they are judged like a tap on
+ * it, and on the button Enter stands for in a form. Any other key has to be one that cannot confirm or remove anything, and the page must not say that it does.
+ */
+async function pressKey(sp: SitePage, drive: Drive, sel: string | null, step: ActionStep): Promise<void> {
+  const key = step.value ?? '', enter = /^enter$/i.test(key);
+  if (sel) await sp.page.evaluate((s) => (window as any).__cut.el(s)?.focus({ preventScroll: true }), sel);
+  const no = (why: string) => new ShotError('failed', `CUT did not press ${key || 'a key'}, because ${why}.`, step.id);
+  const [on] = await permit(sp, step, null, { enter }), says = keyDoes(key, await sp.lib('keys'));
+  if (says) throw no(says);
+  if (enter) {
+    const [field] = on ? await sp.lib('facts', null) : [];
+    if (!field) throw no('nothing on the page has the focus, so there is no telling what it would confirm');
+    // Enter in a message box sends the message.
+    const sends = TYPED.has(on.kind) ? neverTouch(field.name) : null;
+    if (sends) throw no(sends);
+  } else if (!harmlessKey(key)) throw no('it could confirm or remove something');
+  drive.event({ type: 'key', text: step.value, label: step.label });
+  await sp.keyboard.press(key);
+  drive.touch();
 }
 
 /** Lets the page react until the step's explicit conditions hold. Never returns quietly when they do not. */
@@ -186,7 +250,7 @@ async function check(sp: SitePage, step: ActionStep): Promise<void> {
   if (e.text !== undefined && !m.text.includes(e.text)) throw new ShotError('claim-changed', `After "${step.label}" the page used to say "${e.text}". It now says "${m.text.slice(0, 160)}".`, step.id);
 }
 
-export async function performStep(sp: SitePage, targets: Targets, step: ActionStep, drive: Drive): Promise<void> {
+export async function performStep(sp: SitePage, targets: Targets, step: ActionStep, drive: Drive, o: StepOptions = {}): Promise<void> {
   sp.doing = step.label || step.type;
   const target = async () => {
     if (!step.target) throw new ShotError('failed', `The step "${step.label}" does not say which control to use.`, step.id);
@@ -194,7 +258,7 @@ export async function performStep(sp: SitePage, targets: Targets, step: ActionSt
   };
   switch (step.type) {
     case 'goto': await sp.open(step.value); drive.event({ type: 'navigate', text: step.value, label: step.label }); drive.touch(); break;
-    case 'tap': { const s = await target(); await press(sp, drive, s, await bringIntoView(sp, drive, s, step.id), step); break; }
+    case 'tap': { const s = await target(); await press(sp, drive, s, await bringIntoView(sp, drive, s, step.id), step, o); break; }
     case 'type': { const s = await target(); await typeText(sp, drive, s, await bringIntoView(sp, drive, s, step.id), step); break; }
     case 'slide': { const s = await target(); await slide(sp, drive, s, await bringIntoView(sp, drive, s, step.id), step); break; }
     case 'select': {
@@ -203,6 +267,9 @@ export async function performStep(sp: SitePage, targets: Targets, step: ActionSt
       await checkUncovered(sp, s, box[0] + box[2] / 2, box[1] + box[3] / 2, step);
       drive.event({ type: 'select', point: [box[0] + box[2] / 2, box[1] + box[3] / 2], rect: box, label: step.label, text: step.value });
       await drive.pass(PRESS_MS);
+      const chosen = await sp.page.evaluate(([sel, v]) => { const e = (window as any).__cut.el(sel) as HTMLSelectElement | null; return [...(e?.options ?? [])].find((x) => x.value === v || x.text.trim() === v)?.text.trim() ?? ''; }, [s, step.value ?? ''] as const), does = neverTouch(chosen, 'choice');
+      if (does) throw new ShotError('failed', `CUT did not choose "${chosen.slice(0, 80)}", because ${does}.`, step.id);
+      await permit(sp, step, s);
       const got = await sp.page.evaluate(([sel, v]) => { const el = (window as any).__cut.el(sel) as HTMLSelectElement | null; if (!el) return false; const o = [...el.options].find((x) => x.value === v || x.text.trim() === v); if (!o) return false; Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')!.set!.call(el, o.value); el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true })); return true; }, [s, step.value ?? ''] as const);
       if (!got) throw new ShotError('missing-anchor', `The menu ${describeTarget(step.target)} no longer offers "${step.value}".`, step.id);
       drive.touch();
@@ -220,17 +287,18 @@ export async function performStep(sp: SitePage, targets: Targets, step: ActionSt
       if (!Number.isFinite(dx) || !Number.isFinite(dy)) throw new ShotError('failed', `The drag "${step.label}" has no distance.`, step.id);
       const x = box[0] + box[2] / 2, y = box[1] + box[3] / 2;
       await checkUncovered(sp, s, x, y, step);
-      await sp.mouse.move(x, y); drive.event({ type: 'slide', point: [x, y], rect: box, label: step.label }); await sp.mouse.down(); drive.touch();
+      await sp.mouse.move(x, y);
+      await permit(sp, step, s, { x, y });
+      drive.event({ type: 'slide', point: [x, y], rect: box, label: step.label }); await sp.mouse.down(); drive.touch();
       const n = Math.round(660 / drive.frameMs);
       for (let i = 1; i <= n; i++) { await sp.mouse.move(x + dx * smooth(i / n), y + dy * smooth(i / n)); drive.touch(); await drive.pass(drive.frameMs); }
       await sp.mouse.up(); drive.touch(); drive.event({ type: 'slide', point: [x + dx, y + dy], label: step.label });
       break;
     }
     case 'press': {
-      if (step.target) { const s = await target(); await bringIntoView(sp, drive, s, step.id); await sp.page.evaluate((sel) => (window as any).__cut.el(sel)?.focus({ preventScroll: true }), s); }
-      drive.event({ type: 'key', text: step.value, label: step.label });
-      await sp.keyboard.press(step.value ?? '');
-      drive.touch();
+      const s = step.target ? await target() : null;
+      if (s) await bringIntoView(sp, drive, s, step.id);
+      await pressKey(sp, drive, s, step);
       break;
     }
     case 'scrollTo': {

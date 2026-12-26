@@ -9,7 +9,7 @@ const NEEDED: Record<ServiceName, string[]> = {
   film: ['plan', 'thumbnails'],
   research: ['runResearch', 'importResearch', 'confirmScreenshot', 'applyToIdeas'],
   exporter: ['exportKit', 'renderStill', 'mixHash', 'cachedMix', 'encoderInfo'],
-  media: ['tools', 'ffmpeg', 'importAsset', 'buildDerived', 'fingerprintFile', 'frameAt'],
+  media: ['tools', 'tooOld', 'ffmpeg', 'importAsset', 'buildDerived', 'fingerprintFile', 'frameAt'],
   speech: ['MODELS', 'modelStatus', 'ensureModel', 'importTranscript', 'transcribe', 'createNarrator', 'createWriter', 'writerOptions'],
   assist: ['propose', 'quietSpans'],
   insights: ['InsightsStore', 'previewImport', 'parseRetention', 'findDrops', 'proposeAlternate', 'planOutcome', 'settleOutcome', 'noteFrom', 'assertMayApply', 'creativeVersion', 'KIND_LABEL'],
