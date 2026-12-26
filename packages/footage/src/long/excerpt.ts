@@ -71,18 +71,26 @@ export function throughAngles(p: Project, r: Reading, assetId: string, sequences
   for (const seq of sequences) for (const t of seq.tracks) for (const c of t.clips) {
     if (c.kind !== 'video' || c.assetId !== assetId || c.timeMap || !sound) continue;
     const sec = framesToSec(c.duration, seq.fps) * c.speed, mid = c.sourceIn + sec / 2, now = (Array.isArray(c.crop) ? c.crop : c.crop && 'keys' in c.crop ? c.crop.keys[0].v : [0, 0, 1, 1]) as Vec4, at = now[0] + now[2] / 2;
-    const who = own.analysis.people.filter((x) => x.speaker && Math.abs(centre(x, mid) - at) < now[2] / 2).sort((a, b) => Math.abs(centre(a, mid) - at) - Math.abs(centre(b, mid) - at))[0], voice = who?.speaker;
+    const near = (x: (typeof own.analysis.people)[number]) => Math.abs(centre(x, mid) - at), who = own.analysis.people.filter((x) => x.speaker && near(x) < now[2] / 2).sort((x, y) => near(x) - near(y))[0], talks = talker(own, c.sourceIn, c.sourceIn + sec);
+    // Whoever talks and is not in this camera's picture at all is shown by a camera that has them.
+    const away = talks !== undefined && sound.shows[talks] === undefined, voice = away ? talks : who?.speaker;
     // Two people in one frame stay in the frame that was composed for both.
-    if (!voice || own.analysis.people.filter((x) => Math.abs(centre(x, mid) - at) < now[2] / 2 - 0.02).length > 1) continue;
-    const best = g.angles.filter((a) => a.assetId !== assetId && !a.wide && (a.shows[voice] ?? 0) > (sound.shows[voice] ?? 0) * 1.25).sort((a, b) => b.shows[voice] - a.shows[voice])[0], reel = best && r.reels.get(best.assetId), size = best && p.assets[best.assetId]?.video;
+    if (!voice || (!away && own.analysis.people.filter((x) => near(x) < now[2] / 2 - 0.02).length > 1)) continue;
+    const best = g.angles.filter((x) => x.assetId !== assetId && (away || !x.wide) && (x.shows[voice] ?? 0) > (sound.shows[voice] ?? 0) * 1.25).sort((x, y) => Number(x.wide) - Number(y.wide) || y.shows[voice] - x.shows[voice])[0], reel = best && r.reels.get(best.assetId), size = best && p.assets[best.assetId]?.video;
     if (!best || !reel || !size) continue;
     const from = pictureIn(p, best, toEvent(sound, c.sourceIn), c.duration, seq.fps), to = from + sec * best.rate;
     if (from < 0.05 || to > size.durationSec - 0.05) continue;
-    const shot = frame(reel.analysis, size, { type: 'person' }, from, to, { aspect: c.box[0] / c.box[1], zoom: now[3] > 0.9 ? 1 : 0.88 });
+    const shot = frame(reel.analysis, size, { type: 'person', ...(best.wide && { speaker: reel.analysis.people.find((x) => x.speaker === voice)?.speaker }) }, from, to, { aspect: c.box[0] / c.box[1], zoom: now[3] > 0.9 ? 1 : 0.88 });
     Object.assign(c, { assetId: best.assetId, sourceIn: from, speed: c.speed * best.rate, angle: best.assetId, crop: keyed(shot.crop, seq, c.speed) });
     used.add(best.label);
   }
   return [...used];
+}
+/** Who does most of the talking in a stretch, when it is clearly one person. */
+function talker(r: Reel, t0: number, t1: number): string | undefined {
+  const sec = new Map<string, number>(); for (const l of r.lines) { const n = Math.min(l.t1, t1) - Math.max(l.t0, t0); if (l.speaker && n > 0) sec.set(l.speaker, (sec.get(l.speaker) ?? 0) + n); }
+  const [first, second] = [...sec].sort((a, b) => b[1] - a[1]);
+  return first && first[1] >= 0.6 && first[1] > (second?.[1] ?? 0) * 2 ? first[0] : undefined;
 }
 const keyed = (crop: ReturnType<typeof frame>['crop'], seq: Sequence, speed: number): VideoClip['crop'] => (typeof crop[0] === 'object' ? { keys: (crop as { t: number; crop: Vec4 }[]).map((k) => ({ f: Math.round((k.t * seq.fps.num) / seq.fps.den / speed), v: k.crop })) } : (crop as Vec4));
 /** Writes where an excerpt came from into it, and links it to the master of that recording. */

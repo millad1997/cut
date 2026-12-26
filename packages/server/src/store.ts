@@ -9,6 +9,7 @@ import { cp, mkdir, open, readdir, readFile, rename, rm, stat, type FileHandle }
 import { constants } from 'node:fs';
 import { join } from 'node:path';
 import { applyChange, assertLocksKept, createProject, edit, newId, openProject, stableStringify, type Brief, type HistoryEntry, type Patch, type PatchRequest, type PatchResult, type Project, type ProjectPayload, type VersionInfo } from '@cut/core';
+import type { DemoSites } from './db.ts';
 import { messageOf, notFound, UserError } from './errors.ts';
 import type { EventHub } from './events.ts';
 import { exists, readJson, writeAtomic } from './files.ts';
@@ -29,7 +30,7 @@ interface OpenProject extends Stacks {
   /** Everything that writes this project's files waits its turn here. */
   tail: Promise<unknown>;
 }
-export interface StoreOptions { home: string; events: EventHub; saveDelayMs?: number; log(message: string, error?: unknown): void; onSaved?(id: string, project: Project): void }
+export interface StoreOptions { home: string; events: EventHub; /** Which sites CUT may change, kept outside every project. */ demos: DemoSites; saveDelayMs?: number; log(message: string, error?: unknown): void; onSaved?(id: string, project: Project): void }
 
 const AUTO_VERSIONS_KEPT = 30;
 /** Patches bigger than this are not repeated to every open tab; those reload the project instead. */
@@ -56,15 +57,22 @@ function assertSound(before: Project, after: Project, patches: Patch[]): void {
     for (const f of faults(after.sequences[id])) if (!known.has(f)) throw new UserError('That edit would damage the project, so it was not applied.', { status: 422, hint: f });
   }
 }
-function applyEntry(p: Project, patches: Patch[], at: string): Project { return openProject({ ...applyChange(p, patches), updatedAt: at }); }
+function applyEntry(p: Project, patches: Patch[], at: string): Project { return withoutMarks(openProject({ ...applyChange(p, patches), updatedAt: at })); }
+/** The mark for a demo used to be a setting of the project, where undo, versions and copies brought it back. Now it is dropped wherever it still turns up. See DemoSites. */
+function withoutMarks(p: Project): Project {
+  if (!('demoSites' in p.settings)) return p;
+  const { demoSites: _, ...settings } = p.settings;
+  return { ...p, settings };
+}
 
 export class ProjectStore {
   readonly root: string;
   readonly trash: string;
+  readonly demos: DemoSites;
   readonly #o: StoreOptions;
   readonly #open = new Map<string, Promise<OpenProject>>();
 
-  constructor(o: StoreOptions) { this.#o = o; this.root = join(o.home, 'projects'); this.trash = join(o.home, 'trash'); }
+  constructor(o: StoreOptions) { this.#o = o; this.demos = o.demos; this.root = join(o.home, 'projects'); this.trash = join(o.home, 'trash'); }
 
   dir(id: string): string { if (!isId(id)) throw notFound('That project'); return join(this.root, id); }
   async ids(): Promise<string[]> {
@@ -106,7 +114,7 @@ export class ProjectStore {
     }
     if (!raw) throw notFound('That project');
     let project: Project;
-    try { project = openProject(raw); } catch (e) { throw new UserError(messageOf(e), { status: 422, hint: `Earlier versions are kept in ${join(dir, 'versions')}.`, cause: e }); }
+    try { project = withoutMarks(openProject(raw)); } catch (e) { throw new UserError(messageOf(e), { status: 422, hint: `Earlier versions are kept in ${join(dir, 'versions')}.`, cause: e }); }
     const rev = raw.saved?.rev ?? 0;
     if (project.id !== id) project = { ...project, id }; // the folder was copied or renamed by hand
 
@@ -295,7 +303,7 @@ export class ProjectStore {
     const dir = this.dir(id);
     const raw = isId(versionId) ? await readJson(join(dir, 'versions', `${versionId}.cut`)) : null;
     if (!raw) throw notFound('That version');
-    return openProject(raw);
+    return withoutMarks(openProject(raw));
   }
   /**
    * Puts a version back as one undoable change. Where files are on this computer is kept from today, since that is not a creative choice.
@@ -351,6 +359,7 @@ export class ProjectStore {
       await mkdir(this.trash, { recursive: true });
       const to = join(this.trash, `${id}~${Date.now()}`);
       await rename(dir, to);
+      this.demos.forget(id);
       return to;
     } finally { this.#open.delete(id); }
   }

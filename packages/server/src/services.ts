@@ -5,18 +5,18 @@
  * The shapes below are the contracts in docs/ARCHITECTURE.md, limited to what the server calls.
  */
 import type { Asset, Capture, ChatProposal, Evidence, ExportRecord, FileRef, Narrator, Progress, Project, RenderSettings, ResearchSnapshot, SiteSummary, StoryIdea, Studio, Transcript, Writer } from '@cut/core';
+import type { MayChange, ShotChange, Stopped } from '@cut/website';
 import { messageOf, UserError } from './errors.ts';
 
 type Job = { signal: AbortSignal };
 export interface RenderProgress { frame: number; total: number; stage: string; fps: number }
 export interface MixRequest { project: Project; projectDir: string; sequenceId: string; music: 'full' | 'none' }
-export interface CaptureChange { captureId: string; status: string; detail: string }
 
 export interface ServiceModules {
   website: {
     studio: Studio;
-    analyzeSite(o: Job & { url: string; projectDir: string; onProgress: Progress }): Promise<{ site: SiteSummary; captures: Capture[]; evidence: Evidence[]; /** Limits it ran into, as sentences for the user. */ notes?: string[] }>;
-    recapture(o: Job & { project: Project; projectDir: string; captureIds?: string[]; onProgress: Progress }): Promise<{ captures: Capture[]; changes: CaptureChange[]; /** Facts read again; same ids as before. */ evidence?: Evidence[]; /** Facts the site no longer supports. */ withdrawn?: { evidenceId: string; claim: string; captureId: string }[] }>;
+    analyzeSite(o: Job & { url: string; projectDir: string; /** Sites a person allowed CUT to change. */ mayChange?: MayChange; onProgress: Progress }): Promise<{ site: SiteSummary; captures: Capture[]; evidence: Evidence[]; /** Limits it ran into, as sentences for the user. */ notes?: string[]; /** The one about something that did not work because CUT only reads. */ stopped?: Stopped }>;
+    recapture(o: Job & { project: Project; projectDir: string; captureIds?: string[]; mayChange?: MayChange; onProgress: Progress }): Promise<{ captures: Capture[]; changes: ShotChange[]; notes?: string[]; stopped?: Stopped; /** Facts read again; same ids as before. */ evidence?: Evidence[]; /** Facts the site no longer supports. */ withdrawn?: { evidenceId: string; claim: string; captureId: string }[] }>;
   };
   footage: {
     studio: Studio;

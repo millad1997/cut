@@ -11,7 +11,7 @@ import { useJobs } from '../state/jobs.ts';
 import { useProject } from '../state/project.ts';
 import { toast, toastError } from '../state/ui.ts';
 import { Button, cx, IconButton, Menu, ProgressBar } from '../ui/index.tsx';
-import { canBeDemo, isDemoSite, markDemo, setDemo } from './demo.tsx';
+import { canBeDemo, isDemoSite, setDemo, useDemoSites } from './demo.tsx';
 import { assetFacts, importedAssets, isIdeasJob } from './model.ts';
 import { Picture } from '../ui/Picture.tsx';
 import { SplitName } from '../ui/SplitName.tsx';
@@ -60,11 +60,13 @@ const CAPTURE_STATE = { ok: '', stale: 'The page changed', 'missing-anchor': 'So
 function Site({ project, site, busy }: { project: Project; site: SiteSummary; busy: boolean }) {
   const shots = Object.values(project.captures).filter((c) => hostOf(c.url) === hostOf(site.url));
   const changed = shots.filter((c) => c.status !== 'ok');
-  const unseen = site.claims.filter((c) => !c.verified), demo = isDemoSite(project, site.url);
-  const remove = () => {
+  const unseen = site.claims.filter((c) => !c.verified), demo = isDemoSite(useDemoSites(project.id), site.url);
+  const remove = async () => {
     const keep = whyKeepSite(project, site.url), name = site.productName || hostOf(site.url);
     if (keep) { toast(`${name} was not removed.`, 'warn', { detail: keep }); return; }
-    if (useProject.getState().edit(`Remove ${name}`, (d) => { removeSite(d, site.url); markDemo(d, site.url, false); })) toast(`Removed ${name}.`, 'info', { action: { label: 'Undo', run: () => void useProject.getState().undo() } });
+    // Undo brings the site back, and not the permission to change it.
+    if (demo && !(await setDemo(project.id, site.url, false, false))) return;
+    if (useProject.getState().edit(`Remove ${name}`, (d) => removeSite(d, site.url))) toast(`Removed ${name}.`, 'info', { action: { label: 'Undo', run: () => void useProject.getState().undo() } });
   };
   const again = async () => { try { useJobs.getState().put(await api.recapture(project.id)); } catch (e) { toastError(e, 'The site was not filmed again.'); } };
   return (
@@ -72,8 +74,8 @@ function Site({ project, site, busy }: { project: Project; site: SiteSummary; bu
       <header>
         <div><h3>{site.productName || site.title || hostOf(site.url)}</h3><a href={site.url} target="_blank" rel="noreferrer noopener" className="quiet">{hostOf(site.url)}<ExternalLink size={11} aria-label="opens in a new tab" /></a></div>
         <Menu label="More for this website" size="sm" className="icon" trigger={<Ellipsis size={16} />} items={[{ label: 'Film it again', icon: <Camera size={14} />, disabled: busy, run: () => void again() },
-          ...(canBeDemo(site.url) ? [demo ? { label: 'Only read this site', icon: <BookOpen size={14} />, run: () => setDemo(project, site.url, false) } : { label: 'This is a demo CUT may change', icon: <SquarePen size={14} />, run: () => setDemo(project, site.url, true) }] : []),
-          { label: 'Remove from project', icon: <Trash2 size={14} />, danger: true, rule: true, disabled: busy, run: remove }]} />
+          ...(canBeDemo(site.url) ? [demo ? { label: 'Only read this site', icon: <BookOpen size={14} />, run: () => void setDemo(project.id, site.url, false) } : { label: 'This is a demo CUT may change', icon: <SquarePen size={14} />, run: () => void setDemo(project.id, site.url, true) }] : []),
+          { label: 'Remove from project', icon: <Trash2 size={14} />, danger: true, rule: true, disabled: busy, run: () => void remove() }]} />
       </header>
       {(site.promise || site.description) && <p className="site-promise">{site.promise || site.description}</p>}
       {shots.length > 0 && (

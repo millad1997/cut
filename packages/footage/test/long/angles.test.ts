@@ -54,3 +54,11 @@ test('an excerpt takes the nearer camera at the same moment of the event, and le
   const [guest, host, both] = seq.tracks[0].clips as VideoClip[]; expect([guest, host, both].map((c) => c.assetId)).toEqual(['c', 'a', 'a']);
   for (const f of [0, 59]) expect(guest.sourceIn + (f / 25) * guest.speed).toBeCloseTo(toAngle(g.angles[2], 20 + (f + 0.5) / 25), 6);
 });
+test('whoever talks out of sight of the camera with the best sound is shown by the camera that has them', () => {
+  const { p, id } = project(), g = longform(p).groups.grp, like = pics(p, id)[0], face = (speaker: string) => ({ id: `p_${speaker}`, seen: 1, speaker, path: [{ t: 0, box: [0.45, 0.3, 0.1, 0.2] as [number, number, number, number] }] });
+  const read = readAll({ assets: p.assets, transcripts: p.transcripts, analyses: { a: analysis('a', { people: [face('g')] }), b: analysis('b', { people: [] }), c: analysis('c', { people: [face('h')] }) }, brief: { exclude: [], topic: '', cleanup: 'light' } }), lines = read.reels.get('a')!.lines;
+  g.angles[0].shows = { g: 0.4 }; g.angles[2].shows = { h: 0.4 };
+  const asked = lines.filter((l) => l.speaker === 'h')[2], answered = lines.filter((l) => l.speaker === 'g')[4], shot = (cid: string, start: number, l: typeof asked): VideoClip => ({ ...structuredClone(like), id: cid, assetId: 'a', start, duration: Math.round((l.t1 - l.t0) * 25), sourceIn: l.t0, speed: 1, crop: [0.3, 0, 0.3, 1], box: [1080, 1920], linkId: undefined } as VideoClip);
+  const seq = structuredClone(p.sequences[id]); seq.tracks = [{ ...seq.tracks[0], clips: [shot('asks', 0, asked), shot('answers', 200, answered)] }];
+  throughAngles(p, read, 'a', [seq]); expect(seq.tracks[0].clips.map((c) => (c as VideoClip).assetId)).toEqual(['c', 'a']);
+});

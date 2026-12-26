@@ -97,6 +97,10 @@ export const api = {
   version: (id: string, v: string) => get<{ project: Project }>(at(id, `/versions/${enc(v)}`)),
   restoreVersion: (id: string, v: string) => post<ProjectPayload>(at(id, `/versions/${enc(v)}/restore`)),
 
+  /** Sites on this computer that CUT may change for this project. */
+  demoSites: (id: string) => get<{ demoSites: string[] }>(at(id, '/demo-sites')),
+  /** Taking the permission back answers only when no reading or filming works with it any more. `stopped` counts what was ended for that. */
+  allowDemo: (id: string, url: string, allow: boolean) => call<{ demoSites: string[]; stopped: number }>('PUT', at(id, '/demo-sites'), { url, allow }),
   addSite: (id: string, url: string) => post<Job>(at(id, '/site'), { url }),
   recapture: (id: string, captureIds?: string[]) => post<Job>(at(id, '/recapture'), { captureIds }),
   /** Uses files where they are. */

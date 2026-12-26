@@ -20,7 +20,7 @@ import { watchSockets } from './frames.ts';
 import { Gate, type Guest } from './gate.ts';
 import { guardFor, guardScript, isDevSocket, readReport } from './guard.ts';
 import { guardPage, installPageLib, type PageLib } from './inpage.ts';
-import { accessProblem, decideRequest, isDemo, isLocalHost, robotsAllows, sameOwner, sameSite, wouldChange, type BlockKind, type MayChange } from './policy.ts';
+import { accessProblem, decideRequest, isDemo, isLocalHost, realMethod, robotsAllows, sameOwner, sameSite, wouldChange, type BlockKind, type MayChange } from './policy.ts';
 import type { PageModel, Snapshot } from './types.ts';
 
 export interface View { width: number; height: number; dpr: number; mobile: boolean }
@@ -99,7 +99,7 @@ export class SiteSession {
       token: this.token, get script() { return guardNow(); },
       decide: (r, frameId) => decideRequest({ ...r, afterPress: pageOf(frameId)?.pressed ?? [...this.pages].some((p) => p.pressed) }, this.site, this.demo),
       passed: (r) => { if (this.demo && wouldChange(r)) this.written++; },
-      refused: (r, why, frameId) => this.refuse(r.url, r.method, why, pageOf(frameId) ?? [...this.pages].at(-1)),
+      refused: (r, why, frameId) => this.refuse(r.url, realMethod(r), why, pageOf(frameId) ?? [...this.pages].at(-1)),
       isPage: (frameId) => itself(frameId) !== undefined,
       crashed: (frameId, status) => { this.ended = status || this.ended; itself(frameId)?.died(); },
     };
@@ -191,10 +191,11 @@ export class SiteSession {
     const popup = req.isNavigationRequest() && at?.page() !== sp.page;
     // Loading ahead saves a visitor time. CUT waits for pages anyway, so nothing is lost and nothing needs saying. See gate.ts.
     if (/prefetch|prerender/i.test(req.headers()['sec-purpose'] ?? '')) { await route.abort('blockedbyclient').catch(() => {}); return; }
-    const verdict = popup ? { allow: false as const, kind: 'other' as const, reason: 'it opens another window' } : decideRequest({ url: req.url(), method: req.method(), resourceType: req.resourceType(), isMainNavigation: main, postData: req.postData(), headers: req.headers(), afterPress: sp.pressed }, this.site, this.demo);
+    const asks = { url: req.url(), method: req.method(), resourceType: req.resourceType(), isMainNavigation: main, postData: req.postData(), headers: req.headers(), afterPress: sp.pressed };
+    const verdict = popup ? { allow: false as const, kind: 'other' as const, reason: 'it opens another window' } : decideRequest(asks, this.site, this.demo);
     try {
       if (!verdict.allow) {
-        this.refuse(req.url(), req.method(), verdict, sp);
+        this.refuse(req.url(), realMethod(asks), verdict, sp);
         if (main) sp.heldBack = true;
         // An aborted navigation leaves the visitor where they were; any other error would put an error page in the picture.
         await route.abort(main ? 'aborted' : 'blockedbyclient');

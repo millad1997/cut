@@ -2,6 +2,7 @@ import { chmodSync, mkdirSync, statfsSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import { isLocalHost } from '@cut/core';
 import { UserError } from './errors.ts';
 
 const SCHEMA = [
@@ -9,6 +10,7 @@ const SCHEMA = [
    CREATE INDEX jobs_by_state ON jobs(state);
    CREATE TABLE summaries (id TEXT PRIMARY KEY, mtime_ms REAL NOT NULL, summary TEXT NOT NULL);
    CREATE TABLE prefs (key TEXT PRIMARY KEY, value TEXT NOT NULL);`,
+  `CREATE TABLE demo_sites (project_id TEXT NOT NULL, origin TEXT NOT NULL, since TEXT NOT NULL, PRIMARY KEY (project_id, origin));`,
 ];
 
 export const defaultHome = (): string => join(homedir(), 'CUT');
@@ -53,4 +55,31 @@ export class Prefs {
   constructor(db: DatabaseSync) { this.#db = db; }
   get<T>(key: string, fallback: T): T { const r = this.#db.prepare('SELECT value FROM prefs WHERE key=?').get(key) as { value: string } | undefined; return r ? (JSON.parse(r.value) as T) : fallback; }
   set(key: string, value: unknown): void { this.#db.prepare('INSERT INTO prefs VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value').run(key, JSON.stringify(value)); }
+}
+
+/** An origin such as "http://localhost:3000" for an address on this computer or the private network, and null for every other one. */
+export function demoOrigin(address: string): string | null {
+  try { const u = new URL(address); return /^https?:$/.test(u.protocol) && isLocalHost(u.hostname) ? u.origin : null; } catch { return null; }
+}
+/**
+ * Sites a person marked as demos that CUT may change, for one project each. This is a permission and no part of the work, so it lives here
+ * and not in the project: undo, an older version, a copy of the project or a folder from another computer can never bring it back.
+ */
+export class DemoSites {
+  readonly #db: DatabaseSync;
+  constructor(db: DatabaseSync) { this.#db = db; }
+  list(projectId: string): string[] { return (this.#db.prepare('SELECT origin FROM demo_sites WHERE project_id=? ORDER BY since, origin').all(projectId) as { origin: string }[]).map((r) => r.origin); }
+  has(projectId: string, origin: string): boolean { return this.#db.prepare('SELECT 1 FROM demo_sites WHERE project_id=? AND origin=?').get(projectId, origin) !== undefined; }
+  allow(projectId: string, origin: string): void { this.#db.prepare('INSERT INTO demo_sites VALUES (?,?,?) ON CONFLICT DO NOTHING').run(projectId, origin, new Date().toISOString()); }
+  /** Without an origin, every one of the project. */
+  forget(projectId: string, origin?: string): void { this.#db.prepare('DELETE FROM demo_sites WHERE project_id=?1 AND (?2 IS NULL OR origin=?2)').run(projectId, origin ?? null); }
+  /**
+   * For one piece of work: what is marked now, asked again each time. A site marked while the work is under way does not count, since the
+   * work was started by somebody who expected CUT to read. One whose mark is taken away stops counting at once.
+   */
+  grant(projectId: string): (origin: string) => boolean {
+    const start = new Set(this.list(projectId));
+    // A database that cannot answer, for example while CUT is closing, has not said yes.
+    return (origin) => { try { return start.has(origin) && this.has(projectId, origin); } catch { return false; } };
+  }
 }

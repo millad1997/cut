@@ -70,7 +70,7 @@ export function planShots(o: SwitchInput): Shot[] {
     if (!a || a.assetId === s.assetId || !insert(shots, at, Math.min(s.to - min, at + len), a.assetId, seen ? (laugh !== undefined ? 'The reaction, where somebody laughs' : 'The person listening') : 'Everybody, for a moment', min)) s.own = true;
   }
   for (const s of shots) delete s.own;
-  shots = settle(shots, min, (f, t) => any(f, t).assetId);
+  shots = settle(shots, min);
   // A change of angle right beside a join would leave a few frames of the old moment. On the join, one cut hides the other.
   for (let i = 1; i < shots.length; i++) {
     const at = shots[i].from, j = o.joins.filter((x) => Math.abs(x.t - at) < SNAP && x.t - shots[i - 1].from >= min * 0.5 && shots[i].to - x.t >= min * 0.5).sort((a, b) => Math.abs(a.t - at) - Math.abs(b.t - at))[0];
@@ -95,7 +95,7 @@ function insert(shots: Shot[], from: number, to: number, assetId: string, why: s
   return true;
 }
 /** No shot shorter than allowed: it is given to its longer neighbour. */
-function settle(list: Shot[], min: number, any: (f: number, t: number) => string): Shot[] {
+function settle(list: Shot[], min: number): Shot[] {
   const s = list.filter((x) => x.to - x.from > 1e-6);
   for (let guard = 0; guard < 10000; guard++) {
     for (let i = 1; i < s.length; i++) if (s[i].assetId === s[i - 1].assetId) { s[i - 1].to = s[i].to; s.splice(i--, 1); }
@@ -105,7 +105,6 @@ function settle(list: Shot[], min: number, any: (f: number, t: number) => string
     if (p && (!n || p.to - p.from >= n.to - n.from)) p.to = s[i].to; else n.from = s[i].from;
     s.splice(i, 1);
   }
-  void any;
   return s;
 }
 const stopNear = (t: Talk[], want: number, lo: number, hi: number) => t.flatMap((x) => x.stops).filter((x) => x >= lo && x <= hi).sort((a, b) => Math.abs(a - want) - Math.abs(b - want))[0];

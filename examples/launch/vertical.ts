@@ -13,8 +13,8 @@ const W = 1080, H = 1920, BEAT = 15;
 const b = (beats: number) => Math.round(beats * BEAT);
 const POP: TextAnim = { type: 'pop', frames: 7, by: 'block', stagger: 0 }, CUTIN: TextAnim = { type: 'none', frames: 0, by: 'block', stagger: 0 };
 
-/** Beats at which the parts begin. */
-export const PLAN = { split: 0, inputs: 5, press: 10, page: 11, take: 21, phones: 37, both: 42 } as const;
+/** Frames at which the parts begin. Where somebody speaks, the sentence decides how long a part is. */
+export const PLAN = { split: 0, inputs: b(5), press: b(10), page: b(11), take: b(11) + 174, phones: b(11) + 174 + 264, both: b(11) + 174 + 264 + b(5) } as const;
 
 /** CUT's mark and name on a dark plate. The two shapes are those of apps/studio/src/ui/mark.svg. */
 function mark(t: Table, start: number, duration: number, x: number, y: number, size: number): void {
@@ -30,7 +30,7 @@ export function vertical(s: Stuff): { cut: Cut; sequences: Sequence[] } {
     tracks: [['Background', 'visual'], ['Picture', 'visual'], ['Splice', 'visual'], ['Detail', 'visual'], ['Type', 'visual'], ['Subtitles', 'caption', { captionStyle: { ...plain(54, { weight: 700, align: 'center', color: '#ffffff' }), box: { color: COLOR.well, padX: 22, padY: 10, radius: 12, mode: 'line' } }, captionY: 1010, captionMaxWidth: 860, lang: 'en' }], ['Subtitle file only', 'caption', { burnIn: false, lang: 'en' }], ['Matte', 'visual', { hidden: true }],
       ['Original sound', 'audio'], ['Voice', 'audio'], ['Effects', 'audio'], ['Music', 'audio']],
   });
-  const { rushes: r } = s, at = (k: keyof typeof PLAN) => b(PLAN[k]), full: [number, number] = [W, H];
+  const { rushes: r } = s, at = (k: keyof typeof PLAN) => PLAN[k], full: [number, number] = [W, H];
   // The film ends when the last video does.
   const short = s.third, last = short.cues.findLast((c) => /loose screw/i.test(c.text))!, spent = short.cues.findLast((c) => /forty|40/.test(c.text))!, offset = spent.t0 - 0.5, over = at('both') + f(short.asset.video!.durationSec - offset) - 1, end = over + 10;
   const said = (from: number, to: number) => s.words.words.filter((w) => w.t0 >= from - 0.02 && w.t1 <= to + 0.02);
@@ -57,8 +57,8 @@ export function vertical(s: Stuff): { cut: Cut; sequences: Sequence[] } {
   label('You shouldn’t\npost this.', 'film', 1300, humIn, turn);
   // The hum carries on under the next shots until the button is pressed. It is the recording's own sound, both times it plays there.
   const press = at('press'), hum2 = s.words.words.findLast((w) => w.t1 < 19)!.t1 + 0.28;
-  t.sound('Original sound', s.raw.id, { start: 0, duration: Math.min(press, f(3.98)), name: 'The recording, as it was dropped in', from: rawIn, bus: 'source', gain: keys([0, 3, 'linear'], [turn, 3, 'linear'], [home + 6, -1, 'linear']), fadeOut: 3, evidenceId: 'ev_raw' });
-  if (press > f(3.98)) t.sound('Original sound', s.raw.id, { start: f(3.98) - 3, duration: press - f(3.98) + 3, name: 'The recording, second try', from: hum2, bus: 'source', gain: -1, fadeIn: 3, fadeOut: 1, evidenceId: 'ev_raw' });
+  t.sound('Original sound', s.raw.id, { start: 0, duration: Math.min(press, f(3.98)), name: 'The recording, as it was dropped in', from: rawIn, bus: 'source', gain: keys([0, 6, 'linear'], [turn, 6, 'linear'], [home + 6, 2, 'linear']), fadeOut: 3, evidenceId: 'ev_raw' });
+  if (press > f(3.98)) t.sound('Original sound', s.raw.id, { start: f(3.98) - 3, duration: press - f(3.98) + 3, name: 'The recording, second try', from: hum2, bus: 'source', gain: 2, fadeIn: 3, fadeOut: 1, evidenceId: 'ev_raw' });
   t.captions('Subtitles', said(listen.t0, listen.t1).map((w) => ({ text: w.text, t0: 0.05, t1: 0.05 + w.t1 - w.t0 })));
 
   // ── 2. Both go in ──────────────────────────────────────────────────────────────────────────────────────────────
@@ -91,14 +91,14 @@ export function vertical(s: Stuff): { cut: Cut; sequences: Sequence[] } {
     }
     return q;
   };
-  const sweep = 14, take0 = at('take'), web = s.web, reel = s.film, paidWeb = web.made.cut.promise!.paidAtFrame / FPS;
-  cutUp(web, page0, [{ from: 0, dur: b(4), name: 'The finished TikTok: its question' }, { from: paidWeb - b(4) / FPS, dur: take0 - page0 - b(4), name: 'The finished TikTok: its answer' }], { evidenceId: 'ev_web', beat: 'The page is a video', bus: 'source' });
+  const sweep = 14, take0 = at('take'), web = s.web, reel = s.film, paidWeb = web.made.cut.promise!.paidAtFrame / FPS, one = web.cues.findLast((c) => c.t1 < paidWeb + 0.1)!, answer = one.t0 - 0.35;
+  cutUp(web, page0, [{ from: 0, dur: 81, name: 'The finished TikTok: its question' }, { from: answer, dur: take0 - page0 - 81, name: 'The finished TikTok: its answer' }], { evidenceId: 'ev_web', beat: 'The page is a video', bus: 'source' });
   { const m = splice(page0, sweep, 1); t.capture('Picture', s.phone.id, { start: page0, duration: sweep, name: 'The page, before', map: span(0, sweep / FPS, sweep), box: full, view: [201, 330, 402], mask: m.film }); }
   t.fx('whoosh', page0 + 6, { gain: -3, length: 18, lead: 9 });
 
   const cue = (text: RegExp) => reel.cues.find((c) => text.test(c.text)), before = cue(/hum\]/)!, after = cue(/no hum/)!, wow = cue(/clean/)!, screw = cue(/loose screw/) ?? null;
-  const beforeLen = b(5), screwLen = screw ? b(2) : 0, afterLen = b(5), rest = at('phones') - take0 - beforeLen - screwLen - afterLen;
-  cutUp(reel, take0, [{ from: before.t0 - 0.02, dur: beforeLen, name: 'Before' }, ...(screw ? [{ from: screw.t0 - 0.04, dur: screwLen, name: 'One loose screw' }] : []), { from: after.t0 + 0.05, dur: afterLen, name: 'After, at the same volume' }, { from: wow.t0 - 0.12, dur: rest, name: 'The reaction' }], { evidenceId: 'ev_compare', beat: 'The hum is gone', bus: 'source' });
+  const beforeLen = 72, screwLen = screw ? 28 : 0, afterLen = 78, rest = at('phones') - take0 - beforeLen - screwLen - afterLen;
+  cutUp(reel, take0, [{ from: before.t0 - 0.02, dur: beforeLen, name: 'Before' }, ...(screw ? [{ from: screw.t0 + 0.02, dur: screwLen, name: 'One loose screw' }] : []), { from: after.t0 + 0.05, dur: afterLen, name: 'After, at the same volume' }, { from: wow.t0 - 0.12, dur: rest, name: 'The reaction' }], { evidenceId: 'ev_compare', beat: 'The hum is gone', bus: 'source' });
   { const m = splice(take0, sweep, -1); t.video('Picture', s.raw.id, { start: take0, duration: sweep, name: 'The recording, before', from: 9.2, box: full, crop: [0.2, 0, 0.3164, 1], mask: m.web }); }
   t.fx('whoosh', take0 + 6, { gain: -3, length: 18, lead: 9, params: { travel: -0.6 } });
 
@@ -113,21 +113,22 @@ export function vertical(s: Stuff): { cut: Cut; sequences: Sequence[] } {
   const two = seam(t, { start: both, duration: end - both, line: 16, gap: 12 }, [{ f: 0, x: slant.x + 26, y: H / 2, ease: 'linear' }, { f: single - both, x: slant.x, y: H / 2, ease: GLIDE }, { f: single - both + 14, x: -420, y: H / 2 }]);
   // The finished page a little smaller, so that its answer fits its side; the ground behind it is the page's own.
   t.rect('Picture', { start: both, duration: single - both + 14, name: 'Page ground', box: full, fill: '#f3f5ef', at: { x: W / 2, y: H / 2 }, mask: two.web });
-  t.video('Picture', web.asset.id, { start: both, duration: single - both + 14, name: web.asset.name, from: paidWeb + 0.15, box: [W * 0.68, H * 0.68], at: { x: W * 0.34, y: H * 0.555 }, mask: two.web, evidenceId: 'ev_web', beat: 'Now you can' });
+  t.video('Picture', web.asset.id, { start: both, duration: single - both + 14, name: web.asset.name, from: web.asset.video!.durationSec - (single - both + 15) / FPS, box: [W * 0.68, H * 0.68], at: { x: W * 0.34, y: H * 0.6 }, mask: two.web, evidenceId: 'ev_web', beat: 'Now you can' });
   // Her face stays a moment longer than the file does.
-  t.video('Picture', short.asset.id, { start: both, duration: end - both, timeMap: [{ f: 0, s: offset }, { f: over - both, s: offset + (over - both) / FPS }, { f: end - both, s: offset + (over - both) / FPS }], name: short.asset.name, from: offset, box: full, at: { x: keys([0, 740, 'linear'], [single - both, 730, GLIDE], [single - both + 14, W / 2, 'linear']), y: H / 2 }, mask: two.film, evidenceId: 'ev_files', beat: 'Now you can' });
+  t.video('Picture', short.asset.id, { start: both, duration: end - both, timeMap: [{ f: 0, s: offset }, { f: over - both, s: offset + (over - both) / FPS }, { f: end - both, s: offset + (over - both) / FPS }], name: short.asset.name, from: offset, box: full, at: { x: keys([0, 740, 'linear'], [single - both - 7, 730, GLIDE], [single - both + 6, W / 2, 'linear']), y: H / 2 }, mask: two.film, evidenceId: 'ev_files', beat: 'Now you can' });
   t.sound('Voice', short.asset.id, { start: both, duration: over - both, name: short.asset.name, from: offset, bus: 'voice', fadeIn: 2, fadeOut: 4, evidenceId: 'ev_files' });
   for (const c of short.cues) if (c.t0 >= offset) t.cue('Subtitle file only', c.text, both + f(c.t0 - offset), Math.max(6, Math.min(f(c.t1 - c.t0), end - both - f(c.t0 - offset))));
   label('Now you\ncan.', 'web', 382, both, single, true);
   label('Now you\nshould.', 'film', 1010, both + b(1), single);
   t.fx('whoosh', single + 6, { gain: -5, length: 18, lead: 9, params: { travel: -0.6 } });
-  const signed = both + f(last.t1 - offset) - 4;
+  const signed = both + b(8);
   mark(t, signed, end - signed, W / 2, 1010, 104);
   t.fx('pop', signed + 1, { gain: -2, params: { pitch: -7 } });
 
   // ── music: joins when the hum has gone, in the key and at the speed of the phrase that was hummed over ─────────
-  const bed0 = phones - b(4);
-  t.put('Music', { kind: 'synth', generator: 'bed', start: bed0, duration: end - bed0, name: 'Bed in A minor, 120 beats a minute', gain: keys([0, -16, 'linear'], [phones - bed0 - 2, -9, 'linear'], [phones - bed0, -4, 'linear']), params: { style: 'runner', bpm: 120, key: 'A', energy: 0.55 }, seed: 5, bus: 'music', fadeIn: 8, fadeOut: 0 });
+  // Four bars, laid so that the last chord falls on the sign.
+  const bars = 4, bed0 = signed - bars * b(4);
+  t.put('Music', { kind: 'synth', generator: 'bed', start: bed0, duration: end - bed0, name: 'Bed in A minor, 120 beats a minute', gain: keys([0, -20, 'linear'], [phones - bed0 - 3, -9, 'linear'], [phones - bed0, 2, 'linear']), params: { style: 'runner', bpm: 120, key: 'A', energy: 0.6, bars }, seed: 5, bus: 'music', fadeIn: 8, fadeOut: 12 });
 
   for (const [name, q] of [['Neither can be posted', 0], ['Both go in', turn], ['One button', press], ['The page is a video', page0], ['Before', take0], ['After', take0 + beforeLen + screwLen], ['On the phone', phones], ['Now you can', both]] as const) t.mark(q, name);
   t.mark(take0 + beforeLen + screwLen, 'The hum is gone', 'payoff');

@@ -1,0 +1,75 @@
+/**
+ * CUT launches CUT.
+ *
+ *   node examples/launch/make.ts            everything, from an empty home to the finished films
+ *   node examples/launch/make.ts --films    only the films, from the last shoot
+ *
+ * Starts the real server and studio on a clean home, films somebody using them, cuts a vertical and a horizontal film from that and
+ * from the files CUT exported on the way, makes the live version, and checks what came out. See README.md.
+ */
+import { copyFile, mkdir, readdir, rm, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { checkCut } from '@cut/director';
+import type { Cut as CutRecord, ExportRecord, Project } from '@cut/core';
+import { serve } from '../../fixtures/serve.mjs';
+import { check, readable, type Finding } from './check.ts';
+import { horizontal } from './film.ts';
+import { drive, makeLive } from './live.ts';
+import { gather, remember, store } from './material.ts';
+import { buildApps, Cut, makeFootage, say, WORK } from './server.ts';
+import { readRushes, RUSHES, shoot } from './shoot.ts';
+import { vertical } from './vertical.ts';
+
+const FINAL = join(WORK, 'final'), SITE_PORT = Number(process.env.CUT_LAUNCH_SITE_PORT ?? 3000), films = process.argv.includes('--films');
+
+/** Exports one film with the export kit, in the server's own queue, and copies what belongs to it into `final/`. */
+async function finish(cut: Cut, project: Project, dir: string, c: CutRecord, name: string): Promise<ExportRecord> {
+  say(`Rendering ${name}`);
+  const known = new Set((await cut.exports(project.id)).map((e) => e.id));
+  await cut.done(project.id, (await cut.render(project.id, c.sequenceId, { quality: 'high' }, c.id)).id, 240);
+  const r = (await cut.exports(project.id)).find((e) => !known.has(e.id))!;
+  await copyFile(join(dir, r.file), join(FINAL, `${name}.mp4`));
+  for (const s of r.sidecars) { const ext = /(\.en\.(?:srt|vtt)|-post\.txt|-sources\.md|-cues\.csv|-test-plan\.md|-cover-\d+\.png|-first-frame\.png|-no-music\.(?:mp4|wav)|\.cut)$/.exec(s.file)?.[1]; if (ext) await copyFile(join(dir, s.file), join(FINAL, `${name}${ext}`)); }
+  return r;
+}
+
+async function main(): Promise<void> {
+  await mkdir(FINAL, { recursive: true });
+  const site = await serve('commonday', { port: SITE_PORT });
+  let cut: Cut | null = null;
+  try {
+    if (!films) {
+      say('Building the studio and the player');
+      await buildApps();
+      say('Making the test recording');
+      await makeFootage();
+      await rm(RUSHES, { recursive: true, force: true }); await rm(join(WORK, 'home'), { recursive: true, force: true });
+    }
+    cut = films ? await Cut.use() : await Cut.start();
+    const folder = join(WORK, 'footage/repair'), footage = (await readdir(folder)).filter((f) => f.endsWith('.mp4')).sort().map((f) => join(folder, f));
+    const rushes = films ? await readRushes() : await shoot(cut, { siteUrl: site.url, footage });
+    if (!rushes) throw new Error('There is no shoot to cut from yet. Run without --films first.');
+    const stuff = await gather(cut, rushes), a = vertical(stuff), b = horizontal(stuff);
+    await remember(stuff);
+    const project = await store(cut, stuff, [a, b]);
+    for (const x of [a, b]) for (const note of checkCut(project, x.cut)) say(`${x.cut.name}: ${note}`);
+
+    const short = await finish(cut, project, stuff.dir, a.cut, 'cut-launch-vertical'), film = await finish(cut, project, stuff.dir, b.cut, 'cut-launch-film');
+    const findings: Finding[] = [
+      ...await check({ id: 'vertical', file: join(stuff.dir, short.file), project, projectDir: stuff.dir, sequence: project.sequences[a.cut.sequenceId], expect: { width: 1080, height: 1920, from: 20, to: 30 }, words: [/so clean/i, /loose screw/i] }),
+      ...await check({ id: 'film', file: join(stuff.dir, film.file), project, projectDir: stuff.dir, sequence: project.sequences[b.cut.sequenceId], expect: { width: 1920, height: 1080, from: 40, to: 60 }, words: [/so clean/i, /loose screw/i] }),
+    ];
+    const live = await makeLive(cut, project.id, b.cut.sequenceId, undefined, b.handover, site.url), d = await drive(cut, live);
+    findings.push(
+      { what: 'live: the page takes over where the film has it', ok: d.match.verdict === 'matched', found: `${d.match.verdict}, ${d.match.note || `${Math.round((d.match.swap ?? 0) * 1000) / 10}% of the picture changes`}` },
+      { what: 'live: the page really answers', ok: /2 weekends/.test(d.before) && /1 weekend works/.test(d.after), found: `“${d.before}” before, “${d.after}” after` },
+      { what: 'live: the film goes on where it stopped, and ends', ok: Math.abs(d.resumedAt - b.handover / 30) < 1 && d.ended > project.sequences[b.cut.sequenceId].duration / 30 - 0.5, found: `stopped at ${(b.handover / 30).toFixed(2)} s, went on at ${d.resumedAt.toFixed(2)} s, ended at ${d.ended.toFixed(2)} s. ${d.phases.map((p) => p.phase).join(', ')}` },
+      { what: 'live: nothing broke in the player', ok: !d.problems.length, found: d.problems.join(' ') || 'no errors' },
+    );
+    await writeFile(join(FINAL, 'checks.txt'), `${readable(findings)}\n`);
+    console.log(`\n${readable(findings)}\n`);
+    say(`Finished files are in ${FINAL}`);
+    if (findings.some((x) => !x.ok)) process.exitCode = 1;
+  } finally { await cut?.stop(); await site.close(); }
+}
+await main();

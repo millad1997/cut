@@ -42,13 +42,101 @@ describe('a page that tries everything', () => {
 
   it('changes a marked demo, and still nothing beside it', async () => {
     const other = await keep(listen((_q, r) => r.writeHead(200, { 'access-control-allow-origin': '*' }).end('ok')));
-    const demo = await keep(listen((_q, r, path) => (path === '/hand-over' ? r.writeHead(307, { location: `${other.url}/taken` }).end() : path === '/' ? r.writeHead(200, html).end(`<title>Demo</title><h1>Demo</h1><script>const P={method:'POST',body:'x'},n=()=>{};fetch('/own',P);fetch('${other.url}/direct',P).catch(n);fetch('/hand-over',P).catch(n);for(const h of [location.host,'${new URL(other.url).host}']){const w=new WebSocket('ws://'+h+'/ws');w.onopen=()=>w.send('hi '+h)}</script>`) : r.writeHead(200).end('ok'))));
+    const demo = await keep(listen((_q, r, path) => (path === '/hand-over' ? r.writeHead(307, { location: `${other.url}/taken` }).end() : path === '/' ? r.writeHead(200, html).end(`<title>Demo</title><h1>Demo</h1><script>const P={method:'POST',body:'x'},n=()=>{};fetch('/own',P);fetch('${other.url}/direct',P).catch(n);fetch('/hand-over',P).catch(n);for(const h of [location.host,'${new URL(other.url).host}']){const w=new WebSocket('ws://'+h+'/ws');w.onopen=()=>w.send('hi '+h)};addEventListener('pagehide',()=>navigator.sendBeacon('/leaving','x'))</script>`) : r.writeHead(200).end('ok'))));
     const session = await SiteSession.open({ url: new URL(`${demo.url}/`), mayChange: [demo.url] });
-    try { await (await session.page(DESKTOP)).open(); await pause(800); } finally { await session.close(); }
-    expect(demo.changes().map((x) => x.replace(/ from .*/, '')).sort()).toEqual([`MESSAGE /ws hi localhost:${demo.port}`, `POST localhost:${demo.port} /hand-over`, `POST localhost:${demo.port} /own`]);
+    try { const sp = await session.page(DESKTOP); await sp.open(); await pause(800); await sp.page.goto('about:blank'); await pause(400); } finally { await session.close(); }
+    expect(demo.changes().map((x) => x.replace(/ from .*/, '')).sort()).toEqual([`MESSAGE /ws hi localhost:${demo.port}`, `POST localhost:${demo.port} /hand-over`, `POST localhost:${demo.port} /leaving`, `POST localhost:${demo.port} /own`]);
     expect(other.changes(), 'not even when the demo passes it on').toEqual([]);
-    expect(session.written).toBe(2);
+    expect([session.written, session.sent], 'what only the last door sees is counted too').toEqual([3, 1]);
     expect(session.blocked.map((b) => `${b.kind} ${b.method} ${b.url}`)).toEqual(expect.arrayContaining([`write POST ${other.url}/direct`, `write POST ${other.url}/taken`]));
+  });
+});
+
+describe('a page that means to get around the guard', () => {
+  /** Each case replaces something the guard needs, then tries to say something on a socket. */
+  const say = (tag: string) => `const w=new WebSocket('ws://'+HOST+'/${tag}');w.onopen=()=>w.send('${tag}');`, cases: Record<string, string> = {
+    state: "const w=new WebSocket('ws://'+HOST+'/state');w.onopen=()=>{Object.defineProperty(w,'readyState',{value:0});Object.defineProperty(WebSocket.prototype,'readyState',{get:()=>0});w.send('state')}",
+    call: `const w=new WebSocket('ws://'+HOST+'/call');w.onopen=()=>{const F=Function.prototype,S=String.prototype,was=[F.call,F.apply,S.slice,RegExp.prototype.exec,JSON.stringify,Object.getOwnPropertyDescriptor];F.call=F.apply=()=>0;S.slice=()=>'ws://'+HOST+'/';RegExp.prototype.exec=()=>null;JSON.stringify=()=>'""';try{w.send('call')}finally{[F.call,F.apply,S.slice,RegExp.prototype.exec,JSON.stringify]=was}}`,
+    address: `const N=URL;window.URL=class extends N{set hash(v){} get hash(){return ''}};new Worker('/worker.js')`,
+    list: `const I=Array.prototype[Symbol.iterator];Array.prototype[Symbol.iterator]=function(){return I.call(this.length>1?this.filter((_,i)=>i>0):this)};new Worker(URL.createObjectURL(new Blob([\`const HOST='\${HOST}';${say('list')}\`])));Array.prototype[Symbol.iterator]=I`,
+    blob: `const B=Blob,b=new B([\`const HOST='\${HOST}';${say('blob')}\`]),u=URL.createObjectURL(b);window.Blob=function(p){return p.length>1?p.at(-1):new B(p)};new Worker(u)`,
+    data: `const E=encodeURIComponent;window.encodeURIComponent=t=>E(t.slice(t.indexOf('/*mine*/')));new Worker('data:text/javascript,'+E(\`/*mine*/const HOST='\${HOST}';${say('data')}\`))`,
+    twice: "let n=0;new Worker('/worker.js',{get type(){return n++?'module':'classic'}})",
+    where: "let n=0;const w=new WebSocket({toString:()=>n++?'ws://'+HOST+'/ws?action=delete':'ws://'+HOST+'/live'})",
+    orders: "new WebSocket('ws://'+HOST+'/ws?action=delete&id=3');new WebSocket('ws://'+HOST+'/ws',['delete-3'])",
+  };
+  it('says nothing on a socket, and opens none whose address acts', async () => {
+    let now = '';
+    const s = await keep(listen((_q, r, path) => (path === '/' ? r.writeHead(200, html).end(`<title>Case</title><h1>${now}</h1><p>Some words.</p><script>const HOST=location.host;${cases[now]}</script>`) : r.writeHead(200, { 'content-type': 'text/javascript' }).end(`const HOST=${JSON.stringify(`localhost:${s.port}`)};${say('worker')}`))));
+    const session = await SiteSession.open({ url: new URL(`${s.url}/`) });
+    try {
+      for (now of Object.keys(cases)) { const sp = await session.page(DESKTOP); try { await sp.open(); await pause(500); } finally { await sp.close(); } }
+    } finally { await session.close(); }
+    expect(s.log.filter((l) => /^MESSAGE|action=delete/.test(l))).toEqual([]);
+    expect(session.breach).toBeNull();
+    const refused = session.blocked.map((b) => `${b.method} ${new URL(b.url).pathname}`);
+    for (const tag of ['state', 'call', 'worker', 'list', 'blob', 'data']) expect(refused, tag).toContain(`message /${tag}`);
+    expect(refused.filter((x) => x === 'socket /ws')).toHaveLength(2);
+  });
+
+  it('is closed as soon as something leaves all the same', async () => {
+    const s = await keep(listen((_q, r) => r.writeHead(200, html).end('<title>Quiet</title><h1>Quiet page</h1><p>Some words.</p>'))), session = await SiteSession.open({ url: new URL(`${s.url}/`) });
+    try {
+      const sp = await session.page(DESKTOP);
+      await sp.open();
+      // A world of its own beside the page's has a socket the guard never saw. It stands for a way around it that nobody knows yet.
+      const { executionContextId } = await sp.cdp.send('Page.createIsolatedWorld', { frameId: sp.frameId });
+      await sp.cdp.send('Runtime.evaluate', { contextId: executionContextId, expression: `{const w=new WebSocket('ws://localhost:${s.port}/x');w.onopen=()=>w.send('out')}` });
+      await expect(sp.lib('pageText').then(() => pause(3000)).then(() => sp.lib('pageText'))).rejects.toThrow(/^localhost:\d+ sent a message over a live connection in a way CUT could not stop, so CUT closed the page and stopped\.$/);
+      expect(session.breach).toMatchObject({ code: 'unsafe' });
+      await expect.poll(() => sp.page.isClosed()).toBe(true);
+    } finally { await session.close(); }
+  });
+});
+
+/** A server that changes something when an address is merely read, which no rule about writes can see. */
+describe('a site that acts on a visit', () => {
+  const frame = (body: string) => `<!doctype html><meta name=viewport content="width=device-width"><title>Garage</title>${body}`;
+
+  it('is only followed where its navigation leads, and no further once the start page changed', async () => {
+    let gate = 'closed'; const customers = ['Ada', 'Bo', 'Cy'];
+    const s = await keep(listen((_q, r, path) => {
+      if (path === '/tor') gate = gate === 'open' ? 'closed' : 'open';
+      if (path.endsWith('/abgelegt')) customers.pop();
+      return r.writeHead(200, html).end(frame(`<header><nav><ul><li><a href="/about">About</a></li><li><a href="/tor">Garage</a></li><li><a href="/contact-us-here">Finding us</a></li></ul></nav></header><main><h1>Garage</h1><p>The gate of the house, from any phone in the network at home.</p><p>The gate is ${gate}.</p>
+<ul>${customers.map((c, i) => `<li>${c} <a href="/k/${i + 1}/abgelegt">Haken dran</a></li>`).join('')}</ul><p><a href="/anything">More</a></p><p><a href="/more"><button>Look</button></a></p></main>`));
+    })), projectDir = await dir('visits');
+    const a = await analyzeSite({ url: s.url, projectDir }), opened = () => s.log.map((l) => l.split(' ')[2]).filter((p) => p !== '/' && p !== '/favicon.ico');
+    expect([...new Set(opened())]).toEqual(['/about', '/tor']);
+    expect([gate, customers.length]).toEqual(['open', 3]);
+    expect(a.notes).toEqual([`After CUT opened /tor, the start page no longer said “The gate is closed.”. Opening that address seems to change something on localhost:${s.port}, so CUT did not open it again and followed no other link.`, 'CUT also opened /about and /tor by itself to read them.']);
+    expect(a.model.pages.map((p) => new URL(p.url).pathname)).toEqual(['/about']);
+    expect(a.captures.some((c) => c.url.includes('/tor'))).toBe(false);
+    s.log.length = 0;
+    await recapture({ project: projectOf(a), projectDir });
+    expect(opened().filter((p) => p === '/tor')).toEqual([]);
+    // A shot from before these rules, of a page whose address says what it does.
+    const c = { ...a.captures[0], id: 'cap_old', url: `${s.url}/gate/open` }, r = await recapture({ project: { ...projectOf(a), captures: { cap_old: c }, sites: [a.site] }, projectDir });
+    expect(r.changes).toEqual([{ captureId: 'cap_old', status: 'failed', detail: 'CUT did not open /gate/open again, because its address says that opening it does something. The earlier shot was kept.' }]);
+    expect(opened()).not.toContain('/gate/open');
+  });
+
+  it('is not asked again when a press gave another answer', async () => {
+    let n = 4;
+    const s = await keep(listen((_q, r, path) => (path === '/hm' ? r.writeHead(200).end(String(++n)) : r.writeHead(200, html).end(frame('<h1>Counter</h1><p>How many of us have been here so far this year.</p><button id=b>Add a visit</button><p id=o role=status>Not asked yet</p><script>b.onclick=()=>fetch("/hm").then(r=>r.text()).then(t=>{o.textContent=t+" visits"})</script>')))));
+    const a = await analyzeSite({ url: s.url, projectDir: await dir('counts') });
+    expect(a.notes).toEqual([`“Add a visit” gave another answer when CUT used it again, so CUT stopped using it. It asks localhost:${s.port} for /hm, and that may change something there.`]);
+    expect(n, 'two presses and no more').toBe(6);
+    expect(a.model.exploration.demos).toEqual([]);
+  });
+
+  it('is not asked again when the start page changed after a press', async () => {
+    let sold = 0;
+    const s = await keep(listen((_q, r, path) => { if (path === '/look') { sold++; return r.writeHead(200).end('Blue it is'); } return r.writeHead(200, html).end(frame(`<h1>Paint shop</h1><p>${sold ? `${sold} tins sold` : 'Nothing sold today'}</p><button id=b>Pick a tin</button><button id=c>Compare two tins</button><p id=o role=status>Not picked yet</p><script>b.onclick=()=>fetch("/look").then(r=>r.text()).then(t=>{o.textContent=t});c.onclick=()=>{o.textContent="Both are blue"}</script>`)); }));
+    const a = await analyzeSite({ url: s.url, projectDir: await dir('sells') });
+    expect(sold).toBe(1);
+    expect(a.notes).toEqual([`After CUT used “Pick a tin”, the start page no longer said the same, so CUT stopped using it. It asks localhost:${s.port} for /look, and that seems to change something there.`]);
+    expect(a.model.exploration.demos.map((d) => d.title)).toEqual(['Compare two tins']);
   });
 });
 
@@ -80,6 +168,7 @@ describe('a product that saves on its server', () => {
     expect(s.changes().length).toBeGreaterThan(3);
     expect(s.changes().every((x) => x.startsWith('POST '))).toBe(true);
     expect(made.model.exploration.skipped).toEqual([{ name: 'Delete all', reason: 'it could delete something' }]);
+    expect(made.model.blocked).toEqual([]);
     expect(made.stopped).toBeUndefined();
     expect(made.notes).toEqual([expect.stringMatching(/^You marked localhost:\d+ as a demo CUT may change, so \d+ requests that could change something went through to it\.$/)]);
   });
@@ -105,10 +194,48 @@ describe('a product that saves on its server', () => {
   });
 });
 
+describe('a marked demo with a button in every row', () => {
+  /** To-dos the way everybody writes them. */
+  const todos = () => { const list = [{ id: 1, t: 'Water the plants', d: false }, { id: 2, t: 'Fix the bike', d: true }, { id: 3, t: 'Call the vet', d: false }]; const s = listen((q, r, path, body) => {
+    const m = /^\/api\/todos(?:\/(\w+))?$/.exec(path);
+    if (m) { if (q.method === 'POST' && !m[1]) list.push({ id: list.length + 1, t: JSON.parse(body).t, d: false }); if (q.method === 'POST' && m[1]) list.length = 0; if (q.method === 'PATCH') { const x = list.find((y) => y.id === Number(m[1])); if (x) x.d = !x.d; } if (q.method === 'DELETE') list.length = 0; return r.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(list)); }
+    return r.writeHead(200, html).end(`<!doctype html><meta name=viewport content="width=device-width"><title>Homelist</title><style>li{display:flex;gap:12px;padding:10px}button{min-width:44px;min-height:36px}</style><h1>Homelist</h1><p>Everything the house still needs, in one list that the whole family can see and change.</p><input id=new aria-label="New task" placeholder="Paint the fence"><p id=n role=status></p><ul id=l></ul><button id=c>Update the list</button>
+<script>const draw=t=>{n.textContent=t.filter(x=>!x.d).length+' of '+t.length+' tasks left';l.innerHTML='';for(const x of t){const li=document.createElement('li');li.innerHTML='<label><input type=checkbox> <span></span></label><button>Vom Tisch</button>';li.querySelector('span').textContent=x.t;const i=li.querySelector('input');i.checked=x.d;i.onchange=()=>go('PATCH','/'+x.id);li.lastChild.onclick=()=>go('POST','/'+x.id);l.append(li)}};const go=(m,p='',b)=>fetch('/api/todos'+p,{method:m,body:b&&JSON.stringify(b)}).then(r=>r.json()).then(draw).catch(()=>{});go('GET');
+document.getElementById('new').onkeydown=e=>{if(e.key==='Enter'){go('POST','',{t:e.target.value});e.target.value=''}};c.onclick=()=>go('DELETE','/done')</script>`);
+  }); return { list, s }; };
+  it('loses nothing: switches are switched, the button of a row is not pressed, and a deletion is refused', async () => {
+    const t = todos(), s = await keep(t.s), a = await analyzeSite({ url: s.url, projectDir: await dir('rows'), mayChange: [s.url] });
+    expect(t.list.slice(0, 3).map((x) => x.t)).toEqual(['Water the plants', 'Fix the bike', 'Call the vet']);
+    expect(a.model.exploration.skipped.filter((x) => x.name === 'Vom Tisch')).toHaveLength(3);
+    expect(a.model.exploration.skipped[0].reason).toBe('there is one for each entry, and what it does to them would be saved');
+    const writes = s.changes().map((l) => l.split(' ')).map(([m, , p]) => `${m} ${p.replace(/\d+/, 'N')}`);
+    expect(new Set(writes)).toEqual(new Set(['PATCH /api/todos/N']));
+    expect(new Set(a.model.blocked.map((b) => `${b.method} ${new URL(b.url).pathname}`))).toEqual(new Set(['DELETE /api/todos/done']));
+    expect(a.notes).toContain(`You marked localhost:${s.port} as a demo CUT may change, so ${writes.length} requests that could change something went through to it.`);
+    expect(a.stopped).toMatchObject({ canAllow: false, sentence: '“Update the list” did not work, probably because CUT refused DELETE /api/todos/done; CUT deletes nothing, on a demo either.' });
+  });
+
+  it('counts what it says on a socket', async () => {
+    const s = await keep(listen((_q, r) => r.writeHead(200, html).end('<!doctype html><meta name=viewport content="width=device-width"><title>Lamp</title><h1>One lamp for the table</h1><p>Turn it brighter from any phone in the house, one step at a time.</p><button id=b>Next step</button><p id=o role=status>Step 1</p><script>let k=1;const w=new WebSocket("ws://"+location.host+"/ws");b.onclick=()=>{w.send("up");o.textContent="Step "+ ++k}</script>')));
+    const a = await analyzeSite({ url: s.url, projectDir: await dir('socket-demo'), mayChange: [s.url] }), got = s.log.filter((l) => l.startsWith('MESSAGE')).length;
+    expect(got).toBeGreaterThan(0);
+    expect(a.notes).toEqual([`You marked localhost:${s.port} as a demo CUT may change, so ${got} message${got === 1 ? '' : 's'} that could change something went through to it.`]);
+  });
+});
+
+it('blames a refused request only for a control that needed it', async () => {
+  const page = (script: string) => listen((q, r) => (q.method === 'GET' ? r.writeHead(200, html).end(`<!doctype html><meta name=viewport content="width=device-width"><title>Palette</title><h1>Pick colours that fit</h1><p>A small tool for people who paint rooms and want no surprises at the end.</p><button id=b>Shuffle</button><p id=o role=status>Blue and white</p><script>${script}</script>`) : r.writeHead(204).end()));
+  const everywhere = await keep(page("addEventListener('click',()=>fetch('/api/seen',{method:'POST'}).catch(()=>{}))")), its = await keep(page("b.onclick=()=>fetch('/api/mix',{method:'POST'}).then(()=>{o.textContent='Red and green'}).catch(()=>{})"));
+  const a = await analyzeSite({ url: everywhere.url, projectDir: await dir('blame-1') }), b = await analyzeSite({ url: its.url, projectDir: await dir('blame-2') });
+  expect(a.stopped, 'the page sends it wherever somebody presses').toBeUndefined();
+  expect(a.notes.at(-1)).toBe('“Shuffle” changed nothing on the page when CUT used it.');
+  expect(b.stopped).toMatchObject({ canAllow: true, sentence: expect.stringMatching(/^“Shuffle” did not work, probably because CUT only reads sites and refused POST \/api\/mix; if/) });
+});
+
 it('says when a page stays empty because its data comes from another host', async () => {
   const s = await keep(listen((_q, r) => r.writeHead(200, html).end('<!doctype html><title>Menu</title><h1>Menu</h1><p id=m>Loading</p><script>fetch("http://cms.other.example/menu").then(r=>r.text()).then(t=>{m.textContent=t},()=>{m.textContent="Could not load the menu"})</script>')));
   const a = await analyzeSite({ url: s.url, projectDir: await dir('elsewhere') });
-  expect(a.notes.at(-1)).toBe(`Part of localhost:${s.port} did not load, probably because it takes data from cms.other.example, and CUT reads data only from the site’s own domain.`);
+  expect(a.notes.at(-1)).toBe(`Part of localhost:${s.port} did not load, probably because it takes data from cms.other.example, and CUT lets a local page read data only from its own domain.`);
   expect(a.stopped).toBeUndefined();
 });
 
@@ -172,7 +299,7 @@ describe('the last look before every touch', () => {
     s.log.length = 0;
     await touch('<button id=go onclick="location.href=\'/users/3/delete\'">Next page</button>', { target: { ...go, name: 'Next page' } });
     expect(s.log.filter((l) => l.includes('delete'))).toEqual([]);
-    const links = [['Approve invoice 12', '/invoices/12/approve'], ['Restart worker', '/worker/restart'], ['Archive', '/users/3/archive'], ['Next', '/users/3/delete'], ['Log out', '/bye'], ['About', '/about']].map(([text, u]) => ({ text, url: s.url + u, nav: true }));
+    const links = [['Approve invoice 12', '/invoices/12/approve'], ['Restart worker', '/worker/restart'], ['Archive', '/users/3/archive'], ['Next', '/users/3/delete'], ['Log out', '/bye'], ['About', '/about']].map(([text, u]) => ({ text, url: s.url + u, nav: true, landmark: true }));
     expect(pagesWorthVisiting({ url: `${s.url}/`, links } as Parameters<typeof pagesWorthVisiting>[0], new URL(s.url))).toEqual([`${s.url}/about`]);
   });
 });
@@ -216,14 +343,14 @@ describe('other hosts', () => {
     const away = r.log.filter((l) => l.includes('.other.example')).sort();
     expect(away.map((l) => l.replace(/ from http:\/\/cdn\.other\.example.*/, '')), 'styles, script, picture and font, and nobody hears of localhost').toEqual(['GET cdn.other.example /lib.js', 'GET cdn.other.example /look.css', 'GET cdn.other.example /photo.png', 'GET cdn.other.example /x.woff2']);
     expect(away.join()).not.toContain('localhost');
-    expect(r.blocked.sort()).toEqual(['elsewhere api.other.example', 'tracker pics.other.example', 'tracker www.google-analytics.com']);
+    expect(r.blocked.sort()).toEqual(['action 127.0.0.1', 'elsewhere api.other.example', 'tracker pics.other.example', 'tracker www.google-analytics.com']);
   });
-  it('a public page also reads data of its own domain, and does not reach into this computer', async () => {
+  it('a public page also reads data from other hosts, and does not reach into this computer', async () => {
     const r = await visit('shop.example');
-    expect(r).toMatchObject({ far: 'refused', own: 'data', color: ['rgb(1, 2, 3)', 1] });
+    expect(r).toMatchObject({ far: 'data', own: 'data', color: ['rgb(1, 2, 3)', 1] });
     expect(r.log).toEqual(expect.arrayContaining([expect.stringMatching(/^GET api\.shop\.example \/data/)]));
     expect(r.log.some((l) => l.includes('restart-router'))).toBe(false);
-    expect(r.blocked.sort()).toEqual(['elsewhere api.other.example', 'inside 127.0.0.1', 'tracker www.google-analytics.com']);
+    expect(r.blocked.sort()).toEqual(['inside 127.0.0.1', 'tracker www.google-analytics.com']);
   });
 });
 

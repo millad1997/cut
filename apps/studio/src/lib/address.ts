@@ -1,7 +1,7 @@
+import { isLocalHost, isThisComputer } from '@cut/core';
+
 /** Reads what people actually type into the website field: no scheme, localhost, stray quotes, a pasted sentence. */
 export type AddressCheck = { ok: true; url: string; local: boolean } | { ok: false; problem: string };
-
-const LOCAL = /^(localhost|127(\.\d{1,3}){3}|0\.0\.0\.0|\[::1\]|10(\.\d{1,3}){3}|192\.168(\.\d{1,3}){2}|172\.(1[6-9]|2\d|3[01])(\.\d{1,3}){2}|[\w-]+\.(local|localhost|test|internal))$/i;
 
 export function checkAddress(input: string): AddressCheck {
   let s = input.trim().replace(/^["'<(]+|["'>)]+$/g, '').trim();
@@ -18,9 +18,11 @@ export function checkAddress(input: string): AddressCheck {
   const host = (scheme ? s.slice(scheme.length + 3) : s).split(/[/?#]/)[0];
   if (host.includes('@')) return { ok: false, problem: 'Leave the user name and password out of the address. CUT does not sign in with them.' };
   const bare = host.replace(/:\d+$/, '');
-  const local = LOCAL.test(bare);
+  const local = isLocalHost(bare), missing = `“${bare}” is missing its ending, for example ${bare}.com.`;
+  // A name without a dot can be a computer in the same network. On its own it is far more often an address somebody has not finished.
+  if (!scheme && !/[.:]/.test(host.replace(/\.$/, '')) && !isThisComputer(bare)) return { ok: false, problem: missing };
   let url: URL;
   try { url = new URL(scheme ? s : `${local ? 'http' : 'https'}://${s}`); } catch { return { ok: false, problem: 'CUT cannot read that address. Check it for typing mistakes.' }; }
-  if (!local && !/\.[a-z0-9-]{2,}$/i.test(url.hostname) && !/^\d+(\.\d+){3}$/.test(url.hostname)) return { ok: false, problem: `“${bare}” is missing its ending, for example ${bare}.com.` };
+  if (!local && !/\.[a-z0-9-]{2,}$/i.test(url.hostname) && !/^\d+(\.\d+){3}$/.test(url.hostname)) return { ok: false, problem: missing };
   return { ok: true, url: url.href, local };
 }

@@ -56,6 +56,8 @@ export type ServerEvent =
   | { type: 'job'; job: Job }
   | { type: 'project'; projectId: string; rev: number; origin: string; patches?: Patch[] }
   | { type: 'export'; projectId: string; export: ExportRecord }
+  /** Which sites CUT may change for this project, after somebody changed that. */
+  | { type: 'demo-sites'; projectId: string; demoSites: string[] }
   | { type: 'notice'; level: 'info' | 'warn' | 'error'; message: string; projectId?: string };
 
 export interface ProjectPayload { project: Project; rev: number; canUndo: boolean; canRedo: boolean; undoLabel?: string; redoLabel?: string; recovered?: boolean }

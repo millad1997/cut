@@ -1,4 +1,4 @@
-import { sourcesInUse, type Capture, type Evidence, type Project } from '@cut/core';
+import { isLocalHost, isThisComputer, sourcesInUse, type Capture, type Evidence, type Project } from '@cut/core';
 import { applyDraft, draftFromSite, nameTopic } from '../brief.ts';
 import { UserError } from '../errors.ts';
 import type { TaskSpec } from '../jobs.ts';
@@ -7,20 +7,17 @@ import { evidenceOf, proposeIdeas, refreshResearch, type Kit } from './shared.ts
 /** Accepts what people type: “example.com”, “localhost:5173”, or a full address. */
 export function siteAddress(text: string): string {
   const raw = text.trim();
-  const isLocal = (host: string) => /^(localhost|127\.|\[::1\]|0\.0\.0\.0|192\.168\.|10\.)|\.(local|localhost|test)(:\d+)?$/i.test(host);
-  const full = /^[a-z][a-z0-9+.-]*:\/\//i.test(raw) ? raw : `${isLocal(raw.split('/')[0]) ? 'http' : 'https'}://${raw}`;
+  const full = /^[a-z][a-z0-9+.-]*:\/\//i.test(raw) ? raw : `${isLocalHost(raw.split(/[/?#]/)[0].replace(/:\d+$/, '')) ? 'http' : 'https'}://${raw}`;
   const bad = (hint?: string) => new UserError(`“${raw.slice(0, 120)}” is not a website address CUT can open.`, { hint: hint ?? 'Use an address such as https://example.com or http://localhost:3000.' });
   let u: URL;
   try { u = new URL(full); } catch { throw bad(); }
   if (u.protocol !== 'http:' && u.protocol !== 'https:') throw bad('Only http and https addresses can be opened.');
-  if (!u.hostname.includes('.') && !isLocal(u.hostname)) throw bad();
+  // A single word can be a computer in the same network, but it is far more often an address somebody has not finished.
+  if (/^[^.:/?#\s]+([/?#]|$)/.test(raw) && !isThisComputer(u.hostname)) throw bad();
   if (u.username || u.password) throw bad('Remove the user name and password from the address.');
   return u.href;
 }
 const originOf = (url: string): string => { try { return new URL(url).origin; } catch { return url; } };
-
-/** Origins the user marked as demos CUT may change. What a project file claims about public sites is refused where it counts, in @cut/website. */
-export const demoSites = (p: Project): string[] => (Array.isArray(p.settings.demoSites) ? p.settings.demoSites.filter((x): x is string => typeof x === 'string') : []);
 
 /** Swaps in a new reading of a site. Shots and facts that any timeline rests on stay, whether it is a cut, a campaign still or a sketch, so nothing loses its picture. */
 export function replaceSite(d: Project, r: { site: Project['sites'][number]; captures: Capture[]; evidence: Evidence[] }): void {
@@ -46,8 +43,8 @@ export const siteTask = (kit: Kit): TaskSpec => ({
       { id: 'ideas', label: 'Finding stories', weight: 2 },
     ]);
     const { project, dir } = await kit.store.read(t.projectId);
-    const { analyzeSite } = (await kit.services.use('website', 'analyzeSite')) as Pick<typeof import('@cut/website'), 'analyzeSite'>;
-    const found = await t.step('look', (onProgress) => analyzeSite({ url, projectDir: dir, signal: t.signal, onProgress, mayChange: demoSites(project) }));
+    const { analyzeSite } = await kit.services.use('website', 'analyzeSite');
+    const found = await t.step('look', (onProgress) => analyzeSite({ url, projectDir: dir, signal: t.signal, onProgress, mayChange: kit.store.demos.grant(t.projectId) }));
     const about = [found.site.promise, found.site.description, found.site.title, found.site.problem, ...found.site.claims.slice(0, 8).map((c) => c.text)].filter(Boolean).join('\n');
     const draft = await nameTopic(await kit.services.writer(project), about, draftFromSite(found.site, found.evidence), [found.site.productName, new URL(url).hostname], t.signal);
     const known = (await kit.store.read(t.projectId)).project.sites.some((s) => originOf(s.url) === originOf(found.site.url));

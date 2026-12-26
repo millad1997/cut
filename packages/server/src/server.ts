@@ -7,7 +7,7 @@ import Fastify, { type FastifyInstance } from 'fastify';
 import type { App } from './app.ts';
 import { stayAwake } from './awake.ts';
 import { FileCache } from './cache.ts';
-import { defaultHome, lockHome, makeHome, openDatabase, Prefs, whyNot } from './db.ts';
+import { defaultHome, DemoSites, lockHome, makeHome, openDatabase, Prefs, whyNot } from './db.ts';
 import { describeError, messageOf, UserError } from './errors.ts';
 import { EventHub } from './events.ts';
 import { ExportShelf } from './exports.ts';
@@ -24,6 +24,7 @@ import { longformRoutes } from './routes/longform.ts';
 import { projectRoutes } from './routes/projects.ts';
 import { referenceRoutes } from './routes/reference.ts';
 import { chatRoutes } from './routes/chat.ts';
+import { demoRoutes } from './routes/demo.ts';
 import { researchRoutes } from './routes/research.ts';
 import { systemRoutes } from './routes/system.ts';
 import { voiceRoutes } from './routes/voice.ts';
@@ -62,7 +63,7 @@ export async function createServer(o: ServerOptions = {}): Promise<CutServer> {
   try { db = openDatabase(home); } catch (e) { unlock(); throw whyNot(home, e); }
 
   const events = new EventHub(), exports = new ExportShelf(), prefs = new Prefs(db), services = new Services(o.services ?? {}, log), cache = new FileCache();
-  const store = new ProjectStore({ home, events, saveDelayMs: o.saveDelayMs, log });
+  const store = new ProjectStore({ home, events, demos: new DemoSites(db), saveDelayMs: o.saveDelayMs, log });
   const kit: Kit = { store, services, events, exports, prefs, log };
   const cores = availableParallelism();
   let rest = () => {};
@@ -90,6 +91,7 @@ export async function createServer(o: ServerOptions = {}): Promise<CutServer> {
 
   projectRoutes(app, new Summaries(db, store, exports, log));
   workRoutes(app);
+  demoRoutes(app);
   pictureRoutes(app);
   systemRoutes(app);
   chatRoutes(app);

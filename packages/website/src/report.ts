@@ -48,16 +48,17 @@ const whatFailed = (needed: Blocked[], host: string): string => {
 
 /** For something that needed a refused write. */
 export function stoppedBy(needed: Blocked[], session: Pick<SiteSession, 'site' | 'local' | 'demo'>): Stopped | null {
-  const writes = needed.filter((b) => b.kind === 'write');
-  if (!writes.length) return null;
+  const all = needed.filter((b) => b.kind === 'write'), deletes = (b: Blocked) => /^(DELETE|PURGE)$/.test(b.method);
+  if (!all.length) return null;
   const { host, origin, hostname } = session.site;
+  // A deletion stays refused however the site is marked, so it is only spoken of when there is nothing else.
+  const writes = all.some((b) => !deletes(b)) ? all.filter((b) => !deletes(b)) : all, gone = writes.every(deletes);
   const at = (b: Blocked) => { try { const u = new URL(b.url); return { own: u.host === host, text: `${u.host === host ? '' : u.host}${u.pathname}` }; } catch { return { own: false, text: b.url }; } };
   const own = writes.some((b) => at(b).own);
   const refused = some(writes.map((b) => (b.method === 'message' ? `a message to ${at(b).text}` : `${b.method} ${at(b).text}`)), 2);
-  const canAllow = session.local && own && !session.demo, gone = session.demo && writes.every((b) => at(b).own);
-  const way = !session.local ? 'to show it working, run a copy on this computer and mark that as a demo CUT may change.'
-    // Its own address, and marked already: what is left is a deletion.
-    : gone ? 'CUT refuses to delete on a demo too.'
+  const canAllow = session.local && own && !session.demo && !gone;
+  const way = gone ? 'CUT deletes nothing, on a demo either.'
+    : !session.local ? 'to show it working, run a copy on this computer and mark that as a demo CUT may change.'
     : canAllow ? `if ${host} is only a demo, mark it as one CUT may change and read it again.`
     // Marking would not help: the page keeps its data at another address, usually another port.
     : `a demo may only change itself, so serve ${hostname} and its data from one address to show it working.`;
@@ -69,7 +70,7 @@ export function withoutData(needed: Blocked[], site: URL): string | null {
   const asked = needed.filter((b) => b.kind === 'elsewhere');
   if (!asked.length) return null;
   const from = some(asked.map((b) => { try { return new URL(b.url).host; } catch { return b.url; } }), 2);
-  return `${whatFailed(asked, site.host)}, probably because it ${isLocalHost(site.hostname) ? `takes data from ${from}, and a page on this computer or your network gets data only from its own domain while CUT reads it.` : `keeps a live connection to ${from}, and CUT opens those only to the site’s own domain.`}`;
+  return `${whatFailed(asked, site.host)}, probably because it ${isLocalHost(site.hostname) ? `takes data from ${from}, and CUT lets a local page read data only from its own domain.` : `keeps a live connection to ${from}, and CUT opens those only to the site’s own domain.`}`;
 }
 /** For controls that did nothing while something was refused that cannot be the reason. */
 export const didNothing = (names: string[]): string | null => (names.length ? `${some(names.map((n) => `“${n.slice(0, 60)}”`), 2)} changed nothing on the page when CUT used ${new Set(names).size === 1 ? 'it' : 'them'}.` : null);

@@ -37,7 +37,7 @@ export function parseSiteUrl(input: string): URL {
   if (url.protocol !== 'http:' && url.protocol !== 'https:') throw new SiteError('bad-url', `CUT opens web pages only, and "${url.protocol}" is not one.`, 'Use an address that starts with http:// or https://.');
   if (url.username || url.password) throw new SiteError('bad-url', 'The address contains a user name or password. Remove it and try again.', 'CUT does not sign in to sites.');
   // A name without a dot can be a computer in the same network, but a single word is far more often an address somebody has not finished.
-  if (/^[^.:/?#\s]+$/.test(raw) && !isThisComputer(url.hostname)) throw new SiteError('bad-url', `"${url.hostname}" is not a complete web address.`, 'Use an address like https://example.com or http://localhost:3000.');
+  if (/^[^.:/?#\s]+([/?#]|$)/.test(raw) && !isThisComputer(url.hostname)) throw new SiteError('bad-url', `"${url.hostname}" is not a complete web address.`, 'Use an address like https://example.com or http://localhost:3000.');
   return url;
 }
 

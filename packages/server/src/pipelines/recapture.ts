@@ -2,7 +2,6 @@ import { assertLocksKept, LockedError, stableStringify, type Capture, type Proje
 import type { TaskSpec } from '../jobs.ts';
 import type { ServiceModules } from '../services.ts';
 import { depsOf, evidenceOf, plural, type Kit } from './shared.ts';
-import { demoSites } from './site.ts';
 
 type Refilmed = Awaited<ReturnType<ServiceModules['website']['recapture']>>;
 
@@ -46,10 +45,10 @@ export const recaptureTask = (kit: Kit): TaskSpec => ({
   lane: 'analysis', resumable: false,
   async run(t) {
     t.stages([{ id: 'film', label: 'Filming the site again' }]);
-    const { recapture } = (await kit.services.use('website', 'recapture')) as Pick<typeof import('@cut/website'), 'recapture'>;
+    const { recapture } = await kit.services.use('website', 'recapture');
     const { project, dir } = await kit.store.read(t.projectId);
     const captureIds = t.input.captureIds as string[] | undefined;
-    const r = await t.step('film', (onProgress) => recapture({ project, projectDir: dir, ...(captureIds?.length && { captureIds }), signal: t.signal, onProgress, mayChange: demoSites(project) }));
+    const r = await t.step('film', (onProgress) => recapture({ project, projectDir: dir, ...(captureIds?.length && { captureIds }), signal: t.signal, onProgress, mayChange: kit.store.demos.grant(t.projectId) }));
     t.result({ changes: r.changes, ...(r.stopped && { stopped: r.stopped }) });
     for (const n of r.notes ?? []) t.warn(n);
     const now = (await kit.store.read(t.projectId)).project, locked: string[] = [];

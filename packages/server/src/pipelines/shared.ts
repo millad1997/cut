@@ -117,7 +117,7 @@ export const studioContext = async (kit: Kit, t: TaskContext, onProgress: Progre
   const { project, dir } = await kit.store.read(t.projectId);
   const [writer, narrator, research] = await Promise.all([kit.services.writer(project), kit.services.narrator(), loadResearch(dir, project)]);
   if (writer && !waits.has(t)) waits.set(t, patient(writer));
-  return { project, projectDir: dir, writer: writer && waits.get(t)!, narrator: narrator && (narrator.local || !project.brief.confidential) ? narrator : null, research: project.brief.confidential ? null : research, signal: t.signal, onProgress };
+  return { project, projectDir: dir, writer: writer && waits.get(t)!, narrator: narrator && (narrator.local || !project.brief.confidential) ? narrator : null, research: project.brief.confidential ? null : research, mayChange: kit.store.demos.grant(t.projectId), signal: t.signal, onProgress };
 };
 export async function studioFor(kit: Kit, id: StudioId): Promise<Studio> { return (await kit.services.use(id, 'studio')).studio; }
 

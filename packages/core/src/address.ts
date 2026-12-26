@@ -15,7 +15,9 @@ export function plainHost(hostname: string): string {
 const PRIVATE_NAMES = /(^|\.)(localhost|localdomain|local|test|internal|intranet|lan|home|home\.arpa|corp|private|fritz\.box)$/;
 /** Public names whose only job is to lead back to the visitor's own computer. */
 const BACK_HOME = /(^|\.)(localtest\.me|lvh\.me|vcap\.me|lacolhost\.com|local\.gd|localho\.st)$/;
-/** Services where the name itself holds the number it leads to: "10.0.0.1.nip.io", "app-192-168-1-4.sslip.io", "7f000001.nip.io". */
+/** A name that spells out the number it leads to, as "10.0.0.1.nip.io" does. Services for that exist under many names. */
+const SPELT_OUT = /(?:^|\.)(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.\d{1,3}\./;
+/** The best known of them also take "app-192-168-1-4.sslip.io" and "7f000001.nip.io". */
 const IN_THE_NAME = /(^|\.)(nip\.io|sslip\.io|xip\.io|traefik\.me)$/;
 
 /** Numbers that never belong to a server on the public internet. */
@@ -50,6 +52,8 @@ export function isLocalHost(hostname: string): boolean {
     return (a & 0xfe00) === 0xfc00 || (a & 0xff80) === 0xfe80 || a >= 0xff00;
   }
   if (!h.includes('.') || PRIVATE_NAMES.test(h) || BACK_HOME.test(h)) return true;
+  const spelt = SPELT_OUT.exec(h);
+  if (spelt) return privateNumber(Number(spelt[1]), Number(spelt[2]), Number(spelt[3]));
   if (!IN_THE_NAME.test(h)) return false;
   const n = /(?:^|[.-])(\d{1,3})[.-](\d{1,3})[.-](\d{1,3})[.-]\d{1,3}(?=[.-])/.exec(h), hex = /(?:^|[.-])([0-9a-f]{8})\./.exec(h);
   if (n) return privateNumber(Number(n[1]), Number(n[2]), Number(n[3]));

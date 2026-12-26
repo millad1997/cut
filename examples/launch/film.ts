@@ -31,17 +31,19 @@ export function horizontal(s: Stuff): { cut: Cut; sequences: Sequence[]; /** Fra
   // ── sound ──
   // The hum of the recording, heard through a wall until the halves meet.
   const w = s.words.words, listen = w.find((x) => /^listen/i.test(x.text))!, hum1 = listen.t1 + 0.42;
-  t.sound('Original sound', s.raw.id, { start: 0, duration: 94, name: 'The hum, from the recording', from: hum1, bus: 'source', gain: keys([0, -14, 'linear'], [90, 0, 'linear']), fadeIn: 24, fadeOut: 4, fx: [{ type: 'lowpass', params: { freq: 380 } }], evidenceId: 'ev_raw' });
-  t.sound('Original sound', s.raw.id, { start: 88, duration: P.meet - 88, name: 'The hum, second try', from: w.findLast((x) => x.t1 < 19)!.t1 + 0.3, bus: 'source', gain: keys([0, 0, 'linear'], [P.meet - 88, 3, 'linear']), fadeIn: 6, fadeOut: 1, fx: [{ type: 'lowpass', params: { freq: 520 } }], evidenceId: 'ev_raw' });
-  t.fx('riser', P.meet - 48, { gain: -8, length: 48 }); t.fx('impact', P.meet, { gain: 0, length: 66 });
+  t.sound('Original sound', s.raw.id, { start: 0, duration: 94, name: 'The hum, from the recording', from: hum1, bus: 'source', gain: keys([0, -9, 'linear'], [90, 4, 'linear']), fadeIn: 20, fadeOut: 4, fx: [{ type: 'lowpass', params: { freq: 700 } }], evidenceId: 'ev_raw' });
+  t.sound('Original sound', s.raw.id, { start: 88, duration: P.meet - 88, name: 'The hum, second try', from: w.findLast((x) => x.t1 < 19)!.t1 + 0.3, bus: 'source', gain: keys([0, 4, 'linear'], [P.meet - 88, 7, 'linear']), fadeIn: 6, fadeOut: 1, fx: [{ type: 'lowpass', params: { freq: 1100 } }], evidenceId: 'ev_raw' });
+  t.fx('riser', P.meet - 48, { gain: -8, length: 48 }); t.fx('impact', P.meet, { gain: -3, length: 66 });
   const bed = { style: 'circuit', bpm: 120, key: 'A', energy: 0.62 };
-  // 22 bars hold their breath in bars 12 and 13, which is where the film asks people to listen.
-  t.put('Music', { kind: 'synth', generator: 'bed', start: P.meet, duration: P.hear - P.meet, name: 'Bed in A minor, first part', gain: 0, params: { ...bed, length: 46.8 }, seed: 5, bus: 'music', fadeOut: 10 });
+  // It steps back half a bar before the film asks people to listen.
+  const quiet = P.hear - P.meet;
+  t.put('Music', { kind: 'synth', generator: 'bed', start: P.meet, duration: quiet, name: 'Bed in A minor, first part', gain: keys([0, 0, 'linear'], [quiet - 34, 0, 'linear'], [quiet - 22, -20, 'linear'], [quiet, -40, 'linear']), params: { ...bed, length: 54.8 }, seed: 5, bus: 'music', fadeOut: 6 });
+  t.fx('riser', P.hear - 2, { gain: -11, length: 34, lead: 34 });
   // The last seven bars of a piece of 18: its peak, its turn and its final chord.
   t.put('Music', { kind: 'synth', generator: 'bed', start: P.editor, duration: P.over - P.editor, name: 'Bed in A minor, last part', gain: 1, params: { ...bed, energy: 0.72, offset: 22, length: 38.8 }, seed: 5, bus: 'music' });
 
   for (const [name, at] of [['Two halves', 0], ['They meet', P.meet], ['CUT reads both', P.project], ['Your turn on the page', P.page], ['Choose and press', P.button], ['Through the splice', P.splice], ['Hear it', P.hear], ['The edit, open', P.editor], ['Playing', P.end]] as const) t.mark(at, name);
-  const q = t.done(P.over, { background: ROOM, role: 'film', buses: undefined as never }), sequence = { ...q, buses: q.buses.map((b) => (b.id === 'music' ? { ...b, duck: { by: 'voice', amount: -9, attackMs: 60, releaseMs: 700, threshold: -38, holdMs: 500 } } : b)) };
+  const q = t.done(P.over, { background: ROOM, role: 'film', buses: undefined as never }), sequence = { ...q, buses: q.buses.map((b) => (b.id === 'music' ? { ...b, duck: { by: 'voice', amount: -9, attackMs: 60, releaseMs: 350, threshold: -38, holdMs: 150 } } : b)) };
   const cut = Cut.parse({
     id: 'cut_launch_film', ideaId: 'idea_launch_film', destination: 'web', sequenceId: q.id, name: 'The splice', look: 'premium-minimal',
     direction: { opening: 'Half an interface in a dark room, with the hum of a broken speaker behind a wall.', shots: 'Nine scenes in one room. Every surface is the studio, the sample page, the recording or a finished file.', sound: 'Bed in A minor at the speed of the recorded phrase. It leaves while the before and after are heard, and returns with the edit.', text: 'One line of type, at the end. The interface names its own parts.', ending: 'The last line of a finished video, then the phones gather on both sides of the splice.', voice: 'source' },
@@ -86,7 +88,7 @@ function halves(t: Table, room: Space, s: Stuff): void {
 function project(t: Table, room: Space, s: Stuff): void {
   const r = s.rushes, n = PARTS.page - PARTS.project, from = r.times.project, to = r.times.read;
   const screen = room.page('studio', [0, 0, ...DESK], n, [{ f: 0, s: from + 0.1 }, { f: n, s: to }], { name: 'CUT reads both sources', radius: 12 }), left: Vec3 = onPage(DESK, 160, 300);
-  room.scene('Scene', PARTS.project, n, 'CUT reads the page and the recording', [screen], [{ f: 0, at: [-150, 60, 0], see: 1060, yaw: -22, pitch: 9, lens: 10, focus: [-330, 80, 0] }, { f: n, at: [-190, 90, 0], see: 900, yaw: -12, pitch: 6, lens: 10, focus: [-330, 100, 0] }], { floorY: -404, evidenceId: 'ev_in' });
+  room.scene('Scene', PARTS.project, n, 'CUT reads the page and the recording', [screen], [{ f: 0, at: [-150, 60, 0], see: 1060, yaw: -22, pitch: 9, lens: 10, focus: [-330, 80, 0] }, { f: n, at: [-205, 90, 0], see: 980, yaw: -12, pitch: 6, lens: 10, focus: [-330, 100, 0] }], { floorY: -404, evidenceId: 'ev_in' });
 }
 
 // ───────────────────────────── 3. the page, used ─────────────────────────────
@@ -152,7 +154,7 @@ function splice(t: Table, room: Space, s: Stuff): void {
 
 function hear(t: Table, room: Space, s: Stuff): void {
   const start = PARTS.hear, n = PARTS.editor - start, file = s.film, cue = (x: RegExp) => file.cues.find((c) => x.test(c.text))!, before = cue(/hum\]/), after = cue(/no hum/), wow = cue(/clean/), screw = file.cues.find((c) => /loose screw/.test(c.text));
-  const a = 66, b0 = screw ? 24 : 0, c0 = 84, parts = [{ from: before.t0 - 0.02, dur: a, name: 'Before' }, ...(screw ? [{ from: screw.t0 - 0.02, dur: b0, name: 'One loose screw' }] : []), { from: after.t0 + 0.04, dur: c0, name: 'After, at the same volume' }, { from: wow.t0 - 0.12, dur: n - a - b0 - c0, name: 'The reaction' }];
+  const a = 60, b0 = screw ? 24 : 0, c0 = 72, parts = [{ from: before.t0 - 0.02, dur: a, name: 'Before' }, ...(screw ? [{ from: screw.t0 + 0.02, dur: b0, name: 'One loose screw' }] : []), { from: after.t0 + 0.04, dur: c0, name: 'After, at the same volume' }, { from: wow.t0 - 0.12, dur: n - a - b0 - c0, name: 'The reaction' }];
   const h = 520, w = (h * 9) / 16, small = 0.8;
   // One phone in front, playing; the same file is one clip per part, so the timeline shows where it was cut.
   let q = 0;
@@ -215,8 +217,8 @@ function ending(t: Table, room: Space, s: Stuff): void {
   const cam = holdAll([[-560, 200, 0], [560, -200, 0]], { yaw: 0, pitch: 0 }, ASPECT, 0.1), name = room.sign('CUT', n, { size: 150, at: [70, 0, 0], anchor: [0, 0.5], from: chord, enter: { type: 'fade', frames: 4, by: 'block', stagger: 0 } }), says = room.sign('A video studio on\nyour own computer.', n, { size: 46, at: [-70, 0, 0], anchor: [1, 0.5], from: chord, style: { align: 'right', weight: 700, lineHeight: 1.16 }, enter: { type: 'fade', frames: 4, by: 'block', stagger: 0 } });
   planes.push(name.plane, says.plane);
   room.scene('Scene', start, n, 'Finished, on both sides', planes, [{ f: 0, at: [190, 40, 0], see: 680, yaw: 15, pitch: 3, lens: 12, focus: [190, 40, 0] }, { f: 104, at: [180, 30, 0], see: 720, yaw: 5, pitch: 2, lens: 10, focus: [190, 40, 0], slow: 0.6 }, { f: 170, at: [0, -10, 0], see: 1790, yaw: 0, pitch: 3, lens: 0, focus: [0, 0, 0] }, { f: chord - 6, at: [0, 0, 0], see: 1700, yaw: 0, pitch: 1.5, lens: 0, focus: [0, 0, 0] }, { f: n, ...cam, see: cam.see * 1.06, lens: 0 }], { floorY: -h / 2 - 30, evidenceId: 'ev_files', beat: 'Finished' });
-  t.type('Type', 'The page and the recording were made for testing. Everything else is CUT at work.', { start: start + chord + 14, duration: n - chord - 14, style: plain(26, { color: COLOR.soft, align: 'center', weight: 400 }), at: { x: W / 2, y: H - 74, anchor: [0.5, 0.5] }, maxWidth: 1300, maxLines: 1, enter: { type: 'fade', frames: 10, by: 'block', stagger: 0 }, role: 'credit' });
-  t.sound('Voice', third.asset.id, { start, duration: Math.min(f(third.asset.video!.durationSec - from), 120), name: third.asset.name, from, bus: 'voice', fadeIn: 2, fadeOut: 10, evidenceId: 'ev_files' });
+  t.type('Type', 'Sample page and recording made for testing.', { start: start + chord, duration: n - chord, style: plain(27, { color: COLOR.soft, weight: 400 }), at: { x: 1002, y: 640, anchor: [0, 0.5] }, maxWidth: 860, maxLines: 1, enter: { type: 'fade', frames: 10, by: 'block', stagger: 0 }, role: 'credit' });
+  t.sound('Voice', third.asset.id, { start, duration: Math.min(f(third.asset.video!.durationSec - from), 116), name: third.asset.name, from, bus: 'voice', fadeIn: 2, fadeOut: 10, evidenceId: 'ev_files' });
   for (const c of third.cues) if (c.t0 >= from - 0.05 && c.t0 < from + 3.8) t.cue('Subtitle file only', c.text, start + Math.max(0, f(c.t0 - from)), Math.max(8, f(c.t1 - c.t0)));
 }
 export { clipEnd };

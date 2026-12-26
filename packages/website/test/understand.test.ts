@@ -5,7 +5,7 @@ import type { PageControl, PageModel, Snapshot } from '../src/types.ts';
 import { findClaims, pagesWorthVisiting, productName, readStory, steadyTarget, type CopyBlock } from '../src/understand.ts';
 import { dateFor, numbersFor, slidesFor, wantsNumber, wordsFor } from '../src/values.ts';
 
-const control = (o: Partial<PageControl>): PageControl => ({ k: 'input', sels: ['input'], role: 'spinbutton', name: '', tag: 'input', type: 'number', value: '', checked: null, pressed: null, selected: null, expanded: null, disabled: false, r: [0, 0, 1, 1], parent: '', scope: '', label: '', placeholder: '', min: '', max: '', step: '', pattern: '', inputName: '', autocomplete: '', list: [], options: [], form: null, href: '', download: false, keys: '', cls: '', ...o });
+const control = (o: Partial<PageControl>): PageControl => ({ k: 'input', sels: ['input'], role: 'spinbutton', name: '', tag: 'input', type: 'number', value: '', checked: null, pressed: null, selected: null, expanded: null, disabled: false, r: [0, 0, 1, 1], parent: '', scope: '', label: '', placeholder: '', min: '', max: '', step: '', pattern: '', inputName: '', autocomplete: '', list: [], options: [], form: null, href: '', download: false, keys: '', hints: '', perRecord: false, cls: '', ...o });
 const block = (text: string, role: CopyBlock['role'] = 'body'): CopyBlock => ({ text, role, level: 0, rect: [0, 0, 1, 1], selector: 'p', url: 'http://x/' });
 
 describe('product name', () => {

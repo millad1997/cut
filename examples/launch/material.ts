@@ -22,7 +22,7 @@ export interface Stuff {
   source: Project;
 }
 const EVERYWHERE: Rights['allowed'] = { tiktok: 'yes', reels: 'yes', shorts: 'yes', web: 'yes', other: 'yes' };
-export const NOTE = 'Generated test material: an invented page and a drawn, computer-voiced recording.';
+export const NOTE = 'The page and the recording are generated test material: an invented product, a drawn person and computer voices. No real customer, recording or result is shown.';
 
 /** Finds last time's launch project, or makes one. */
 export async function gather(cut: Cut, rushes: Rushes): Promise<Stuff> {
@@ -84,7 +84,7 @@ const IDEAS: StoryIdea[] = [
 /** What the films may say, each with the place where it can be seen. */
 function facts(p: Project, r: Rushes, m: { web: Film; reel: Film; third: Film; raw: Asset }): Evidence[] {
   const paid = (x: Film) => (x.made.cut.promise?.paidAtFrame ?? 0) / 30, e = (id: string, kind: Evidence['kind'], claim: string, source: Evidence['source'], roles: Evidence['roles'], data = {}): Evidence => ({ id, studio: 'website', kind, roles, claim, basis: 'observed', source, strength: 1, context: [], data });
-  const result = p.evidence[p.ideas.find((i) => i.id === m.web.made.cut.ideaId)?.evidence[0] ?? '']?.claim ?? m.web.made.cut.promise?.text ?? '';
+  const result = m.web.made.cut.promise?.text ?? '';
   return [
     e('ev_in', 'interaction', `The address ${new URL(r.siteUrl).host} is typed into CUT and a recording is dropped next to it.`, { captureId: 'studio', t0: r.times.typing, t1: r.times.dropped }, ['setup']),
     e('ev_choose', 'interaction', 'Three story ideas are ticked and the button is pressed.', { captureId: 'studio', t0: r.times.stories, t1: r.times.press }, ['setup']),
@@ -94,7 +94,7 @@ function facts(p: Project, r: Rushes, m: { web: Film; reel: Film; third: Film; r
     e('ev_raw', 'sound', 'The recording as it was dropped in, with its hum.', { assetId: m.raw.id, t0: 0 }, ['problem']),
     e('ev_editor', 'state', `${m.reel.made.cut.name} open in the editor, with its tracks.`, { captureId: 'editor', t0: r.times.scrub }, ['context']),
     e('ev_openings', 'state', 'Three openings of one cut play side by side, and another one is chosen.', { captureId: 'openings', t0: r.times['openings-play'] }, ['context']),
-    e('ev_files', 'state', 'Finished files play inside CUT.', { captureId: 'openings', t0: r.times['openings-play'] }, ['payoff']),
+    e('ev_files', 'visual', 'Files exported by CUT, playing.', { assetId: m.third.asset.id, t0: 0 }, ['payoff']),
   ];
 }
 
