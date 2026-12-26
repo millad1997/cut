@@ -4,7 +4,7 @@ import { makeCamera, toScreen } from '@cut/renderer/scene3d/math.ts';
 import { holdAll, poseAt, shoot, stand } from '../src/camera.ts';
 import { rhythm } from '../src/film.ts';
 import { filmLook } from '../src/looks.ts';
-import { halves, linesFor, readMaterial, withRoom } from '../src/material.ts';
+import { halves, liftOf, linesFor, readMaterial, withRoom, type Pixels } from '../src/material.ts';
 import { playSteps } from '../src/shots.ts';
 import { makeProject } from './project.ts';
 
@@ -62,7 +62,7 @@ describe('words', () => {
   });
   it('say so when nothing is left', async () => {
     const { project } = await makeProject({ left: [5, 4, 2, 1, 0] }), l = linesFor(readMaterial(project, true));
-    expect(l.outcome).toBe('Zero dishes suit all four.');
+    expect(l.outcome).toBe('No dishes suit all four.');
     expect(readMaterial(project, true).answers).toEqual([]);
   });
   it('leave out what the owner asked to avoid', async () => {
@@ -91,4 +91,33 @@ it('cuts the panel out where nothing is cut through', () => {
   const r = withRoom({ viewport: { width: w, height: h, dpr: 1, mobile: false } } as never, [50, 54, 100, 80], [{ data, width: w, height: h }]);
   expect(r[1]).toBeGreaterThan(40);
   expect(r[1]).toBeLessThan(48);
+});
+
+describe('what is filmed', () => {
+  const W = 200, H = 200, page = { viewport: { width: W, height: H, dpr: 1, mobile: false } } as never;
+  const paint = (boxes: [number, number, number, number, number][]): Pixels => { const data = new Uint8ClampedArray(W * H * 4).fill(240); for (const [x0, y0, x1, y1, v] of boxes) for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) data.fill(v, (y * W + x) * 4, (y * W + x) * 4 + 3); return { data, width: W, height: H }; };
+  it('takes a card with its own edge, not cut through its padding', () => {
+    // A white card at 40..160 with something in it at 46..154, close to its sides but far from its top.
+    const r = withRoom(page, [46, 90, 108, 50], [paint([[40, 40, 160, 160, 255], [46, 90, 154, 140, 60]])]);
+    expect(r[0]).toBeLessThan(40); expect(r[1]).toBeLessThan(40); expect(r[0] + r[2]).toBeGreaterThan(160); expect(r[1] + r[3]).toBeGreaterThan(160);
+  });
+  it('lifts a board that stands alone, with its outline, and nothing else', () => {
+    const board = paint([[48, 98, 152, 132, 90], [50, 100, 150, 130, 20]]), lift = liftOf(page, [50, 100, 100, 30], [board])!;
+    // One pixel inside the visible edge, which here is an outline two pixels wide.
+    expect(lift.rect).toEqual([49, 99, 102, 32]);
+    expect(lift.under).toBe('rgb(240, 240, 240)');
+    expect(liftOf(page, [50, 100, 100, 30], [paint(Array.from({ length: 20 }, (_, i) => [52 + i * 5, 102, 55 + i * 5, 128, 20]))])).toBeNull(); // Strokes, as in text.
+    expect(liftOf(page, [50, 100, 100, 30], [paint([[0, 90, 200, 140, 200], [50, 100, 150, 130, 20]]), board])).toBeNull(); // The ground changes.
+  });
+  it('waits before the next touch, never on it', async () => {
+    const { project } = await makeProject(), { steps } = readMaterial(project, true);
+    steps.forEach((s, i) => { if (steps[i + 1]) expect(s.settled).toBeLessThan(steps[i + 1].t); });
+  });
+  it('fills a frame even when the page is a strip', async () => {
+    const { project } = await makeProject(), c = project.captures.cap, flat: Rect = [0, 306, 640, 40];
+    c.layers = []; for (const e of c.events) if (e.rect) e.rect = [0, 270, 640, 20];
+    for (const a of c.anchors) for (const k of a.track) k.rect = flat;
+    const { panel } = readMaterial(project, true);
+    expect(panel[2] / panel[3]).toBeLessThanOrEqual(2.6);
+  });
 });

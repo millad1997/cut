@@ -63,8 +63,8 @@ export function findStories(m: Material): Found {
       if (off.length) aside.push({ assetId: r.asset.id, t0: off[0].t0, t1: off[off.length - 1].t1, quote: off.map((l) => l.text).join(' '), why: off[0].off!.why });
       const lines = u.lines.filter((l) => !l.off);
       if (!lines.length) continue;
-      const story = u.speakers.length > 1 ? exchange(r, u, lines, keep) : arc(r, lines, keep, all) ?? monologue(r, lines, keep);
-      if (story) stories.push(story);
+      const one = u.speakers.length > 1 ? exchange(r, u, lines, keep) : arc(r, lines, keep, all);
+      if (one) stories.push(one); else if (u.speakers.length < 2) stories.push(...monologues(r, lines, keep));
     }
   }
   stories.push(...silentStories(all.filter((r) => !r.lines.some((l) => !l.off)), keep, stories.length > 0));
@@ -102,10 +102,11 @@ function arc(r: Reel, lines: Line[], keep: Keep, all: Reel[]): Story | null {
   const s = r.analysis.sound, passages = s?.passages ?? [], actions = r.analysis.actions;
   /** The measured difference: the same passage heard again, with its steady noise gone. */
   const better = (s?.pairs ?? []).filter((p) => (p.steady <= -5 || p.hum <= -12) && Math.abs(p.level) <= 6).sort((a, b) => b.b - a.b || a.a - b.a)[0];
-  const first = lines.findIndex((l) => has(l, 'problem', 'hypothesis', 'attempt', 'failure')), after = better ? passages[better.b] : null;
-  const pivot = Math.max(failed, corrected);
+  const pivot = Math.max(failed, corrected), after = better ? passages[better.b] : null;
+  // In a long recording an early complaint and a late "finally" are usually not about the same thing.
+  const first = lines.findIndex((l) => lines[pivot].t0 - l.t0 < 120 && has(l, 'problem', 'hypothesis', 'attempt', 'failure'));
   const winAt = lines.findIndex((l, i) => i > pivot && has(l, 'success', 'reaction') && (!after || l.t0 >= after.t0 - 0.2));
-  if (first < 0 || (winAt < 0 && !after)) return null;
+  if (first < 0 || (winAt < 0 && !after) || (after ? after.t1 : lines[winAt].t1) - lines[pivot].t0 > (after ? 300 : 90)) return null;
 
   const beats: Beat[] = [], suspects: Story['suspects'] = [];
   let attempt = 0, turned = false, i = first;
@@ -126,7 +127,7 @@ function arc(r: Reel, lines: Line[], keep: Keep, all: Reel[]): Story | null {
   };
   for (; i < lines.length; i++) {
     const l = lines[i], prev = beats.findLast((b) => b.kind === 'say'), won = beats.some((b) => b.role === 'payoff');
-    if (l.t0 - (lines[i - 1]?.t1 ?? l.t0) > 9 && won) break;
+    if (won && (l.t0 - (lines[i - 1]?.t1 ?? l.t0) > 9 || l.t0 - beats.find((b) => b.role === 'payoff')!.t1 > 20)) break;
     const join = (role: BeatRole) => prev?.role === role && beats.at(-1) === prev && l.gap < 0.9;
     let beat: Beat | null = null;
     if (won || (!after && i >= winAt)) {
@@ -247,20 +248,34 @@ function whoIs(r: Reel): string | undefined {
 /** "Watch what happens when I add this" promises the next sentence. */
 const RAISES = /\b(?:(?:watch|look|guess|see) (?:what|this|how)|watch|listen|here(?:'s| is) (?:why|how|what|the)|the (?:reason|trick|problem|thing) is)\b/;
 const raises = (l?: Line) => !!l && (l.tags.has('question') || RAISES.test(norm(l.text)));
-function monologue(r: Reel, all: Line[], keep: Keep): Story | null {
+const MOST = 55, LEAST = 14;
+/** The parts of a long talk that can stand alone, best first, none sharing a sentence. A short talk is one part. */
+function parts(lines: Line[]): [number, number][] {
+  const len = lines[lines.length - 1].t1 - lines[0].t0;
+  if (len <= MOST) return [[0, lines.length - 1]];
+  const v = lines.map(punch), all: { a: number; b: number; v: number }[] = [];
+  // A new subject shares no meaningful word with the sentence before it.
+  const fresh = (i: number) => i === 0 || lines[i].gap > 1 || (lines[i].stems.size > 1 && overlap(lines[i].stems, lines[i - 1].stems) === 0 && !PRONOUN_START.test(norm(lines[i].text)));
+  for (let a = 0; a < lines.length; a++) for (let b = a + 1, sum = v[a]; b < lines.length && lines[b].t1 - lines[a].t0 <= MOST; b++) {
+    sum += v[b];
+    if (lines[b].t1 - lines[a].t0 < LEAST || raises(lines[b])) continue;
+    all.push({ a, b, v: v[a] + v[b] + sum / (b - a + 1) + (fresh(a) ? 0.2 : 0) + (b === lines.length - 1 || fresh(b + 1) ? 0.2 : 0) });
+  }
+  const out: typeof all = [], room = Math.min(12, Math.max(1, Math.round(len / 60)));
+  for (const x of all.sort((p, q) => q.v - p.v)) { if (out.length === room || x.v < all[0].v * 0.6) break; if (out.every((y) => x.b < y.a || x.a > y.b)) out.push(x); }
+  return out.map(({ a, b }) => [a, b]);
+}
+function monologues(r: Reel, all: Line[], keep: Keep): Story[] {
   // "Hi, I'm…" and "thanks for watching" say who is talking, not why to listen.
   const polite = (l: Line) => l.tags.has('greeting') || l.tags.has('farewell'), a0 = all.findIndex((l) => !polite(l)), z0 = all.findLastIndex((l) => !polite(l));
-  if (a0 < 0) return null;
-  const lines = all.slice(a0, z0 + 1), len = lines[lines.length - 1].t1 - lines[0].t0, words = new Set(lines.flatMap((l) => [...l.stems])).size;
+  if (a0 < 0) return [];
+  const lines = all.slice(a0, z0 + 1);
+  return parts(lines).flatMap(([a, b]) => monologue(r, lines.slice(a, b + 1), keep) ?? []);
+}
+function monologue(r: Reel, own: Line[], keep: Keep): Story | null {
+  const words = new Set(own.flatMap((l) => [...l.stems])).size;
   if (words < 8) return null;
-  // The densest stretch that starts with a sentence able to stand alone.
-  let from = 0, to = lines.length - 1, best = -1;
-  if (len > 55) for (let a = 0; a < lines.length; a++) for (let b = a + 1; b < lines.length && lines[b].t1 - lines[a].t0 <= 55; b++) {
-    if (lines[b].t1 - lines[a].t0 < 14 || raises(lines[b])) continue;
-    const v = punch(lines[a]) + punch(lines[b]) + lines.slice(a, b + 1).reduce((s, l) => s + punch(l), 0) / (b - a + 1) + (lines[a].gap > 1 ? 0.15 : 0) + (lines[b].after > 1 ? 0.15 : 0);
-    if (v > best) { best = v; from = a; to = b; }
-  }
-  const own = lines.slice(from, to + 1), lead = own[0], last = own[own.length - 1], span = last.t1 - lead.t0, top = (l: Line[]) => [...l].sort((a, b) => punch(b) - punch(a))[0], strongest = top(own);
+  const lead = own[0], last = own[own.length - 1], span = last.t1 - lead.t0, top = (l: Line[]) => [...l].sort((a, b) => punch(b) - punch(a))[0], strongest = top(own);
   // What it comes to is said in the second half, best of all right after a sentence that promised it; the last sentence closes it.
   const worth = (l: Line) => punch(l) + (raises(own[own.indexOf(l) - 1]) ? 0.25 : 0), paid = own.slice(Math.ceil(own.length / 2), -1).filter((l) => !raises(l) && !slip(l)).sort((a, b) => worth(b) - worth(a))[0] ?? last, chain = span <= 34;
   const beats = own.map((l, i) => {

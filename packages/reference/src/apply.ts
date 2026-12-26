@@ -301,8 +301,12 @@ class Styler {
       const src = this.size(c), crop = src && this.cropOf(c, src);
       if (!src || !crop) continue;
       const first = crops(crop)[0], now = face[3] / first[3], goal = mix(now, want.size, a), sharp = (c.box[0] * 0.42) / (first[2] * src.width), z = clamp(now / goal, Math.max(0.5, Math.min(1, sharp)), Math.min(1.6, 1 / Math.max(first[2], first[3])));
-      if (Math.abs(z - 1) < 0.05) continue;
-      c.crop = eachCrop(crop, (q) => { const w = q[2] * z, h = q[3] * z, top = face[1] - face[3] * 0.35, x = face[0] + face[2] / 2 - ((face[0] + face[2] / 2 - q[0]) / q[2]) * w; return inside([x, isAnimated(crop) ? q[1] + (q[3] - h) * 0.4 : top - mix((top - q[1]) / q[3], want.headroom, a) * h, w, h]); });
+      // A face that is not in this shot, or only half, says nothing about its framing.
+      const whole = (q: Vec4) => face[0] >= q[0] - 0.005 && face[0] + face[2] <= q[0] + q[2] + 0.005 && face[1] >= q[1] - 0.005 && face[1] + face[3] <= q[1] + q[3] + 0.005;
+      if (Math.abs(z - 1) < 0.05 || !whole(first)) continue;
+      const next = eachCrop(crop, (q) => { const w = q[2] * z, h = q[3] * z, top = face[1] - face[3] * 0.35, x = face[0] + face[2] / 2 - ((face[0] + face[2] / 2 - q[0]) / q[2]) * w; return inside([x, isAnimated(crop) ? q[1] + (q[3] - h) * 0.4 : top - mix((top - q[1]) / q[3], want.headroom, a) * h, w, h]); });
+      if (!whole(crops(next)[0])) continue;
+      c.crop = next;
       this.n.reframed++;
     }
   }
@@ -378,7 +382,7 @@ class Styler {
     let run: CaptionClip[] = [];
     const flush = () => {
       if (!run.length) return;
-      const words = run.flatMap((c) => c.words.map((w) => ({ text: w.text, speaker: c.speaker, t0: this.sec(s, c.start + w.f0), t1: this.sec(s, c.start + w.f1), from: c }))), groups = readable(groupWords(words, o) as (typeof words)[], Math.floor(line * 1.7)), last = clipEnd(run[run.length - 1]);
+      const words = run.flatMap((c) => c.words.map((w) => ({ text: w.text, speaker: c.speaker, t0: this.sec(s, c.start + w.f0), t1: this.sec(s, c.start + w.f1), from: c }))), two = (text: string) => measureText(text, t.captionStyle!, wrap).lines <= 2, groups = readable(groupWords(words, o) as (typeof words)[], Math.floor(line * 1.7), two), last = clipEnd(run[run.length - 1]);
       groups.forEach((g, i) => {
         const start = secToFrames(g[0].t0, s.fps), next = groups[i + 1] ? secToFrames(groups[i + 1][0].t0, s.fps) : Math.max(last, start + 1), text = g.map((w) => w.text).join(' '), from = g[0].from;
         const natural = Math.max(secToFrames(g[g.length - 1].t1, s.fps), start + secToFrames(o.minSec, s.fps), start + secToFrames(text.length / 18, s.fps)), end = Math.max(start + 1, Math.min(next, next - natural < secToFrames(0.25, s.fps) ? next : natural));
@@ -505,8 +509,8 @@ function drifts(c: Picture): boolean {
 function still(c: Picture): void { if (c.kind === 'capture') c.view = views(c.view)[0]; else if (c.crop) c.crop = crops(c.crop as Anim<Vec4>)[0]; }
 
 /** Quick speech in small groups flashes by. A group that would be on screen too briefly to read joins its neighbour in the same sentence. */
-function readable<W extends { text: string; t0: number; t1: number; speaker?: string }>(groups: W[][], most: number): W[][] {
-  const out = groups.map((g) => [...g]), text = (g: W[]) => g.map((w) => w.text).join(' ').length, time = (i: number) => (out[i + 1]?.[0].t0 ?? out[i][out[i].length - 1].t1 + 0.4) - out[i][0].t0, ends = (g: W[]) => /[.!?…]["'”’)]?$/.test(g[g.length - 1].text), joins = (a?: W[], b?: W[]) => !!a && !!b && !ends(a) && a[0].speaker === b[0].speaker && b[0].t0 - a[a.length - 1].t1 < 0.5 && text(a) + text(b) + 1 <= most;
+function readable<W extends { text: string; t0: number; t1: number; speaker?: string }>(groups: W[][], most: number, fits: (text: string) => boolean): W[][] {
+  const out = groups.map((g) => [...g]), text = (g: W[]) => g.map((w) => w.text).join(' ').length, time = (i: number) => (out[i + 1]?.[0].t0 ?? out[i][out[i].length - 1].t1 + 0.4) - out[i][0].t0, ends = (g: W[]) => /[.!?…]["'”’)]?$/.test(g[g.length - 1].text), joins = (a?: W[], b?: W[]) => !!a && !!b && !ends(a) && a[0].speaker === b[0].speaker && b[0].t0 - a[a.length - 1].t1 < 0.5 && text(a) + text(b) + 1 <= most && fits([...a, ...b].map((w) => w.text).join(' '));
   for (let guard = 0; guard < 400; guard++) {
     const i = out.findIndex((g, k) => text(g) / Math.max(0.1, time(k)) > 18 && (joins(g, out[k + 1]) || joins(out[k - 1], g)));
     if (i < 0) break;

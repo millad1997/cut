@@ -15,17 +15,15 @@ const sentences = (s: string): string[] => s.split(/(?<=[.!?]["”’]?)\s+/).fi
 const ODD = /\b(rules?|never|nobody|no one|nothing|must|not allowed|only|always|except|broken|locked?|forbidden|banned|refuse[sd]?|secret|free|once|instead|unless)\b/i;
 
 export function blocksOf(p: Pick<Project, 'evidence' | 'captures'>): Block[] {
-  const rows = Object.values(p.evidence).filter((e) => e.kind === 'state' && Array.isArray(e.data.itemRects)).flatMap((e) => {
-    const rects = e.data.itemRects as Rect[], names = ((e.data.set as { names?: string[] } | undefined)?.names ?? []);
-    return rects.map((r, i) => ({ r, name: names[i] ?? '', captureId: e.source.captureId }));
-  });
   const out: Block[] = [];
   for (const e of Object.values(p.evidence)) {
     const { captureId, rect, quote } = e.source, capture = captureId ? p.captures[captureId] : undefined, role = String(e.data.role ?? '');
     if (e.studio !== 'website' || e.kind !== 'copy' || !capture || !rect || !quote || capture.events.length || role === 'price' || quote.length > 230) continue;
-    const cy = rect[1] + rect[3] / 2, beside = rows.find((x) => x.captureId === captureId && x.name.length <= 24 && x.r[0] + x.r[2] <= rect[0] + 1 && Math.abs(x.r[1] + x.r[3] / 2 - cy) < 14);
-    out.push({ e, text: quote.trim(), role, section: String(e.data.section ?? ''), rect, capture, label: beside?.name ?? '', ...(beside ? { labelRect: beside.r } : {}) });
+    const term = String(e.data.term ?? '');
+    out.push({ e, text: quote.trim(), role, section: String(e.data.section ?? ''), rect, capture, label: term.length <= 24 ? term : '' });
   }
+  // A name in a column of its own stands between the page's left margin and the line it belongs to.
+  for (const b of out) { const x = Math.min(...out.filter((o) => o.capture.id === b.capture.id).map((o) => o.rect[0])); if (b.label && b.rect[0] - x > 24) b.labelRect = [x, b.rect[1], b.rect[0] - x - 6, b.rect[3]]; }
   return out.sort((a, b) => (a.capture.id === b.capture.id ? a.rect[1] - b.rect[1] : 0));
 }
 /** How likely a line is to make someone look twice, from its wording and shape alone. */
@@ -40,11 +38,11 @@ const clip = (s: string, n: number) => (s.length <= n ? s : `${s.slice(0, n).rep
 
 export function pageStories(p: Project, name: string, interactive: boolean): Draft[] {
   const all = blocksOf(p), head = all.find((b) => b.role === 'headline'), own = content(name), out: Draft[] = [];
-  const body = all.filter((b) => (b.role === 'body' || b.role === 'lead' || b.role === 'quote') && b.capture.id === (head?.capture.id ?? b.capture.id) && b !== head && b.text.length >= 12);
+  const body = all.filter((b) => ['body', 'lead', 'quote', 'detail'].includes(b.role) && b.capture.id === (head?.capture.id ?? b.capture.id) && b !== head && b.text.length >= 12);
   const lead = body.find((b) => b.role === 'lead'), heading = (b: Block) => all.find((x) => x.role === 'heading' && x.text === b.section && x.capture.id === b.capture.id);
   // What the page says is quoted on screen; the closing remark is ours, and it is only a remark.
   const viewer = 'Someone who likes places and things with a character of their own';
-  const base = { viewer, shareLine: `Read what ${name} says` }, about = (b: Block) => `Read the bit about ${b.section ? `${b.section[0].toLowerCase()}${b.section.slice(1)}` : b.label.toLowerCase()}`;
+  const base = { viewer, shareLine: `Read what ${name} says` }, about = (b: Block) => /\?$/.test(b.section) ? `The bit where they answer ${quoted(b.section)}` : `Read the bit about ${b.section ? `${b.section[0].toLowerCase()}${b.section.slice(1)}` : b.label.toLowerCase()}`;
   const claim: Draft = { ...base, shape: 'claim', key: 'description', archetype: 'evergreen', title: `What ${name} says it does`, hook: clip(p.sites[0]?.description || name, 90), firstFrame: 'The description from the page', payoff: 'The description', whyWatch: 'It repeats the site’s own description.', beats: [], evidence: Object.values(p.evidence).filter((e) => e.data.role === 'description').map((e) => e.id).slice(0, 1), reject: interactive ? 'It rests only on what the site says about itself. The filmed results are stronger.' : 'It only repeats what the site says about itself.' };
   if (claim.evidence.length) out.push(claim);
   if (!head) return out;
@@ -61,7 +59,7 @@ export function pageStories(p: Project, name: string, interactive: boolean): Dra
   const asks = body.map((b) => ({ b, h: heading(b) })).filter((x): x is { b: Block; h: Block } => !!x.h && (/\?$/.test(x.h.text) || /^what\b/i.test(x.h.text) && sentences(x.b.text)[0].length <= 24)).sort((x, y) => oddness(y.b) - oddness(x.b))[0];
   if (asks) {
     const q = /\?$/.test(asks.h.text) ? asks.h.text : `Guess ${asks.h.text[0].toLowerCase()}${asks.h.text.slice(1)}.`;
-    out.push({ ...base, shape: 'question', key: asks.h.text, archetype: 'question-answer', title: bare(asks.h.text), shareLine: 'Guess before you look', hook: q, firstFrame: 'The question over the headline of the page', payoff: quoted(clip(asks.b.text, 90)), whyWatch: 'The answer is shorter and drier than people expect.', beats: [beat('hook', head, q), beat('payoff', asks.b), beat('button', undefined, /\?$/.test(asks.h.text) ? 'Makes sense.' : 'Fair enough.')], evidence: ids(head, asks.h, asks.b), bonus: 0.16 });
+    out.push({ ...base, shape: 'question', key: asks.h.text, archetype: 'question-answer', title: bare(asks.h.text), shareLine: `Look what ${name} says about it`, hook: q, firstFrame: 'The question over the headline of the page', payoff: quoted(clip(asks.b.text, 90)), whyWatch: 'The answer is shorter and drier than people expect.', beats: [beat('hook', head, q), beat('payoff', asks.b), beat('button', undefined, /\?$/.test(asks.h.text) ? 'Makes sense.' : 'Fair enough.')], evidence: ids(head, asks.h, asks.b), bonus: 0.16 });
   }
 
   // The section with the strangest line, read in the order the page tells it.

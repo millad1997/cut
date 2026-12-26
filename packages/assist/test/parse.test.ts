@@ -16,6 +16,13 @@ describe('reading requests', () => {
     expect(p('Change "Can we even go?" to "Can we go or not?"').intents).toEqual([{ do: 'replace-text', from: 'Can we even go?', to: 'Can we go or not?' }]);
     expect(p('Remove the part where she says "forty dollars"').intents).toEqual([{ do: 'remove-line', quote: 'forty dollars' }]);
   });
+  it('reads everyday wording without asking a model about the small words', () => {
+    expect(p('Could you swap to the second opening and turn the music down a bit please')).toMatchObject({ intents: [{ do: 'opening', pick: 2 }, { do: 'level', bus: 'music', db: -4 }], leftover: [] });
+    expect(p('Make the hook say "Wrong wedding"')).toEqual({ intents: [{ do: 'hook-text', to: 'Wrong wedding' }], constraints: {}, leftover: [] });
+    expect(p('Change the headline to “Six friends, one date”').intents).toEqual([{ do: 'hook-text', to: 'Six friends, one date' }]);
+    expect(p('Make it a bit punchier')).toEqual({ intents: [{ do: 'dead-air' }], constraints: {}, leftover: [] });
+    expect(p('Keep the pause before the punchline and tighten it up')).toEqual({ intents: [{ do: 'dead-air', keepPauseBefore: 'last' }], constraints: {}, leftover: [] });
+  });
   it('admits what it does not understand', () => {
     const r = p('Make the captions bigger and add a dancing cat');
     expect(r.intents).toEqual([{ do: 'captions', size: 1.2 }]);

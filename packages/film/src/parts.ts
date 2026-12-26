@@ -11,7 +11,7 @@ import { createCanvas, loadImage, type Canvas } from '@napi-rs/canvas';
 import { hashJson, hashString, type Asset, type Capture, type DomLayer, type Rect, type StudioContext } from '@cut/core';
 import { captureFrameAt } from '@cut/renderer';
 import { extractLayers, layerTime, readShot, SiteSession } from '@cut/website';
-import { elementRect, unionOf, type Material } from './material.ts';
+import { elementRect, unionOf, visibleBox, type Material } from './material.ts';
 
 export type PartRole = 'board' | 'answer' | 'result' | 'detail';
 export interface Part { role: PartRole; label: string; asset: Asset; /** CSS px of the page. */ rect: Rect; /** Rounded corners the picture does not have itself, CSS px. */ radius?: number }
@@ -71,13 +71,15 @@ async function cutOut(ctx: StudioContext, m: Material): Promise<Parts | null> {
     for (let x = x0 - gap; x <= x1 + gap; x += 2) ring.push(at(x, y0 - gap), at(x, y1 + gap));
     for (let y = y0 - gap; y <= y1 + gap; y += 2) ring.push(at(x0 - gap, y), at(x1 + gap, y));
     if (ring.some((o) => !near(o, ring[0]))) continue;
-    // How far the surrounding colour reaches in along the diagonal gives the corner radius away.
-    let deep = 0;
-    while (deep < Math.min(x1 - x0, y1 - y0) / 3 && near(at(x0 + deep, y0 + deep), ring[0])) deep++;
-    const s = createCanvas(x1 - x0, y1 - y0), rounded = deep > 1 && !near(at(Math.round((x0 + x1) / 2), y0 + Math.round(2 * k)), ring[0]);
-    s.getContext('2d').drawImage(frame, -(x0 + px), -(y0 + py));
-    pen.fillStyle = `rgb(${page[ring[0]]}, ${page[ring[0] + 1]}, ${page[ring[0] + 2]})`; pen.fillRect(x0 - 1, y0 - 1, x1 - x0 + 2, y1 - y0 + 2);
-    list.push({ role, label, asset: await keep(ctx, m, s, label, false, second), rect: [(x0 + px) / k, (y0 + py) / k, (x1 - x0) / k, (y1 - y0) / k], ...(rounded ? { radius: deep / k / (1 - Math.SQRT1_2) } : {}) });
+    const seen = visibleBox([x0 - gap, y0 - gap, x1 + gap, y1 + gap], (x, y) => near(at(x, y), ring[0]));
+    if (!seen) continue;
+    // Without its outermost pixels, which already hold some of the ground's colour.
+    const [a, b, e, d] = seen.box.map((v, i) => (i < 2 ? v + 1 : v - 1)), w = e + 1 - a, h = d + 1 - b, s = createCanvas(w, h);
+    s.getContext('2d').drawImage(frame, -(a + px), -(b + py));
+    pen.fillStyle = `rgb(${page[ring[0]]}, ${page[ring[0] + 1]}, ${page[ring[0] + 2]})`; pen.fillRect(a - 2, b - 2, w + 4, h + 4);
+    // Bare type has no corners to round.
+    const board = !near(at((a + e) >> 1, b + Math.round(2 * k)), ring[0]);
+    list.push({ role, label, asset: await keep(ctx, m, s, label, false, second), rect: [(a + px) / k, (b + py) / k, w / k, h / k], ...(board && seen.radius ? { radius: seen.radius / k } : {}) });
   }
   return list.length ? { ground: await keep(ctx, m, ground, 'page behind the parts', false, second), list, diff: 0 } : null;
 }

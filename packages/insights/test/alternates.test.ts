@@ -52,6 +52,12 @@ describe('one-change alternates', () => {
     expect([a.bodyHash === b.bodyHash, a.hash === b.hash, b.openingLabel]).toEqual([true, false, 'The answer first']);
     expect(r.prediction.text, 'compares the two openings that are swapped, whatever note either was written with').toMatch(/^“The answer first” may hold more of the people who see it than “The problem” does\. At 2 s, where both openings join/);
   });
+  it('reads a later drop where people left, not where the opening ends', () => {
+    const { r } = make('swap-opening', 5.8);
+    expect(r.prediction.before.sec).toBeGreaterThan(5.8);
+    expect(r.prediction.after.sec).toBe(r.prediction.before.sec);
+    expect(r.prediction.text).toMatch(/^“The answer first” may bring in more people who want what comes later than “The problem” does\. At [\d.]+ s, just after the drop,/);
+  });
   it('holds the result longer, using real footage and its real sound', () => {
     const { r, root } = make('hold-result', 11);
     expect(named(root)).toMatchObject({ result: [240, 114], resultSound: [240, 114], tail: [354, 120], c4: [364, 90], label: [60, 414], bed: [0, 474] });

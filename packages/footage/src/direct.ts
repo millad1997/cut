@@ -8,7 +8,7 @@ import { Cutter, type Framing, type Placed } from './cutter.ts';
 import type { Line } from './lines.ts';
 import { clock, materialOf, plain, reels, upper, type Reel } from './material.ts';
 import { faceAt } from './people.ts';
-import { personFor, type Subject } from './reframe.ts';
+import { bodyOf, fits, personFor, type Subject } from './reframe.ts';
 import { findStories, punch, type Beat, type Story } from './stories.ts';
 import { directTries } from './direct-silent.ts';
 
@@ -26,7 +26,7 @@ export async function direct(ctx: StudioContext, idea: StoryIdea, options: Direc
   if (!story) throw new Error('The part of the recording this idea rests on has changed or was removed. Look for stories again, then make this cut.');
   const evidence = Object.fromEntries(found.evidence.map((e) => [e.id, e])), missing = found.evidence.filter((e) => !ctx.project.evidence[e.id]);
   const known: StudioContext = { ...ctx, project: { ...ctx.project, evidence: { ...evidence, ...ctx.project.evidence } } };
-  const base = recipeFor(o.destination, idea, known, o), recipe = soundFor(base, story);
+  const recipe = soundFor(wideLook(recipeFor(o.destination, idea, known, o), known, idea, story, o), story);
   // The brief's upper limit is the limit; the recipe's shorter range is what each platform aims for.
   const scope = cutScope(known, idea, `${o.destination}${o.look ?? ''}${o.size ? `${o.size.width}x${o.size.height}` : ''}`, o.variation ?? 0), b = new CutBuilder({ project: known.project, recipe, name: `${idea.title}`, scope, size: o.size });
   const reel = new Map(reels(material).map((r) => [r.asset.id, r])), c = new Cutter(b, recipe, reel, known.project.brief.cleanup);
@@ -86,6 +86,14 @@ function soundFor(r: Recipe, s: Story): Recipe {
   return { ...r, bed: null, reasons: [...r.reasons.filter((x) => x.axis !== 'sound'), { axis: 'sound', choice: 'Original sound only', because: heard ? 'The difference has to be heard, so no music covers it.' : 'The pauses belong to this story, so no music fills them.' }] };
 }
 
+/** Footage as wide as the film fills it. Looks that put words beside the picture would make it small for no reason. */
+function wideLook(r: Recipe, ctx: StudioContext, idea: StoryIdea, s: Story, o: DirectOptions): Recipe {
+  const across = (w = 0, h = 1) => w > h * 1.3, chosen = o.look ?? ctx.project.brief.look;
+  if ((chosen && chosen !== 'auto') || !across(r.layout.width, r.layout.height) || r.look.framing.layout === 'bleed' || !s.assetIds.every((id) => { const v = ctx.project.assets[id]?.video; return across(v?.width, v?.height); })) return r;
+  const wide = recipeFor(o.destination, idea, ctx, { ...o, look: (o.variation ?? 0) % 2 ? 'creator' : 'documentary' });
+  return { ...wide, reasons: wide.reasons.map((x) => (x.axis === 'look' ? { ...x, because: 'The footage is as wide as the film, so it fills the frame.' } : x)) };
+}
+
 /** Drops what matters least, then shortens passages, until the body fits. What the story needs is only touched when somebody asked for a very short piece. */
 export function fit(scenes: Scene[], aim: number, most = aim): Scene[] {
   let list = [...scenes];
@@ -106,7 +114,7 @@ const HOLD = 0.49;
 /** The length that the most openings can fill exactly, near three seconds. */
 export function commonLength(openers: Opener[], aim = 3): number {
   let best = aim, score = -Infinity;
-  for (let s = 1.8; s <= 4.6; s += 1 / 30) { const v = openers.reduce((n, o) => n + (s >= o.min - 0.01 && s <= o.max + HOLD ? 1 : 0) - (s > o.max ? 0.05 : 0), 0) - Math.abs(s - aim) * 0.12; if (v > score) { score = v; best = s; } }
+  for (let s = 1.8; s <= 4.6; s += 1 / 30) { const v = openers.reduce((n, o) => n + (s >= o.min - 0.01 && s <= o.max + HOLD ? 1 : 0) - (s > o.max ? 0.05 : 0), 0) - Math.abs(s - aim) * (s < aim ? 0.3 : 0.12); if (v > score) { score = v; best = s; } }
   return Math.round(best * 30) / 30;
 }
 export const asSpecs = (c: Cutter, openers: Opener[]): OpeningSpec[] => openers.map((o) => ({ label: o.label, hypothesis: o.hypothesis, build: (b, s) => { const own = c.on(b); own.lead = c.lead; o.build(own, s); own.subtitles(); } }));
@@ -326,6 +334,8 @@ function directExchange(d: Directing): OpeningSpec[] {
   const pair = (from: number): Framing => {
     const one = (speaker?: string): Subject => ({ type: 'person', speaker }), p = personFor(r.analysis, { type: 'person', speaker: host }, from), g = personFor(r.analysis, { type: 'person', speaker: main }, from), beside = b.layout.picture[2] / b.layout.picture[3] > 0.95;
     if (!p || !g || p === g) return { type: 'one', subject: one(main) };
+    const both = [bodyOf(faceAt(p, from)), bodyOf(faceAt(g, from))];
+    if (fits(reelSize(r), b.layout.picture[2] / b.layout.picture[3], both, 0)) return { type: 'one', subject: { type: 'boxes', boxes: both }, zoom: 1 };
     const swap = beside && faceAt(p, from)[0] > faceAt(g, from)[0];
     return { type: 'stack', beside, top: one(swap ? main : host), bottom: one(swap ? host : main) };
   };
@@ -339,8 +349,8 @@ function directExchange(d: Directing): OpeningSpec[] {
     const next = told[told.indexOf(l) + 1], answered = next && next.speaker !== l.speaker && next.tags.has('reaction') && next.gap < 1;
     return [{ l: [l], v: punch(l) }, ...(answered ? [{ l: [l, next], v: punch(l) + 0.25 }] : [])];
   }).filter((x) => length(x.l) <= 4.3).sort((x, y) => y.v - x.v).map((x) => x.l);
-  const objection = told.find((l) => l.tags.has('disagree')), aim = Math.max(3, readingSec(onScreen) + 0.35);
-  if (ask) openers.push(lineOpener(d, ask, { kind: 'problem', label: premise.tags.has('question') ? 'The question first' : 'The claim first', hypothesis: 'Hearing the question asked should help people decide quickly that this is for them.', framing: () => (talkers > 1 && (dest !== 'tiktok' || !objection) ? pair(ask[0].t0) : undefined), hook: onScreen, spoken: ask.length === 1, ...(talkers > 1 && { listener: host }) }));
+  const objection = told.find((l) => l.tags.has('disagree')), aim = Math.max(3, readingSec(onScreen) + 0.5);
+  if (ask) openers.push(lineOpener(d, ask, { kind: 'problem', ...(premise.tags.has('question') ? { label: 'The question first', hypothesis: 'Hearing the question asked should help people decide quickly that this is for them.' } : objection ? { label: 'The claim first', hypothesis: 'Hearing the claim before anybody disagrees with it should make people stay for the reason.' } : { label: 'The beginning first', hypothesis: 'Starting where the story starts should be easier to follow than starting on its best line.' }), framing: () => (talkers > 1 && (dest !== 'tiktok' || !objection) ? pair(ask[0].t0) : undefined), hook: onScreen, spoken: ask.length === 1, ...(talkers > 1 && { listener: host }) }));
   if (end) openers.push(lineOpener(d, [end], { kind: 'result', label: 'The ending first', hypothesis: 'Opening on where it ends up should make people want to know how it got there.', hook: onScreen }));
   const lineFrom = (l: Line[]) => lineOpener(d, l, { label: l.length > 1 ? 'The strongest line and the reaction' : 'The strongest line first', hypothesis: 'The most surprising complete sentence should earn more sends than the question does.', hook: onScreen });
   // The strongest line that can play for as long as the other openings do.
@@ -396,7 +406,9 @@ if (lesson) {
     const ok = guardLine(who, [...d.facts, s.who, ...r.lines.slice(0, 4).map((x) => x.text)]).ok, { look } = recipe;
     const style = { family: look.type.caption.family, weight: 600, size: 40, tracking: 0, color: panelInk, align: 'left' as const, box: { color: panel, padX: 20, padY: 12, radius: look.framing.radius ? 14 : 0, mode: 'line' as const } };
     const corner = { x: Math.max(px, l.safe[0]) + 24 * l.k, y: Math.round(Math.min(py + ph, l.safe[1] + l.safe[3]) - 40 * l.k), anchor: [0, 1] as [number, number], align: 'left' as const, maxWidth: 900 * l.k, maxHeight: 130 * l.k, maxLines: 1 };
-    if (ok) b.label(who, { at: whoAt + 0.2, to: whoAt + 3.4, style, spot: bleed ? {} : corner });
+    // With two people in the picture the label belongs under the face it describes.
+    const seen = c.faceOf(main, r.asset.id, whoAt + 0.6), under = seen && !seen.alone && bleed ? { x: Math.round(Math.min(l.safe[0] + l.safe[2] - 330 * l.k, Math.max(l.safe[0] + 330 * l.k, seen.face[0] + seen.face[2] / 2))), y: Math.round(seen.face[1] + seen.face[3] + 70 * l.k), anchor: [0.5, 0] as [number, number], align: 'center' as const, maxWidth: 660 * l.k, maxHeight: 130 * l.k, maxLines: 2 } : {};
+    if (ok) b.label(who, { at: whoAt + 0.2, to: whoAt + 3.4, style: bleed && seen && !seen.alone ? { ...style, align: 'center' as const, size: 34 } : style, spot: bleed ? under : corner });
   }
   c.subtitles();
   finishSound(d, r.asset.id);
@@ -404,6 +416,7 @@ if (lesson) {
 }
 /** Steps back when the next piece of advice arrives, without becoming hard to read. */
 const dimAt = (f: number) => ({ keys: [{ f: 0, v: 1, ease: 'hold' as const }, { f, v: 1, ease: 'inOut' as const }, { f: f + 9, v: 0.62, ease: 'hold' as const }] });
+const reelSize = (r: Reel) => ({ width: r.asset.video?.width ?? 16, height: r.asset.video?.height ?? 9 });
 /** The question alone when it stands by itself, otherwise with the sentence before it. */
 function shortest(d: Directing, asked: Line[], premise: Line): Line[] { const sec = d.c.measure([premise]); return sec >= 1.2 ? [premise] : asked.slice(-2); }
 /** "Then wipe it, slowly, before you test the edge" → "Wipe it". */

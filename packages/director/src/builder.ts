@@ -377,7 +377,9 @@ export class CutBuilder {
   /** Left-aligned captions share a margin with the headline, so their lines are broken here where buttons cover the right side. */
   private wrapCaption(text: string, style?: Partial<TextStyle>): string {
     const { maxWidth, wrap } = this.layout.caption;
-    return wrap >= maxWidth ? text : breakText(text, scaleStyle({ ...this.look.type.caption, ...style }, this.layout.k), wrap);
+    const st = scaleStyle({ ...this.look.type.caption, ...style }, this.layout.k);
+    // The panel, and the box around the word being said, both stick out past the letters.
+    return wrap >= maxWidth ? text : breakText(text, st, wrap - (st.highlight?.mode === 'box' ? 4 : 2) * (st.box?.padX ?? 0) - 4);
   }
   private cueOptions(preset: CaptionPreset): CueOptions {
     const base = CUE_PRESETS[preset], st = scaleStyle(this.look.type.caption, this.layout.k);

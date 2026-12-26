@@ -9,6 +9,8 @@ export type Intent =
   | { do: 'length'; seconds: number }
   | { do: 'captions'; size?: number; move?: 'up' | 'down'; show?: boolean; color?: string }
   | { do: 'replace-text'; from: string; to: string }
+  /** The headline of the opening that is in use. */
+  | { do: 'hook-text'; to: string }
   | { do: 'level'; bus: Bus; db: number | 'off' | 'on' }
   | { do: 'hold'; where: 'end' | 'payoff'; seconds: number }
   | { do: 'remove-line'; quote: string }
@@ -29,6 +31,7 @@ export const INTENT_SCHEMA = {
       { type: 'object', required: ['do', 'seconds'], properties: { do: { const: 'length' }, seconds: { type: 'number' } } },
       { type: 'object', required: ['do'], properties: { do: { const: 'captions' }, size: { type: 'number' }, move: { enum: ['up', 'down'] }, show: { type: 'boolean' } } },
       { type: 'object', required: ['do', 'from', 'to'], properties: { do: { const: 'replace-text' }, from: { type: 'string' }, to: { type: 'string' } } },
+      { type: 'object', required: ['do', 'to'], properties: { do: { const: 'hook-text' }, to: { type: 'string' } } },
       { type: 'object', required: ['do', 'bus', 'db'], properties: { do: { const: 'level' }, bus: { enum: ['voice', 'source', 'sfx', 'music'] }, db: { type: 'number' } } },
       { type: 'object', required: ['do', 'where', 'seconds'], properties: { do: { const: 'hold' }, where: { enum: ['end', 'payoff'] }, seconds: { type: 'number' } } },
       { type: 'object', required: ['do', 'quote'], properties: { do: { const: 'remove-line' }, quote: { type: 'string' } } },

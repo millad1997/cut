@@ -46,7 +46,7 @@ export function productName(p: Pick<PageModel, 'siteName' | 'appName' | 'structu
   if (p.appName) return tidy(p.appName);
   const ld = p.structured.find((s) => /WebSite|WebApplication|SoftwareApplication|Product|Organization|LocalBusiness/i.test(s.type));
   if (ld) return tidy(ld.name);
-  // "The Night Library, Harrow Lane": the page itself uses the short form.
+  // "The Corner Shop, High Street": the page itself uses the short form.
   const [first, ...rest] = p.title.split(/,\s+/);
   if (rest.length && first.length >= 3 && first.length <= 40 && !/[|:]/.test(first) && texts.some((t) => t.includes(first) && !t.includes(p.title))) return tidy(first);
   const parts = p.title.split(/\s+[|–—·•-]\s+|:\s+/).map(clean).filter(Boolean);

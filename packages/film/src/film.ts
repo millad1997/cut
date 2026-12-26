@@ -63,8 +63,8 @@ interface Laid { shots: Shot[]; total: number; score: Score; payoff: number; sai
 
 function launch(p: Prepared, score: Score, teaser: boolean, said: Spoken | null): Laid {
   const { stage: st, m, lines } = p, { beat, bars, drop } = score, F = (b: number) => Math.round(b * beat * 30), total = Math.round(score.seconds * 30), end = bars * 4, last = m.steps.at(-1)!;
-  const turn = teaser ? 4 * Math.ceil(2.2 / (beat * 4)) : drop * 4, breath = beat * 4 < 2.7 ? 4 : 3, hold = Math.max(3, Math.ceil(1.9 / beat)), out = Math.max(3, Math.ceil(2.7 / beat)), shots: Shot[] = [];
-  // A teaser is the deciding moment and what follows from it; a launch film earns it first.
+  const turn = teaser ? 4 * Math.ceil(1.9 / (beat * 4)) : drop * 4, breath = beat * 4 < 2.7 ? 4 : 3, hold = Math.max(3, Math.ceil(1.9 / beat)), out = Math.max(3, Math.ceil(2.7 / beat)), shots: Shot[] = [];
+  // A teaser puts the situation next to the deciding moment and shows what follows; a launch film earns it first.
   const early = teaser ? [] : m.steps.slice(0, -1), leanFrom = teaser ? 0 : turn - breath;
   // How long the premise may take: about five seconds, less when there is much to do afterwards.
   const least = early.map((s, i) => Math.max(1, Math.ceil((s.settled - s.t) / beat - 0.35)) + (i === early.length - 1 ? 1 : 0)), busy = least.reduce((a, b) => a + b, 0) + 1;
@@ -86,7 +86,7 @@ function launch(p: Prepared, score: Score, teaser: boolean, said: Spoken | null)
   let after = turn + hold;
   const revealFrom = end - out;
   if (revealFrom - after < 4 / beat) after = Math.max(turn + Math.ceil(1.5 / beat), Math.min(after, revealFrom - Math.ceil(4 / beat)));
-  shots.push(lean(st, { start: F(leanFrom), length: F(after) - F(leanFrom) }, { step: last, before: m.steps.at(-2)?.settled ?? Math.max(0, last.t - 0.02), at: strike, done: F(turn), line: lines.turn }));
+  shots.push(lean(st, { start: F(leanFrom), length: F(after) - F(leanFrom) }, { step: last, before: m.steps.at(-2)?.settled ?? Math.max(0, last.t - 0.02), at: strike, done: F(turn), line: teaser ? lines.premise.join(' ') : lines.turn }));
   const apart = separate(st, { start: F(after), length: F(revealFrom) - F(after) }, { line: lines.outcome, second: last.settled + 0.05, rest: 0.5 });
   shots.push(apart, ending(p, F(revealFrom), total, F(end), lines.close, last.settled + 0.05, true));
   return { shots, total, score, payoff: F(turn) + 6, ...(spoken ? { said: spoken } : {}) };
@@ -187,7 +187,7 @@ function cutFor(ctx: StudioContext, p: Prepared, kind: FilmKind, sequenceId: str
     },
     post: { caption: [lines.outcome, lines.close].filter(Boolean).join(' '), title: m.product, searchPhrases: [], hashtags: [] }, covers,
     testPlan: ['Watch it once with the sound off. Every step should still make sense.', 'Use the still “The page apart” or “The device” as the cover, and check that the name can be read at the size it will be shown.'],
-    ...(m.proof ? { promise: { text: (kind === 'launch' ? lines.premise.join(' ') : kind === 'teaser' ? lines.turn : lines.outcome) || m.product, paidAtFrame: laid.payoff, evidenceId: m.proof.id } } : {}), warnings: [...new Set(warnings)], approved: false, createdAt: new Date().toISOString(),
+    ...(m.proof ? { promise: { text: (kind === 'launch' ? lines.premise.join(' ') : kind === 'teaser' ? lines.premise.join(' ') : lines.outcome) || m.product, paidAtFrame: laid.payoff, evidenceId: m.proof.id } } : {}), warnings: [...new Set(warnings)], approved: false, createdAt: new Date().toISOString(),
   };
 }
 

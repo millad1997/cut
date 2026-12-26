@@ -109,8 +109,23 @@ export class Cutter {
       return out;
     }
     const area = f.short ? this.shortBox() : this.box, opts: FrameOptions = { aspect: area[2] / area[3], zoom: f.zoom, push: f.push ?? (this.b.look.framing.drift || undefined), at: f.at };
-    put(assetId, from, dur, area, frame(a, src, f.subject, from, to, opts).crop, 'picture', 1);
+    let shot = frame(a, src, f.subject, from, to, opts);
+    // Somebody else's face is in the picture or out of it, never cut by its edge. Going a little closer usually settles it.
+    const who = f.subject, mid = (from + to) / 2;
+    if (who.type === 'person') for (let z = f.zoom ?? 1; z >= 0.5 && this.slices(a, who, shot.first, mid); z -= 0.04) { const next = frame(a, src, who, from, to, { ...opts, zoom: z }); if (!this.slices(a, who, next.first, mid)) shot = next; }
+    put(assetId, from, dur, area, shot.crop, 'picture', 1);
     return out;
+  }
+  private slices(a: Reel['analysis'], s: Extract<Subject, { type: 'person' }>, crop: Vec4, t: number): boolean {
+    const own = personFor(a, s, t);
+    return a.people.some((p) => { if (p === own || p.seen < 0.3 || unseen(p, t) > 2) return false; const [x, , w] = faceAt(p, t), l = Math.max(x - w * 0.15, crop[0]), r = Math.min(x + w * 1.15, crop[0] + crop[2]); return r - l > w * 0.05 && r - l < w * 1.25; });
+  }
+  /** Where one voice's face is on the canvas, and whether somebody else is in the picture with them. */
+  faceOf(speaker: string | undefined, assetId: string, at: number): { face: Rect; alone: boolean } | null {
+    const { b } = this, clip = this.shown.find((c) => c.assetId === assetId && c.start <= b.frame(at) && c.start + c.duration > b.frame(at)), a = this.reel(assetId).analysis;
+    if (!clip) return null;
+    const t = clip.sourceIn + (at - b.sec(clip.start)) * clip.speed, p = personFor(a, { type: 'person', speaker }, t), face = p && onCanvas(faceAt(p, t), clip, b.frame(at) - clip.start);
+    return face ? { face, alone: this.faces(at, at + 0.2).length < 2 } : null;
   }
   /** Continues the picture's own edge colours above and below it, so a wide shot sits in the frame instead of between black bars. */
   private extend(assetId: string, from: number, at: number, dur: number): void {
@@ -297,7 +312,7 @@ export class Cutter {
     if (this.onPicture) for (const c of clips) c.text = this.wrapped(c.text, look);
     // Larger words beside the picture are broken again: the app's buttons may reach further in at this height.
     else if (page && !this.bare) for (const c of clips) { const st = { ...scaleStyle(look.type.caption, b.layout.k), ...page.style }, half = st.size * 1.6, left = b.layout.hook.x; c.text = breakText(c.text.replace(/\s+/g, ' '), st, rightLimit(b.destination, b.width, b.height, page.y - half, page.y + half, left) - left - 8); }
-    for (const c of clips) { const mid = b.sec(c.start + c.duration / 2); if (this.seams.some((s) => mid > s.from && mid < s.to)) { c.y = this.seam; c.text = this.fitted(c.text, { ...scaleStyle(look.type.caption, b.layout.k), ...c.style }, this.seam); } }
+    for (const c of clips) { const mid = b.sec(c.start + c.duration / 2); if (this.seams.some((s) => mid > s.from && mid < s.to)) { c.y = this.seam; if (look.type.caption.align !== 'center') c.style = { ...scaleStyle(look.type.caption, b.layout.k), ...c.style, align: 'center' }; c.text = this.fitted(c.text, { ...scaleStyle(look.type.caption, b.layout.k), ...c.style }, this.seam); } }
     if (voices.length > 1 || this.lead !== undefined) { const other = otherVoice(look, this.onPicture ? look.palette.panel : undefined), full = scaleStyle(look.type.caption, b.layout.k); for (const c of clips) if (c.speaker && c.speaker !== (this.lead ?? main)) c.style = { ...full, ...c.style, ...other, ...(c.words.length < 2 && { highlight: undefined }) }; }
   }
   /** Two centred lines on a panel, low in the picture and clear of the app's interface. */

@@ -244,7 +244,7 @@ class Editor {
     };
   }
 
-  swapOpening(variantId?: string): Made {
+  swapOpening(drop: Drop | null, variantId?: string): Made {
     const o = this.seq.openings ?? no('This cut has only one opening.');
     const v = o.variants.find((x) => (variantId ? x.id === variantId : x.id !== o.active)) ?? no(variantId ? 'That opening is not part of this cut.' : 'This cut has only one opening. Add an alternative first.');
     if (v.id === o.active) no('That opening is already the one in use.');
@@ -252,12 +252,14 @@ class Editor {
     const was = o.variants.find((x) => x.id === o.active)?.label ?? 'the current one';
     if (this.p.sequences[v.sequenceId]?.duration !== o.handoff) no(`The opening “${v.label}” does not end where the rest of the video begins, so it cannot be swapped in.`);
     activateOpening(this.p, this.seq.id, v.id);
+    // People leaving later may have been the wrong people from the start. That can only be seen where they left, not where the opening ends.
+    const later = drop && drop.zone !== 'opening' && drop.toFrame > o.handoff ? Math.min(drop.toFrame, this.t.duration - 1) : null;
     return {
       span: { from: 0, to: o.handoff }, move: (f) => (f < o.handoff ? null : f),
       pieces: [{ from: 0, to: o.handoff, src: null }, { from: o.handoff, to: this.t.duration, src: o.handoff }], warnings: [],
       summary: `The first ${this.s(o.handoff)} is now “${v.label}” instead of “${was}”. Everything after it is the same.`, // The note an opening was written with compares it to other openings, not always to this one, so it is not a reason here.
-      why: `“${v.label}” may hold more of the people who see it than “${was}” does.`,
-      at: { before: o.handoff, after: o.handoff, what: `${this.s(o.handoff)}, where both openings join the same video` },
+      why: later === null ? `“${v.label}” may hold more of the people who see it than “${was}” does.` : `“${v.label}” may bring in more people who want what comes later than “${was}” does.`,
+      at: later === null ? { before: o.handoff, after: o.handoff, what: `${this.s(o.handoff)}, where both openings join the same video` } : { before: later, after: later, what: `${this.s(later)}, just after the drop` },
     };
   }
 
@@ -442,7 +444,7 @@ function build(p: Project, cut: Cut, drop: Drop | null, kind: AlternateKind, o: 
   if (!drop && kind !== 'swap-opening' && kind !== 'hold-result') no('This change needs a measured drop to aim at. Add a retention graph for this cut first.');
   const { root, sequences } = copySequences(p, original.id, KIND_LABEL[kind]);
   const all: Project = { ...p, sequences: { ...p.sequences, ...Object.fromEntries(sequences.map((s) => [s.id, s])) } }, ed = new Editor(all, root, cut);
-  const made = kind === 'payoff-forward' ? ed.payoffForward(drop!) : kind === 'tighten-setup' ? ed.tightenSetup(drop!) : kind === 'swap-opening' ? ed.swapOpening(o.variantId) : kind === 'hold-result' ? ed.holdResult(drop, o.holdSec) : ed.removeBeat(drop!);
+  const made = kind === 'payoff-forward' ? ed.payoffForward(drop!) : kind === 'tighten-setup' ? ed.tightenSetup(drop!) : kind === 'swap-opening' ? ed.swapOpening(drop, o.variantId) : kind === 'hold-result' ? ed.holdResult(drop, o.holdSec) : ed.removeBeat(drop!);
   const pieces = made.pieces.filter((x) => x.to > x.from);
   let verified: Alternate['verified'];
   try { verified = verifyOneChange(all, original, root, pieces, made.span); } catch (e) { return no(`CUT could not make this change without disturbing something else (${(e as Error).message}), so it was not made.`); }

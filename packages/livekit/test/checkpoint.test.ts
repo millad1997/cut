@@ -1,6 +1,7 @@
 import type { Scene3DClip, SequenceClip } from '@cut/core';
 import { clipBounds } from '@cut/renderer';
 import { describe, expect, it } from 'vitest';
+import { chaptersOf } from '../src/build.ts';
 import { choicesOf, describeCheckpoint, stepsUntil, suggestCheckpoints } from '../src/checkpoint.ts';
 import { planGuided } from '../src/guided.ts';
 import { CheckpointData } from '../src/manifest.ts';
@@ -140,4 +141,9 @@ describe('the guided recording', () => {
   });
   it('starts over when nothing was done afterwards, and admits it', () => { expect(planGuided(capture(), 3.5)).toMatchObject({ start: 0, exact: false, steps: [{ label: 'Tap One' }, { label: 'Tap Two' }] }); });
   it('is missing when nothing was ever done', () => { expect(planGuided(capture({ script: [], events: [] }), 1)).toBeNull(); });
+});
+
+it('makes chapters of the story, not of the bars of its music', () => {
+  const beat = (frame: number, label: string) => ({ id: `m${frame}`, frame, label, kind: 'beat' as const });
+  expect(chaptersOf({ duration: 100, markers: [beat(60, 'The answer'), beat(0, 'Who is coming'), beat(10, 'Bar'), beat(40, 'Bar'), beat(120, 'Cut away'), beat(5, '')] })).toEqual([{ frame: 0, label: 'Who is coming' }, { frame: 60, label: 'The answer' }]);
 });

@@ -12,7 +12,8 @@ import { tools } from '@cut/media';
 import { gradePixels } from '@cut/renderer/grade.ts';
 import { registerFonts } from '@cut/renderer/node.ts';
 // A drawn person from the test footage. Production code never touches fixtures.
-import { person } from '../../../fixtures/footage/lib.mjs';
+const FIXTURE: string = '../../../fixtures/footage/lib.mjs';
+const { person } = (await import(FIXTURE)) as { person(x: SKRSContext2D, o: { at: [number, number]; s: number; skin: { base: string; dark: string }; hair: string; top: string; left: [number, number]; right: [number, number]; mouth: number; look: [number, number]; bun: boolean }): void };
 
 export interface FilmShot { sec: number; /** Widths per second. */ pan?: number; /** Percent per second. */ push?: number; /** Thousandths of the width. */ shake?: number; /** Somebody in the shot. `h` is the head from hairline to chin, as a part of the picture's height; x and y are its middle. */ face?: { h: number; x: number; y: number } }
 export interface Film {

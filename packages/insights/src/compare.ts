@@ -123,7 +123,7 @@ function run(subjects: PostRecord[], pool: PostRecord[], bucket: Bucket, goal: G
   };
 }
 
-export interface CompareOptions { bucket: Bucket; goal?: Goal | null; seed?: number }
+export interface CompareOptions { bucket: Bucket; goal?: Goal | null; seed?: number; /** What to call the two versions, in the order they are given. */ names?: [string, string] }
 
 /** One post against the user's own comparable history. */
 export function comparePosts(subject: PostRecord, history: PostRecord[], o: CompareOptions): Comparison {
@@ -158,7 +158,7 @@ export function compareVersions(a: PostRecord[], b: PostRecord[], o: CompareOpti
   const measures = r.measures.map(cap), goal = r.goal ? { ...r.goal, measure: r.goal.measure ? cap(r.goal.measure) : null } : null, g = goal?.measure ?? null;
   const verdict = !r.refs.length || !g || g.verdict === 'unknown' ? 'inconclusive' : g.verdict;
   const summary = !r.refs.length ? `These posts are not like for like, so there is no verdict. ${r.excluded[0].reasons.join(' ')}`
-    : g && g.subject.value !== null && g.reference.median !== null ? `${g.label}: ${fmt(g.reference.median, g.unit)} for the first version and ${fmt(g.subject.value, g.unit)} for the second. ${verdict === 'inconclusive' ? 'Inconclusive. ' : ''}${g.why}`
+    : g && g.subject.value !== null && g.reference.median !== null ? `${g.label}: ${fmt(g.reference.median, g.unit)} for ${(o.names ?? ['the first version', 'the second'])[0]} and ${fmt(g.subject.value, g.unit)} for ${(o.names ?? ['the first version', 'the second'])[1]}. ${verdict === 'inconclusive' ? 'Inconclusive. ' : ''}${g.why}`
       : goal ? `${goal.note}` : 'Choose a goal for a verdict.';
   return { bucket: o.bucket, subjects: fair.map((x) => x.post.id), references: r.refs.map((x) => x.post.id), excluded: [...r.excluded, ...outOfStep], goal, measures, volume: r.volume, verdict, summary, notes };
 }

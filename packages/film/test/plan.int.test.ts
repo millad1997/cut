@@ -18,7 +18,7 @@ describe('a launch film', () => {
   it('is a valid, gapless timeline whose turn falls on the beat where the music returns', async () => {
     const m = await makeProject(), p = await film.plan(m.ctx, { kind: 'launch', size: { width: 1920, height: 1080 }, targetSec: [20, 45] }), main = p.sequences[0], shots = scenes(p), sec = main.duration / 30;
     expect(sec).toBeGreaterThanOrEqual(20); expect(sec).toBeLessThanOrEqual(45);
-    expect(shots.map((s) => s.name)).toEqual(['Signpost', 'Work', 'Lean in', 'Separate', 'Reveal']);
+    expect(shots.map((s) => s.name)).toEqual(['Signpost', 'Close pass', 'Work', 'Lean in', 'Separate', 'Reveal']);
     expect(shots[0].start).toBe(0);
     for (let i = 1; i < shots.length; i++) expect(shots[i].start).toBeLessThanOrEqual(clipEnd(shots[i - 1]));
     expect(clipEnd(shots.at(-1)!)).toBe(main.duration);

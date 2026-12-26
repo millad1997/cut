@@ -51,4 +51,4 @@ export async function propose(o: { project: Project; sequenceId: string; text: s
   const understood = [...changes.map((c) => c.summary), ...kept].join('; ') || 'Nothing to change yet';
   return { id: newId('chat'), request: o.text, understood, changes, skipped, engine, intents };
 }
-const describe = (i: Intent): string => ({ 'payoff-first': 'Open on the payoff', opening: 'Switch the opening', look: 'Change the look', 'dead-air': 'Remove pauses', length: 'Change the length', captions: 'Change the captions', 'replace-text': 'Change text', level: 'Change a level', hold: 'Hold a moment', 'remove-line': 'Cut a line', 'remove-shot': 'Remove a shot', closer: 'Frame tighter', lock: 'Change locks' })[i.do];
+const describe = (i: Intent): string => ({ 'payoff-first': 'Open on the payoff', opening: 'Switch the opening', look: 'Change the look', 'dead-air': 'Remove pauses', length: 'Change the length', captions: 'Change the captions', 'replace-text': 'Change text', 'hook-text': 'Change the hook', level: 'Change a level', hold: 'Hold a moment', 'remove-line': 'Cut a line', 'remove-shot': 'Remove a shot', closer: 'Frame tighter', lock: 'Change locks' })[i.do];

@@ -22,7 +22,7 @@ const related = (data: InsightsState, a: string | null, b: string | null) => !!a
 
 export function Comparison({ record, data, goal }: { record: PostRecord; data: InsightsState; goal: Goal }) {
   const latest = latestPoint(record), [point, setPoint] = useState<Bucket>(latest && latest !== 'other' ? latest : '24h'), others = useMemo(() => family(record, data), [record, data]), [against, setAgainst] = useState(-1);
-  const c = useMemo((): Result => { const f = others[against]; return f ? compareVersions(f.posts, f.mine, { bucket: point, goal }) : comparePosts(record, data.records, { bucket: point, goal }); }, [record, data, point, goal, others, against]);
+  const c = useMemo((): Result => { const f = others[against]; return f ? compareVersions(f.posts, f.mine, { bucket: point, goal, names: ['the other version', 'this one'] }) : comparePosts(record, data.records, { bucket: point, goal }); }, [record, data, point, goal, others, against]);
   const g = c.goal?.measure, rest = c.measures.filter((m) => m.id !== g?.id), title = (id: string) => { const r = data.records.find((x) => x.post.id === id); return r ? postTitle(r.post, data.links[id]?.cutName) : 'A post'; };
   return (
     <section aria-labelledby="compare-title">
@@ -49,7 +49,7 @@ function Line({ m, mine, platform }: { m: Measured; mine?: boolean; platform: Po
     <tr className={cx(mine && 'wanted')}>
       <th scope="row"><span>{m.label}{mine && <em>your goal</em>}</span>{m.denominator && m.kind === 'rate' && <small>{m.subject.events?.toLocaleString('en')} of {m.subject.viewers?.toLocaleString('en')} {counted(platform, m.denominator)}</small>}</th>
       <td className="n mono">{f(m.subject.value)}</td>
-      <td className="n mono">{n ? f(m.reference.median) : <span className="ap-none">None yet</span>}{n > 0 && <small>{plural(n, 'post')}{m.reference.viewers ? `, ${m.reference.viewers.toLocaleString('en')} viewers` : ''}</small>}</td>
+      <td className="n mono">{n ? f(m.reference.median) : <span className="ap-none">None yet</span>}{n > 0 && <small>{plural(n, 'post')}{m.reference.viewers && m.denominator ? `, ${m.reference.viewers.toLocaleString('en')} ${counted(platform, m.denominator)}` : ''}</small>}</td>
       <td><Strip m={m} /></td>
       <td><b className={cx('ap-cmp-word', m.verdict, good)}>{m.verdict === 'unknown' ? 'Unknown' : VERDICT[m.verdict]}</b><small>{m.why}{m.interval && m.reference.median !== null ? ` Likely gap ${gap(m.interval[0])} to ${gap(m.interval[1])} points.` : ''}</small></td>
     </tr>

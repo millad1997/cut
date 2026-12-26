@@ -98,10 +98,11 @@ function ideasFrom(s: Story, evidence: Record<string, Evidence>): StoryIdea[] {
     return out;
   }
   if (s.shape === 'tries') {
-    const main = base('tries', { hook: s.premise, firstFrame: 'The first try begins', viewer: 'People who like watching something get worked out', payoff: evidence[s.payoffId]?.claim ?? '', shareLine: 'Watch what one small change does.', whyWatch: 'You see both tries and the one change between them' });
+    const still = evidence[s.payoffId]?.data.stillBefore === true, payoff = still ? 'A part that stayed still the first time moves in the last try' : evidence[s.payoffId]?.claim ?? '';
+    const main = base('tries', { hook: s.premise, firstFrame: 'The first try begins', viewer: 'People who like watching something get worked out', payoff, shareLine: 'Watch what one small change does.', whyWatch: 'You see both tries and the one change between them' });
     if (!s.beats.some((b) => b.attempt)) return [{ ...main, viewer: 'People who like to watch it happen', firstFrame: 'The liveliest moment', shareLine: 'All of it, in order.', whyWatch: 'It shows the order things happened in' }];
     return [main, base('side', {
-      archetype: 'comparison', title: 'Both tries at once', hook: 'They start the same way.', firstFrame: 'The last moment of the last try', viewer: 'People who look for the difference', payoff: evidence[s.payoffId]?.claim ?? '',
+      archetype: 'comparison', title: 'Both tries at once', hook: 'They start the same way.', firstFrame: 'The last moment of the last try', viewer: 'People who look for the difference', payoff,
       shareLine: 'Spot what changed.', whyWatch: 'Two tries run side by side from the same start', beats: s.beats.filter((b) => b.role !== 'setup').map(beat), variationOf: main.id,
     })];
   }
@@ -109,10 +110,12 @@ function ideasFrom(s: Story, evidence: Record<string, Evidence>): StoryIdea[] {
   // What people send is the line itself; who it is for is whoever has asked the same question.
   const strongest = told.flatMap((b) => b.lines).filter((l) => l.w1 - l.w0 >= 4 && l.text.length <= 80).sort((a, b) => punch(b) - punch(a))[0], sent = strongest ? quote(strongest.text) : '', asker = asked && /\?$/.test(s.premise) ? `Anyone who would ask ${quote(s.premise)}` : 'People who know this situation';
   const words: Partial<Record<Archetype, [viewer: string, share: string, why: string]>> = {
-    disagreement: ['People who have heard this repeated and never checked', 'Tell me if you still believe the other version.', 'Two people disagree and one gives a reason'], tutorial: ['Someone who is about to do this themselves', step ? `${imperative(step.text) ?? plain(step.text)}.` : sent, 'You can try it straight away'],
+    disagreement: ['People who have heard this repeated and never checked', sent, 'Two people disagree and one gives a reason'], tutorial: ['Someone who is about to do this themselves', step ? `${imperative(step.text) ?? plain(step.text)}.` : sent, 'You can try it straight away'],
     anecdote: [asker, sent, 'You want to know what happened next, and so does the person asking'], 'question-answer': [asker, sent, 'One question gets a real answer'], moment: [asker, sent, 'It is a complete thought in under a minute'],
   };
-  const [viewer, shareLine, whyWatch] = words[s.archetype] ?? words.moment!;
-  return [base('talk', { hook: s.premise.endsWith('?') ? s.premise : quote(s.premise), firstFrame: 'The person who tells it, mid-sentence', viewer, payoff: plain(quoteOf(paid.evidenceId) ?? paid.lines.map((l) => l.text).join(' ')), shareLine, whyWatch, sourceNote: `${asked ? 'Question and answer' : 'One speaker'}, ${clock(first.t0)} to ${clock(last.t1)}` })];
+  const [viewer, shareLine, whyWatch] = words[s.archetype] ?? words.moment!, lines = told.flatMap((b) => b.lines);
+  // "Give me one tip" is how the lesson was asked for; what people want to read is the lesson.
+  const advice = s.archetype === 'tutorial' ? lines.filter((l) => l.tags.has('instruction')).flatMap((l) => imperative(l.text) ?? []).slice(0, 3) : [], hook = s.archetype === 'tutorial' && asked?.lines.some((l) => l.tags.has('ask')) ? `${plain(lines[0].text)}.` : s.premise.endsWith('?') ? s.premise : quote(s.premise);
+  return [base('talk', { hook, firstFrame: 'The person who tells it, mid-sentence', viewer, payoff: advice.length ? advice.join('. ') : plain(quoteOf(paid.evidenceId) ?? paid.lines.map((l) => l.text).join(' ')), shareLine, whyWatch, sourceNote: `${asked ? 'Question and answer' : 'One speaker'}, ${clock(first.t0)} to ${clock(last.t1)}` })];
 }
 export async function understand(ctx: StudioContext): Promise<Found> { return findStories(await materialOf(ctx)); }

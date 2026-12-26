@@ -22,7 +22,7 @@ export const secs = (n: number): string => `${Math.round(n * 10) / 10} s`;
 export const clipLabel = (p: Project, c: Clip): string => c.name || (c.kind === 'text' || c.kind === 'caption' ? `“${short(c.text)}”` : 'assetId' in c ? p.assets[c.assetId]?.name ?? 'a clip' : c.kind === 'capture' ? p.captures[c.captureId]?.name ?? 'a capture' : c.kind === 'synth' ? c.generator : c.kind);
 export const short = (s: string, n = 70): string => { const t = s.replace(/\s+/g, ' ').trim(); return t.length > n ? `${t.slice(0, n - 1)}…` : t; };
 
-/** What somebody did on a filmed page, in words. Labels already say it when there is one ("Tap Priya"). */
+/** What somebody did on a filmed page, in words. Labels already say it when there is one ("Tap Anna"). */
 const eventLabel = (type: string, label?: string): string => { const l = label && short(label, 40); return type === 'change' ? `${l ?? 'something on the page'} changes` : l && l.toLowerCase().includes(type) ? l : `${type}${l ? ` on ${l}` : ''}`; };
 
 /** Ranges in which any keyframed or scripted framing value is moving, in clip-relative frames. */

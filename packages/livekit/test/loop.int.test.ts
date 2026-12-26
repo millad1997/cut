@@ -273,6 +273,10 @@ describe('CUT Live from beginning to end', () => {
       const x = await watch(address);
       await x.page.click('.begin'); await at(x.page, 'live');
       expect(await x.page.locator('.room').getAttribute('data-mode')).toBe('live');
+      // For everybody who opens that demo without a player, the added script does not exist.
+      const visitor = await x.page.context().newPage();
+      await visitor.goto(demo.url); expect(await visitor.evaluate(() => [Boolean((window as any).__cutLive), String(window.open).includes('native code')])).toEqual([false, true]);
+      await visitor.close(); await x.page.bringToFront();
       await (await inside(x.page)).getByRole('button', { name: 'Sam' }).click();
       await at(x.page, 'playing', 12_000);
       await x.close();

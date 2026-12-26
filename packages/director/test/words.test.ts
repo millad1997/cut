@@ -81,6 +81,11 @@ describe('subtitles', () => {
     const w = ['for', 'the', 'Then', 'one', 'nurse'].map((text, i) => ({ text, t0: i * 0.3, t1: i * 0.3 + 0.28 }));
     expect(groupWords(w, CUE_PRESETS.standard, [0.6]).map((c) => c.map((x) => x.text).join(' '))).toEqual(['for the', 'Then one nurse']);
   });
+  it('do not strand the last word of a phrase', () => {
+    const cues = (s: string, maxChars: number) => groupWords(s.split(' ').map((text, i) => ({ text, t0: i * 0.3, t1: i * 0.3 + 0.28 })), { ...CUE_PRESETS.punchy, maxChars, maxWords: 6, maxSec: 2.4 }).map((c) => c.map((w) => w.text).join(' '));
+    for (const c of [cues("It's not the power supply.", 22), cues('We keep the spare key under the blue bucket.', 22)]) expect(c.every((x) => x.includes(' '))).toBe(true);
+    expect(cues('Feed it at the right time and a young one wins.', 26)).toEqual(['Feed it at the right time', 'and a young one wins.']);
+  });
   it('break at thoughts, not on small words', () => {
     const t = 'Everybody said they were free in May, and then the calendar crossed out every weekend but one.'.split(' ').map((text, i) => ({ text, t0: i * 0.3, t1: i * 0.3 + 0.28 }));
     const cues = groupWords(t, { ...CUE_PRESETS.standard, maxChars: 30 }).map((c) => c.map((w) => w.text).join(' '));

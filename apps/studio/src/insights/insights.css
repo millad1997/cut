@@ -1,5 +1,5 @@
 /* ── page ── */
-.ap-page { padding: 20px 28px 64px; display: grid; gap: 32px; max-width: 1640px; margin: 0 auto; }
+.ap-page { padding: 20px 28px 64px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 32px; max-width: 1640px; margin: 0 auto; }
 .ap-head { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; }
 .ap-head h1 { font: 800 var(--text-2xl)/1.15 var(--font-display); letter-spacing: -0.01em; margin-right: 12px; }
 .ap-head .spacer { flex: 1; } .ap-head .back { margin-left: -12px; }
@@ -36,7 +36,7 @@
 .ap-post-head { grid-column: 1 / -1; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 16px; align-items: start; }
 .ap-post-head h1 { font: 800 var(--text-2xl)/1.15 var(--font-display); letter-spacing: -0.01em; text-wrap: balance; } .ap-post-head > p { grid-column: 1; display: flex; flex-wrap: wrap; gap: 4px 0; color: var(--text-2); } .ap-post-head > p > span::before { content: '·'; margin: 0 8px; color: var(--text-disabled); } .ap-post-head > p > .tag { margin-left: 10px; align-self: center; } .ap-post-head > p > .tag::before { content: none; }
 .ap-post-actions { grid-area: 1 / 2 / span 2; display: flex; gap: 6px; }
-.ap-post-main { display: grid; gap: 40px; min-width: 0; } .ap-post-side { display: grid; gap: 16px; position: sticky; top: 20px; }
+.ap-post-main { display: grid; grid-template-columns: minmax(0, 1fr); gap: 40px; min-width: 0; } .ap-post-side { display: grid; gap: 16px; position: sticky; top: 20px; }
 .ap-post-cut { display: grid; gap: 6px; justify-items: start; } .ap-post-cut .btn { margin-top: 4px; }
 .ap-tested { border-top: 1px solid var(--line); padding-top: 14px; } .ap-tested h3 { font-weight: 600; margin-bottom: 8px; } .ap-tested ul { display: grid; gap: 12px; } .ap-tested li { display: grid; gap: 6px; justify-items: start; } .ap-tested p { color: var(--text-2); }
 .ap-chart-say { margin-top: 10px; color: var(--text-2); }
@@ -105,7 +105,7 @@
 /* ── what to try next ── */
 .ap-page .ap-next { background: var(--surface-1); border-radius: var(--radius-lg); padding: 20px; display: grid; grid-template-columns: minmax(260px, 1fr) minmax(0, 1.6fr); gap: 4px 40px; grid-template-rows: auto 1fr; } .ap-page .ap-next > h2 { font-size: var(--text-lg); color: var(--text-3); margin: 0; }
 .ap-next-what { display: grid; gap: 10px; align-content: start; justify-items: start; } .ap-next-what h3 { font: 800 var(--text-2xl)/1.1 var(--font-display); letter-spacing: -0.01em; } .ap-next-what p { font-size: var(--text-lg); }
-.ap-next-why { grid-area: 1 / 2 / span 2; } .ap-next-why dd li + li { margin-top: 0; } .ap-recommend { display: grid; gap: 14px; }
+.ap-next-why { grid-area: 1 / 2 / span 2; } .ap-next-why dd li + li { margin-top: 0; } .ap-recommend { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; } .ap-recommend > .ap-goal { min-width: 0; } .ap-recommend .select { min-width: 0; text-overflow: ellipsis; }
 
 .ap-cmp-top { display: grid; gap: 4px; margin-bottom: 14px; max-width: 100ch; } .ap-cmp-verdict { font: 700 var(--text-xl)/1.2 var(--font-display); } .ap-cmp-verdict.inconclusive { color: var(--text-2); }
 .ap-cmp + .ap-drop-notes { margin-top: 14px; } .ap-cmp td:last-child { width: 32%; } .ap-cmp-word { font-weight: 600; } .ap-cmp-word.good { color: var(--ok); } .ap-cmp-word.poor { color: var(--bad); } .ap-cmp-word.inconclusive, .ap-cmp-word.unknown { font-weight: 400; color: var(--text-2); }

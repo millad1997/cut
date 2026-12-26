@@ -1,0 +1,130 @@
+/**
+ * Lays the recording: the voice as an unbroken chain of pieces, and under everything else the person's own picture for every
+ * one of them. Where the page is on top the person carries on underneath, so any cut can be moved or opened up later.
+ */
+import type { AudioClip, CaptionClip, Transcript, VideoClip } from '@cut/core';
+import { breakText, scaleStyle, type CutBuilder, type Recipe } from '@cut/director';
+import { frame as framed, levelVoices, personFor, roomTone, trim, type Piece, type Reel, type Removed } from '@cut/footage';
+import { faceAt } from '@cut/footage/people.ts';
+import { cropSize } from '@cut/footage/reframe.ts';
+import type { Bond } from './bond.ts';
+import { LEADS } from './stories.ts';
+import { bare, type Speech } from './speech.ts';
+import { capacity, type Kind, type Stage } from './stage.ts';
+
+/** What is on screen from one second of the cut to another. */
+export interface Shot { from: number; to: number; kind: Kind }
+export interface SayOptions { /** Silence of the recording to keep after the last word, at most. */ tail?: number; head?: number; /** Leaves out "So now" when nothing came before it. */ fresh?: boolean; /** Uses the whole sentence, mistake and correction included. */ whole?: boolean; /** The words are on screen in another form. */ shown?: boolean; beat?: string; evidenceId?: string }
+export interface Heard { speech: Speech; from: number; to: number; /** End of the last word. */ said: number; /** When a word of the sentence is heard, by its index in `speech.tokens`. */ at(i: number): { t0: number; t1: number } | null; first: number }
+interface Laid { piece: Piece; at: number; dur: number; sound: AudioClip }
+interface Uttered { text: string; t0: number; t1: number; speaker?: string; shown: boolean; evidenceId?: string }
+
+const FADE = 0.034;
+export class Talk {
+  readonly heard: Heard[] = [];
+  readonly removed: Removed[];
+  /** Words that are set as a headline, for the subtitle files. */
+  readonly unseen: { text: string; t0: number; t1: number }[] = [];
+  private readonly laid: Laid[] = [];
+  private readonly words: Uttered[] = [];
+  readonly b: CutBuilder; readonly bond: Bond; readonly recipe: Recipe; readonly stage: Stage;
+  private readonly cleanup: 'none' | 'light' | 'tight';
+  private readonly gains: Map<string, number>;
+  private end = 0;
+  constructor(b: CutBuilder, bond: Bond, recipe: Recipe, stage: Stage, cleanup: 'none' | 'light' | 'tight', from = 0, removed: Removed[] = []) {
+    this.b = b; this.bond = bond; this.recipe = recipe; this.stage = stage; this.cleanup = cleanup; this.end = from; this.removed = removed;
+    this.gains = levelVoices(bond.transcript, bond.reel.analysis.sound);
+  }
+  get now(): number { return this.end; }
+  private get reel(): Reel { return this.bond.reel; }
+
+  private pieces(s: Speech, o: SayOptions): ReturnType<typeof trim> {
+    const all = this.bond.transcript, own = new Set(s.words.map((w) => all.words.indexOf(w))), { line } = s, drop = new Set<number>();
+    if (!o.whole) for (let i = line.w0; i < line.w1; i++) if (!own.has(i)) drop.add(i);
+    if (o.fresh) for (let i = line.w0; i < line.w1 - 3 && LEADS.test(bare(all.words[i].text)); i++) if (all.words[i + 1].t0 - all.words[i].t1 > 0.09 || LEADS.test(bare(all.words[i + 1].text))) drop.add(i);
+    const t: Transcript = drop.size ? { ...all, words: all.words.map((w, i) => (drop.has(i) ? { ...w, flags: ['false-start'] } : w)) } : all;
+    const r = trim(t, [line], this.reel.analysis, { cleanup: this.cleanup === 'none' && drop.size ? 'light' : this.cleanup, pace: this.recipe.pace, head: o.head ?? 0.08, tail: Math.min(o.tail ?? 0.2, Math.max(0.12, line.after - 0.12)) });
+    // Offsets are looked up by place, because `trim` hands back the words it was given.
+    return { pieces: r.pieces, removed: r.removed.map((x) => (s.correction === null && drop.size && x.why === 'False start' ? { ...x, why: 'Taken back by the speaker' } : x)) };
+  }
+  measure(s: Speech, o: SayOptions = {}): number { return this.pieces(s, o).pieces.reduce((n, p) => n + this.b.sec(Math.max(1, this.b.frame(p.to - p.from))), 0); }
+
+  say(s: Speech, o: SayOptions = {}): Heard {
+    const { b, reel } = this, { pieces, removed } = this.pieces(s, o), start = this.end, id = reel.asset.id, len = reel.asset.audio!.durationSec, times = new Map<number, { t0: number; t1: number }>();
+    this.removed.push(...removed);
+    let at = start, begins = true;
+    for (const p of pieces) {
+      const dur = b.sec(Math.max(1, b.frame(p.to - p.from))), lead = at > 0 ? Math.min(FADE, p.from) : 0, a = p.from - lead;
+      const sound = b.audioClip(id, { at: at - lead, from: a, to: Math.min(len, p.from + dur + FADE), gain: this.gains.get(p.speaker ?? '') ?? 0, clean: this.noisy(), name: short(p.words.map((w) => w.text).join(' ')), beat: o.beat, evidenceId: o.evidenceId, fadeIn: FADE * 2, fadeOut: FADE * 2 });
+      sound.linkId = b.id('link');
+      this.laid.push({ piece: p, at, dur, sound });
+      for (const w of p.words) {
+        const t = { t0: Math.max(at, at + w.t0 - p.from), t1: Math.min(at + dur, at + w.t1 - p.from) }, i = s.words.findIndex((x) => Math.abs(x.t0 - w.t0) < 0.001);
+        if (i >= 0) times.set(i, t);
+        const text = begins ? w.text.charAt(0).toUpperCase() + w.text.slice(1) : w.text;
+        begins = false;
+        this.words.push({ text, ...t, speaker: w.speaker, shown: !!o.shown, evidenceId: o.evidenceId });
+        if (o.shown) this.unseen.push({ text, ...t });
+      }
+      at += dur;
+    }
+    this.end = at;
+    const all = [...times.values()], h: Heard = { speech: s, from: start, to: at, said: Math.max(start, ...all.map((t) => t.t1)), first: Math.min(at, ...all.map((t) => t.t0)), at: (i) => times.get(i) ?? null };
+    this.heard.push(h);
+    return h;
+  }
+  /** Time in which nobody speaks. The person's last picture stays underneath. */
+  wait(seconds: number): void { this.end = this.b.sec(this.b.frame(this.end + seconds)); }
+
+  /** The person's picture for the whole of this timeline, framed for whatever is on top of it. `close` marks sentences seen from nearer. */
+  person(shots: Shot[], until: number, close: (t: number) => number = () => 1): VideoClip[] {
+    const { b, reel, stage } = this, v = reel.asset.video, out: VideoClip[] = [];
+    if (!v) return out;
+    const a = reel.analysis, src = { width: v.width, height: v.height }, end = b.frame(until), F = (t: number) => b.frame(t);
+    this.laid.forEach((p, i) => {
+      const next = this.laid[i + 1], stop = next ? F(next.at) : end, talks = F(p.at + p.dur), offset = p.piece.from - p.at;
+      for (const s of shots) {
+        const f0 = Math.max(F(p.at), F(s.from)), f1 = Math.min(stop, F(s.to));
+        if (f1 <= f0) continue;
+        const tile = s.kind === 'both' ? stage.tile : null, place = stage.face, box = tile?.box ?? place.box, aspect = box[2] / box[3], at = b.sec(f0), from = at + offset, live = b.sec(Math.max(1, Math.min(f1, Math.max(talks, f0 + 1)) - f0)), len = Math.min(live, Math.max(1 / 30, v.durationSec - from));
+        const who = { type: 'person' as const, speaker: p.piece.speaker }, zoom = tile ? this.zoomFor(p.piece.speaker, from, aspect, src, tile.head) : close(at + live / 2);
+        const crop = framed(a, src, who, from, from + len, { aspect, zoom, ...(tile ? { at: tile.at, dead: 0.2 } : { push: this.recipe.look.framing.drift || undefined }) }).crop;
+        const clip = b.videoClip(reel.asset.id, { at, from, to: from + len, hold: b.sec(f1 - f0) - len > 0.01 ? b.sec(f1 - f0) - len : 0, sound: 'none', transition: null, crop, name: s.kind === 'page' ? 'Under the page' : s.kind === 'both' ? 'Beside the page' : 'To camera', beat: p.sound.beat, evidenceId: p.sound.evidenceId, ...(tile ? { box: tile.box, radius: tile.radius } : place.own ? {} : { box: place.box }) }).picture;
+        clip.linkId = p.sound.linkId;
+        out.push(clip);
+      }
+    });
+    return out;
+  }
+  private zoomFor(speaker: string | undefined, t: number, aspect: number, src: { width: number; height: number }, head: number): number {
+    const p = personFor(this.reel.analysis, { type: 'person', speaker }, t);
+    return p ? Math.min(1, Math.max(0.3, faceAt(p, t)[3] / head / cropSize(src, aspect)[1])) : 1;
+  }
+
+  /** Subtitles for everything said, broken wherever the arrangement changes, each in the place that arrangement leaves for words. */
+  subtitles(shots: Shot[]): CaptionClip[] {
+    const { b, recipe, stage } = this, look = recipe.look, out: CaptionClip[] = [], base = scaleStyle(look.type.caption, b.layout.k);
+    for (const s of shots) {
+      const own = this.words.filter((w) => !w.shown && (w.t0 + w.t1) / 2 >= s.from && (w.t0 + w.t1) / 2 < s.to), place = stage.words[s.kind];
+      if (!own.length) continue;
+      const max = capacity(b, recipe, place), punchy = recipe.captionPreset === 'punchy';
+      const clips = b.captionsFromWords(own.map(({ text, t0, t1, speaker }) => ({ text, t0, t1, speaker })), { y: place.y, style: place.style, evidenceId: own[0].evidenceId, cues: punchy ? { maxChars: Math.min(24, max), maxWords: 5, maxSec: 1.8 } : { maxChars: Math.min(max, recipe.captionPreset === 'subtitle' ? 62 : 44), maxWords: 11, maxSec: 3.4 } });
+      for (const c of clips) {
+        // A subtitle lingers after its last word, but not into the next picture.
+        const stop = b.frame(s.to), over = c.start + c.duration - stop;
+        if (over > 0 && s !== shots[shots.length - 1] && c.duration - over >= 8) c.duration -= over;
+        if (place.wrap) c.text = breakText(c.text.replace(/\s+/g, ' '), { ...base, ...place.style }, place.wrap - 2 * (base.box?.padX ?? 0));
+        out.push(c);
+      }
+    }
+    return out;
+  }
+  /** The room itself, for seconds in which nothing recorded is playing. */
+  room(from: number, to: number): void {
+    const tone = roomTone(this.reel.analysis);
+    if (tone) for (let t = from; t < to - 0.1;) { const n = Math.min(tone[1] - tone[0], to - t); this.b.audioClip(this.reel.asset.id, { at: t, from: tone[0], to: tone[0] + n, bus: 'source', fadeIn: 0.06, fadeOut: 0.06, name: 'Room tone' }); t += Math.max(0.2, n - 0.05); }
+  }
+  /** The cleaned copy is for noisy rooms only, and only when one was made. */
+  private noisy(): boolean { const s = this.reel.analysis.sound; if (!this.reel.asset.derived.audioClean || !s) return false; const v = s.level.filter((x) => x > s.floor + 10).sort((p, q) => p - q); return (v[Math.floor(v.length * 0.7)] ?? 0) - s.floor < 32; }
+}
+const short = (s: string) => (s.length > 44 ? `${s.slice(0, 42).trimEnd()}…` : s);

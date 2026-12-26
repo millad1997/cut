@@ -33,7 +33,7 @@ function skinOff(p: ColourParams): number {
   gradePixels(c, p);
   return SKIN.reduce((n, was, i) => {
     const now = [...c.subarray(i * 4, i * 4 + 3)], depth = (v: number[]) => (Math.max(...v) - Math.min(...v)) / Math.max(1, ...v), lit = Math.log2(Math.max(1, lumaOf(now[0], now[1], now[2]) * 255) / (lumaOf(...was) * 255));
-    return n + Math.max(0, depth(now) - depth(was) - 0.09) ** 2 * 8 + Math.max(0, Math.abs(lit) - 0.42) ** 2 * 0.6;
+    return n + Math.max(0, depth(now) - depth(was) - 0.05) ** 2 * 14 + Math.max(0, Math.abs(lit) - 0.3) ** 2 * 1.2;
   }, 0) / SKIN.length;
 }
 
@@ -43,7 +43,7 @@ export function gradeTowards(px: Uint8ClampedArray, want: Tone, amount = 1): Col
   const none = want.saturation < 0.025;
   // The rest of the difference is what the reference shows, not how it was graded. Going all the way would paint faces orange.
   const have = toneOf(px), near = (k: keyof Tone, most: number) => have[k] + clamp(want[k] - have[k], -most, most) * amount, goal: Tone = { brightness: near('brightness', 0.14), contrast: near('contrast', 0.18), saturation: near('saturation', 0.12), warmth: near('warmth', 0.07) }, burnt = clipped(px);
-  const limits: Record<keyof ColourParams, [number, number]> = { exposure: [-0.6, 0.6], contrast: [-0.25, 0.4], saturation: none ? [0, 0.2] : [0.35, 1.5], temperature: [-0.3, 0.3] };
+  const limits: Record<keyof ColourParams, [number, number]> = { exposure: [-0.6, 0.6], contrast: [-0.16, 0.4], saturation: none ? [0, 0.2] : [0.35, 1.5], temperature: [-0.3, 0.3] };
   const p: ColourParams = { exposure: 0, contrast: 0, saturation: none ? 1 - amount : 1, temperature: 0 };
   if (none) limits.saturation = [p.saturation, p.saturation];
   const tryIt = (q: ColourParams) => { const c = new Uint8ClampedArray(px); gradePixels(c, q); return { ...toneOf(c), burnt: Math.max(0, clipped(c) - burnt), skin: none ? 0 : skinOff(q) }; };

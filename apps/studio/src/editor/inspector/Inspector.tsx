@@ -5,6 +5,7 @@ import { Crop, Dices, ExternalLink, Lock, LockOpen, Plus, Power, X } from 'lucid
 import { useDeferredValue, useMemo } from 'react';
 import { Button, IconButton, Menu } from '../../ui/index.tsx';
 import * as cmd from '../commands.ts';
+import { styleTrack } from '../logic/captions.ts';
 import { assertFree, moveClips, OPENING_FIXED, onTimeline, openingOf, retime, sourceRoom, sourceSecond, trim } from '../logic/timeline.ts';
 import { openTimeline } from '../nav.ts';
 import { commit, finishPreview, preview, selected, useEdited, useEditor, useHead, useSequence } from '../state.ts';
@@ -178,8 +179,7 @@ function Caption({ c }: { c: CaptionClip }) {
   const setText = (t: string) => onTimeline(seq.id, (s) => { assertFree(s, s.tracks.find((x) => x.id === track.id)!, c, 'words'); setCaptionText(s, c.id, t); });
   const onTrack = (fn: (t: Track) => void) => onTimeline(seq.id, (s) => { const t = s.tracks.find((x) => x.id === track.id)!; if (t.locked) throw new Error(`Track “${t.name}” is locked. Unlock it first.`); fn(t); });
   const trackLive = <T,>(label: string, put: (t: Track, v: T) => void): Live<T> => ({ show: (v) => { preview(onTrack((t) => put(t, v))); }, save: () => { finishPreview(label); }, set: (v) => { commit(label, onTrack((t) => put(t, v))); } });
-  const styleOf = (t: Track): TextStyle => (t.captionStyle ??= structuredClone(base));
-  const all = { blocked: track.locked ? `Track “${track.name}” is locked. Unlock it first.` : null, live: <T,>(label: string, put: (s: TextStyle, v: T) => void) => trackLive<T>(label, (t, v) => put(styleOf(t), v)), set: (label: string, put: (s: TextStyle) => void) => { commit(label, onTrack((t) => put(styleOf(t)))); } };
+  const all = { blocked: track.locked ? `Track “${track.name}” is locked. Unlock it first.` : null, live: <T,>(label: string, put: (s: TextStyle, v: T) => void) => trackLive<T>(label, (t, v) => styleTrack(t, base, (s) => put(s, v))), set: (label: string, put: (s: TextStyle) => void) => { commit(label, onTrack((t) => styleTrack(t, base, put))); } };
   const mine = { blocked: w.blocked, live: <T,>(label: string, put: (s: TextStyle, v: T) => void) => w.live<T>(label, (d, v) => { if (d.kind === 'caption') { const s = { ...structuredClone(base), ...d.style }; put(s, v); d.style = s; } }), set: (label: string, put: (s: TextStyle) => void) => { w.set(label, (d) => { if (d.kind === 'caption') { const s = { ...structuredClone(base), ...d.style }; put(s); d.style = s; } }); } };
   const count = c.text.split(/\s+/).filter(Boolean).length, who = c.speaker && Object.values(p.transcripts).find((t) => t.speakers[c.speaker!])?.speakers[c.speaker].label;
   return (

@@ -145,7 +145,12 @@ export function answerStories(s: Shown, asked: Asked | null): Draft[] {
   const differs = new Set(trials.map((t) => t.head ?? t.said)).size > 1;
   const thing = last.last.action === 'type' ? (NUMERIC.test(last.last.value ?? '') ? 'number' : 'word') : THING[last.last.action] ?? 'thing', what = changed(last.last, steps, f.inputs?.label ?? '');
   const runs = f.varies ? ' The result changes from run to run, so this shows one run.' : '';
-  const paid = bare(end ?? `The page answers on screen`);
+  // Two different answers in one film: neither may stand for the whole. Sentences are set against each other, and the first one opens.
+  const depends = differs && trials.length > 1 && !!heads[0] && !!end && heads[0] !== end, apart = what && what !== 'the slider' ? what.split(' ').at(-1)! : thing;
+  const until = depends && / is\b/.test(heads[0]!) ? `${heads[0]} Until it isn't.` : depends && / are\b/.test(heads[0]!) ? `${heads[0]} Until they aren't.` : null;
+  // An answer means nothing without what was asked: "16 buns: 960 g flour". A whole sentence already says it.
+  const asking = bare(askParts(last, trials.length - 1, steps).at(-1)!.text).replace(/^(?:Now|Set it to|Tap|Type) /, ''), says = !!end && / (?:is|are|was|were|has|have|costs?|needs?|takes?|works?) /.test(end);
+  const paid = until ? `${bare(heads[0]!)}, until ${/^(?:tap|key|spot)$/.test(apart) ? `the next ${apart}` : `the ${apart} changes`}` : !end ? 'The page answers on screen' : says ? bare(end) : `${cap(asking)}: ${last.left !== undefined ? lower(bare(end)) : asking.includes('“') ? quoted(bare(end)) : bare(end)}`;
   const each: Beat[] = trials.flatMap((t, i) => { const e = i === trials.length - 1 ? s.main : s.trials[i] ?? s.main; return [beat(i ? 'turn' : 'attempt', e, askLine(t, i, steps)), beat(i === trials.length - 1 ? 'payoff' : 'proof', e, heads[i] ?? '')]; });
   const viewer = `Someone who has this question right now`, close = differs ? 'So it depends.' : "That's the whole trick.";
   const base = { key, viewer, payoff: paid }, unread = end ? {} : { reject: 'The page answers with something CUT cannot put into words, so the clip would have no payoff to name.' };
@@ -160,15 +165,15 @@ export function answerStories(s: Shown, asked: Asked | null): Draft[] {
     beats: [beat('hook', s.setup, guess), ...each, beat('button', undefined, /\d/.test(end ?? '') || last.left !== undefined ? 'Were you close?' : 'Did you get it right?')], evidence: ids(asked?.asks ? asked.evidence : null, s.setup, s.main, ...s.trials), bonus: first.steps.length > 1 || o ? 0.05 : 0, ...unread, ...small, ...(HIDDEN.has(f.kind) ? { reject: 'There is nothing to guess: the page only shows a note.' } : {}) });
 
   const flip = what === 'the slider' ? 'Move the slider, and the answer moves.' : `Change ${what ?? 'one thing'}, and the answer changes.`;
-  out.push({ ...base, shape: 'flip', archetype: 'comparison', title: `New ${what?.split(' ').at(-1) ?? thing}, new answer`, hook: flip, firstFrame: 'One result after another from the same page, in the same place', shareLine: 'Same page, different answer', whyWatch: `Everything stays the same except the ${thing}, so you can see exactly what it does.`,
+  out.push({ ...base, shape: 'flip', archetype: 'comparison', title: `New ${what === 'the slider' ? 'setting' : apart}, new answer`, hook: flip, firstFrame: 'One result after another from the same page, in the same place', shareLine: 'Same page, different answer', whyWatch: `Everything stays the same except the ${thing}, so you can see exactly what it does.`,
     beats: [beat('hook', s.contrast ?? s.main, flip), ...each, beat('button', undefined, close)], evidence: ids(s.contrast, s.main, ...s.trials), bonus: 0.05, ...unread, ...small, ...(!differs || trials.length < 2 ? { reject: 'Only one result was seen, so there is nothing to compare.' } : what === null ? { reject: 'The page does not name what is being changed.' } : {}) });
 
-  if (end) out.push({ ...base, shape: 'outcome', archetype: 'outcome-first', title: paid, hook: o && last.left !== undefined ? `${bare(end)} out of ${say(o.count)}.` : last.head ? quoted(last.head) : end, firstFrame: 'The answer, full screen', shareLine: 'Start with the answer', whyWatch: 'The answer comes first. The rest shows what it depends on.',
-    beats: [beat('hook', s.main, end), beat('attempt', s.main, 'Here is what went in.'), ...each, beat('button', undefined, close)], evidence: ids(s.main, s.setup), ...small });
+  if (end) out.push({ ...base, shape: 'outcome', archetype: 'outcome-first', title: until ? bare(until).replace('. Until', ', until') : paid, hook: until ? until : o && last.left !== undefined ? `${bare(end)} out of ${say(o.count)}.` : sentence(paid), firstFrame: 'The answer, full screen', shareLine: until ? 'It really does depend' : 'For anyone who keeps looking this up', whyWatch: 'The answer comes first. The rest shows what it depends on.',
+    beats: [beat('hook', s.main, until ?? end), beat('attempt', s.main, 'Here is what went in.'), ...each, beat('button', undefined, close)], evidence: ids(s.main, s.setup), ...small });
 
   if (asked || o) {
     const from = o && last.left !== undefined ? `From ${many(o.count, o)} to ${say(last.left)}` : '', hook = asked?.asks ? sentence(asked.text) : from ? `${from}. Here is how.` : sentence(asked!.text);
-    out.push({ ...base, shape: 'howto', archetype: 'tutorial', title: asked?.asks ? `${bare(asked.text)} How to check` : from || `${bare(asked!.text)}: how to check`, hook, firstFrame: 'The question as a title over the open page', shareLine: 'Saving you the maths', whyWatch: 'Every field that matters is shown being filled in, so it can be repeated.',
+    out.push({ ...base, shape: 'howto', archetype: 'tutorial', title: asked?.asks ? `${bare(asked.text)} How to check` : from || `${bare(asked!.text.split(/(?<=[.!])\s+/).at(-1)!)}: how to check`, hook, firstFrame: 'The question as a title over the open page', shareLine: 'Saving you the maths', whyWatch: 'Every field that matters is shown being filled in, so it can be repeated.',
       beats: [beat('hook', asked?.evidence ?? s.setup, hook), ...each, beat('button', undefined, 'Now put in your own.')], evidence: ids(asked?.evidence, s.setup, s.main, ...s.trials), ...unread, ...small });
   }
 

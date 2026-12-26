@@ -4,8 +4,10 @@ import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
 import type { Pcm } from '@cut/audio';
-import { speak } from '../../../fixtures/footage/lib.mjs';
 import { makeFilm, type Film } from './film.ts';
+
+const FIXTURE: string = '../../../fixtures/footage/lib.mjs';
+const { speak } = (await import(FIXTURE)) as { speak(text: string, voice: number, speed?: number): Float32Array };
 
 const DIR = fileURLToPath(new URL('../../../.cut-test/reference/generated/', import.meta.url));
 /** Words nobody would write by accident, so a leak of them can be searched for. */
@@ -37,7 +39,7 @@ export const slow: Film = {
 function voice(): Pcm | null {
   try {
     const out = new Float32Array(30 * 48000);
-    for (const [at, text] of [[0.6, 'The first thing we noticed was how quiet it felt.'], [6, 'Nobody had opened that door for almost eleven years.'], [12, 'So we took our time and wrote down every detail.'], [18, 'By evening the light had moved across the whole floor.'], [24.5, 'That was the moment it started to make sense.']] as const) out.set(speak(text, 0, 0.95).map((v: number) => v * 0.6).subarray(0, out.length - at * 48000), Math.round(at * 48000));
+    for (const [at, text] of [[0.6, 'The first thing we noticed was how quiet it felt.'], [6, 'Nobody had opened that door for almost eleven years.'], [12, 'So we took our time and wrote down every detail.'], [18, 'By evening the light had moved across the whole floor.'], [24.5, 'That was the moment it started to make sense.']] as const) out.set(speak(text, 0, 0.95).map((v) => v * 0.6).subarray(0, out.length - at * 48000), Math.round(at * 48000));
     return { sampleRate: 48000, channels: [out, out] };
   } catch { return null; }
 }

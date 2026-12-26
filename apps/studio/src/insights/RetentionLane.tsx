@@ -60,7 +60,7 @@ export function RetentionLane({ sequenceId, pxPerFrame, scrollLeft, width, onSee
         {problem && <span className="ap-lane-warn" title={problem[1]}><AlertTriangle size={12} aria-hidden />{problem[0]}</span>}
         <span className="spacer" />
         {unfolded && <Legend measured={!!shown} guesses={view.guesses} onGuesses={issues.length ? (guesses) => change({ guesses }) : undefined} />}
-        <Button size="sm" tone="plain" onClick={() => open({ kind: 'curve', projectId: project!.id, cutId: cut.id, ...(mine.length === 1 && { postId: mine[0].post.id }) })}><Plus size={12} />Graph</Button>
+        <Button size="sm" tone="plain" onClick={() => { change({ open: undefined }); open({ kind: 'curve', projectId: project!.id, cutId: cut.id, ...(mine.length === 1 && { postId: mine[0].post.id }) }); }}><Plus size={12} />Graph</Button>
       </header>
       {unfolded && (
         <div className="ap-lane-plot" style={{ height: (shown ? PLOT : 34) + (guessH ? guessH + 6 : 0) }} onPointerMove={(e) => setHover(frameAt(e.clientX))} onPointerLeave={() => setHover(null)} onClick={(e) => onSeek(Math.max(0, Math.min(seq.duration - 1, Math.floor(frameAt(e.clientX)))))}>

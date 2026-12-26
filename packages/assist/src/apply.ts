@@ -2,7 +2,7 @@ import {
   activateOpening, assertUnlocked, clipEnd, edit, framesToSec, getSequence, insertTime, lockAt, LockedError, mapTime, newId, rippleDelete, secToFrames, setCaptionText, sourceTimeAt, unmapTime,
   type AudioClip, type Change, type Clip, type Project, type Sequence, type Track, type VisualClip,
 } from '@cut/core';
-import { checkCut, LOOKS } from '@cut/director';
+import { checkCut, LOOKS, measureText } from '@cut/director';
 import { cleanStart, excerpt } from './excerpt.ts';
 import type { Constraints, Intent } from './intents.ts';
 import { restyle, type Restyled } from './restyle.ts';
@@ -139,8 +139,14 @@ export async function applyIntent(p: Project, seqId: string, intent: Intent, lim
       let any = false;
       for (const s of family(d, seqId)) for (const t of s.tracks) if (t.kind === 'caption') {
         any = true; assertUnlocked(s, t, null, 0, s.duration, 'captions');
+        for (const c of t.clips) if (c.locked) assertUnlocked(s, t, c, c.start, clipEnd(c), 'captions');
         if (intent.show !== undefined) t.hidden = !intent.show;
-        if (intent.size && t.captionStyle) t.captionStyle.size = Math.round(Math.min(s.width * 0.12, Math.max(s.width * 0.035, t.captionStyle.size * intent.size)));
+        if (intent.size && t.captionStyle) {
+          const was = t.captionStyle.size, now = Math.round(Math.min(s.width * 0.12, Math.max(s.width * 0.035, was * intent.size)));
+          t.captionStyle.size = now;
+          // The second speaker's subtitles carry a size of their own.
+          for (const c of t.clips) if (c.kind === 'caption' && c.style?.size) c.style.size = Math.round((c.style.size * now) / was);
+        }
         if (intent.move) t.captionY = Math.round(Math.min(s.height * 0.85, Math.max(s.height * 0.12, (t.captionY ?? s.height * 0.66) + (intent.move === 'up' ? -1 : 1) * s.height * 0.07)));
         if (intent.color && t.captionStyle) t.captionStyle.color = intent.color;
       }
@@ -159,6 +165,22 @@ export async function applyIntent(p: Project, seqId: string, intent: Intent, lim
         }
         if (!hits) throw new CannotDo(`“${intent.from}” does not appear in any text or caption here.`);
       });
+    }
+    case 'hook-text': {
+      const now = seq.openings && getSequence(p, seq.openings.variants.find((v) => v.id === seq.openings!.active)?.sequenceId ?? seqId), says = (c: Clip) => c.kind === 'text' && (c.role === 'hook' || c.role === 'title');
+      const place = [now, seq].find((s) => s?.tracks.some((t) => t.clips.some((c) => says(c) && (s !== seq || c.start < f(4)))));
+      if (!place) throw new CannotDo('This cut has no headline at the start. Add a text there, or quote the words to change.');
+      const which = place === now ? seq.openings!.variants.find((v) => v.id === seq.openings!.active)!.label : '';
+      return run(`Make the hook say “${short(intent.to)}”`, (d) => {
+        const s = d.sequences[place.id], t = s.tracks.find((x) => x.clips.some(says))!, c = t.clips.find(says)!;
+        if (c.kind !== 'text') return;
+        assertUnlocked(s, t, c, c.start, clipEnd(c), 'captions');
+        // Longer words get smaller rather than spreading over the picture below them.
+        const inner = c.maxWidth - (c.style.box?.padX ?? 0) * 2, high = (text: string, size: number) => measureText(text, { ...c.style, size }, inner).height, room = high(c.text, c.style.size) * 1.03;
+        let size = c.style.size;
+        while (size > c.style.size * 0.6 && high(intent.to, size) > room) size *= 0.96;
+        c.text = intent.to; c.spans = []; c.style.size = Math.round(size);
+      }, { range: place === now ? [0, seq.openings!.handoff] : undefined, detail: which ? `In the opening “${which}”. The other openings keep their own words.` : undefined });
     }
     case 'level': {
       const name = { voice: 'voice', source: 'original sound', sfx: 'effects', music: 'music' }[intent.bus];
@@ -196,7 +218,7 @@ export async function applyIntent(p: Project, seqId: string, intent: Intent, lim
         const s = d.sequences[seqId];
         for (const v of voiced) for (const t of s.tracks) for (const c of [...t.clips]) if (c.id === v.id || (c.kind === 'caption' && norm(c.text) === norm(v.name) && c.start < clipEnd(v) && clipEnd(c) > v.start)) { assertUnlocked(s, t, c, c.start, clipEnd(c)); t.clips.splice(t.clips.indexOf(c), 1); }
       }, { range: [voiced[0].start, clipEnd(voiced[0])], detail: 'Only the voice goes. The picture stays as it was.' });
-      if (!hits.length) throw new CannotDo(`Nobody says “${intent.quote}” on this timeline.`);
+      if (!hits.length) throw new CannotDo(`Nobody says “${intent.quote}” on this timeline. Quote words that are said there, or select the part and delete it.`);
       if (hits.some(([a, b]) => shielded(a, b))) throw new CannotDo('That line is inside the part you asked to leave alone.');
       return run(`Cut “${intent.quote}”`, (d) => { for (const [a, b] of [...hits].reverse()) tighten(d.sequences[seqId], a, b); }, { range: hits[0], detail: 'Check that what remains still means what was said.' });
     }

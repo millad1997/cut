@@ -16,7 +16,8 @@ export function styleProblems(line: string, o: StyleOptions = {}): string[] {
   bad(HYPE, 'Hype word'); bad(TEASE, 'Bait phrase'); bad(BEG, 'Asks for engagement'); bad(URGENCY, 'Invented urgency'); bad(TEMPLATE, 'Stock phrase');
   if (EMOJI.test(s)) out.push('Contains an emoji.');
   if (/#\w/.test(s)) out.push('Contains a hashtag.');
-  if (/—|–|\s--?\s/.test(s)) out.push('Contains a dash; use a full stop or a comma.');
+  // The dash inside "6–7" is part of the range: without it the line would name two days instead of a span.
+  if (/—|(?<!\d)–|–(?!\d)|\s--?\s/.test(s)) out.push('Contains a dash; use a full stop or a comma.');
   if ((s.match(/!/g) ?? []).length > 0) out.push('Contains an exclamation mark.');
   if ((s.match(/\b[A-Z]{4,}\b/g) ?? []).length > 0 && s !== s.toUpperCase()) out.push('Shouts in capitals.');
   if (/[<>{}[\]\\|]|https?:/.test(s)) out.push('Contains markup or a link.');
@@ -29,6 +30,6 @@ const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 export function tidyLine(line: string): string {
   let s = line.replace(/\s+/g, ' ').trim();
   s = s.replace(/^(["“'‘])(.*)(["”'’])$/, (m, a: string, inner: string) => (/["“”]/.test(inner) ? m : inner));
-  s = s.replace(/^(?:[-*•]|\d+[.)])\s+/, '').replace(/\s*[—–]\s*|\s+--?\s+/g, (_, i: number, all: string) => (/[.!?]$/.test(all.slice(0, i)) ? ' ' : ', '));
+  s = s.replace(/^(?:[-*•]|\d+[.)])\s+/, '').replace(/\s*—\s*|(?<!\d)\s*–\s*|\s*–\s*(?!\d)|\s+--?\s+/g, (_, i: number, all: string) => (/[.!?]$/.test(all.slice(0, i)) ? ' ' : ', '));
   return s.replace(/\s+([,.!?;:])/g, '$1').replace(/,\s*([.!?])/g, '$1').replace(/!+/g, '.').replace(/\.{2}(?!\.)/g, '.').trim();
 }

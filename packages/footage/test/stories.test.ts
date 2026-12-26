@@ -44,8 +44,7 @@ describe('stories', () => {
   });
   it('only claims a difference that was measured', () => {
     const lines = script('a', repair).sentences, at = (i: number) => lines[i];
-    const [fail, test, wow] = [at(1).t1 + 0.6, lines.find((x) => /pressure/.test(x.text))!.t1 + 0.6, 0];
-    void wow;
+    const [fail, test] = [at(1).t1 + 0.6, lines.find((x) => /pressure/.test(x.text))!.t1 + 0.6];
     const a = passage(fail, fail + 3), z = passage(test, test + 3, { hum: 0, humHz: null, steady: -34 });
     const heard = (pairs: { hum: number; steady: number }[]) => findStories(talk(repair, { analysis: { passages: [a, z], pairs: pairs.map((p) => ({ a: 0, b: 1, same: 0.8, shift: 0, level: 0, ...p })) } }));
     const yes = heard([{ hum: -30, steady: -9 }]), no = heard([]);
@@ -63,6 +62,26 @@ describe('stories', () => {
     for (const s of f.stories) expect(s.beats[0].role).toBe('setup');
     // The link between the mistake and the ending is never optional.
     expect(f.stories.find((s) => s.archetype === 'anecdote')!.beats.filter((b) => /right family/.test(b.lines.map((l) => l.text).join())).every((b) => b.need === 1)).toBe(true);
+  });
+  it('one person talking: starts after the greeting, keeps a promise with its answer, and never leads with a slip', () => {
+    const [s] = findStories(talk([['s1', "Hi, I'm Vera and I mend clocks."], ['s1', 'My grandfather left me a clock that lost an hour a day.', 0.5], ['s1', 'I had it open for two weeks.'], ['s1', 'There are 30 wheels in it, no sorry 13.', 0.5], ['s1', 'Watch what happens when I lift this spring.', 0.6], ['s1', 'It keeps perfect time for the first time in years.', 1.4], ['s1', 'My grandfather never knew about the spring.', 1]])).stories;
+    expect(s.premise).toBe('My grandfather left me a clock that lost an hour a day.');
+    const need = Object.fromEntries(s.beats.map((b) => [b.lines[0].text, b.need]));
+    expect(Object.keys(need).some((t) => /Vera/.test(t))).toBe(false);
+    expect(need['There are 30 wheels in it, no sorry 13.']).toBe(3);
+    expect([need['Watch what happens when I lift this spring.'], need['It keeps perfect time for the first time in years.']]).toEqual([1, 1]);
+    expect(s.beats.find((b) => b.role === 'payoff')!.lines[0].text).toMatch(/perfect time/);
+    expect(s.title).not.toMatch(/30|Vera/);
+  });
+  it('one long talk gives several separate clips, and never joins an early complaint to a late success', () => {
+    const topics = [['My first kiln was broken when I bought it.', 'The previous owner had filled it with garden tools.', 'I learned to read the colour of the bricks instead of the dial.', 'That is why my early bowls are all slightly orange.'], ['Porcelain hates being touched twice.', 'You get one pass with the sponge, then you walk away.', 'My teacher tied my left hand behind my back for a month.', 'I have never made a better cup than that winter.'], ['People think glaze is paint.', 'It is closer to cooking caramel on a roof.', 'Half of what you see is decided by where the shelf stands.', 'I finally stopped apologising for the drips.'], ['A museum once asked for ten identical vases.', 'I sent nine and a letter about honesty.', 'They hung the letter next to the vases.', 'Visitors read the letter longer than they look at the pots.']];
+    const long = topics.flatMap((t, k) => Array.from({ length: 4 }, (_, n) => t.map((x, i): [string, string, number?] => ['s1', n ? `${x.slice(0, -1)} in year ${k * 4 + n}.` : x, i ? 0.4 : 1.4])).flat());
+    const { stories } = findStories(talk(long)), spans = stories.map((s) => [s.beats[0].t0, s.beats.at(-1)!.t1]).sort((a, b) => a[0] - b[0]);
+    expect(stories.length).toBeGreaterThanOrEqual(3);
+    for (const [i, [a, b]] of spans.entries()) { expect(b - a).toBeLessThanOrEqual(56); if (i) expect(a).toBeGreaterThanOrEqual(spans[i - 1][1]); }
+  });
+  it('does not take “we sold it that night” for a cause', () => {
+    expect(readLines(script('a', [['s1', 'We sold it that night.']]))[0].is).toBeUndefined();
   });
   it('names why a thin answer is not offered', () => {
     const f = findStories(talk([['s1', 'When did you start?'], ['s2', 'Nineteen ninety.']]));

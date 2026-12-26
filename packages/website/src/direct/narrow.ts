@@ -4,7 +4,7 @@
  * numbered steps, or two results next to each other.
  */
 import type { CaptureClip, Rect, Vec3 } from '@cut/core';
-import { readingSec, rightLimit, unionRect, type CutBuilder, type OpeningSpec, type ViewKey } from '@cut/director';
+import { readingSec, unionRect, type CutBuilder, type OpeningSpec, type ViewKey } from '@cut/director';
 import { restUntil, stepTime } from '../story/demo.ts';
 import { called, narrowingOf, narrowingStories, resultLine, type Narrowing, type Shape } from '../story/shapes.ts';
 import { Many, aOr, allOf, many, oneOf, say } from '../story/say.ts';
@@ -328,17 +328,20 @@ function steps(j: Job, s: Scene, wide: Framing, handoff: number): number {
 // ───────────────────────────── two results at once ─────────────────────────────
 
 interface Halves { boxes: [Rect, Rect]; view: Vec3; words: Framing; label(b: CutBuilder, half: 0 | 1, text: string, at: number, to: number): void }
+/** Each half has a strip of its own above it for its name, so nothing stands on the result that is being compared. */
 function halves(j: Job, s: Scene): Halves {
-  const { b } = j, words = s.f.shared(s.stated ?? s.board), region: Rect = words.box ?? b.layout.picture, k = b.layout.k, gap = Math.round(16 * k), floor = Math.min(region[1] + region[3], s.f.wide ? b.height : b.layout.safe[1] + b.layout.safe[3] + 24 * k);
-  const side = b.width > b.height, w = side ? (region[2] - gap) / 2 : region[2], h = side ? region[3] : (floor - region[1] - gap) / 2;
-  const boxes: [Rect, Rect] = [[region[0], region[1], w, h], side ? [region[0] + w + gap, region[1], w, h] : [region[0], region[1] + h + gap, w, h]].map((r) => r.map(Math.round)) as [Rect, Rect];
-  const last = s.taps.at(-1)!.rect, focus = s.stated ? unionRect([last, s.stated]) : unionRect([last, s.answer]), page = s.cam.capture.viewport, width = Math.min(page.width, Math.max(focus[2] + 14, (focus[3] + 14) * (w / h)));
+  const { b } = j, words = s.f.shared(s.stated ?? s.board), full: Rect = words.box ?? b.layout.picture, k = b.layout.k, top = Math.max(full[1], b.layout.safe[1]), region: Rect = [full[0], top, full[2], full[1] + full[3] - top], gap = Math.round(16 * k), strip = Math.round(96 * k), floor = Math.min(region[1] + region[3], s.f.wide ? b.height : b.layout.safe[1] + b.layout.safe[3] + 24 * k);
+  const side = b.width > b.height, w = side ? (region[2] - gap) / 2 : region[2], h = side ? region[3] - strip : (floor - region[1] - gap) / 2 - strip, y = region[1] + strip;
+  const boxes: [Rect, Rect] = [[region[0], y, w, h], side ? [region[0] + w + gap, y, w, h] : [region[0], y + h + gap + strip, w, h]].map((r) => r.map(Math.round)) as [Rect, Rect];
+  // The tap with its result when both fit, or else the result alone: that is what the two differ in.
+  const page = s.cam.capture.viewport, last = s.taps.at(-1)!.rect, result = s.stated ?? s.context, whole = unionRect([last, result]), focus = (whole[3] + 14) * (w / h) <= page.width ? whole : result;
+  const width = Math.min(page.width, Math.max(focus[2] + 14, (focus[3] + 14) * (w / h)));
   const view: Vec3 = [Math.min(page.width - width / 2, Math.max(width / 2, focus[0] + focus[2] / 2)), focus[1] + focus[3] / 2, width];
   return {
     boxes, view, words,
     label: (q, half, text, at, to) => {
-      const r = boxes[half], safe = b.layout.safe, y = Math.min(r[1] + r[3] - 28 * k, safe[1] + safe[3] - 8 * k), x = Math.min(r[0] + r[2] - 28 * k, rightLimit(b.destination, b.width, b.height, y - 110 * k, y, Math.max(28 * k, safe[0] + 8 * k)));
-      q.text(text, { at, to, role: 'label', style: { ...j.recipe.look.type.callout }, spot: { x, y, anchor: [1, 1], align: 'right', maxWidth: r[2] - 56 * k, maxHeight: 130 * k, maxLines: 1 }, animIn: at > 0 ? j.recipe.look.motion.labelIn : undefined });
+      const r = boxes[half], x = Math.round(Math.max(r[0], s.f.wide ? r[0] + 28 * k : words.words[0]));
+      q.text(text, { at, to, role: 'label', style: { ...j.recipe.look.type.callout }, spot: { x, y: Math.round(r[1] - strip / 2), anchor: [0, 0.5], align: 'left', maxWidth: r[2] - (x - r[0]) - 28 * k, maxHeight: strip, maxLines: 1 }, animIn: at > 0 ? j.recipe.look.motion.labelIn : undefined });
     },
   };
 }

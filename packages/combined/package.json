@@ -1,1 +1,16 @@
-{ "name": "@cut/combined", "version": "0.1.0", "private": true, "type": "module", "exports": { ".": "./src/index.ts", "./*": "./src/*" } }
+{
+  "name": "@cut/combined",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./*": "./src/*"
+  },
+  "dependencies": {
+    "@cut/core": "*",
+    "@cut/director": "*",
+    "@cut/footage": "*",
+    "@cut/website": "*"
+  }
+}

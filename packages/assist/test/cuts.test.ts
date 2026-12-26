@@ -1,6 +1,6 @@
 /** The same requests on shapes real cuts have: pages with numerals, work done in silence, shots that end just after the payoff. */
-import { applyChange, AudioClip, Capture, CaptureClip, clipEnd, createProject, Cut, Evidence, makeSequence, makeTrack, SequenceClip, SynthClip, TextClip, VideoClip, type Project, type Transcript, type Writer } from '@cut/core';
-import { LOOKS, measureText } from '@cut/director';
+import { applyChange, AudioClip, CaptionClip, Capture, CaptureClip, clipEnd, createProject, Cut, Evidence, makeSequence, makeTrack, SequenceClip, SynthClip, TextClip, VideoClip, type Project, type Transcript, type Writer } from '@cut/core';
+import { contrast, LOOKS, measureText } from '@cut/director';
 import { describe, expect, it } from 'vitest';
 import { propose } from '../src/index.ts';
 
@@ -45,6 +45,37 @@ describe('on a cut of a page', () => {
     expect(now[1].animIn!.frames).toBeLessThanOrEqual(6);
     expect(q.sequences.m.tracks.map((t) => t.clips.map((c) => [c.start, c.duration]))).toEqual(p.sequences.m.tracks.map((t) => t.clips.map((c) => [c.start, c.duration])));
     expect((q.sequences.m.tracks[4].clips[0] as SynthClip).params.style).toBe(look.sound.beds[0]);
+  });
+  /** Two people talking: the second one has a colour, and so a style, of their own. */
+  const twoVoices = () => {
+    const p = pageCut(), cue = (id: string, start: number, speaker: string, style?: object) => CaptionClip.parse({ id, kind: 'caption', start, duration: 30, text: 'some words', speaker, style });
+    p.sequences.m.tracks.push({ ...makeTrack('caption', 'Subtitles', [cue('a', 70, 's1'), cue('b', 110, 's2', { ...T.caption, color: '#7FE0C3', highlight: { mode: 'color', color: '#FFFFFF' } })]), captionStyle: { ...T.caption }, captionY: 1500 });
+    return p;
+  };
+  const cues = (p: Project) => { const t = p.sequences.m.tracks.at(-1)!; return t.clips.map((c) => ({ ...t.captionStyle!, ...(c as { style?: object }).style })); };
+  it('gives both speakers the new type and keeps them apart by colour', async () => {
+    const [one, two] = cues((await ask(twoVoices(), 'Make it feel more like a documentary')).q), look = LOOKS.documentary.type.caption;
+    expect([one.family, two.family, one.weight, two.weight]).toEqual([look.family, look.family, look.weight, look.weight]);
+    expect(two.stroke).toBeUndefined(); expect(two.box).toEqual(one.box); expect(two.size).toBe(one.size);
+    expect(two.color).toBe('#7FE0C3'); expect(two.color).not.toBe(one.color);
+  });
+  it('picks another colour when the old one would be hard to read on the new ground', async () => {
+    const [one, two] = cues((await ask(twoVoices(), 'Give it a handmade look')).q);
+    expect(two.color).not.toBe('#7FE0C3'); expect(two.color).not.toBe(one.color);
+    expect(contrast(two.color, one.box!.color)).toBeGreaterThanOrEqual(4.5);
+  });
+  it('makes every speaker’s captions bigger, and none when one of them is locked', async () => {
+    const p = twoVoices(), [one, two] = cues((await ask(p, 'Make the captions bigger')).q);
+    expect(one.size).toBe(Math.round(T.caption.size * 1.2)); expect(two.size).toBe(one.size);
+    p.sequences.m.tracks.at(-1)!.clips[1].locked = true;
+    expect((await ask(p, 'Make the captions bigger')).r).toMatchObject({ changes: [], skipped: [{ why: expect.stringContaining('locked') }] });
+  });
+  it('rewrites the headline of the opening in use, inside the room it had', async () => {
+    const p = pageCut(), { r, q } = await ask(p, 'Make the hook say “When you are the only one in the whole group who ever plans anything”'), was = p.sequences.o1.tracks[1].clips[0] as TextClip, now = q.sequences.o1.tracks[1].clips[0] as TextClip;
+    expect(r.changes[0]).toMatchObject({ range: [0, 60], detail: expect.stringContaining('“A”') });
+    expect(now.text).toMatch(/^When you are the only one/);
+    expect(now.style.size).toBeLessThan(was.style.size); expect(now.style.size).toBeGreaterThan(was.style.size * 0.55);
+    expect(q.sequences.m).toEqual(p.sequences.m);
   });
   it('leaves locked clips in the old look and says how many', async () => {
     const p = pageCut();

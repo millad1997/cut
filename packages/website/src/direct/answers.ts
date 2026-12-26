@@ -28,7 +28,9 @@ interface Round {
 
 type OpeningId = 'ask' | 'answer' | 'guess' | 'flip';
 const OWN: Partial<Record<Shape, OpeningId>> = { question: 'ask', howto: 'ask', found: 'ask', guess: 'guess', flip: 'flip', outcome: 'answer' };
-const openingsFor = (shape: Shape, rounds: number): OpeningId[] => { const own = OWN[shape] ?? 'ask'; return [own, ...(['answer', 'guess', 'ask', 'flip'] as const).filter((x) => x !== own && (x !== 'flip' || rounds > 1))].slice(0, 3); };
+/** The page gives a different answer at the end than it did at first, so no opening may present the last one as the answer. */
+const turned = (s: Shown): boolean => { const t = trialsOf(s.facts), a = answerLine(t[0], s), z = answerLine(t.at(-1)!, s); return !!a && !!z && a !== z; };
+const openingsFor = (j: Pick<Job, 'shown' | 'shape' | 'length'>): OpeningId[] => { const rounds = trialsOf(j.shown!.facts).length, own = j.shape === 'outcome' && turned(j.shown!) ? (j.length === 'loop' ? 'ask' : 'flip') : OWN[j.shape] ?? 'ask'; return [own, ...(['answer', 'guess', 'ask', 'flip'] as const).filter((x) => x !== own && (x !== 'flip' || rounds > 1))].slice(0, 3); };
 const lineId = (id: OpeningId, i: number) => (i ? `o:${id}` : 'o:own');
 /** Every demonstration of the cut with its answers in order. A six-second loop has room for one. */
 const chapters = (j: Pick<Job, 'shown' | 'more' | 'length'>): { shown: Shown; trials: Trial[]; skip: number }[] => [j.shown!, ...j.more].map((shown) => { const trials = trialsOf(shown.facts), skip = j.length === 'loop' ? trials.length - 1 : 0; return { shown, trials: trials.slice(skip), skip }; });
@@ -44,10 +46,10 @@ export function answerLines(j: Pick<Job, 'idea' | 'shown' | 'shape' | 'more' | '
     out.push({ id: `answer${n++}`, text: (!c && told[i]?.line) || answerLine(t, ch.shown) || '' });
   }
   const openings: Record<OpeningId, string> = {
-    ask: asked?.text ?? (o ? `${Many(o.count, o)}. How many fit?` : 'What does this do?'), answer: j.length === 'loop' ? end ?? 'Watch this.' : `${end ?? 'It works it out.'} Here is what went in.`,
+    ask: asked?.text ?? (o ? `${Many(o.count, o)}. How many fit?` : 'What does this do?'), answer: j.length === 'loop' ? end ?? 'Watch this.' : `${end ?? 'It works it out.'} ${turned(s) ? "It didn't start that way." : 'Here is what went in.'}`,
     guess: asked?.asks && j.length !== 'loop' ? `${sentence(asked.text)} Guess first.` : 'Guess before the page answers.', flip: 'Same page, different answers.',
   };
-  openingsFor(j.shape, all.length).forEach((id, i) => out.push({ id: lineId(id, i), text: i ? sentence(openings[id]) : j.idea.hook }));
+  openingsFor(j).forEach((id, i) => out.push({ id: lineId(id, i), text: i ? sentence(openings[id]) : j.idea.hook }));
   out.push({ id: 'button', text: line(j.idea, 'button') }, { id: 'pause', text: 'Your guess?' });
   return out.filter((l) => l.text.trim());
 }
@@ -89,7 +91,7 @@ export async function directAnswers(j: Job): Promise<Laid> {
   f.settle(first);
   for (const s of [j.shown!, ...j.more]) for (const st of s.facts.steps) if (st.action === 'type' && st.value) counted(j, `${st.value} was typed into ${st.name}.`, s.film.id, st.t0, st.t1);
 
-  const ids = openingsFor(j.shape, trialsOf(j.shown!.facts).length), needs = ids.map((id, i) => Math.max(voice.spoken ? voice.sec(lineId(id, i)) + 0.07 : 0, readable(j, voice.text(lineId(id, i)), true)));
+  const ids = openingsFor(j), needs = ids.map((id, i) => Math.max(voice.spoken ? voice.sec(lineId(id, i)) + 0.07 : 0, readable(j, voice.text(lineId(id, i)), true)));
   const handoff = nextBeat(j, Math.max(j.length === 'loop' ? 1.2 : 1.8, ...needs), j.length === 'loop' || j.beat > 0.8 ? 0.5 : 1);
   b.openingUntil(handoff);
 
@@ -198,7 +200,7 @@ function opening(j: Job, rounds: Round[], first: Framing, start: number, id: Ope
       if (id === 'answer') { const target = answers(last.answer); b.captureClip(c.id, { ...off, at: 0, spans: held(last.rest, 0, cut), box: target.box, viewKeys: f.arrive(target, cut, 1.35), pointer: { style: 'none' }, beat: 'The answer' }); home(); }
       else if (id === 'flip') {
         // Every answer in turn, on the beat: same place, same framing, different words.
-        const target = answers(unionRect(rounds.map((r) => r.answer))), n = Math.max(rounds.length, Math.floor(cut / 0.7)), at = (k: number) => (k * cut) / n;
+        const target = answers(unionRect(rounds.map((r) => r.answer))), n = j.shape === 'outcome' ? rounds.length : Math.max(rounds.length, Math.floor(cut / 0.7)), at = (k: number) => (k * cut) / n;
         for (let k = 0; k < n; k++) { b.captureClip(c.id, { ...off, at: at(k), spans: held(rounds[k % rounds.length].rest, at(k), at(k + 1)), box: target.box, view: target.view, pointer: { style: 'none' }, beat: 'One answer, then another' }); if (k) b.sfx('tick', { at: at(k), gain: 3 }); }
         home();
       } else b.captureClip(c.id, { ...off, at: 0, spans: held(start, 0, sec), box: first.box, viewKeys: f.arrive(first, sec), beat: label });

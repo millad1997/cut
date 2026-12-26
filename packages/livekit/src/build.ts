@@ -6,7 +6,7 @@ import { constants } from 'node:fs';
 import { copyFile, cp, mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { extname, join } from 'node:path';
 import { createCanvas, loadImage } from '@napi-rs/canvas';
-import { framesToSec, newId, type ExportRecord, type Project } from '@cut/core';
+import { framesToSec, newId, type ExportRecord, type Project, type Sequence } from '@cut/core';
 import { frameAt } from '@cut/media';
 import { captureFrameAt } from '@cut/renderer';
 import { launchBrowser } from '@cut/website/browser.ts';
@@ -114,7 +114,7 @@ export async function buildLive(o: BuildOptions): Promise<{ record: LiveRecord; 
       await copyFile(join(projectDir, s.file), join(out, to));
       captions.push({ lang, label: new Intl.DisplayNames(['en'], { type: 'language' }).of(lang) ?? lang, src: to });
     }
-    const chapters = seq.markers.filter((m) => m.kind === 'beat').toSorted((a, b) => a.frame - b.frame).filter((m, i, l) => m.label && m.frame < seq.duration && (i === 0 || m.frame > l[i - 1].frame)).map((m) => ({ frame: m.frame, label: m.label }));
+    const chapters = chaptersOf(seq);
     const manifest = LiveManifest.parse({
       format: LIVE_FORMAT, version: LIVE_VERSION, id, title, createdAt: new Date().toISOString(),
       video: { src, type: src.endsWith('webm') ? 'video/webm' : 'video/mp4', width: seq.width, height: seq.height, fps: seq.fps, frames: seq.duration, poster: 'poster.webp', sound: film.loudness !== undefined },
@@ -141,6 +141,12 @@ export function linkOf(d: CheckpointData, origin: string, path: string, changes:
 function publicLink(address: string, d: CheckpointData): LiveLink {
   const u = new URL(address);
   return { ...linkOf(d, u.origin, u.pathname + u.search, []), host: u.host };
+}
+
+/** Beats of the story make chapters. Films also mark the bars of their music that way; a name that keeps coming back leads nowhere in particular. */
+export function chaptersOf(seq: Pick<Sequence, 'markers' | 'duration'>): LiveManifest['chapters'] {
+  const beats = seq.markers.filter((m) => m.kind === 'beat' && m.label && m.frame < seq.duration).toSorted((a, b) => a.frame - b.frame);
+  return beats.filter((m, i) => beats.every((x) => x === m || x.label !== m.label) && (i === 0 || m.frame > beats[i - 1].frame)).map((m) => ({ frame: m.frame, label: m.label }));
 }
 
 async function posterOf(film: string, width: number, height: number): Promise<Buffer> {

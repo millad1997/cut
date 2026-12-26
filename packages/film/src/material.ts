@@ -176,23 +176,44 @@ export function isBlank(c: Capture, r: Rect, p: Pixels): boolean {
   return odd < 18;
 }
 
+/** The visible box of something on plain ground, with its outline, inside [x0, y0, x1, y1] (inclusive pixels); `plain` tells ground from thing. Its corner radius comes from how far the ground reaches in along the diagonal. */
+export function visibleBox([x0, y0, x1, y1]: Rect, plain: (x: number, y: number) => boolean): { box: Rect; radius: number } | null {
+  const row = (y: number) => { for (let x = x0; x <= x1; x++) if (!plain(x, y)) return true; return false; }, column = (x: number) => { for (let y = y0; y <= y1; y++) if (!plain(x, y)) return true; return false; };
+  let [a, b, c, d] = [x0, y0, x1, y1];
+  while (b < d && !row(b)) b++;
+  while (d > b && !row(d)) d--;
+  while (a < c && !column(a)) a++;
+  while (c > a && !column(c)) c--;
+  if (c - a < 4 || d - b < 4) return null;
+  let deep = 0;
+  while (deep < Math.min(c - a, d - b) / 3 && plain(a + deep, b + deep)) deep++;
+  return { box: [a, b, c, d], radius: deep <= 1 ? 0 : deep / (1 - Math.SQRT1_2) };
+}
 /** Reads from the pictures whether `r` is a board of its own: one colour all around it, always the same, and another just inside every edge. */
 export function liftOf(c: Capture, r: Rect, pictures: Pixels[]): Lift | null {
-  const k = pictures[0].width / c.viewport.width, x0 = Math.floor(r[0] * k), y0 = Math.floor(r[1] * k), x1 = Math.ceil((r[0] + r[2]) * k) - 1, y1 = Math.ceil((r[1] + r[3]) * k) - 1, gap = Math.round(3 * k), mx = (x0 + x1) >> 1, my = (y0 + y1) >> 1;
-  let under: [number, number, number] | null = null, deep = Infinity;
+  const k = pictures[0].width / c.viewport.width, gap = Math.round(3 * k), x0 = Math.floor(r[0] * k) - gap, y0 = Math.floor(r[1] * k) - gap, x1 = Math.ceil((r[0] + r[2]) * k) - 1 + gap, y1 = Math.ceil((r[1] + r[3]) * k) - 1 + gap;
+  let under: [number, number, number] | null = null, all: Rect | null = null, radius = Infinity;
   for (const { data, width, height } of pictures) {
-    if (x0 < gap || y0 < gap || x1 >= width - gap || y1 >= height - gap) return null;
-    const at = (x: number, y: number) => (y * width + x) * 4, far = (o: number) => { const u = under!; return Math.abs(data[o] - u[0]) + Math.abs(data[o + 1] - u[1]) + Math.abs(data[o + 2] - u[2]); }, first = at(x0 - gap, y0 - gap);
-    under ??= [data[first], data[first + 1], data[first + 2]];
-    for (let x = x0 - gap; x <= x1 + gap; x += 2) if (far(at(x, y0 - gap)) > 14 || far(at(x, y1 + gap)) > 14) return null;
-    for (let y = y0 - gap; y <= y1 + gap; y += 2) if (far(at(x0 - gap, y)) > 14 || far(at(x1 + gap, y)) > 14) return null;
-    if ([at(mx, y0 + gap), at(mx, y1 - gap), at(x0 + gap, my), at(x1 - gap, my)].some((o) => far(o) < 24)) return null;
-    // How far the page reaches in along the diagonal gives the corner away.
-    let d = 0;
-    while (d < Math.min(x1 - x0, y1 - y0) / 3 && far(at(x0 + d, y0 + d)) < 24) d++;
-    deep = Math.min(deep, d);
+    if (x0 < 0 || y0 < 0 || x1 >= width || y1 >= height) return null;
+    const first = (y0 * width + x0) * 4, u = (under ??= [data[first], data[first + 1], data[first + 2]]), plain = (x: number, y: number) => { const o = (y * width + x) * 4; return Math.abs(data[o] - u[0]) + Math.abs(data[o + 1] - u[1]) + Math.abs(data[o + 2] - u[2]) <= 14; };
+    for (let x = x0; x <= x1; x += 2) if (!plain(x, y0) || !plain(x, y1)) return null;
+    for (let y = y0; y <= y1; y += 2) if (!plain(x0, y) || !plain(x1, y)) return null;
+    const seen = visibleBox([x0, y0, x1, y1], plain);
+    if (!seen) return null;
+    const [a, b, e, d] = seen.box, skip = Math.ceil(seen.radius) + gap;
+    if (d - b < 20 * k || e - a < 40 * k) return null;
+    // Bare lines of text have ground right behind them; a board is filled all along its edge.
+    let tested = 0, open = 0;
+    const look = (x: number, y: number) => { tested++; if (plain(x, y)) open++; };
+    for (let x = a + skip; x <= e - skip; x++) { look(x, b + gap); look(x, d - gap); }
+    for (let y = b + skip; y <= d - skip; y++) { look(a + gap, y); look(e - gap, y); }
+    if (!tested || open > tested * 0.05) return null;
+    all = all ? [Math.min(all[0], a), Math.min(all[1], b), Math.max(all[2], e), Math.max(all[3], d)] : seen.box;
+    radius = Math.min(radius, seen.radius);
   }
-  return { rect: [x0 / k, y0 / k, (x1 + 1 - x0) / k, (y1 + 1 - y0) / k], radius: deep <= 1 ? 0 : deep / k / (1 - Math.SQRT1_2), under: `rgb(${under!.join(', ')})` };
+  const [a, b, e, d] = all!;
+  // The outermost pixels already hold some of the page's colour, which would show as a bright line against a dark room.
+  return { rect: [(a + 1) / k, (b + 1) / k, (e - 1 - a) / k, (d - 1 - b) / k], radius: radius / k, under: `rgb(${under!.join(', ')})` };
 }
 
 /**
@@ -248,7 +269,8 @@ export interface Lines {
   warnings: string[];
 }
 /** Small counts are written out, unless the sentence also holds a measurement, a time or a large number: "One weekend works for all six", but "Gas 7, 425 °F". */
-const spell = (s: string): string => (/\d{3,}|\d[.,:]\d|[°%$€£]|\d\s?(?:g|kg|mg|ml|l|cm|mm|m|km|px|pt|am|pm|min|sec|s|h)\b|\p{Lu}\p{Ll}* \d/u.test(s) ? s : s.replace(/(?<![\w–-])(\d{1,2})(?![\w–-])/g, (m, d) => (Number(d) <= 20 ? numberWord(Number(d)) : m))).replace(/^\p{Ll}/u, (m) => m.toUpperCase());
+const spell = (s: string): string => (/^0 \p{L}/u.test(s) ? s.replace(/^0/, 'No') : s).replace(/^[\s\S]*$/, digits).replace(/^\p{Ll}/u, (m) => m.toUpperCase());
+const digits = (s: string): string => (/\d{3,}|\d[.,:]\d|[°%$€£]|\d\s?(?:g|kg|mg|ml|l|cm|mm|m|km|px|pt|am|pm|min|sec|s|h)\b|\p{Lu}\p{Ll}* \d/u.test(s) ? s : s.replace(/(?<![\w–-])(\d{1,2})(?![\w–-])/g, (m, d) => (Number(d) <= 20 ? numberWord(Number(d)) : m)));
 const stop = (s: string): string => (/[.?!…]$/.test(s) ? s : `${s}.`);
 /** Splits one sentence into two parts of about the same length, never after a small word. */
 export function halves(s: string): [string, string] | [string] {

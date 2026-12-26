@@ -46,6 +46,26 @@ function captionStyle(was: TextStyle, look: Look, onPicture: boolean, k: number)
   return { ...next, size, align: was.align, color: pal.onPicture, stroke: undefined, shadow: { color: 'rgba(0,0,0,0.62)', blur: Math.round(size * 0.3), x: 0, y: Math.round(size * 0.04) } };
 }
 
+/** Second voices are told apart by colour; these are tried in turn until one reads well on what is behind the words. */
+const VOICES = ['#7FE0C3', '#FFB59E', '#0B5D4B', '#8A2A12'];
+/**
+ * A subtitle with a style of its own, such as the second speaker's or one that sits on a panel. Whatever it had in common
+ * with its track it has in common again; what set it apart still does, in colours of the new look.
+ */
+function ownCaption(own: Partial<TextStyle>, was: TextStyle, now: TextStyle, look: Look, old: Look | undefined, onPicture: boolean): Partial<TextStyle> {
+  const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b), pal = look.palette;
+  const out = Object.fromEntries(Object.entries(copy(own)).filter(([key, v]) => !same(v, was[key as keyof TextStyle]))) as Partial<TextStyle>;
+  if (out.size) out.size = Math.round((out.size * now.size) / was.size);
+  if (out.box && same(out.box.color, old?.palette.panel)) out.box.color = pal.panel;
+  if (out.highlight) { if (!now.highlight || now.highlight.mode === 'none') delete out.highlight; else out.highlight = { ...now.highlight, ...(now.highlight.mode === 'color' && { color: now.color }) }; }
+  if (out.color) {
+    const behind = (out.box?.color ?? now.box?.color ?? (onPicture ? '#3a3a3a' : pal.ground)).slice(0, 7), voice = out.color, reads = (c: string) => c.toLowerCase() !== now.color.toLowerCase() && contrast(c.slice(0, 7), behind) >= 4.5;
+    if (out.box && same(voice, old?.palette.panelInk)) out.color = pal.panelInk;
+    else { const next = [voice, pal.accent, ...VOICES].find(reads); if (next) out.color = next; else { delete out.color; out.italic = !now.italic; } }
+  }
+  return out;
+}
+
 export interface Restyled { /** Clips that kept their look because they are locked. */ kept: number; changed: number }
 export function restyle(p: Project, view: Project, seqs: Sequence[], look: Look, oldId: string | undefined): Restyled {
   const old = oldId ? LOOKS[oldId] : undefined, out: Restyled = { kept: 0, changed: 0 };
@@ -54,9 +74,13 @@ export function restyle(p: Project, view: Project, seqs: Sequence[], look: Look,
     s.background = look.palette.ground;
     for (const t of s.tracks) {
       if (t.captionStyle && t.clips.length) {
-        let ok = true;
-        try { assertUnlocked(s, t, null, 0, s.duration, 'captions'); } catch { ok = false; }
-        if (ok) { t.captionStyle = captionStyle(t.captionStyle, look, t.clips.some((c) => overPicture(view, s, c)), k); out.changed++; } else out.kept += t.clips.length;
+        let ok = !t.clips.some((c) => c.locked);
+        if (ok) try { assertUnlocked(s, t, null, 0, s.duration, 'captions'); } catch { ok = false; }
+        if (ok) {
+          const was = copy(t.captionStyle), over = t.clips.some((c) => overPicture(view, s, c)), now = captionStyle(was, look, over, k);
+          t.captionStyle = now; out.changed++;
+          for (const c of t.clips) if (c.kind === 'caption' && c.style) { const own = ownCaption(c.style, was, now, look, old, over); if (Object.keys(own).length) c.style = own; else delete c.style; }
+        } else out.kept += t.clips.length;
       }
       for (const c of t.clips) {
         if (c.kind === 'caption' || c.kind === 'audio') continue;

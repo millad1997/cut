@@ -63,7 +63,7 @@ function playing(st: Stage, n: number, map: TimeMap, o: { from: number; pushes?:
   // A push that starts before the last one has settled takes over from it.
   const clean = ks.filter((k, i) => !ks.slice(i + 1).some((q) => q[0] <= k[0])), at = st.spot(l.rect), z: Anim<Vec3> = clean.length > 1 ? keys(...clean.map(([f, v, e]) => [f, [at[0], at[1], v], e] as [number, Vec3, Ease])) : [at[0], at[1], high];
   const gone: Anim<number> = o.from < 0 ? 1 : keys([0, 0, 'hold'], [Math.max(1, o.from), 1, 'hold']);
-  const patch: Plane = { id: 'patch', source: { type: 'solid', color: l.under }, size: [l.rect[2] + 3, l.rect[3] + 3], pos: at, rot: [0, 0, 0], opacity: gone, radius: l.radius, device: 'none', castShadow: false, lit: true };
+  const patch: Plane = { id: 'patch', source: { type: 'solid', color: l.under }, size: [l.rect[2] + 4, l.rect[3] + 4], pos: at, rot: [0, 0, 0], opacity: gone, radius: l.radius, device: 'none', castShadow: false, lit: true };
   return [page, patch, { ...st.live(n, map, { pointer: false, area: l.rect, pos: z, opacity: gone, id: 'result' }), radius: l.radius }];
 }
 
@@ -85,9 +85,9 @@ export function signpost(st: Stage, span: Span, o: { lines: Lines['premise']; fi
     poses.push({ f: 0, ...holdAll(all, { yaw: -24, pitch: 6 }, st.aspect, 0.07), lens: st.lens * 0.6, focus: [0, hh + one.h * 0.5, 0] }, { f: half, ...holdAll(all, { yaw: -9, pitch: 4 }, st.aspect, 0.05) }, { f: n, ...holdAll(all, { yaw: 9, pitch: 3 }, st.aspect, 0.045) });
   } else {
     const edge = -hw - 38 - one.w, start = holdAll([...one.corners, [-hw + pw * 0.2, a[1] + one.h, 0], [-hw + pw * 0.2, a[1] - one.h, 0]], { yaw: -32, pitch: 9 }, st.aspect, 0.055);
-    poses.push({ f: 0, ...start, lens: st.lens * 0.6, focus: [edge + one.w * 0.6, a[1], 0] });
+    poses.push({ f: 0, ...start, lens: st.lens * 0.42, focus: [edge + one.w * 0.6, a[1], 0] });
     // Long enough to be read, then on to the panel.
-    if (two) poses.push({ f: Math.min(34, Math.round(half * 0.45)), ...start, see: start.see * 0.97, yaw: -29, lens: st.lens * 0.6, focus: [edge + one.w * 0.6, a[1], 0], slow: 0.4 }, { f: Math.round(half * 0.8), at: [-hw + 20, a[1], 0], see: Math.max(one.w * 1.9, pw * 0.98), yaw: -23, pitch: 7, lens: st.lens * 0.7, focus: [-hw - 10, a[1], 0] });
+    if (two) poses.push({ f: Math.min(34, Math.round(half * 0.45)), ...start, see: start.see * 0.97, yaw: -29, lens: st.lens * 0.42, focus: [edge + one.w * 0.6, a[1], 0], slow: 0.4 }, { f: Math.round(half * 0.8), at: [-hw + 20, a[1], 0], see: Math.max(one.w * 1.9, pw * 0.98), yaw: -23, pitch: 7, lens: st.lens * 0.7, focus: [-hw - 10, a[1], 0] });
     // A single line stays: the camera draws back until it stands next to all it speaks of.
     else poses.push({ f: n, ...holdAll([...one.corners, ...st.corners(st.m.panel)], { yaw: -12, pitch: 5 }, st.aspect, 0.06), lens: 0 });
   }
@@ -168,7 +168,7 @@ export function glide(st: Stage, span: Span, o: { area: Rect; side: -1 | 1; clos
 export function lean(st: Stage, span: Span, o: { step: Step; before: number; /** Frames of the film on which it starts and has its effect; typing takes a while. */ at: number; done?: number; line: string }): Shot {
   const n = span.length, touch = o.at - span.start, hit = (o.done ?? o.at) - span.start, { w: pw, h: ph } = st.panel, c = st.spot(o.step.rect), res = st.m.result ? st.spot(st.m.result) : c, rw = st.m.result?.[2] ?? pw;
   const planes: Plane[] = playing(st, n, playSteps([o.step], [touch], n, 30, o.before, o.step.settled), { from: -1, pushes: [hit + 4] }), cues: Cue[] = [{ f: o.at, what: o.step.kind === 'type' ? 'key' : 'tap', n: 99 }, { f: (o.done ?? o.at) + 5, what: 'answer' }];
-  const size = st.tall ? pw * 0.13 : pw * 0.083, wide = !st.tall, sign = o.line ? st.sign(o.line, n, { size, ...(wide ? { at: [-pw / 2 - 30, c[1], 0], anchor: [1, 0.5], style: { align: 'right' } } : { at: [-pw / 2, ph / 2 + 30, 0], anchor: [0, 1] }), from: 1 }) : null;
+  const size = st.tall ? pw * 0.13 : pw * 0.083, wide = !st.tall, sign = o.line ? st.sign(o.line, n, { size, maxWidth: wide ? size * 7.5 : pw, ...(wide ? { at: [-pw / 2 - 30, c[1], 0], anchor: [1, 0.5], style: { align: 'right' } } : { at: [-pw / 2, ph / 2 + 30, 0], anchor: [0, 1] }), from: 1 }) : null;
   if (sign) { planes.push(sign.plane); cues.push({ f: span.start + 1, what: 'type' }); }
   // Type and the near half of the control's row share the frame.
   const left = -pw / 2, reach = Math.min(pw * 0.62, Math.max(pw * 0.42, c[0] - left)), row = Math.max(o.step.rect[3], ph * 0.16), scene: Vec3[] = [...(sign?.corners ?? []), [wide ? left + reach : pw / 2, c[1] + row, 0], [wide ? left + reach : pw / 2, c[1] - row, 0], [left, c[1] - row, 0]];
@@ -231,7 +231,7 @@ export function reveal(st: Stage, span: Span, o: { name: string; line: string; s
   // A picture of the whole page is taller than the device: only its first screen belongs there.
   const device: Plane = { id: 'device', source: c.viewport.height > vh + 1 ? st.live(n, still, { pointer: false, area: page }).source : { type: 'capture', captureId: c.id, timeMap: still }, size: [w, h], pos, rot: [tilt, 0, 0], opacity: 1, radius: 0, device: phone ? 'phone' : 'laptop', castShadow: true, lit: true };
   const foot = at3(frame, w / 2, h)[1] - (phone ? m * 0.034 + 26 : m * 0.028 + w * 0.0235), body = phone ? w * 1.07 : w * 1.035, name = o.land - span.start, wide = !st.tall;
-  const size = wide ? Math.min(w * (phone ? 0.36 : 0.15), (w * (phone ? 1.75 : 0.75)) / (o.name.length * 0.52)) : w * (phone ? 0.2 : 0.12), gap = wide ? w * (phone ? 0.26 : 0.09) : h * (phone ? 0.08 : 0.15), top = wide ? pos[1] + (phone ? h * 0.16 + size * 0.6 : h * 0.2) : pos[1] + h / 2 + gap + (o.line ? size * 0.75 : 0);
+  const size = wide ? Math.min(w * (phone ? 0.36 : 0.15), (w * (phone ? 1.75 : 0.75)) / (o.name.length * 0.52)) : w * (phone ? 0.2 : 0.12), gap = wide ? w * (phone ? 0.26 : 0.09) : h * (phone ? 0.105 : 0.15), top = wide ? pos[1] + (phone ? h * 0.16 + size * 0.6 : h * 0.2) : pos[1] + h / 2 + gap + (o.line ? size * 0.75 : 0);
   const planes: Plane[] = [device], cues: Cue[] = [{ f: span.start, what: 'move' }, { f: o.land, what: 'name' }], from = Math.max(4, name - 8);
   // Type stands to the left of the device in wide films and over it in tall ones, a little nearer to the camera.
   const at: Vec3 = wide ? [pos[0] - body / 2 - gap, top, 30] : [pos[0] - body / 2, top, 0], title = st.sign(o.name, n, { size, at, anchor: wide ? [1, 0] : [0, 1], from, style: { align: wide ? 'right' : 'left' } }), all: Vec3[] = [...title.corners];

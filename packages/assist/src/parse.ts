@@ -28,7 +28,9 @@ export function parseRequest(text: string): Parsed {
 
   // A pause to protect travels with the instruction to remove the others.
   const keep = take(/\b(?:keep|leave|hold on to|protect) (?:her|his|their|the|my|that) (?:pause|silence|beat|breath) before (?:the |her |his |their |my )?(["“][^"”]+["”]|punch ?line|payoff|last line|final line|answer|reveal)\b["”]?/i);
-  if (take(/\b(?:lose|remove|cut|trim|delete|tighten|take out|drop|get rid of) (?:all |out )?(?:the |any )?(?:other |remaining |rest of the )?(?:dead air|silences?|gaps?|long pauses?|pauses|empty (?:bits|space))\b/i) || (keep && /dead air|silence|gaps|pauses/i.test(src))) intents.push({ do: 'dead-air', keepPauseBefore: keep ? quoted(keep[1]) ?? (/payoff|answer|reveal/i.test(keep[1]) ? 'payoff' : 'last') : undefined });
+  // Pace in general means the same thing here: nothing that is said or shown is sped up.
+  const pace = take(/\b(?:make (?:it|this|the (?:cut|video|edit)) (?:feel )?(?:a (?:bit|little) |much )?(?:punchier|snappier|tighter|faster|quicker|pacier)|speed (?:it|this|things) up|pick up the pace|tighten (?:it|this|the (?:cut|edit|pacing))(?: up)?)\b/i);
+  if (take(/\b(?:lose|remove|cut|trim|delete|tighten|take out|drop|get rid of) (?:all |out )?(?:the |any )?(?:other |remaining |rest of the )?(?:dead air|silences?|gaps?|long pauses?|pauses|empty (?:bits|space))\b/i) || pace || (keep && /dead air|silence|gaps|pauses/i.test(src))) intents.push({ do: 'dead-air', keepPauseBefore: keep ? quoted(keep[1]) ?? (/payoff|answer|reveal/i.test(keep[1]) ? 'payoff' : 'last') : undefined });
   else if (keep) leftover.push(keep[0].trim());
 
   if ((m = take(new RegExp(String.raw`\b(?:make it|cut it (?:down )?to|get it (?:down )?to|trim it to|shorten it to|bring it to|keep it under|no longer than)(?: about| around| roughly| under)? ${NUM} ?s(?:ec(?:ond)?s?)?\b(?: long)?`, 'i')))) intents.push({ do: 'length', seconds: n(m[1]) });
@@ -36,15 +38,16 @@ export function parseRequest(text: string): Parsed {
   else if ((m = take(/\bhold (?:on )?(?:the )?(last shot|ending|end|final frame|payoff|result|answer) (?:a (?:bit|little|touch) )?longer\b/i))) intents.push({ do: 'hold', where: /payoff|result|answer/i.test(m[1]) ? 'payoff' : 'end', seconds: 1 });
 
   if ((m = take(/\b(?:change|replace|swap|correct|fix)(?: the (?:text|word|words|caption|title|hook|line))? (["“'‘][^"”]+?["”'’]) (?:to|with|for|into) (["“'‘][^"”]+?["”'’])(?=\W|$)/i))) intents.push({ do: 'replace-text', from: m[1].slice(1, -1), to: m[2].slice(1, -1) });
+  if ((m = take(/\b(?:make|change|set|turn|have|let) the (?:hook|title|headline|opening (?:line|text)|first (?:line|text))(?: text)? (?:to say|to read|say|read|to be|to|be|into) (["“'‘][^"”]+?["”'’])(?=\W|$)/i))) intents.push({ do: 'hook-text', to: m[1].slice(1, -1).trim() });
   if ((m = take(/\b(?:remove|cut|lose|delete|take out|drop)(?: out)? (?:the (?:part|line|bit|sentence|section) )?(?:where (?:she|he|they|i) says? |that says? )?(["“][^"”]+["”])/i))) intents.push({ do: 'remove-line', quote: quoted(m[1]) ?? m[1].slice(1, -1) });
   if ((m = take(/\b(?:remove|cut|lose|delete|drop) the (first|second|third|fourth|fifth|last) (?:shot|clip)\b/i))) intents.push({ do: 'remove-shot', index: n(m[1]) });
 
-  if ((m = take(/\b(?:make |turn )?(?:the )?(?:captions?|subtitles?)\b(?: a (?:bit|little|touch))? (?:much )?(bigger|larger|smaller|off|on|up|down|higher|lower)\b|\b(?:move|bring|push|turn|hide|remove|show|add)(?: the)? (?:captions?|subtitles?)(?: (?:a (?:bit|little|touch) )?(up|down|higher|lower|off|on))?\b|\b(bigger|larger|smaller) (?:captions?|subtitles?)\b/i))) {
+  if ((m = take(/\b(?:make |turn )?(?:the )?(?:captions?|subtitles?)\b(?: a (?:bit|little|touch))? (?:much )?(bigger|larger|smaller|off|on|up|down|higher|lower)\b(?: (?:a (?:bit|little|lot|touch)(?: more)?|slightly|much|some))?|\b(?:move|bring|push|turn|hide|remove|show|add)(?: the)? (?:captions?|subtitles?)(?: (?:a (?:bit|little|touch) )?(up|down|higher|lower|off|on))?\b|\b(bigger|larger|smaller) (?:captions?|subtitles?)\b/i))) {
     const w = (m[1] ?? m[2] ?? m[3] ?? (/hide|remove/i.test(m[0]) ? 'off' : 'on')).toLowerCase();
     intents.push(/bigger|larger/.test(w) ? { do: 'captions', size: 1.2 } : w === 'smaller' ? { do: 'captions', size: 0.84 } : /up|higher/.test(w) ? { do: 'captions', move: 'up' } : /down|lower/.test(w) ? { do: 'captions', move: 'down' } : { do: 'captions', show: w === 'on' });
   }
   for (;;) {
-    m = take(/\b(?:make |turn |bring )?(?:the |all )?(?:music|bed|beat|song|sound effects?|sfx|taps?|clicks?|voice|narration|voiceover|original (?:sound|audio))\b(?: (?:a (?:bit|little|lot|touch)|much))? (quieter|louder|softer|down|up|lower|higher|off|out|on)\b|\b(mute|remove|lose|cut|drop|kill|no) (?:the |all )?(?:music|bed|beat|song|sound effects?|sfx|taps?|clicks?|voice|narration|voiceover|original (?:sound|audio))\b|\bturn (up|down|off) (?:the |all )?(?:music|bed|beat|song|sound effects?|sfx|taps?|clicks?|voice|narration|original (?:sound|audio))\b/i);
+    m = take(/\b(?:make |turn |bring )?(?:the |all )?(?:music|bed|beat|song|sound effects?|sfx|taps?|clicks?|voice|narration|voiceover|original (?:sound|audio))\b(?: (?:a (?:bit|little|lot|touch)|much))? (quieter|louder|softer|down|up|lower|higher|off|out|on)\b(?: (?:a (?:bit|little|lot|touch)(?: more)?|slightly|much|some))?|\b(mute|remove|lose|cut|drop|kill|no) (?:the |all )?(?:music|bed|beat|song|sound effects?|sfx|taps?|clicks?|voice|narration|voiceover|original (?:sound|audio))\b|\bturn (up|down|off) (?:the |all )?(?:music|bed|beat|song|sound effects?|sfx|taps?|clicks?|voice|narration|original (?:sound|audio))\b/i);
     if (!m) break;
     const bus = BUS.find(([re]) => re.test(m![0].toLowerCase()))?.[1] ?? 'music', w = (m[1] ?? m[3] ?? 'off').toLowerCase(), big = /lot|much/i.test(m[0]) ? 2 : 1;
     intents.push({ do: 'level', bus, db: /quieter|softer|down|lower/.test(w) ? -4 * big : /louder|up|higher/.test(w) ? 3 * big : w === 'on' ? 'on' : 'off' });
@@ -53,6 +56,6 @@ export function parseRequest(text: string): Parsed {
   if ((m = take(/\b(lock|unlock|protect|approve) (?:the |all )?(captions?|subtitles?|music|framing|crops?|trims?|timing|everything|edit)\b/i))) { const w = m[2].toLowerCase(); intents.push({ do: 'lock', on: !/unlock/i.test(m[1]), what: /caption|sub/.test(w) ? 'captions' : w === 'music' ? 'music' : /fram|crop/.test(w) ? 'framing' : /trim|timing/.test(w) ? 'trims' : 'all' }); }
   for (const [re, look] of LOOK_WORDS) if (re.test(src.toLowerCase())) { intents.push({ do: 'look', look }); src = src.replace(/\b(?:make|give|turn)\b[^;.]*/i, ' ; ').replace(new RegExp(re.source, 'i'), ' ; '); break; }
 
-  for (const part of src.split(/[;.!]|,/)) { const p = part.replace(/^\s*(?:and|but|then|also|please|so)\b/i, '').replace(/\b(?:and|but|then|please|thanks?(?: you)?)\s*$/i, '').trim(); if (/[a-z]{3}/i.test(p)) leftover.push(p); }
+  for (const part of src.split(/[;.!]|,/)) { const p = part.replace(/\b(?:please|kindly|maybe|perhaps|just|also|as well|too|for me|if (?:you can|possible)|(?:can|could|would) you|i(?:'d| would) like(?: you)? to|i want(?: you)? to|let'?s|a (?:bit|little|touch)(?: more)?|slightly|somewhat)\b/gi, ' ').replace(/^\s*(?:and|but|then|so)\b/i, '').replace(/\b(?:and|but|then|please|thanks?(?: you)?)\s*$/i, '').trim(); if (/[a-z]{3}/i.test(p)) leftover.push(p); }
   return { intents, constraints, leftover };
 }

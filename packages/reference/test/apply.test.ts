@@ -3,6 +3,7 @@ import { checkCut } from '@cut/director';
 import { describe as group, expect, it } from 'vitest';
 import { addStyled, applyLook, dropStyled, finishPlan, storyOf, type Facts, type StyledRecord } from '../src/apply.ts';
 import { toneOf, typicalPixels } from '../src/colour.ts';
+import { faceShown } from '../src/facts.ts';
 import { adjustLook, learnLook } from '../src/look.ts';
 import { GROUPS, type GroupId } from '../src/types.ts';
 import { FAST, project, SLOW } from './things.ts';
@@ -63,6 +64,17 @@ group('styling an existing cut', () => {
     const site = style('cut_site', only(slow, 'colour')); expect(clips(site.main).some((c) => c.kind === 'capture' && c.effects.some((e) => e.type === 'color'))).toBe(false); expect(site.s.skipped.map((x) => x.text).join()).toMatch(/keep their own colours/);
   });
   it('keeps your own grade', () => { const p = project(), c = pics(p.sequences[p.cuts[0].sequenceId])[1]; if (c.kind === 'video') c.effects.push({ id: 'mine', type: 'color', enabled: true, params: { exposure: 0.5 } }); const { main, s } = style('cut_film', only(slow, 'colour'), undefined, p), now = pics(main)[1]; expect(now.kind === 'video' && now.effects.map((e) => e.id)).toEqual(['mine']); expect(s.skipped[0].text).toMatch(/graded yourself/); });
+  it('looks at the person a shot shows, not at the larger face next to them', () => {
+    const wide = { width: 1920, height: 1080 }, near = { box: [0.7, 0.2, 0.12, 0.3] as Rect, score: 0.9 }, far = { box: [0.18, 0.25, 0.08, 0.2] as Rect, score: 0.9 }, seen = Array.from({ length: 20 }, (_, t) => ({ t, faces: [near, far] })), fps = { num: 30, den: 1 };
+    const clip = (crop?: VideoClip['crop']) => ({ kind: 'video', start: 0, duration: 120, sourceIn: 4, speed: 1, box: [1080, 1920], fit: 'cover', ...(crop && { crop }) }) as VideoClip;
+    expect(faceShown(seen, clip([0.06, 0, 0.316, 1]), wide, fps)).toEqual(far.box); expect(faceShown(seen, clip([0.6, 0, 0.316, 1]), wide, fps)).toEqual(near.box);
+    expect(faceShown(seen, clip(), wide, fps)).toBeNull(); // the middle of the picture has nobody in it
+    expect(faceShown(seen, clip({ keys: [{ f: 0, v: [0.06, 0, 0.316, 1] }, { f: 5, v: [0.6, 0, 0.316, 1] }] }), wide, fps)).toEqual(near.box);
+  });
+  it('leaves a shot alone when the face it was told about is not in it', () => {
+    const p = project(), c = pics(p.sequences[p.cuts[0].sequenceId])[1] as VideoClip, { main, s } = style('cut_film', only(slow, 'framing'), { faces: { [c.id]: [0.02, 0.3, 0.1, 0.22] } });
+    expect((pics(main)[1] as VideoClip).crop).toEqual(c.crop); expect(s.changes.filter((x) => x.group === 'framing')).toEqual([]);
+  });
   it('frames faces the way the reference does, as far as the picture allows', () => {
     const p = project(), c = pics(p.sequences[p.cuts[0].sequenceId])[1] as VideoClip, face: Rect = [0.45, 0.3, 0.1, 0.22], { main } = style('cut_film', only(slow, 'framing'), { faces: { [c.id]: face } }), now = pics(main)[1] as VideoClip, crop = now.crop as Rect;
     expect(0.22 / crop[3]).toBeGreaterThan(0.4); expect(crop[0]).toBeLessThan(0.45); expect(crop[0] + crop[2]).toBeGreaterThan(0.55); expect(crop[1]).toBeLessThan(0.3 - 0.22 * 0.35 + 0.001);
