@@ -118,7 +118,7 @@ export function VoiceDialog({ project, r, onClose }: { project: Project; r: Resu
                 <h3>{script?.lines.some((l) => !l.spoken) ? 'Words on screen, as a guide' : 'Script'}</h3>
                 {!script ? <div className="skeleton" style={{ height: 160 }} aria-busy /> : script.lines.length ? (
                   <ol className="voice-script" ref={lines} tabIndex={0} aria-label="Script">{script.lines.map((l, i) => <li key={l.id} className={cx((live || playing) && i === line && 'now', (live || playing) && i < line && 'past')}><span className="mono">{clock(l.from)}</span>{l.text}</li>)}</ol>
-                ) : <p className="quiet">This cut has no words of its own. Say what you like; it is placed as one piece.</p>}
+                ) : <p className="quiet">CUT has no script for this one. Say what you like; it is placed as one piece.</p>}
               </div>
               {problem && <Note tone="error">{problem}</Note>}
               {(phase === 'ready' || counting || live) && (

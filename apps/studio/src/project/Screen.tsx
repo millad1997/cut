@@ -18,7 +18,7 @@ export function Screen({ project, r, jobs, phone }: { project: Project; r: Resul
   const make = async () => { try { useJobs.getState().put(await api.render(project.id, { sequenceId: sequence.id, cutId: cut.id, settings: defaultSettings() })); } catch (e) { toastError(e, 'The video was not started.'); } };
   return (
     <div className="cut-screen">
-      <Phone ref={phone} id={cut.id} label={`${PLATFORM_NAME[cut.destination]}, ${cut.name}`} destination={cut.destination} aspect={aspect} seconds={cutSeconds(sequence)} src={file && url.file(project.id, file.file)} poster={poster} marks={marks}>
+      <Phone ref={phone} id={cut.id} label={`${PLATFORM_NAME[cut.destination]}, ${cut.name}`} destination={cut.destination} aspect={aspect} seconds={cutSeconds(sequence)} src={file && url.file(project.id, file.file)} poster={poster} marks={marks} loop={cut.ideaId === 'film:hero-loop'}>
         {!file && <div className="phone-wait">{working ? <div><p>{working.label}{percent}</p><ProgressBar value={working.value} label={working.label} /></div> : <Button tone="light" aria-label={`Make the video of ${cut.name}`} onClick={() => void make()}>Make the video</Button>}</div>}
       </Phone>
       {r.stale && <div className="stale">{working ? <><p>{working.label}{percent}</p><ProgressBar value={working.value} label={working.label} /></> : <><p>{r.stale === 'opening' ? 'This video still has another opening.' : 'This video may differ from the cut as it is now.'}</p><Button size="sm" aria-label={`Make it again, ${cut.name}`} onClick={() => void make()}>Make it again</Button></>}</div>}

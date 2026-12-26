@@ -317,8 +317,8 @@ export function without(seq: Sequence, spans: [number, number][]): Sequence {
       if (part) k.id = newId('clip');
       if (by) { if (k.timeMap) shiftLocalTimes(k, -by); else { k.sourceIn += framesToSec(by, seq.fps) * k.speed; shiftLocalTimes(k, -by); } }
       k.start = move(a); k.duration = z - a; k.linkId = link(c.linkId, part + (keep[0][0] > c.start ? 1 : 0));
-      // One frame of fade on both sides of a join keeps it from clicking.
-      if (k.kind === 'audio') { if (a > c.start) k.fadeIn = 1; if (z < end) k.fadeOut = 1; } else { if (a > c.start) delete k.in; if (z < end) delete k.out; }
+      // The mixer ramps every edge, so a join in the room's own quiet needs no fade of its own.
+      if (k.kind === 'audio') { if (a > c.start) k.fadeIn = 0; if (z < end) k.fadeOut = 0; } else { if (a > c.start) delete k.in; if (z < end) delete k.out; }
       out.push(k);
     });
     return out;
@@ -351,7 +351,7 @@ export function putBack(d: Project, seqId: string, removalId: string): void {
     const a = t.clips.find((c) => clipEnd(c) === at && (c.kind === 'video' || c.kind === 'audio')) as VideoClip | AudioClip | undefined, z = t.clips.find((c) => c.start === at + n && (c.kind === 'video' || c.kind === 'audio')) as VideoClip | AudioClip | undefined;
     const runs = a && z && a.assetId === z.assetId && !a.timeMap && !z.timeMap && Math.abs(a.sourceIn + framesToSec(a.duration + n, fps) * a.speed - z.sourceIn) < near * 2;
     if (a) { a.duration += n; if (a.kind === 'audio') a.fadeOut = 0; } else if (z) { z.start -= n; z.duration += n; if (!z.timeMap) z.sourceIn -= framesToSec(n, fps) * z.speed; if (z.kind === 'audio') z.fadeIn = 0; }
-    if (a && z) { if (runs) { a.duration += z.duration; if (a.kind === 'audio' && z.kind === 'audio') a.fadeOut = z.fadeOut; t.clips = t.clips.filter((c) => c !== z); for (const o of seq.tracks) for (const c of o.clips) if (z.linkId && c.linkId === z.linkId) c.linkId = a.linkId; } else if (z.kind === 'audio') z.fadeIn = 1; }
+    if (a && z) { if (runs) { a.duration += z.duration; if (a.kind === 'audio' && z.kind === 'audio') a.fadeOut = z.fadeOut; t.clips = t.clips.filter((c) => c !== z); for (const o of seq.tracks) for (const c of o.clips) if (z.linkId && c.linkId === z.linkId) c.linkId = a.linkId; } }
   }
   seq.duration += n;
   for (const x of seq.markers) if (x.frame >= at) x.frame += n;

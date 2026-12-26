@@ -12,7 +12,7 @@ export interface PhoneHandle { play(): void; pause(): void; seek(sec: number): v
 export interface Mark { sec: number; label: string }
 
 /** One vertical video at the size of a phone, with its own transport. */
-export function Phone({ id, src, poster, label, destination, aspect, seconds, marks = [], children, ref }: {
+export function Phone({ id, src, poster, label, destination, aspect, seconds, marks = [], loop, children, ref }: { loop?: boolean;
   id: string; src?: string; poster?: string; label: string; destination: Destination; aspect: number; /** Expected length, shown until the file has loaded. */ seconds: number; marks?: Mark[]; children?: ReactNode; ref?: Ref<PhoneHandle>;
 }) {
   const video = useRef<HTMLVideoElement>(null), transport = useRef<HTMLDivElement>(null);
@@ -35,7 +35,7 @@ export function Phone({ id, src, poster, label, destination, aspect, seconds, ma
     <div className="phone">
       <div className={cx('phone-screen', aspect > 1 && 'wide')} style={{ aspectRatio: aspect }}>
         {src && !failed ? (
-          <video key={epoch} ref={video} src={src} poster={poster} muted={!loud} playsInline preload="metadata" aria-label={label} tabIndex={-1} onClick={toggle}
+          <video key={epoch} ref={video} src={src} poster={poster} muted={!loud} loop={loop} playsInline preload="metadata" aria-label={label} tabIndex={-1} onClick={toggle}
             onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)} onEnded={() => setPlaying(false)} onLoadedMetadata={(e) => setLength(e.currentTarget.duration)} onError={() => setFailed(true)} />
         ) : poster ? <Picture src={poster} alt={`First frame of ${label}`} /> : null}
         {guides && isPlatform(destination) && aspect < 1 && <Guides platform={destination} />}

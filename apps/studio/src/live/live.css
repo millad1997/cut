@@ -26,4 +26,4 @@
 .live-made { display: grid; gap: 12px; } .live-made > p { color: var(--text-2); }
 .live-working { display: grid; gap: 18px; padding: 24px 0; max-width: 60ch; } .live-working > p { color: var(--text-2); }
 .live-working ol { display: grid; gap: 14px; } .live-working li { display: grid; gap: 6px; color: var(--text-3); } .live-working .running { color: var(--text-1); } .live-working small { display: block; color: var(--text-2); }
-@media (max-width: 860px) { .live-edit { grid-template-columns: minmax(0, 1fr); } .finder-picture { height: min(44vh, 460px); } .live-foot { display: none; } }
+@media (max-width: 860px) { .live-edit { grid-template-columns: minmax(0, 1fr); } .finder-picture { height: min(44vh, 460px); } .dialog-foot:has(.live-foot) { flex-wrap: wrap; } .live-foot { width: 100%; } }
