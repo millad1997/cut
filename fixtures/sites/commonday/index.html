@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Commonday · Find the weekend everyone can make</title>
+<meta name="description" content="Commonday lines up everyone's free weekends and shows the ones that work for the whole group.">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%23173b2f'/><circle cx='16' cy='16' r='7' fill='%23ffb238'/></svg>">
+<style>
+  :root { --ink:#14251e; --soft:#5d6f66; --paper:#f3f5ef; --card:#ffffff; --line:#d9dfd3; --pine:#173b2f; --free:#2f8f6b; --sun:#ffb238; --off:#e6eae1; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--paper); color:var(--ink); font:16px/1.4 "Avenir Next","Segoe UI",system-ui,sans-serif; -webkit-font-smoothing:antialiased; }
+  header { display:flex; align-items:center; gap:10px; padding:18px 18px 6px; font-weight:700; letter-spacing:-.01em; }
+  header i { width:22px; height:22px; border-radius:7px; background:var(--pine); display:grid; place-items:center; }
+  header i::after { content:""; width:10px; height:10px; border-radius:50%; background:var(--sun); }
+  main { max-width:760px; margin:0 auto; padding:6px 14px 40px; }
+  h1 { font-size:28px; line-height:1.08; letter-spacing:-.03em; margin:10px 4px 4px; text-wrap:balance; }
+  .lede { margin:0 4px 16px; color:var(--soft); }
+  .board { background:var(--card); border:1px solid var(--line); border-radius:18px; padding:14px 10px 12px; }
+  .months, .row { display:grid; grid-template-columns:86px repeat(8,1fr); gap:4px; align-items:center; }
+  .months span { font-size:11px; line-height:1.15; text-align:center; color:var(--soft); font-variant-numeric:tabular-nums; transition:color .3s, opacity .3s; }
+  .months span b { display:block; font-size:14px; color:var(--ink); transition:color .3s; }
+  .months span.out { opacity:.32; }
+  .months span.in b { color:var(--free); }
+  .people { display:grid; gap:5px; margin-top:8px; }
+  .row { background:none; border:0; padding:0; font:inherit; color:inherit; text-align:left; cursor:pointer; width:100%; border-radius:12px; }
+  .row:focus-visible { outline:3px solid var(--sun); outline-offset:2px; }
+  .who { display:flex; align-items:center; gap:7px; font-weight:600; font-size:15px; height:42px; padding-left:4px; }
+  .tick { width:20px; height:20px; flex:none; border-radius:6px; border:2px solid #aebbb1; transition:.2s; display:grid; place-items:center; }
+  .tick::after { content:""; width:9px; height:5px; border:solid #fff; border-width:0 0 2.5px 2.5px; transform:rotate(-45deg) translate(1px,-1px) scale(0); transition:transform .2s; }
+  .row[aria-pressed=true] .tick { background:var(--pine); border-color:var(--pine); }
+  .row[aria-pressed=true] .tick::after { transform:rotate(-45deg) translate(1px,-1px) scale(1); }
+  .cell { height:36px; border-radius:9px; background:var(--off); transition:background .3s, opacity .3s, transform .3s; }
+  .cell.free { background:#b7d8c8; }
+  .row[aria-pressed=true] .cell.free { background:var(--free); }
+  .row[aria-pressed=true] .cell.out { opacity:.28; }
+  .cell.win { background:var(--sun) !important; transform:scale(1.06); opacity:1 !important; }
+  .result { margin-top:14px; border-radius:18px; padding:16px 18px 18px; background:var(--pine); color:#fff; transition:background .3s,color .3s; min-height:124px; }
+  .result p { margin:0; opacity:.8; font-size:15px; }
+  .result strong { display:block; font-size:40px; line-height:1.05; letter-spacing:-.035em; margin-top:4px; font-variant-numeric:tabular-nums; }
+  .result.one { background:var(--sun); color:var(--ink); }
+  .result.none { background:#7a2f22; }
+  .foot { display:flex; justify-content:space-between; align-items:center; margin:12px 4px 0; color:var(--soft); font-size:14px; }
+  .foot button { font:inherit; font-weight:600; color:var(--pine); background:none; border:0; text-decoration:underline; text-underline-offset:3px; cursor:pointer; padding:8px 0; }
+  @media (min-width:700px){ h1{font-size:44px} .months,.row{grid-template-columns:150px repeat(8,1fr);gap:8px} .cell{height:44px} .result strong{font-size:56px} }
+</style>
+</head>
+<body>
+<header><i></i>Commonday</header>
+<main>
+  <h1>Find the weekend everyone can make</h1>
+  <p class="lede">Tap the friends who are coming. The weekends that still work stay lit.</p>
+  <section class="board" aria-label="Availability">
+    <div class="months" id="weekends" role="list" aria-label="Weekends"></div>
+    <div class="people" id="people" role="group" aria-label="Friends"></div>
+  </section>
+  <section class="result" id="result" role="status" aria-live="polite"><p>Weekends open</p><strong>…</strong></section>
+  <div class="foot"><span id="count">Nobody selected</span><button id="clear" type="button">Start over</button></div>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+fetch('/availability.json').then((r) => r.json()).then(({ weekends, people }) => {
+  const going = new Set();
+  $('weekends').innerHTML = '<span></span>' + weekends.map((w) => { const [m, d] = w.split(' '); return `<span role="listitem" aria-label="${w}">${m}<b>${d.split('–')[0]}</b></span>`; }).join('');
+  $('people').innerHTML = people.map((p) => `<button class="row" type="button" aria-pressed="false" aria-label="${p.name}"><span class="who"><span class="tick"></span>${p.name}</span>${weekends.map((_, i) => `<span class="cell${p.free.includes(i + 1) ? ' free' : ''}"></span>`).join('')}</button>`).join('');
+  const rows = [...document.querySelectorAll('.row')], heads = [...document.querySelectorAll('#weekends [role=listitem]')];
+  function draw() {
+    const open = weekends.map((_, i) => i).filter((i) => people.every((p, k) => !going.has(k) || p.free.includes(i + 1)));
+    const decided = going.size > 1 && open.length === 1;
+    heads.forEach((h, i) => { h.className = open.includes(i) ? 'in' : 'out'; });
+    rows.forEach((r, k) => { r.setAttribute('aria-pressed', going.has(k)); r.querySelectorAll('.cell').forEach((c, i) => { c.classList.toggle('out', !open.includes(i)); c.classList.toggle('win', decided && going.has(k) && open[0] === i); }); });
+    const n = open.length, box = $('result');
+    box.className = 'result' + (decided ? ' one' : n === 0 ? ' none' : '');
+    box.innerHTML = decided ? `<p>1 weekend works for all ${going.size}</p><strong>${weekends[open[0]]}</strong>` : n === 0 ? `<p>0 weekends work for all ${going.size}</p><strong>No overlap</strong>` : `<p>${going.size ? `Weekends that work for ${going.size === 1 ? 'this friend' : `all ${going.size}`}` : 'Weekends open'}</p><strong>${n} weekend${n === 1 ? '' : 's'}</strong>`;
+    $('count').textContent = going.size ? `${going.size} of ${people.length} friends selected` : 'Nobody selected';
+  }
+  rows.forEach((r, k) => r.addEventListener('click', () => { going.has(k) ? going.delete(k) : going.add(k); draw(); }));
+  $('clear').addEventListener('click', () => { going.clear(); draw(); });
+  draw();
+});
+</script>
+</body>
+</html>

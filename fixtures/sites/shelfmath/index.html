@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Shelfmath: which pack is actually cheaper?</title>
+<meta name="description" content="Type two prices and two weights. Shelfmath shows which pack costs less per 100 grams.">
+<style>
+  :root { --ink:#1d1a2b; --mute:#6d6880; --bg:#fbf7f2; --a:#4b3bd6; --b:#c43d6b; --rule:#e2dcd2; }
+  * { box-sizing:border-box; } body { margin:0; background:var(--bg); color:var(--ink); font:17px/1.45 Georgia,"Times New Roman",serif; }
+  main { max-width:620px; margin:0 auto; padding:26px 20px 60px; }
+  .logo { font:700 15px/1 ui-monospace,Menlo,monospace; letter-spacing:.02em; }
+  h1 { font-size:36px; line-height:1.05; letter-spacing:-.02em; margin:26px 0 8px; text-wrap:balance; }
+  .sub { color:var(--mute); margin:0 0 22px; }
+  fieldset { border:0; border-top:2px solid var(--ink); margin:0 0 20px; padding:14px 0 0; display:grid; grid-template-columns:1fr 1fr; gap:12px; }
+  legend { font-weight:700; padding:0 10px 0 0; } .a legend { color:var(--a); } .b legend { color:var(--b); }
+  label { font:600 13px/1.2 ui-monospace,Menlo,monospace; color:var(--mute); display:grid; gap:6px; }
+  input { font:600 26px/1 ui-monospace,Menlo,monospace; color:var(--ink); width:100%; padding:13px 12px; border:1.5px solid var(--rule); border-radius:4px; background:#fff; }
+  input::placeholder { color:#c6bfb4; } input:focus { outline:3px solid #f1c65b; border-color:var(--ink); }
+  output { display:block; border-top:2px solid var(--ink); padding-top:16px; min-height:170px; }
+  .verdict { font-size:32px; line-height:1.1; font-weight:700; letter-spacing:-.02em; } .per { color:var(--mute); margin-top:6px; }
+  .bars { display:grid; gap:8px; margin-top:16px; font:600 14px/1 ui-monospace,Menlo,monospace; }
+  .bars div { height:34px; width:var(--w); min-width:120px; color:#fff; display:flex; align-items:center; padding:0 10px; border-radius:3px; transition:width .45s cubic-bezier(.2,.8,.2,1); }
+  .bars .a { background:var(--a); } .bars .b { background:var(--b); }
+</style>
+</head>
+<body><main>
+  <div class="logo">Shelfmath</div>
+  <h1>Is the bigger pack actually cheaper?</h1>
+  <p class="sub">Two prices, two weights. See the cost per 100 grams.</p>
+  <fieldset class="a"><legend>Small pack</legend><label>Price<input id="p1" inputmode="decimal" placeholder="2.40"></label><label>Grams<input id="g1" inputmode="numeric" placeholder="250"></label></fieldset>
+  <fieldset class="b"><legend>Big pack</legend><label>Price<input id="p2" inputmode="decimal" placeholder="5.60"></label><label>Grams<input id="g2" inputmode="numeric" placeholder="500"></label></fieldset>
+  <output id="out" aria-live="polite" for="p1 g1 p2 g2"><div class="per">Fill in both packs to compare them.</div></output>
+</main>
+<script>
+const el = (i) => document.getElementById(i), n = (i) => parseFloat(el(i).value.replace(',', '.'));
+function run() {
+  const a = n('p1') / n('g1') * 100, b = n('p2') / n('g2') * 100, out = el('out');
+  if (![a, b].every((x) => Number.isFinite(x) && x > 0)) { out.innerHTML = '<div class="per">Fill in both packs to compare them.</div>'; return; }
+  const max = Math.max(a, b), same = Math.abs(a - b) < 0.005, pct = Math.round((max / Math.min(a, b) - 1) * 100);
+  out.innerHTML = `<div class="verdict">${same ? 'They cost the same.' : a < b ? 'The small pack is cheaper.' : 'The big pack is cheaper.'}</div><div class="per">${same ? `Both are ${a.toFixed(2)} per 100 g.` : `The other one costs ${pct}% more per gram.`}</div><div class="bars"><div class="a" style="--w:30%">${a.toFixed(2)} / 100 g</div><div class="b" style="--w:30%">${b.toFixed(2)} / 100 g</div></div>`;
+  requestAnimationFrame(() => requestAnimationFrame(() => out.querySelectorAll('.bars div').forEach((d, i) => d.style.setProperty('--w', `${(i ? b : a) / max * 100}%`))));
+}
+document.querySelectorAll('input').forEach((i) => i.addEventListener('input', run));
+</script></body>
+</html>
