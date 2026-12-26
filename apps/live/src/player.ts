@@ -383,10 +383,10 @@ export class Player {
     if (!c) return;
     if (this.state.phase === 'matching') { this.#visit++; this.#next?.ready.then(drop, () => {}); this.#next = null; this.#window.replaceChildren(); return this.#goOn(); }
     if (this.state.phase !== 'live') return;
-    this.stay();
+    clearInterval(this.#countdown);
     const visit = ++this.#visit, shown = await this.#didIt(c), from = shifted(this.#view(c).pose, this.#unscroll());
     if (visit !== this.#visit) return;
-    this.#set({ phase: 'returning', restarting: false, guidedStep: null });
+    this.#set({ phase: 'returning', restarting: false, guidedStep: null, goingOn: null });
     // The film moves on behind the window, so that it is waiting in the state the viewer leaves the page in.
     if (shown) await this.#showFrame(shown.frame);
     if (visit !== this.#visit) return;

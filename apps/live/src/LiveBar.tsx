@@ -15,7 +15,7 @@ export function LiveBar({ player, state: s }: { player: Player; state: State }) 
     </div>
   );
   const next = s.guidedStep !== null ? steps[s.guidedStep] : null, done = guided && s.guidedStep !== null && s.guidedStep >= steps.length;
-  const say = guided
+  const say = s.phase === 'returning' ? 'Back to the film' : guided
     ? s.missed > 0 && next ? 'Only the recorded steps work here.' : done ? 'That is everything that was recorded.' : next ? `${next.label}` : 'Playing what was recorded'
     : s.goingOn !== null ? 'That is what the film shows next.' : c.instructions;
   return (

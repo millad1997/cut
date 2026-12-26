@@ -38,9 +38,9 @@ async function main(): Promise<void> {
   const site = await serve('commonday', { port: SITE_PORT });
   let cut: Cut | null = null;
   try {
+    say('Building the studio and the player');
+    await buildApps();
     if (!films) {
-      say('Building the studio and the player');
-      await buildApps();
       say('Making the test recording');
       await makeFootage();
       await rm(RUSHES, { recursive: true, force: true }); await rm(join(WORK, 'home'), { recursive: true, force: true });
