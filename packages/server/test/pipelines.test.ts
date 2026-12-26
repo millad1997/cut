@@ -173,6 +173,13 @@ describe('make', () => {
     expect((await project(id)).cuts).toHaveLength(2);
   });
 
+  test('with a website and footage together, cuts that use both come first', async () => {
+    const id = await setup({ website: { studio: fakeStudio('website', []) }, combined: { studio: fakeStudio('combined', []) }, exporter: fakeExporter() });
+    await h!.server.app.store.change(id, 'More ideas', (d) => { d.ideas.push(...['m0', 'm1'].map((x) => idea(x, 'combined', 0.5))); }, { origin: 'system', undoable: false });
+    const job = await run(`/api/projects/${id}/make`, all);
+    expect((job.result!.picks as { ideaId: string }[]).map((x) => x.ideaId).slice(0, 2)).toEqual(['m0', 'm1']);
+  });
+
   test('the first video is ready while the last cut is still being directed', async () => {
     let finished = 0, seenByLast = -1, release = () => {};
     const firstExport = new Promise<void>((ok) => { release = ok; });

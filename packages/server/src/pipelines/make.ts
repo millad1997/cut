@@ -108,7 +108,9 @@ async function choose(kit: Kit, t: TaskContext, request: MakeRequest): Promise<W
     if (!request.ideaIds?.length) {
       const ctx = await studioContext(kit, t, onProgress);
       ctx.project = { ...ctx.project, brief: { ...ctx.project.brief, platforms: request.platforms } };
-      for (const id of [...new Set(usable.map((i) => i.studio))] as StudioId[]) suggested.push(...(await studioFor(kit, id)).pick(ctx, usable.filter((i) => i.studio === id)) as Pick[]);
+      // With both sources in a project, cuts that use both come first; that is why somebody put them together.
+      const studios = [...new Set(usable.map((i) => i.studio))].sort((a, b) => Number(b === 'combined') - Number(a === 'combined')) as StudioId[];
+      for (const id of studios) suggested.push(...(await studioFor(kit, id)).pick(ctx, usable.filter((i) => i.studio === id)) as Pick[]);
     }
     const list = choosePicks({ request, ideas: request.ideaIds?.length ? project.ideas : usable, suggested });
     if (!list.length) throw new UserError('None of the ideas is strong enough to make a cut from.', { hint: 'Add more material, or choose an idea yourself.', retryable: false });
