@@ -17,8 +17,8 @@ const QUALITIES = [1, 0.75, 0.5, 0.35] as const;
 const EXACT_AFTER_MS = 110;
 const LOOK_AHEAD = 40;
 
-interface PreviewStatus { sound: SoundState; soundProblem: string; waiting: boolean; quality: number; warnings: string[]; /** Recordings on screen without a light copy yet, and ones whose file is gone. */ noProxy: string[]; offline: string[] }
-export const usePreview = create<PreviewStatus>(() => ({ sound: 'none', soundProblem: '', waiting: false, quality: 1, warnings: [], noProxy: [], offline: [] }));
+interface PreviewStatus { sound: SoundState; soundProblem: string; waiting: boolean; quality: number; warnings: string[]; /** Recordings on screen without a light copy yet, ones whose file is gone, and ones whose file was replaced. */ replaced: string[]; noProxy: string[]; offline: string[] }
+export const usePreview = create<PreviewStatus>(() => ({ sound: 'none', soundProblem: '', waiting: false, quality: 1, warnings: [], noProxy: [], offline: [], replaced: [] }));
 const same = (a: string[], b: string[]): boolean => a.length === b.length && a.every((x, i) => x === b[i]);
 
 export interface Shown { project: Project; seqId: string }
@@ -290,8 +290,8 @@ export class Player {
     const videos: { l: Look; r: Video }[] = [];
     for (const l of looks) for (const r of collectRequests(l.p, l.seq.id, l.f)) if (r.type === 'video') videos.push({ l, r }); else this.#loadStill(l.p, r);
     const names = (test: (a: Project['assets'][string] | undefined) => boolean) => [...new Set(videos.filter(({ l, r }) => test(l.p.assets[r.assetId])).map(({ l, r }) => l.p.assets[r.assetId]?.name ?? 'A recording'))];
-    const offline = names((a) => !a || a.offline), noProxy = names((a) => !!a && !a.offline && !a.derived.proxy), shown = usePreview.getState();
-    if (!same(shown.noProxy, noProxy) || !same(shown.offline, offline)) usePreview.setState({ noProxy, offline });
+    const offline = names((a) => !a || a.offline), noProxy = names((a) => !!a && !a.offline && !a.derived.proxy), replaced = names((a) => !!a?.changed && !a.offline), shown = usePreview.getState();
+    if (!same(shown.noProxy, noProxy) || !same(shown.offline, offline) || !same(shown.replaced, replaced)) usePreview.setState({ noProxy, offline, replaced });
 
     if (this.rate) {
       const after = new Map(looks.map((l) => [l, collectRequests(l.p, l.seq.id, Math.min(l.seq.duration - 1, l.f + 1)).filter((r): r is Video => r.type === 'video')]));

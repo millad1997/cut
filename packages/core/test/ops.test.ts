@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { activateOpening, addTrack, at, captionClips, checkExpression, createProject, edit, applyChange, evalExpression, insertClip, keys, LockedError, makeSequence, makeTrack, mapTime, moveClip, openProject, parseSubtitles, rippleDelete, rollEdit, setSpeed, spring, splitClip, toSRT, trimClip, unmapTime, type AudioClip, type Project, type SequenceClip, type SynthClip, type VideoClip } from '../src/index.ts';
+import { activateOpening, addTrack, at, captionClips, checkExpression, createProject, edit, applyChange, evalExpression, insertClip, keys, LockedError, makeSequence, makeTrack, mapTime, moveClip, openProject, parseSubtitles, rippleDelete, rollEdit, setSpeed, spring, splitClip, toSRT, trimClip, unmapTime, withCutFrames, type AudioClip, type Project, type SequenceClip, type SynthClip, type VideoClip } from '../src/index.ts';
 
 const video = (id: string, start: number, duration: number, sourceIn = 10, extra: Partial<VideoClip> = {}): VideoClip => ({
   id, kind: 'video', name: id, assetId: 'a', start, duration, sourceIn, speed: 1, box: [1080, 1920], fit: 'cover', locked: false, enabled: true,
@@ -49,6 +49,54 @@ describe('timeline edits', () => {
     q.sequences.s.locks.push({ id: 'k', from: 150, to: 180, trackIds: [], what: ['all'], reason: 'approved' });
     expect(() => rippleDelete(q.sequences.s, 10, 40)).toThrow(LockedError);
     expect(q.sequences.s.tracks[0].clips).toHaveLength(2);
+  });
+  it('makes room for a head that is pulled earlier, and moves only what comes after it', () => {
+    const p = setup(), s = p.sequences.s;
+    s.tracks[0].clips[1].linkId = 'l2';
+    s.tracks[1].clips.push(audio('a2', 100, 100, { linkId: 'l2', sourceIn: 50 }));
+    s.tracks[0].clips.push(video('v3', 200, 50, 5));
+    trimClip(s, 'v2', 'in', -10, { ripple: true });
+    expect(s.tracks.map((t) => t.clips.map((c) => [c.start, c.duration]))).toEqual([[[0, 100], [100, 110], [210, 50]], [[0, 100], [100, 110]]]);
+    expect((s.tracks[0].clips[1] as VideoClip).sourceIn).toBeCloseTo(50 - 10 / 30);
+    trimClip(s, 'v1', 'in', -10, { ripple: true }); // the very first shot has room too
+    expect(s.tracks[0].clips.map((c) => [c.start, c.duration])).toEqual([[0, 110], [110, 110], [220, 50]]);
+  });
+  it.each([[8, 'out'], [-8, 'out'], [8, 'in'], [-8, 'in']] as const)('ripples a split edit by %i at its %s edge without an overlap, a hole or lost sync', (d, edge) => {
+    // The second sound comes in ten frames before its picture.
+    const p = setup(), s = p.sequences.s, id = edge === 'out' ? 'v1' : 'v2';
+    s.tracks[0].clips[1].linkId = 'l2';
+    s.tracks[1].clips = [audio('a1', 0, 90, { linkId: 'l1' }), audio('a2', 90, 110, { linkId: 'l2', sourceIn: 50 - 10 / 30 })];
+    trimClip(s, id, edge, d, { ripple: true });
+    const [[v1, v2], [a1, a2]] = s.tracks.map((t) => t.clips) as [VideoClip[], AudioClip[]];
+    expect([s.tracks[0].clips.length, s.tracks[1].clips.length, v2.start, a2.start]).toEqual([2, 2, v1.start + v1.duration, a1.start + a1.duration]);
+    for (const [v, a] of [[v1, a1], [v2, a2]] as const) expect(v.sourceIn - v.start / 30).toBeCloseTo(a.sourceIn - a.start / 30);
+    expect(s.tracks[0].clips.at(-1)!.start + s.tracks[0].clips.at(-1)!.duration).toBe(200 + (edge === 'out' ? d : -d));
+  });
+  it('makes the halves of a shot independent, each with its own sound', () => {
+    const p = setup(), s = p.sequences.s, linkOf = (id: string) => s.tracks.flatMap((t) => t.clips).find((c) => c.id === id)!.linkId;
+    insertClip(s, 'V1', video('n', 40, 10, 0), 'ripple');
+    const [left, , right] = s.tracks[0].clips, [al, ar] = s.tracks[1].clips;
+    expect([left.linkId, linkOf('a1')]).toEqual(['l1', 'l1']);
+    expect(right.linkId).toBe(ar.linkId);
+    expect(right.linkId).not.toBe('l1');
+    expect([al.duration, ar.start]).toEqual([40, 50]);
+    // Two holes in one shot: three pieces, three links.
+    const q = setup().sequences.s;
+    insertClip(q, 'V1', video('n1', 60, 10, 0)); insertClip(q, 'V1', video('n2', 20, 10, 0));
+    const links = q.tracks[0].clips.filter((c) => c.name === 'v1').map((c) => c.linkId);
+    expect(new Set(links).size).toBe(3);
+  });
+  it('takes covers and the payoff along when time is added or taken out', () => {
+    const p = setup(), s = p.sequences.s, at = (covers: number[], paidAtFrame: number) => { p.cuts = [{ sequenceId: 's', covers: covers.map((frame) => ({ frame, label: '' })), promise: { text: 'p', paidAtFrame } } as unknown as Project['cuts'][number]]; }, now = () => [p.cuts[0].covers.map((c) => c.frame), p.cuts[0].promise?.paidAtFrame];
+    at([5, 150], 160);
+    withCutFrames(p, s, () => rippleDelete(s, 20, 50));
+    expect(now()).toEqual([[5, 120], 130]);
+    // Their exact frame goes, the shot stays: the nearest frame of it that is left.
+    withCutFrames(p, s, () => rippleDelete(s, 115, 135));
+    expect(now()).toEqual([[5, 114], 114]);
+    expect(s.markers).toEqual([]);
+    withCutFrames(p, s, () => rippleDelete(s, 70, 150));
+    expect(now()).toEqual([[5], undefined]);
   });
   it('undoes and redoes through patches', () => {
     const p = setup(), before = JSON.stringify(p);

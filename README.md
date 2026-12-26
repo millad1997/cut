@@ -24,14 +24,18 @@ Projects are kept in `~/CUT`, models in `~/.cut/models`. Set `CUT_HOME` or `CUT_
 ## Documentation
 
 - [User guide](docs/GUIDE.md)
-- [What works, with proof](docs/FEATURES.md)
 - [How it is built](docs/ARCHITECTURE.md)
 - [Progress and what to check on a Mac](PROGRESS.md)
 - [The original brief](docs/BRIEF.md)
 
 ## What leaves your computer
 
-Nothing, unless you turn it on. Research is off for new projects. When you use it, CUT sends only everyday topic words, which it shows you first. The Claude writer is optional and needs your own key. Everything else (filming, transcription, narration, writing, editing, rendering) happens locally.
+Your footage, transcripts and projects stay here unless you turn on one of these:
+
+- **Research** is off. When you turn it on for a project, CUT sends everyday topic words and the country, if you set one, to public sources, and shows them first. New projects follow only if you say so, under Setup. The first check downloads about 250 MB of public news data.
+- **The Claude writer** needs your own key. It gets facts and lines of your project, with quotations from recordings and pages. So does an Ollama you run on another computer. A confidential project uses neither.
+
+Filming a website loads it as any browser would, so its pictures, fonts and trackers may be fetched from other addresses. Setup and the first start download programs and models.
 
 ## Tests
 

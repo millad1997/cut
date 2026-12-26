@@ -67,6 +67,8 @@ export interface MasterInfo {
   assetId: string; groupId?: string;
   pictureTrack: string; soundTrack: string; captionTrack: string;
   level: 'none' | 'light' | 'tight'; removals: Removal[]; chapters: Chapter[];
+  /** What the picture track looked like when CUT last laid it, so that cuts somebody made by hand are noticed and kept. */
+  laid?: string;
 }
 
 /** One recording of an event. `t = rate * event + offset` gives its own seconds for a moment of the event. */
@@ -273,6 +275,12 @@ export function masterCut(seq: Sequence, name: string, o: { shots: string; sound
   };
 }
 
+const pictureOf = (seq: Sequence, m: MasterInfo): string => (seq.tracks.find((t) => t.id === m.pictureTrack)?.clips ?? []).map((c) => `${c.start}+${c.duration}${c.kind === 'video' ? c.assetId.slice(-6) : c.kind}`).join();
+/** True when the picture was cut by hand since CUT laid it. */
+export const cutByHand = (seq: Sequence, m: MasterInfo): boolean => m.laid !== undefined && m.laid !== pictureOf(seq, m);
+/** Remembers the picture as CUT's own work. */
+export function noteLaid(seq: Sequence, m: MasterInfo): void { m.laid = pictureOf(seq, m); }
+
 // ── taking out and putting back ──
 
 /** Frames of a master that belong to a stretch of source time. Null when it is not there in one piece. */
@@ -302,7 +310,9 @@ export function takeOut(d: Project, seqId: string, list: Removal[]): Removal[] {
   if (!spans.length) return refused;
   spans.sort((a, b) => a[0] - b[0]);
   guard(seq, spans[0][0], seq.duration);
-  d.sequences[seqId] = without(seq, spans);
+  const own = m.laid !== undefined && !cutByHand(seq, m), next = without(seq, spans);
+  d.sequences[seqId] = next;
+  if (own) noteLaid(next, m);
   for (const x of done) { const r = m.removals.find((y) => y.id === x.r.id); if (r) { r.out = true; r.from = x.from; r.to = x.to; } }
   syncFlags(d);
   return refused;
@@ -354,9 +364,10 @@ export function putAllBack(d: Project, seqId: string, ids: string[]): void {
   if (!m || !old) throw new Error('That is not a master.');
   const list = ids.map((id) => { const r = m.removals.find((x) => x.id === id); if (!r) throw new Error('That removal is no longer listed.'); return r; }).filter((r) => r.out).sort((a, b) => b.from - a.from);
   if (!list.length) return;
-  const seq = plain(old);
+  const seq = plain(old), own = m.laid !== undefined && !cutByHand(seq, m);
   for (const r of list) { open(seq, m, r); captionsBack(d, seq, m, r); }
   d.sequences[seqId] = seq;
+  if (own) noteLaid(seq, m);
   for (const r of list) r.out = false;
   syncFlags(d);
 }
@@ -430,7 +441,9 @@ export function setAngle(d: Project, seqId: string, from: number, to: number, as
   // Where the master skips part of the recording, the new angle skips it too.
   const joins = [a, ...soundOf(seq, m).flatMap((c) => [c.start, clipEnd(c)]).filter((f) => f > a && f < z), z].filter((f, i, all) => all.indexOf(f) === i).sort((x, y) => x - y);
   for (let i = 0; i + 1 < joins.length; i++) { const e = event(joins[i]); if (e === null) continue; const { in: _in, out: _out, crop: _crop, ...rest } = plain(base) as VideoClip; out.push({ ...rest, id: newId('clip'), linkId: undefined, start: joins[i], duration: joins[i + 1] - joins[i], assetId, sourceIn: Math.max(0, toAngle(angle, e)), speed: angle.rate, angle: assetId, name: angle.label }); }
+  const own = !cutByHand(seq, m);
   track.clips = out.sort((x, y) => x.start - y.start);
+  if (own) noteLaid(seq, m);
   g.overrides = [...g.overrides.flatMap((o) => (o.to <= e0 || o.from >= e1 ? [o] : [...(o.from < e0 - 0.05 ? [{ ...o, to: e0 }] : []), ...(o.to > e1 + 0.05 ? [{ ...o, id: newId('ovr'), from: e1 }] : [])])), { id: newId('ovr'), from: e0, to: e1, assetId }].sort((x, y) => x.from - y.from);
 }
 

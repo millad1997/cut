@@ -19,6 +19,7 @@ export interface Framing {
   under?: { box: Rect; view: Vec3 };
   /** The page's own colour along the top edge of the picture, and at its sides. */
   ground: string; matte: string;
+  /** The words are the picture here, and are set larger than beside one. */ large?: boolean;
 }
 
 /** One film with everything measured in it that framing needs. */
@@ -54,8 +55,8 @@ export function price(seen: Seen, [x0, y0, w, h]: Rect, k: Weights): number {
   let n = 0;
   for (const { rect: [x, y, tw, th], kind } of seen.things) {
     if (x + tw <= x0 || x >= x1 || y + th <= y0 || y >= y1) continue;
-    const type = kind === 'type', dim = y > (k.covered ?? Infinity) ? 0.45 : 1, out = Math.max(l - x, x + tw - r), up = y0 - y, down = y + th - y1, seenV = Math.min(1, (Math.min(y1, y + th) - Math.max(y0, y)) / th);
-    if (seenV > 0.15) {
+    const type = kind === 'type', dim = y > (k.covered ?? Infinity) ? 0.7 : 1, out = Math.max(l - x, x + tw - r), up = y0 - y, down = y + th - y1, seenV = Math.min(1, (Math.min(y1, y + th) - Math.max(y0, y)) / th);
+    if (seenV > 0.2) {
       if (out > 0.5) {
         const lost = out / tw;
         if (type) n += (1 - lost) * tw > 0.4 ? 9 * dim : 0;
@@ -65,6 +66,7 @@ export function price(seen: Seen, [x0, y0, w, h]: Rect, k: Weights): number {
     if (up > 0.5) n += k.top * (type ? 9 : th > 60 ? (up / th < 0.15 ? 1.2 : 0.6) : th > 4 ? 3 : 0);
     if (down > 0.5) n += k.bottom * (type ? (down / th < 0.985 ? 6 : 0) : th > 60 ? 0.4 : th > 4 ? 2 : 0);
   }
+  for (const [from, to] of seen.joins) { if (y1 > from && y1 < to + 1) n += 3 * k.bottom; if (y0 > from - 1 && y0 < to) n += 2 * k.top; }
   return n;
 }
 const round = (v: number) => Math.round(v * 100) / 100;
@@ -78,6 +80,8 @@ export interface ShareOptions {
   /** A line or two of the page with our words as the main thing: the two meet in the middle of the frame instead of leaving its lower half empty. */ low?: boolean;
   /** Never closer than this many CSS pixels across. */ least?: number;
   /** The subject is an illustration: a crop may go through what is drawn in it, but still not through type. */ drawn?: boolean;
+  /** Only type matters: what else stands around may be cut. */ typeOnly?: boolean;
+  /** In the middle of the picture instead of at its top. */ centre?: boolean;
 }
 
 export class Framer {
@@ -116,7 +120,7 @@ export class Framer {
 
   /** The subject under (or beside, or above) a clear area for words. */
   shared(target: Rect | Rect[], o: ShareOptions): Framing {
-    const { b, k } = this, r = rectOf(target), pad = o.pad ?? 7, all = this.cam.during(o.sec), seen: Seen = o.drawn ? { ...all, things: all.things.filter((t) => t.kind === 'type' && (t.rect[1] > r[1] + r[3] || t.rect[1] + t.rect[3] < r[1])) } : all, page = seen.width, W = b.width;
+    const { b, k } = this, r = rectOf(target), pad = o.pad ?? 7, all = this.cam.during(o.sec), seen: Seen = o.typeOnly ? { ...all, things: all.things.filter((t) => t.kind === 'type') } : o.drawn ? { ...all, things: all.things.filter((t) => t.kind === 'type' && (t.rect[1] > r[1] + r[3] || t.rect[1] + t.rect[3] < r[1])) } : all, page = seen.width, W = b.width;
     let best: { cost: number; f: Framing } | null = null;
     const keep = (cost: number, f: () => Framing) => { if (!best || cost < best.cost - 1e-6) best = { cost, f: f() }; };
     const wider = (w: number, want: number) => (w > page ? 0.6 + (w / page - 1) * 9 : 0) + (Math.min(w, page) / want - 1) * 7;
@@ -126,10 +130,10 @@ export class Framer {
       const box = this.wide ? this.beside : b.layout.picture, high = this.wide ? box[3] : Math.min(box[1] + box[3], this.bottom) - box[1], tall = this.wide ? box[3] : box[3] - Math.max(0, box[1] + box[3] - b.height), words = this.wide ? this.column : this.headline;
       const ws = this.widths(r, box[2], pad, o.least ?? 0, seen, r[1], r[1] + r[3]), want = ws[0];
       for (const w of ws) for (const x of this.lefts(r, w, pad, page)) {
-        const px = box[2] / w, h = r[3] * px, over = Math.max(0, h + 2 * pad * px - high), ideal = this.wide ? (high - h) / 2 : pad * px;
-        for (const gap of steps(pad, pad + 46, 2)) {
-          const y = this.wide ? r[1] - Math.max(pad, ideal / px) - gap + pad : r[1] - gap;
-          const cost = price(seen, [x, y, w, tall / px], { top: 1, bottom: this.wide ? 1 : 0.15, covered: y + high / px }) + wider(w, want) + aside(x, w) + over / 50 + (gap - pad) / 26 + (y < 0 ? 1 : 0);
+        const px = box[2] / w, h = r[3] * px, over = Math.max(0, h + 2 * pad * px - high), middle = this.wide || !!o.centre, ideal = middle ? (high - h) / 2 : pad * px;
+        for (const gap of middle ? steps(pad - 40, pad + 46, 2) : steps(pad, pad + 46, 2)) {
+          const y = middle ? r[1] - Math.max(pad, ideal / px - gap + pad) : r[1] - gap;
+          const cost = price(seen, [x, y, w, tall / px], { top: 1, bottom: this.wide ? 1 : 0.15, covered: y + high / px }) + wider(w, want) + aside(x, w) + over / 50 + Math.abs(gap - pad) / 26 + (y < 0 ? 1 : 0);
           keep(cost, () => ({ box: this.wide && this.bleed ? box : undefined, view: this.view(x, y, w, box), words, ground: this.recipe.look.palette.ground, matte: this.sideColour(seen, r[1]) }));
         }
       }
@@ -185,7 +189,7 @@ export class Framer {
     const seen = this.cam.at(o.sec), px = W / seen.width, row = seen.rows[Math.max(0, Math.round(r[1] - 6))], pad = 14, matte = this.sideColour(seen, r[1]);
     if (this.page) { const box: Rect = o.like?.box ?? [0, 0, W, Math.round(b.height * 0.6)]; return { box, view: this.view(0, r[1] + r[3] + pad - box[3] / px, seen.width, box), words: this.wordsUnder(box[3]), ground: this.recipe.look.palette.ground, matte }; }
     const box: Rect = [0, Math.round(this.safeTop + (this.bottom - this.safeTop) * 0.17), W, Math.round((r[3] + 2 * pad) * px)], y = box[1] + box[3] + 30 * k;
-    return { box, view: this.view(0, r[1] - pad, seen.width, box), words: [this.margin, y, rightLimit(b.destination, W, b.height, y, y + 560 * k, this.margin) - this.margin, 560 * k], ground: row.color, matte };
+    return { box, view: this.view(0, r[1] - pad, seen.width, box), words: [this.margin, y, rightLimit(b.destination, W, b.height, y, y + 620 * k, this.margin) - this.margin, 620 * k], ground: row.color, matte, large: true };
   }
 
   /** The same picture in two parts that meet at a page row nothing crosses, so that each can run in its own time. Null where the look rounds its picture. */

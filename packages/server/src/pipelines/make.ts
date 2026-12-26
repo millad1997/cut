@@ -1,4 +1,4 @@
-import { DEFAULT_RENDER, openProject, type CutPlan, type Destination, type MakeRequest, type Platform, type Project, type StoryIdea } from '@cut/core';
+import { DEFAULT_RENDER, openProject, sourcesInUse, type CutPlan, type Destination, type MakeRequest, type Platform, type Project, type StoryIdea } from '@cut/core';
 import { UserError } from '../errors.ts';
 import type { StageSpec, TaskContext, TaskSpec } from '../jobs.ts';
 import { finishInLook } from './reference.ts';
@@ -50,8 +50,11 @@ export function choosePicks(o: { request: MakeRequest; ideas: StoryIdea[]; sugge
   return r.matrix ? everyPair(chosen.map((p) => p.ideaId)) : chosen;
 }
 
-/** Adds finished directions to a project draft. */
-export function insertPlans(d: Project, plans: CutPlan[]): void {
+/**
+ * Adds finished directions to a project draft. `made` is the project they were directed on: a shot or file that has left the project
+ * since, for example because the site was read again, is put back, because the new cut shows it.
+ */
+export function insertPlans(d: Project, plans: CutPlan[], made: Project = d): void {
   for (const p of plans) {
     for (const a of p.assets) d.assets[a.id] ??= a;
     for (const e of p.evidence ?? []) d.evidence[e.id] ??= e;
@@ -59,6 +62,11 @@ export function insertPlans(d: Project, plans: CutPlan[]): void {
       if (d.sequences[s.id]) throw new Error(`“${p.cut.name}” reuses the id of an existing sequence.`);
       d.sequences[s.id] = s;
     }
+    const used = sourcesInUse(p.sequences);
+    if (p.cut.promise?.evidenceId) used.evidence.add(p.cut.promise.evidenceId);
+    for (const id of used.assets) if (!d.assets[id] && made.assets[id]) d.assets[id] = made.assets[id];
+    for (const id of used.captures) if (!d.captures[id] && made.captures[id]) d.captures[id] = made.captures[id];
+    for (const id of used.evidence) if (!d.evidence[id] && made.evidence[id]) d.evidence[id] = made.evidence[id];
     d.cuts.push(p.cut);
     const idea = d.ideas.find((i) => i.id === p.cut.ideaId);
     if (idea) idea.status = 'made';
@@ -146,13 +154,18 @@ async function produce(kit: Kit, t: TaskContext, request: MakeRequest, work: Wor
   const direct = (w: Work) => t.step(directing(w), async (onProgress) => {
     const ctx = await studioContext(kit, t, onProgress), idea = ctx.project.ideas.find((i) => i.id === w.pick.ideaId);
     if (!idea) throw new UserError('The idea was removed in the meantime.', { retryable: false });
-    const variation = ctx.project.cuts.filter((c) => c.ideaId === idea.id && c.destination === w.pick.destination).length;
-    const plan = await finishInLook(kit, t, ctx.project, ctx.projectDir, await (await studioFor(kit, idea.studio)).direct(ctx, idea, { destination: w.pick.destination, variation, targetSec: ctx.project.brief.targetSec, ...(ctx.project.brief.look !== 'auto' && { look: ctx.project.brief.look }) }));
+    const { project } = ctx, { destination } = w.pick, studio = await studioFor(kit, idea.studio);
+    // A take's ids follow from its number, so numbers are not used twice, even when a cut in between was removed.
+    const key = `${idea.id}/${destination}`, takes = (p: Project) => (p.settings.takes ?? {}) as Record<string, number>;
+    let variation = Math.max(takes(project)[key] ?? 0, project.cuts.filter((c) => c.ideaId === idea.id && c.destination === destination).length), raw: CutPlan;
+    do raw = await studio.direct(ctx, idea, { destination, variation: variation++, targetSec: project.brief.targetSec, ...(project.brief.look !== 'auto' && { look: project.brief.look }) }); while (raw.sequences.some((s) => project.sequences[s.id]) && variation < 200);
+    const plan = await finishInLook(kit, t, project, ctx.projectDir, raw);
+    const insert = (d: Project) => { insertPlans(d, [plan], project); d.settings.takes = { ...takes(d), [key]: variation }; };
     // Tried on a copy first, so a faulty direction is refused before it reaches the project.
-    const trial = structuredClone(ctx.project);
-    insertPlans(trial, [plan]);
+    const trial = structuredClone(project);
+    insert(trial);
     openProject(JSON.parse(JSON.stringify(trial)));
-    await kit.store.change(t.projectId, `Make ${w.name}`, (d) => insertPlans(d, [plan]), { origin: 'director' });
+    await kit.store.change(t.projectId, `Make ${w.name}`, insert, { origin: 'director' });
     w.cutId = plan.cut.id;
     save();
   });

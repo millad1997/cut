@@ -25,7 +25,7 @@ export function SourcePanel({ project, jobs }: { project: Project; jobs: Job[] }
   const adding = assets.length ? [] : jobs.filter((j) => j.kind === 'media' && !j.input.only);
   const preparing = jobs.some((j) => (j.kind === 'media' || j.kind === 'proxy') && !isIdeasJob(j));
   const [viewing, setViewing] = useState<{ asset: Asset; at: number } | null>(null);
-  const missing = assets.filter((a) => a.offline).length;
+  const missing = assets.filter((a) => a.offline).length, replaced = assets.filter((a) => a.changed && !a.offline).length;
 
   return (
     <aside className="rail" aria-label="Source">
@@ -38,6 +38,7 @@ export function SourcePanel({ project, jobs }: { project: Project; jobs: Job[] }
       <section className="source film">
         <h2>Footage{assets.length > 0 && <span className="mono">{assets.length}</span>}</h2>
         {missing > 0 && <p className="source-missing">{plural(missing, 'file')} moved or renamed. Finished videos still play; new ones need {missing === 1 ? 'it' : 'them'} back.</p>}
+        {replaced > 0 && <p className="source-missing">{replaced === 1 ? 'A file was' : `${replaced} files were`} replaced by another version under the same name. Your cuts still show the old one. Choose which to use before you export.</p>}
         {assets.length > 0 && <ul className="clips">{assets.map((a) => <ClipRow key={a.id} project={project} asset={a} preparing={preparing} onView={() => setViewing({ asset: a, at: 0 })} />)}</ul>}
         {uploads.map((u) => (
           <div key={u.id} className="source-busy">
@@ -96,7 +97,8 @@ function ClipRow({ project, asset, preparing, onView }: { project: Project; asse
   const subtitles = useRef<HTMLInputElement>(null);
   const transcript = asset.transcriptId ? project.transcripts[asset.transcriptId] : undefined;
   const ready = asset.kind === 'image' || !!(asset.derived.proxy ?? asset.derived.waveform);
-  const state = asset.offline ? 'Missing' : !ready ? (preparing ? 'Getting ready' : 'Not prepared yet') : transcript ? plural(transcript.words.length, 'word') : '';
+  const replaced = !!asset.changed && !asset.offline;
+  const state = asset.offline ? 'Missing' : replaced ? 'Replaced on disk' : !ready ? (preparing ? 'Getting ready' : 'Not prepared yet') : transcript ? plural(transcript.words.length, 'word') : '';
   const picture = !asset.offline && (asset.kind === 'video' ? url.assetFrame(project.id, asset.id, Math.min(1, (asset.video?.durationSec ?? 0) / 4), 160) : asset.kind === 'image' ? url.original(project.id, asset.id) : null);
   const blank = asset.kind === 'audio' ? <AudioLines size={16} aria-hidden /> : <ImageIcon size={16} aria-hidden />;
   const importWords = async (file: File) => {
@@ -122,19 +124,20 @@ function ClipRow({ project, asset, preparing, onView }: { project: Project; asse
     }
   };
   return (
-    <li className={cx('clip', asset.offline && 'missing')}>
+    <li className={cx('clip', asset.offline && 'missing', replaced && 'replaced')}>
       <button type="button" className="clip-main" onClick={onView} disabled={asset.offline} aria-label={`Play ${asset.name}`}>
         <span className="clip-thumb">{picture ? <Picture src={picture} alt="" loading="lazy" fallback={blank} /> : blank}{asset.kind !== 'image' && !asset.offline && <Play className="clip-play" size={14} fill="currentColor" aria-hidden />}</span>
         <span className="clip-text"><SplitName name={asset.name} title={`${asset.name}\n${asset.file.path}`} /><span className="mono">{assetFacts(asset)}</span>{(state || asset.testAsset) && <span className="clip-state">{[state, asset.testAsset && 'generated test clip'].filter(Boolean).join(', ')}</span>}</span>
       </button>
       {asset.offline && <Button size="sm" onClick={() => setFinding(true)}><FileSearch size={13} />Find it</Button>}
+      {replaced && <Button size="sm" title="Cuts keep their times, so check that they still line up" onClick={() => void relink(asset.file.path, true)}>Use new version</Button>}
       <Menu label={`More for ${asset.name}`} size="sm" className="icon clip-more" trigger={<Ellipsis size={16} />} items={[
         ...(asset.kind !== 'image' ? [{ label: transcript ? 'Replace transcript…' : 'Add a transcript…', icon: <Captions size={14} />, note: 'SRT, VTT', run: () => subtitles.current?.click() }] : []),
-        { label: 'Use another file…', icon: <FileSearch size={14} />, run: () => setFinding(true) },
+        { label: replaced ? 'Find the old version…' : 'Use another file…', icon: <FileSearch size={14} />, run: () => setFinding(true) },
         { label: 'Remove from project', icon: <Trash2 size={14} />, danger: true, rule: true, run: remove },
       ]} />
       <input ref={subtitles} type="file" hidden accept=".srt,.vtt,.txt,.json" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void importWords(f); }} />
-      {finding && <BrowseDialog single title={`Find ${asset.name}`} hint={asset.offline ? `It was at ${asset.file.path}` : 'Choose the same recording in another place.'} onClose={() => setFinding(false)} onChoose={([p]) => void relink(p)} />}
+      {finding && <BrowseDialog single title={`Find ${asset.name}`} hint={asset.offline ? `It was at ${asset.file.path}` : replaced ? 'Choose the file as it was before it was replaced.' : 'Choose the same recording in another place.'} onClose={() => setFinding(false)} onChoose={([p]) => void relink(p)} />}
     </li>
   );
 }

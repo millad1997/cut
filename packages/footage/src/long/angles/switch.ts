@@ -4,7 +4,7 @@
  * talk can be hidden behind a change of angle. Free of Node: the studio page re-plans with the same function.
  */
 import { clipEnd, framesToSec, LockedError, lockAt, newId, secToFrames, type Clip, type Project, type Sequence, type VideoClip } from '@cut/core';
-import { clockOf, covers, editLongform, secondAt, toAngle, toEvent, type AngleGroup, type MasterInfo } from '../model.ts';
+import { clockOf, covers, editLongform, noteLaid, secondAt, toAngle, toEvent, type AngleGroup, type MasterInfo } from '../model.ts';
 
 export interface Shot { from: number; to: number; assetId: string; why: string; own?: boolean }
 interface Talk { from: number; to: number; speaker?: string; /** Where sentences end, seconds. */ stops: number[]; words: number }
@@ -140,6 +140,7 @@ export function layShots(d: Project, seqId: string, shots: Shot[]): void {
     }
   }
   track.clips = out;
+  noteLaid(seq, m);
 }
 /** Plans again with what has been decided: after a cleanup, a changed option, or an angle given back to CUT. */
 export function replan(d: Project, seqId: string, reactions: number[] = []): Shot[] {

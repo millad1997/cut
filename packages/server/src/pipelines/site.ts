@@ -1,8 +1,8 @@
-import type { Capture, Evidence, Project } from '@cut/core';
+import { sourcesInUse, type Capture, type Evidence, type Project } from '@cut/core';
 import { applyDraft, draftFromSite, nameTopic } from '../brief.ts';
 import { UserError } from '../errors.ts';
 import type { TaskSpec } from '../jobs.ts';
-import { depsOf, evidenceOf, proposeIdeas, refreshResearch, type Kit } from './shared.ts';
+import { evidenceOf, proposeIdeas, refreshResearch, type Kit } from './shared.ts';
 
 /** Accepts what people type: “example.com”, “localhost:5173”, or a full address. */
 export function siteAddress(text: string): string {
@@ -19,11 +19,11 @@ export function siteAddress(text: string): string {
 }
 const originOf = (url: string): string => { try { return new URL(url).origin; } catch { return url; } };
 
-/** Swaps in a new reading of a site. Shots and facts that finished cuts rest on stay, so no approved edit loses its picture. */
+/** Swaps in a new reading of a site. Shots and facts that any timeline rests on stay, whether it is a cut, a campaign still or a sketch, so nothing loses its picture. */
 export function replaceSite(d: Project, r: { site: Project['sites'][number]; captures: Capture[]; evidence: Evidence[] }): void {
   const origin = originOf(r.site.url);
-  const captures = new Set<string>(), evidence = new Set<string>();
-  for (const cut of d.cuts) { for (const c of depsOf(d, cut).captures) captures.add(c); for (const e of evidenceOf(d, cut)) evidence.add(e); }
+  const { captures, evidence } = sourcesInUse(Object.values(d.sequences));
+  for (const cut of d.cuts) for (const e of evidenceOf(d, cut)) evidence.add(e);
 
   for (const [id, e] of Object.entries(d.evidence)) if (e.studio === 'website' && !evidence.has(id) && originOf(e.source.url ?? d.captures[e.source.captureId ?? '']?.url ?? '') === origin) delete d.evidence[id];
   for (const [id, c] of Object.entries(d.captures)) if (!captures.has(id) && originOf(c.url) === origin) delete d.captures[id];
@@ -47,6 +47,8 @@ export const siteTask = (kit: Kit): TaskSpec => ({
     const found = await t.step('look', (onProgress) => analyzeSite({ url, projectDir: dir, signal: t.signal, onProgress }));
     const about = [found.site.promise, found.site.description, found.site.title, found.site.problem, ...found.site.claims.slice(0, 8).map((c) => c.text)].filter(Boolean).join('\n');
     const draft = await nameTopic(await kit.services.writer(project), about, draftFromSite(found.site, found.evidence), [found.site.productName, new URL(url).hostname], t.signal);
+    const known = (await kit.store.read(t.projectId)).project.sites.some((s) => originOf(s.url) === originOf(found.site.url));
+    if (known) await kit.store.addVersion(t.projectId, `Before reading ${new URL(url).host} again`, true);
     await kit.store.change(t.projectId, `Read ${new URL(url).host}`, (d) => {
       replaceSite(d, found);
       applyDraft(d, draft);

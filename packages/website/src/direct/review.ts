@@ -22,12 +22,12 @@ function shownAt(c: CaptureClip, f: number, s: Sequence): Rect {
 const sourceAt = (c: CaptureClip, f: number): number => { let i = 0; while (i + 1 < c.timeMap.length - 1 && c.timeMap[i + 1].f <= f) i++; const a = c.timeMap[i], b = c.timeMap[i + 1]; return b.f === a.f ? b.s : a.s + ((Math.max(a.f, Math.min(f, b.f)) - a.f) / (b.f - a.f)) * (b.s - a.s); };
 
 /** Type or shapes that the sides of the picture cut through at one frame of a sequence. */
-export async function slicedAt(ctx: Pick<StudioContext, 'project' | 'projectDir'>, s: Sequence, frame: number, sides: Slice['side'][] = ['left', 'right'], /** An illustration on the page: a crop may go through what is drawn in it. */ art: Rect | null = null): Promise<Slice[]> {
+export async function slicedAt(ctx: Pick<StudioContext, 'project' | 'projectDir'>, s: Sequence, frame: number, sides: Slice['side'][] = ['left', 'right'], /** Part of the page a crop may go through: an illustration, or what stands under a list. */ loose: Rect | null = null): Promise<Slice[]> {
   const out: Slice[] = [];
   for (const c of captures(s)) {
     if (c.start > frame || ends(c) <= frame) continue;
     const f = frame - c.start, page = ctx.project.captures[c.captureId], seen = await see(ctx.projectDir, page, sourceAt(c, f));
-    out.push(...slicedBy(seen, shownAt(c, f, s), sides).filter((x) => looksWrong(x) && !(art && x.thing.rect[1] >= art[1] - 2 && x.thing.rect[1] + x.thing.rect[3] <= art[1] + art[3] + 2)));
+    out.push(...slicedBy(seen, shownAt(c, f, s), sides).filter((x) => looksWrong(x) && !(loose && x.thing.kind === 'shape' && x.thing.rect[1] >= loose[1] - 2 && x.thing.rect[1] + x.thing.rect[3] <= loose[1] + loose[3] + 2)));
   }
   return out;
 }
@@ -55,13 +55,13 @@ function silence(list: Sequence[]): { sec: number; at: number } {
   return { sec, at: at0 };
 }
 
-export async function reviewed(ctx: StudioContext, plan: CutPlan, o: { loops?: boolean; /** Second at which the answer has been given in full, when saying it takes a while. */ answered?: number; art?: Rect | null } = {}): Promise<CutPlan> {
+export async function reviewed(ctx: StudioContext, plan: CutPlan, o: { loops?: boolean; /** Second at which the answer has been given in full, when saying it takes a while. */ answered?: number; loose?: Rect | null } = {}): Promise<CutPlan> {
   const [main, ...openings] = plan.sequences, warnings = [...plan.cut.warnings], say = (s: string) => { if (!warnings.includes(s)) warnings.push(s); }, paidAt = o.answered !== undefined ? o.answered * FPS : plan.cut.promise?.paidAtFrame;
   for (const [i, s] of plan.sequences.entries()) {
     const seconds = new Set<string>(), label = i ? `Opening “${main.openings?.variants[i - 1]?.label ?? s.name}”: ` : '';
     for (const c of captures(s)) {
       // A camera on its way somewhere may cross a line. Where it stands, nothing may be cut.
-      for (const f of new Set([c.start, c.start + c.duration - 1])) { const cut = await slicedAt(ctx, s, f, undefined, o.art); if (cut.length && !seconds.has(cut[0].side)) { seconds.add(cut[0].side); say(`${label}the shot at ${(f / FPS).toFixed(1)} s cuts through ${cut[0].thing.kind === 'type' ? 'a line of type' : 'part of the page'} at its ${cut[0].side} edge.`); break; } }
+      for (const f of new Set([c.start, c.start + c.duration - 1])) { const cut = await slicedAt(ctx, s, f, undefined, o.loose); if (cut.length && !seconds.has(cut[0].side)) { seconds.add(cut[0].side); say(`${label}the shot at ${(f / FPS).toFixed(1)} s cuts through ${cut[0].thing.kind === 'type' ? 'a line of type' : 'part of the page'} at its ${cut[0].side} edge.`); break; } }
     }
   }
   const p = pacing(main, paidAt);
@@ -72,6 +72,6 @@ export async function reviewed(ctx: StudioContext, plan: CutPlan, o: { loops?: b
     if (a && z) { const va = shownAt(a, 0, openings[0]), vz = shownAt(z, z.duration - 1, main); if (va.some((v, i) => Math.abs(v - vz[i]) > 4)) say('The last picture is not the first one again, so a replay will jump.'); }
   }
   const covers = [];
-  for (const c of plan.cut.covers) { const s = c.frame < (main.openings?.handoff ?? 0) && openings[0] ? openings[0] : main; if (!(await slicedAt(ctx, s, c.frame, undefined, o.art)).length) covers.push(c); }
+  for (const c of plan.cut.covers) { const s = c.frame < (main.openings?.handoff ?? 0) && openings[0] ? openings[0] : main; if (!(await slicedAt(ctx, s, c.frame, undefined, o.loose)).length) covers.push(c); }
   return { ...plan, cut: { ...plan.cut, warnings, covers: covers.length ? covers : plan.cut.covers } };
 }

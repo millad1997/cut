@@ -1,25 +1,31 @@
-import { applyChange, createProject, LockedError, type PatchRequest, type Project, type ProjectPayload, type ServerEvent } from '@cut/core';
+import { applyChange, createProject, LockedError, makeSequence, makeTrack, TextClip, type PatchRequest, type Project, type ProjectPayload, type ServerEvent } from '@cut/core';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { api, ApiFailure } from '../src/api.ts';
 import { connectEvents } from '../src/state/events.ts';
 import { useProject } from '../src/state/project.ts';
 import { useUi } from '../src/state/ui.ts';
 
+const shelf = new Map<string, string>();
+vi.stubGlobal('localStorage', { get length() { return shelf.size; }, key: (i: number) => [...shelf.keys()][i] ?? null, getItem: (k: string) => shelf.get(k) ?? null, setItem: (k: string, v: string) => void shelf.set(k, v), removeItem: (k: string) => void shelf.delete(k) });
+
 /** A tiny server with the same revision rule as the real one. */
-const server = { project: createProject('start', {}, 'p1') as Project, rev: 0, down: false, log: [] as string[] };
+const server = { project: createProject('start', {}, 'p1') as Project, rev: 0, down: false, /** Saves the next edit, but the answer never arrives. */ mute: false, log: [] as string[], known: new Set<string>() };
 const stream = { onmessage: null as ((m: { data: string }) => void) | null, close() {} };
 const tell = (e: ServerEvent) => stream.onmessage?.({ data: JSON.stringify(e) });
 const payload = (): ProjectPayload => ({ project: server.project, rev: server.rev, canUndo: server.rev > 0, canRedo: false });
 Object.assign(api, {
   events: () => stream,
-  project: async () => { if (server.down) throw new ApiFailure(0, 'down'); return payload(); },
+  project: async (id: string) => { if (server.down) throw new ApiFailure(0, 'down'); return id === 'p1' ? payload() : { project: createProject('another', {}, id), rev: 0, canUndo: false, canRedo: false }; },
   patch: async (_: string, r: PatchRequest) => {
     await new Promise((f) => setTimeout(f, 2));
     if (server.down) throw new ApiFailure(0, 'down');
+    if (r.id && server.known.has(r.id)) return { rev: server.rev, known: true as const };
     if (r.baseRev !== server.rev) throw new ApiFailure(409, 'changed');
     server.project = applyChange(server.project, JSON.parse(JSON.stringify(r.patches)));
     server.log.push(r.label);
+    server.known.add(r.id!);
     const rev = ++server.rev;
+    if (server.mute) { server.mute = false; throw new ApiFailure(0, 'down'); }
     tell({ type: 'project', projectId: 'p1', rev, origin: 'user' }); // the server echoes to every tab, before answering
     return { rev };
   },
@@ -29,7 +35,8 @@ const store = () => useProject.getState();
 const saved = () => vi.waitFor(() => expect(store().saving).toBe('saved'), { timeout: 6000 });
 let n = 0;
 beforeEach(async () => {
-  Object.assign(server, { project: createProject('start', {}, `p1`), rev: 0, down: false, log: [] });
+  Object.assign(server, { project: createProject('start', {}, `p1`), rev: 0, down: false, mute: false, log: [] });
+  shelf.clear();
   useUi.setState({ toasts: [] });
   await store().load(`other${n++}`).catch(() => {}); // drops everything held for p1
   await store().load('p1');
@@ -88,5 +95,97 @@ describe('project store', () => {
     patch.mockRestore();
     expect(store().payload!.project.name).toBe('start');
     expect(useUi.getState().toasts.at(-1)!.message).toBe('“Rename” was not saved. This part is locked.');
+  });
+
+  // ── when the project moved on, or the answer got lost ──
+
+  const clips = (...ids: string[]) => ids.map((id, i) => TextClip.parse({ kind: 'text', id, name: id, start: i * 100, duration: 100, text: id, maxWidth: 900, style: { family: 'Inter', size: 80 }, transform: { x: 0, y: 0 } }));
+  const withTimeline = async (...ids: string[]) => {
+    server.project = { ...server.project, sequences: { s: makeSequence({ id: 's', name: 's', width: 10, height: 10, duration: 400, tracks: [makeTrack('visual', 'V', clips(...ids), { id: 'V' })] }) } };
+    server.rev++;
+    await store().refresh();
+  };
+  const texts = (p: Project) => p.sequences.s.tracks[0].clips.map((c) => [c.id, (c as TextClip).text]);
+  const say = (id: string, text: string) => (d: Project) => { const c = d.sequences.s.tracks[0].clips.find((x) => x.id === id) as TextClip | undefined; if (!c) throw new Error('That clip is gone.'); c.text = text; };
+  /** What another tab does: the first clip goes, so every other one stands somewhere else. */
+  const removeFirst = () => { server.project = applyChange(server.project, [{ op: 'replace', path: ['sequences', 's', 'tracks', 0, 'clips'], value: server.project.sequences.s.tracks[0].clips.slice(1) }]); server.rev++; };
+
+  it('puts an edit on the clip it was made for, even when that one stands somewhere else by now', async () => {
+    await withTimeline('a', 'b', 'c');
+    store().edit('Reword', say('b', 'mine'));
+    store().edit('Reword again', say('b', 'mine, twice'));
+    removeFirst();
+    await saved();
+    expect(texts(server.project)).toEqual([['b', 'mine, twice'], ['c', 'c']]);
+    expect(useUi.getState().toasts).toEqual([]);
+  });
+  it('drops an edit whose clip is gone, or that cannot be worked out again, and says so', async () => {
+    await withTimeline('a', 'b', 'c');
+    store().edit('Reword', say('a', 'mine'));
+    store().edit('Suggestion', say('c', 'theirs'), 'chat', { fixed: true });
+    removeFirst();
+    await saved();
+    expect(texts(server.project)).toEqual([['b', 'b'], ['c', 'c']]);
+    expect(texts(store().payload!.project)).toEqual([['b', 'b'], ['c', 'c']]);
+    expect(useUi.getState().toasts.at(-1)!.message).toContain('“Reword”, “Suggestion” no longer fits');
+  });
+  it('does not apply an edit twice when only the answer to it was lost', async () => {
+    await withTimeline('a', 'b');
+    server.mute = true;
+    store().edit('Paste', (d) => { d.sequences.s.tracks[0].clips.push(...clips('new')); });
+    await vi.waitFor(() => expect(store().saving).toBe('offline'));
+    await new Promise((r) => setTimeout(r, 200)); // the server announced the change it saved; showing that as well would show it twice
+    expect(texts(store().payload!.project).map(([id]) => id)).toEqual(['a', 'b', 'new']);
+    store().edit('Reword', say('new', 'once'));
+    await saved();
+    expect(texts(server.project)).toEqual([['a', 'a'], ['b', 'b'], ['new', 'once']]);
+    expect(server.log).toEqual(['Paste', 'Reword']);
+  });
+
+  it('keeps unsaved edits when another project is opened, and saves them when this one is opened again', async () => {
+    server.down = true;
+    store().edit('Rename', (d) => { d.name = 'ten minutes of work'; });
+    await vi.waitFor(() => expect(store().saving).toBe('offline'));
+    store().edit('Seed', (d) => { d.seed = 7; });
+    await store().load('elsewhere').catch(() => {});
+    expect(useUi.getState().toasts.at(-1)).toMatchObject({ message: '2 edits to “ten minutes of work” are not saved yet.', tone: 'warn' });
+    server.down = false;
+    await store().load('elsewhere');
+    expect(store().payload!.project.name).toBe('another');
+    await store().load('p1');
+    expect(store().payload!.project).toMatchObject({ name: 'ten minutes of work', seed: 7 });
+    await saved();
+    expect(server.project).toMatchObject({ name: 'ten minutes of work', seed: 7 });
+    expect([...shelf.keys()]).toEqual([]);
+  });
+  it('brings back edits of a tab that was closed, but none that the server already has', async () => {
+    server.mute = true;
+    store().edit('First', (d) => { d.brief.notes += 'one '; });
+    await vi.waitFor(() => expect(store().saving).toBe('offline'));
+    store().edit('Second', (d) => { d.brief.notes += 'two '; });
+    const left = [...shelf.values()];
+    expect(left).toHaveLength(1);
+    await saved(); await store().load('elsewhere');
+    // As if the page had gone away right then: the server has the first edit, the browser still both.
+    server.project = { ...createProject('start', {}, 'p1'), brief: { ...server.project.brief, notes: 'one ' } }; server.rev = 1; server.known = new Set([JSON.parse(left[0])[0].id]);
+    shelf.set('cut.unsaved.p1.tab_gone', left[0]);
+    await store().load('p1');
+    await saved();
+    expect(server.project.brief.notes).toBe('one two ');
+    expect(store().payload!.project.brief.notes).toBe('one two ');
+    expect(shelf.size).toBe(0);
+  });
+
+  it('refuses what a lock forbids before showing it', async () => {
+    await withTimeline('a', 'b');
+    server.project = { ...server.project, sequences: { s: { ...server.project.sequences.s, locks: [{ id: 'k', from: 0, to: 100, trackIds: [], what: ['all'], reason: 'approved' }] } } }; server.rev++;
+    await store().refresh();
+    const before = store().payload!.project;
+    expect(store().edit('Card', (d) => { d.sequences.s.tracks.push(makeTrack('visual', 'Card', clips('card'))); })).toBe(false);
+    expect(store().payload!.project).toBe(before);
+    expect(useUi.getState().toasts.at(-1)!.message).toContain('approved');
+    expect(store().edit('Hide', (d) => { d.sequences.s.tracks[0].hidden = true; }, 'chat')).toBe(false);
+    expect(store().edit('Reword', say('b', 'free'))).toBe(true);
+    await saved();
   });
 });

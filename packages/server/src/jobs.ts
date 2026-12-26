@@ -4,7 +4,7 @@
  */
 import type { DatabaseSync } from 'node:sqlite';
 import { newId, type Job, type JobKind, type JobStage, type JobState, type Progress } from '@cut/core';
-import { describeError, isAbort, notFound, UserError } from './errors.ts';
+import { describeError, isAbort, messageOf, notFound, UserError } from './errors.ts';
 import type { EventHub } from './events.ts';
 
 export type Lane = 'render' | 'analysis' | 'light';
@@ -42,11 +42,12 @@ class Stopped extends Error {
   readonly why: StopReason;
   constructor(why: StopReason) { super('Cancelled.'); this.name = 'AbortError'; this.why = why; }
 }
-interface Live { job: Job; task: string; memo: Record<string, unknown>; /** False until the running task has listed its stages, so rows of an earlier run are replaced. */ listed?: boolean; stop?: AbortController; settled?: Promise<void>; weights: Map<string, number>; savedAt: number; from: { at: number; progress: number } }
+interface Live { job: Job; task: string; memo: Record<string, unknown>; /** False until the running task has listed its stages, so rows of an earlier run are replaced. */ listed?: boolean; stop?: AbortController; settled?: Promise<void>; weights: Map<string, number>; savedAt: number; /** The database does not have its latest state yet. */ unsaved?: boolean; from: { at: number; progress: number } }
 
 const FINISHED: JobState[] = ['done', 'failed', 'cancelled'];
 const SAVE_EVERY_MS = 1000;
 const KEEP_FINISHED = 300;
+const RETRY_SAVE_MS = 5000;
 const now = () => new Date().toISOString();
 
 export interface JobQueueOptions { db: DatabaseSync; events: EventHub; tasks: Record<string, TaskSpec>; limits: Record<Lane, number>; log(message: string, error?: unknown): void; /** Called when work begins, and again when the last running job has ended. */ onWorking?(working: boolean): void }
@@ -57,6 +58,8 @@ export class JobQueue {
   readonly #live = new Map<string, Live>();
   #working = false;
   #closing = false;
+  /** Set while something could not be written down, for example on a full disk. The jobs carry on from memory meanwhile. */
+  #retry?: NodeJS.Timeout;
   /** The database is gone. A task that ignored its signal must not crash on its way out. */
   #closed = false;
 
@@ -86,7 +89,8 @@ export class JobQueue {
 
   list(projectId?: string): Job[] {
     const rows = this.#o.db.prepare(`SELECT id, job FROM jobs WHERE (?1 IS NULL OR project_id = ?1) ORDER BY created_at DESC, rowid DESC LIMIT 200`).all(projectId ?? null) as { id: string; job: string }[];
-    return rows.map((r) => structuredClone(this.#live.get(r.id)?.job) ?? (JSON.parse(r.job) as Job));
+    const unknown = [...this.#live.values()].filter((l) => l.unsaved && (!projectId || l.job.projectId === projectId) && !rows.some((r) => r.id === l.job.id)).reverse();
+    return [...unknown.map((l) => structuredClone(l.job)), ...rows.map((r) => structuredClone(this.#live.get(r.id)?.job) ?? (JSON.parse(r.job) as Job))];
   }
   get(id: string): Job { return structuredClone(this.#find(id).job); }
   /** What a newly opened tab needs: unfinished jobs, and those that finished while it may have been reconnecting. */
@@ -138,6 +142,8 @@ export class JobQueue {
     let timer: NodeJS.Timeout | undefined;
     await Promise.race([Promise.all(running.map((l) => l.settled)), new Promise((r) => { timer = setTimeout(r, waitMs); })]);
     clearTimeout(timer);
+    clearTimeout(this.#retry);
+    if (this.#retry) this.#saveRest();
     this.#closed = true;
   }
 
@@ -310,7 +316,23 @@ export class JobQueue {
   #save(l: Live): void {
     if (this.#closed) return;
     l.savedAt = Date.now();
+    try { this.#write(l); } catch (e) {
+      // Losing a note about a job must not stop the job, and least of all the ones that wait behind it.
+      l.unsaved = true;
+      if (this.#retry) return;
+      this.#o.log('A job could not be written to the database. CUT keeps it in memory and tries again.', e);
+      this.#o.events.emit({ type: 'notice', level: 'error', message: `CUT cannot write to its database (${messageOf(e)}). Jobs carry on, but would be forgotten if CUT stopped now. Check that the disk has free space.` });
+      const again = () => { this.#retry = this.#saveRest() ? undefined : setTimeout(again, RETRY_SAVE_MS).unref(); };
+      this.#retry = setTimeout(again, RETRY_SAVE_MS).unref();
+    }
+  }
+  /** Writes down what could not be written before. Returns false while that still fails. */
+  #saveRest(): boolean {
+    try { for (const l of this.#live.values()) if (l.unsaved) this.#write(l); return true; } catch { return false; }
+  }
+  #write(l: Live): void {
     this.#o.db.prepare(`INSERT INTO jobs (id, project_id, task, state, created_at, job, memo) VALUES (?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET state=excluded.state, job=excluded.job, memo=excluded.memo`)
       .run(l.job.id, l.job.projectId ?? null, l.task, l.job.state, l.job.createdAt, JSON.stringify(l.job), JSON.stringify(l.memo));
+    l.unsaved = false;
   }
 }

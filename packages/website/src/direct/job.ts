@@ -96,7 +96,7 @@ const NONE: TextAnim = { type: 'none', frames: 0, stagger: 0, by: 'block' };
 export function headline(j: Job, b: CutBuilder, text: string, fr: Framing, o: { at: number; to: number; emphasis?: string; lines?: number; /** Was up already in the shot before, so it does not arrive again. */ on?: boolean; style?: Partial<TextStyle>; v?: 0 | 0.5 | 1; /** Larger or smaller than the look would set it. */ size?: number }): void {
   if (!text.trim()) return;
   // A word or two can be much larger than a sentence, and should be.
-  const { look } = j.recipe, grow = (look.framing.layout === 'page' || look.type.hook.size < 100 ? 1.2 : 1) * (text.length <= 13 ? 1.4 : text.length <= 22 ? 1.15 : 1);
+  const { look } = j.recipe, grow = (fr.large ? 1.35 : 1) * (look.framing.layout === 'page' || look.type.hook.size < 100 ? 1.2 : 1) * (text.length <= 13 ? 1.4 : text.length <= 22 ? 1.15 : 1);
   const size = [1, 0.92, 0.85, 0.78].map((q) => Math.round(look.type.hook.size * grow * (o.size ?? 1) * q)), whole = size.find((n) => !TORN.test(breakText(text, scaleStyle({ ...look.type.hook, size: n }, b.layout.k), fr.words[2]))) ?? size[0];
   b.hook(text, { at: o.at, to: o.to, emphasis: o.emphasis, spot: j.f.spot(fr.words, { lines: o.lines, v: j.f.wide ? 0.5 : o.v }), style: { size: whole, ...o.style }, minSize: 60, animIn: o.on ? NONE : o.at > 0 ? arrival(j) : undefined, animOut: NONE });
 }

@@ -53,7 +53,7 @@ export async function directPage(ctx: StudioContext, idea: StoryIdea, recipe: Re
   const size = async (rect: Rect) => { const lines = (await inkLines(dir, capture, 0, [rect[0] - 4, rect[1] - 4, rect[2] + 8, rect[3] + 8])).filter((l) => l.fill > 0.06 && l.fill < 0.62 && l.rect[3] > 5).map((l) => l.rect), near = f.close(rect, { ...at0, pad: 16, like: take ? shared : undefined }); return { lines, near, px: (Math.max(0, ...lines.map((l) => l[3])) * b.width) / near.view[2] / b.layout.k }; };
   const said: Said[] = [{ id: 'hook', text: idea.hook }], drafts: Omit<Panel, 'words'>[] = [], shown: string[][] = [];
   const count = Math.min(5, items?.length ?? 0), lined = items ? unionRect((await Promise.all(items.slice(0, 5).map((r) => typeIn(dir, capture, 0, [Math.max(0, r[0] - 26), r[1], r[2] + 26, r[3]])))).map((r, i) => r ?? items[i])) : null;
-  const whole = lined && f.shared(lined, { ...at0, pad: 12, like: take ? shared : undefined }), fits = !!lined && lined[3] < f.roomFor(lined, 0);
+  const whole = lined && f.shared(lined, { ...at0, pad: 12, like: take ? shared : undefined, typeOnly: true }), fits = !!lined && lined[3] < f.roomFor(lined, 0);
   if (items) for (const [i, r] of items.slice(0, 5).entries()) {
     const { lines } = await size(r); drafts.push({ id: `line${i}`, rect: lines.length ? unionRect(lines) : r, lines, text: names[i], role: i === count - 1 ? 'payoff' : 'step', evidenceId: list.id, framing: fits ? whole! : f.shared([lined![0], r[1], lined![2], r[3]], { ...at0, pad: 12, like: take ? shared : undefined, least: whole!.view[2] }), own: true }); shown.push([names[i]]);
   } else for (const [i, { x, block }] of beatsUsed.entries()) {
@@ -133,7 +133,7 @@ export async function directPage(ctx: StudioContext, idea: StoryIdea, recipe: Re
     shots: `${take ? 'One camera that glides' : 'Cuts'} ${items ? 'from step to step of the real page, each one marked as it is read' : art ? 'between the page and the picture on it' : 'between the page and its own words, set large'}.`,
     text: quoted ? 'Lines the page sets small are quoted word for word, in quotation marks, and shown on the page itself at the end.' : 'The page does the talking. Our own words only point.',
     ending: `“${button}” over ${proof ? 'the line where the page says it' : 'the headline the story started from'}.`,
-  }), voice, built), { answered: times[k].to, art });
+  }), voice, built), { answered: times[k].to, loose: art ?? (lined && [0, lined[1] + lined[3], capture.viewport.width, capture.viewport.height]) });
 }
 /** Where a slow push into a framing has got to by its end. The lower edge stays put, so nothing new is cut there. */
 const slow = (fr: Framing): [number, number, number] => [fr.view[0], fr.view[1], fr.view[2] * 0.985];

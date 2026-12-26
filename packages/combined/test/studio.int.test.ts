@@ -7,6 +7,7 @@ import { renderSequence } from '@cut/export';
 import { ffmpeg, probe } from '@cut/media';
 import { transcribe } from '@cut/speech';
 import { studio } from '../src/index.ts';
+import { pressesIn } from '../src/measure.ts';
 import { shapeOf } from '../src/stories.ts';
 import { context, FOOTAGE, openBench, OUT, withPlans } from './bench.ts';
 
@@ -37,12 +38,13 @@ describe('somebody explaining a product, with the product', () => {
     expect(s.good.length).toBeGreaterThanOrEqual(5);
     const plans = await Promise.all(studio.pick(s.ctx, s.ideas).map((p) => studio.direct(s.ctx, s.good.find((i) => i.id === p.ideaId)!, { destination: p.destination })));
     expect(new Set(plans.map((p) => p.cut.look)).size).toBe(3);
-    for (const p of plans) { made(s.ctx, p); expect(p.sequences[0].openings!.variants).toHaveLength(3); expect(p.cut.warnings.filter((w) => /sits under|overlap|contrast|not in the source|empty|covers|readable/.test(w)), p.cut.name).toEqual([]); }
+    for (const p of plans) for (const q of p.sequences) for (const x of pressesIn(q, s.ctx.project.captures)) { expect(Math.abs(x.heard! - x.seen), `${p.cut.name} ${x.name}`).toBeLessThanOrEqual(2); expect(x.answered! - x.seen, `${p.cut.name} ${x.name}`).toBeLessThanOrEqual(5); }
+    for (const p of plans) { made(s.ctx, p); expect(p.sequences[0].openings!.variants).toHaveLength(3); expect(p.cut.warnings.filter((w) => /sits under|sits straight|overlap|contrast|not in the source|empty|covers|readable|never seen or heard|heard\. Make/.test(w)), p.cut.name).toEqual([]); }
   });
   it('is heard once, whole and in order in the finished film', async () => {
     const plan = await studio.direct(s.ctx, s.good.find((i) => shapeOf(i) === 'punch')!, { destination: 'tiktok' }), { text, film } = await heard(s.ctx, plan, 'int-one-punch'), info = await probe(film);
     expect(info.video!.durationSec).toBeCloseTo(plan.sequences[0].duration / 30, 1); expect(info.audio).toBeTruthy();
-    expect(text).toMatch(/watch what happens when i add sam.*one weekend left for all six of us.*sam still has not replied$/);
+    expect(text).toMatch(/^last year six of us tried to pick one weekend watch what happens when i add sam.*one weekend left for all six of us.*sam still has not replied$/);
     for (const once of ['watch what', 'weekend left', 'not replied']) expect(text.split(once)).toHaveLength(2);
     expect(text).not.toMatch(/\bten\b|\b10\b/);
   }, LONG);
@@ -51,8 +53,10 @@ describe('the same recording after the product changed', () => {
   it('leaves out the success the page no longer shows', async () => {
     const s = await project('int-none', 'commonday', 'none', 'founder');
     for (const i of s.good) expect(i.payoff).toMatch(/^None/);
-    const plan = await studio.direct(s.ctx, s.good.find((i) => shapeOf(i) === 'punch')!, { destination: 'tiktok' }), { text } = await heard(s.ctx, plan, 'int-none-punch');
-    expect(text).not.toMatch(/left|booked/); expect(text).toMatch(/sam still has not replied$/); expect(plan.cut.warnings.join(' ')).toMatch(/now shows none left/);
+    const [pick] = studio.pick(s.ctx, s.ideas), plan = await studio.direct(s.ctx, s.good.find((i) => i.id === pick.ideaId)!, { destination: pick.destination }), { text } = await heard(s.ctx, plan, 'int-none-first');
+    // Everything said after the old result was about the old result, and ends up on neither sound nor screen.
+    expect(text).not.toMatch(/left|booked|replied/); expect(text).toMatch(/when i add sam$/); expect(plan.cut.warnings.join(' ')).toMatch(/now shows none left.*“Sam still has not replied.” .* was left out/);
+    expect(plan.sequences[0].tracks.flatMap((t) => t.clips).some((c) => c.kind === 'text' && c.text === 'No weekend works.')).toBe(true);
   }, LONG);
 });
 describe('a recording about something else', () => {

@@ -154,6 +154,7 @@ function writeLines(ctx, o): Promise<string[]>;       // writer with the guard, 
 function postCopy(ctx, idea, dest, facts): Promise<PostCopy>;  function testPlan(...): string[];
 function assembleOpenings(...);                       // three variants of exactly `handoff` frames, one body
 function checkCut(project, cut): string[];            // promise paid, safe areas, caption speed, contrast, gaps
+function editNotes(project, cut): string[];           // the same for the cut as it is now, without what was settled when it was made
 ```
 
 ### @cut/website and @cut/footage
@@ -193,6 +194,7 @@ POST   /api/projects/:id/make                        MakeRequest → Job
 POST   /api/projects/:id/cuts/:c/opening             { variantId } → ProjectPayload      switch
 POST   /api/projects/:id/cuts/:c/openings/render     { variantIds?, quality } → Job
 POST   /api/projects/:id/render                      { sequenceId, cutId?, settings } → Job
+GET    /api/projects/:id/cuts/:c/checks               { notes }: what is worth a look in the edit as it is now
 GET    /api/projects/:id/exports                     ExportRecord[]
 POST   /api/projects/:id/exports/:e/reveal           opens the folder in Finder / file manager
 GET    /api/projects/:id/still?seq=&f=&w=            image/jpeg, exact composed frame
@@ -201,7 +203,7 @@ GET    /api/projects/:id/assets/:a/frame?t=&w=       image/jpeg
 GET    /api/projects/:id/files/*                     files inside the project folder, with Range
 GET    /api/projects/:id/assets/:a/original          the original, with Range
 POST   /api/projects/:id/chat                        { text, sequenceId } → ChatProposal
-POST   /api/projects/:id/research                    { action: 'now' | 'freeze' | 'unfreeze' | 'import' | 'off', ... } → Job
+POST   /api/projects/:id/research                    { action: 'now' | 'freeze' | 'unfreeze' | 'import' | 'off', ... } → Job; now + newProjects decides for new projects too
 GET    /api/projects/:id/research                    ResearchSnapshot
 GET    /api/projects/:id/live/suggestions?sequenceId=    moments where a viewer could take over
 POST   /api/projects/:id/live                        { sequenceId, exportId?, checkpoints?, publicDemo? } → Job; player at /live/<id>/
@@ -213,6 +215,7 @@ GET    /api/jobs?project=                            Job[]
 POST   /api/jobs/:id/cancel | resume | pause
 GET    /api/browse?path=                             folders and media files, for the local file picker
 GET    /api/setup/models   POST /api/setup/models/:id   status, download → Job
+GET    /api/setup/writer   POST /api/setup/research     who suggests wording and what it is sent; { newProjects }
 GET    /fonts/:family/:weight/:style                 the font files listed in FONTS
 ```
 

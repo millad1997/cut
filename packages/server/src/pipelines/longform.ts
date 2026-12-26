@@ -203,13 +203,14 @@ const chaptersTask = (kit: Kit): TaskSpec => ({
 // ───────────────────────────── translation ─────────────────────────────
 
 const translateTask = (kit: Kit): TaskSpec => ({
-  lane: 'analysis', resumable: false,
+  // An hour of subtitles takes a while on a small machine, so what is translated survives a pause.
+  lane: 'analysis', resumable: true,
   async run(t) {
     const { sequenceId, lang } = t.input as { sequenceId: string; lang: string }, l = await long(), writer = await writerFor(kit, (await kit.store.read(t.projectId)).project);
     t.stages([{ id: 'translate', label: `Translating into ${l.languageLabel(lang)}` }]);
     await t.step('translate', async () => {
       const { project } = await kit.store.read(t.projectId), before = l.cuesOf(project, sequenceId).flatMap((x) => x.cues.map((c) => `${c.id}${c.text}`)).join();
-      const r = await told(() => l.translateSequence(writer, project, sequenceId, lang, { signal: t.signal, onProgress: (p) => t.update('translate', { state: 'running', progress: p, detail: `${Math.round(p * 100)}% of the subtitles` }) }));
+      const r = await told(() => l.translateSequence(writer, project, sequenceId, lang, { signal: t.signal, have: t.memo.done as never, onProgress: (p, now) => { t.remember({ done: { lines: Object.fromEntries(now.lines), check: now.check, kept: now.kept } }); t.update('translate', { state: 'running', progress: p, detail: `${now.lines.size} lines` }); } }));
       if (r.kept.length === r.lines.size) throw new UserError('The writer returned nothing that could be used.', { hint: 'Export the subtitles as SRT, translate them elsewhere, and import the file here.' });
       const now = (await kit.store.read(t.projectId)).project;
       if (l.cuesOf(now, sequenceId).flatMap((x) => x.cues.map((c) => `${c.id}${c.text}`)).join() !== before) t.warn('The subtitles were changed while they were being translated. Lines that changed keep the old translation, or have none.');

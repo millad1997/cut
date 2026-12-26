@@ -20,6 +20,8 @@ export interface WayIn {
   label: string; hypothesis: string;
   /** Shortest and longest time it can fill with what was really recorded. */
   min: number; max: number;
+  /** Seconds that longer pauses between its sentences would add, exactly as they were recorded. */
+  loose: number;
   /** Seconds of it that the body plays again. */
   again: number;
   value: number;
@@ -28,7 +30,7 @@ export interface Entry { /** Index of the first line of the body. */ from: numbe
 export interface WaysOptions {
   lines: Line[]; asked: Line[]; premise: Line; paid: Beat; archetype: Story['archetype'];
   /** Seconds these sentences take, said one after another with little around them. */
-  measure(l: Line[]): number;
+  measure(l: Line[], pauses?: boolean): number;
   /** Words of the recording, for quoting part of a sentence. */
   words: Word[];
   /** Two people: the silence after a line can be spent on whoever heard it. */
@@ -53,7 +55,7 @@ export function waysIn(o: WaysOptions): Entry | null {
   const { lines, asked, premise } = o, taught = o.archetype === 'tutorial', comic = o.archetype === 'anecdote' || o.archetype === 'funny', question = asked.some((l) => l.tags.has('question')), firstAnswer = lines[asked.length];
   /** The opening CUT would post loses nothing; only the request for advice may go, and an earlier way of putting the same claim. */
   const whole = (w: WayIn, lead: Line[]): boolean => lead.every((l) => w.lines.includes(l) || (taught && asked.includes(l)) || (o.archetype === 'disagreement' && asked.includes(l) && w.lines.some((x) => asked.includes(x) && overlap(x.stems, l.stems) > 0)));
-  const cache = new Map<string, number>(), measure = (l: Line[]) => { const k = l.map((x) => `${x.w0}-${x.w1}`).join(); let v = cache.get(k); if (v === undefined) cache.set(k, (v = o.measure(l))); return v; };
+  const cache = new Map<string, number>(), measure = (l: Line[], pauses = false) => { const k = `${pauses}${l.map((x) => `${x.w0}-${x.w1}`).join()}`; let v = cache.get(k); if (v === undefined) cache.set(k, (v = o.measure(l, pauses))); return v; };
   const debug: { from: number; sec: number; score: number; t: string }[] = [];
   let best: (Entry & { score: number }) | null = null;
   for (let from = 1; from <= Math.min(4, lines.length - 2); from++) {
@@ -76,23 +78,23 @@ export function waysIn(o: WaysOptions): Entry | null {
     const later = lines.slice(from + 1), shy = new Set<Line>([...(taught ? [] : lines.slice(-1)), ...(comic ? o.paid.lines : []), ...(question && !taught ? [...o.paid.lines, firstAnswer] : [])]);
     const teases = later.filter((l) => !shy.has(l) && !l.unsure.length).flatMap((l) => parts(l, o.words).map((t) => ({ t, whole: l }))).filter(({ t, whole }) => !leans(t) && !raises(whole) && o.worth(t) > 0.15);
     const ways: WayIn[] = setups.flatMap((s) => {
-      const last = s[s.length - 1], base = measure(s), tail = room(last, 'after', o.listener ? 0.9 : 0.4), first = s[0];
+      const last = s[s.length - 1], base = measure(s), loose = s.length > 1 ? Math.min(0.9, Math.max(0, measure(s, true) - base)) : 0, tail = room(last, 'after', o.listener ? 0.9 : 0.4), first = s[0];
       const about = first === firstAnswer && taught ? { kind: 'problem' as const, label: 'The advice first', hypothesis: 'Hearing what goes wrong before anybody asks should earn more saves than the request does.' }
         : first.tags.has('question') ? { kind: 'problem' as const, label: 'The question first', hypothesis: 'Hearing the question asked should help people decide quickly that this is for them.' }
           : o.archetype === 'disagreement' ? { kind: 'problem' as const, label: 'The claim first', hypothesis: 'Hearing the claim before anybody disagrees with it should make people stay for the reason.' }
             : { kind: 'problem' as const, label: 'The beginning first', hypothesis: 'Starting where the story starts should be easier to follow than starting on its best line.' };
-      const plain: WayIn = { tease: null, lines: s, ...about, min: base, max: base + tail, again: 0, value: o.worth(first) + (taught ? (first === firstAnswer ? 0.8 : 0) : s.includes(lines[0]) ? 0.12 : 0) + specific(first) - hurried(first, measure([first])) };
+      const plain: WayIn = { tease: null, lines: s, ...about, min: base, max: base + tail + loose, loose, again: 0, value: o.worth(first) + (taught ? (first === firstAnswer ? 0.8 : 0) : s.includes(lines[0]) ? 0.12 : 0) + specific(first) - hurried(first, measure([first])) };
       // The question in sound, the best answer in writing, and the face of whoever has to answer.
-      const read = o.listener && asked.includes(first) ? [next, ...later].filter((l) => !shy.has(l) && l.speaker !== first.speaker && l.text.length <= 70 && !l.unsure.length && !leans(l) && !raises(l)).sort((p, q) => o.worth(q) - vague(q) - o.worth(p) + vague(p))[0] : undefined;
+      const read = o.listener && asked.includes(first) ? [next, ...later].filter((l) => !shy.has(l) && l.speaker !== first.speaker && !l.unsure.length && !raises(l)).flatMap((l) => [l, ...parts(l, o.words)]).filter((l) => l.text.length <= 70 && !leans(l) && readingSec(l.text) * 0.85 <= measure([first]) + 0.4).sort((p, q) => o.worth(q) - vague(q) - o.worth(p) + vague(p))[0] : undefined;
       const shown: WayIn[] = read && whole(plain, lead) ? [{ ...plain, written: read, kind: 'line', label: 'The strongest line, written', hypothesis: 'Reading the best line while the question is asked should hold people who watch without sound.', value: o.worth(read) + specific(read) - vague(read) - 0.1 }] : [];
       // One person: the detail before the sentence it belongs to. What "it" is comes right after.
-      const twist: WayIn[] = asked.length ? [] : lead.slice(1).filter((l) => !s.includes(l) && s.length === 1 && lead.length === 2).map((l) => { const sec = measure([l]); return { tease: l, lines: s, kind: 'line', label: 'The detail first', hypothesis: 'A detail nobody can place yet should make people wait for the sentence that explains it.', min: sec + base, max: sec + base + tail + room(l, 'after', PAUSE.after) + room(first, 'gap', PAUSE.before), again: 0, value: o.worth(l) - hurried(l, sec) }; });
+      const twist: WayIn[] = asked.length ? [] : lead.slice(1).filter((l) => !s.includes(l) && s.length === 1 && lead.length === 2).map((l) => { const sec = measure([l]); return { tease: l, lines: s, kind: 'line', label: 'The detail first', hypothesis: 'A detail nobody can place yet should make people wait for the sentence that explains it.', min: sec + base, max: sec + base + tail + room(l, 'after', PAUSE.after) + room(first, 'gap', PAUSE.before), loose: 0, again: 0, value: o.worth(l) - hurried(l, sec) }; });
       return [plain, ...shown, ...twist, ...teases.map(({ t, whole }): WayIn => {
         const sec = measure([t]), end = o.paid.lines.some((l) => l.index === whole.index) || whole === lines[lines.length - 1];
         return {
           tease: t, lines: s, kind: end ? 'result' : 'line', label: end ? 'The ending first' : t.speaker === last.speaker || !t.speaker ? 'The strongest line first' : 'The other voice first',
           hypothesis: end ? 'Opening on where it ends up should make people want to know how it got there.' : 'The most surprising sentence should earn more sends than the beginning does.',
-          min: sec + base, max: sec + base + tail + room(t, 'after', PAUSE.after) + room(first, 'gap', PAUSE.before), again: sec, value: o.worth(t) + specific(t) - Math.max(0, sec - 1.5) * 0.12 - hurried(t, sec) - vague(t),
+          min: sec + base, max: sec + base + tail + room(t, 'after', PAUSE.after) + room(first, 'gap', PAUSE.before), loose: 0, again: sec, value: o.worth(t) + specific(t) - Math.max(0, sec - 1.5) * 0.12 - hurried(t, sec) - vague(t),
         };
       })];
     });

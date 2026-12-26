@@ -82,10 +82,10 @@ function AppOverlay({ platform, seq, k }: { platform: Platform; seq: Sequence; k
 }
 
 function StageNotes() {
-  const { waiting, warnings, noProxy, offline, sound, soundProblem } = usePreview(), playing = useHead((s) => s.rate !== 0), refused = useEditor((s) => (s.onTimeline ? null : s.refused));
+  const { waiting, warnings, noProxy, offline, replaced, sound, soundProblem } = usePreview(), playing = useHead((s) => s.rate !== 0), refused = useEditor((s) => (s.onTimeline ? null : s.refused));
   const comparing = useEditor((s) => !!s.compare);
   const notes = [
-    ...(refused ? [refused] : []), ...offline.map((n) => `“${n}” is not where it used to be, so an export would be missing it. Relink it on the project page.`), ...warnings,
+    ...(refused ? [refused] : []), ...offline.map((n) => `“${n}” is not where it used to be, so an export would be missing it. Relink it on the project page.`), ...replaced.map((n) => `“${n}” was replaced by another version on disk. This shows the old one. Choose which to use on the project page.`), ...warnings,
     ...(playing && noProxy.length ? [`${noProxy.length === 1 ? `“${noProxy[0]}” has` : `${noProxy.length} recordings have`} no light copy yet, so playback shows single frames of it. Exports are not affected.`] : []),
     ...(sound === 'failed' ? [`No sound: ${soundProblem}`] : []),
   ];

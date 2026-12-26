@@ -149,7 +149,7 @@ export async function directNarrow(j: Job): Promise<Laid> {
   const loop = j.length === 'loop', long = j.length === 'long', take = loop || (j.recipe.destination === 'reels' && !long && shape !== 'sides' && shape !== 'howto'), late = loop || shape === 'lastone' || shape === 'sides';
   const ids = openingsFor(shape, loop), needs = ids.map((id, i) => Math.max(voice.spoken ? voice.sec(lineId(id, i)) + 0.05 : 0, readable(j, voice.text(lineId(id, i)), true)) + (id === 'answer' ? backFor(s, late) + LEAD : 0));
   const handoff = handoffAt(j, Math.max(loop ? 1.2 : 1.7, ...needs));
-  const loops = loop || (take && !!s.off && voice.has('why')), start: Start = shape === 'sides' && !loop ? sidesStart(j, s) : { framing: take && late ? closeOn(s, s.taps.slice(-1), wide) : wide, at: take && late ? s.taps.at(-1)!.t0 - 0.04 : late ? s.ready : s.start, coming: take || !late, still: loops };
+  const loops = loop || (take && ids[0] !== 'answer' && !!s.off && voice.has('why')), start: Start = shape === 'sides' && !loop ? sidesStart(j, s) : { framing: take && late ? closeOn(s, s.taps.slice(-1), wide) : wide, at: take && late ? s.taps.at(-1)!.t0 - 0.04 : late ? s.ready : s.start, coming: take || !late, still: loops };
   b.openingUntil(handoff);
   if (take) oneTake(j, s, start.framing, wide, handoff, late);
   else {
@@ -416,7 +416,7 @@ const HYPOTHESIS: Record<OpeningId, [string, string]> = {
   everyone: ['Everybody knows one', 'A line people can say about their own group should earn more sends than one about the page.'],
 };
 /** Seconds the film takes to run back from the answer: long enough to be seen as going back. */
-const backFor = (s: Scene, late: boolean): number => (late ? 0.3 : Math.min(0.72, 0.1 * (s.taps.length + 1)));
+const backFor = (s: Scene, late: boolean): number => (late ? 0.3 : Math.min(0.72, Math.max(0.63, 0.1 * (s.taps.length + 1))));
 /** Every opening ends on the same picture: the one the body picks up, a moment before the next tap. */
 function opening(j: Job, s: Scene, wide: Framing, start: Start, id: OpeningId, said: string): OpeningSpec {
   const [label, hypothesis] = HYPOTHESIS[id], { framing } = start, ease = j.recipe.look.motion.ease, late = start.at >= s.ready - 0.1, text = j.voice.text(said), lead = start.coming ? LEAD : 0;

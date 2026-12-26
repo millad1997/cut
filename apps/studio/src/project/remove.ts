@@ -1,8 +1,25 @@
-import { collectDeps, type Project } from '@cut/core';
+import { sourcesInUse, type Project } from '@cut/core';
 import { hostOf, plural } from '../lib/format.ts';
 
-const usedBy = (p: Project, uses: (d: ReturnType<typeof collectDeps>) => boolean): string[] => p.cuts.filter((c) => p.sequences[c.sequenceId] && uses(collectDeps(p, c.sequenceId))).map((c) => c.name);
-const refusal = (cuts: string[]): string | null => (cuts.length ? `It is used in ${cuts.length === 1 ? `“${cuts[0]}”` : plural(cuts.length, 'cut')}, so it stays.` : null);
+/** The cuts a source is seen or heard in, and the timelines that belong to none, such as campaign stills. Openings that are not switched on count too. */
+function usedBy(p: Project, uses: (d: ReturnType<typeof sourcesInUse>) => boolean): string[] {
+  const names = new Set<string>(), inside = (id: string, seen = new Set<string>()): Set<string> => {
+    const s = p.sequences[id];
+    if (!s || seen.has(id)) return seen;
+    seen.add(id);
+    for (const v of s.openings?.variants ?? []) inside(v.sequenceId, seen);
+    for (const t of s.tracks) for (const c of t.clips) { if (c.kind === 'sequence') inside(c.sequenceId, seen); if (c.kind === 'scene3d') for (const x of c.planes) if (x.source.type === 'sequence') inside(x.source.sequenceId, seen); }
+    return seen;
+  };
+  const cuts = p.cuts.map((c) => ({ name: c.name, parts: inside(c.sequenceId) }));
+  for (const s of Object.values(p.sequences)) {
+    if (!uses(sourcesInUse([s]))) continue;
+    const mine = cuts.filter((c) => c.parts.has(s.id));
+    if (mine.length) for (const c of mine) names.add(c.name); else names.add(s.name);
+  }
+  return [...names];
+}
+const refusal = (where: string[]): string | null => (where.length ? `It is used in ${where.length === 1 ? `“${where[0]}”` : plural(where.length, 'timeline')}, so it stays.` : null);
 
 /** Why a source has to stay, or null when it can go. */
 export const whyKeepAsset = (p: Project, assetId: string): string | null => refusal(usedBy(p, (d) => d.assets.has(assetId)));

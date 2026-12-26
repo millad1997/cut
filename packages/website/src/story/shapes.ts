@@ -74,7 +74,7 @@ export function narrowingStories(s: Shown): Draft[] {
   const back = s.contrast && s.facts.contrast?.left !== undefined ? s.facts.contrast.left : null;
   out.push({ ...base, shape: 'lastone', archetype: people ? 'funny' : 'discovery', title: left === 0 ? `It was ${last}` : `Down to ${last}`, hook: twist, firstFrame: `Everything chosen except ${last}: ${many(prev, O)} still there`,
     shareLine: people ? `Every group has ${aOr(n.last.name)}` : `It is always the last condition`, whyWatch: `One tap changes the answer, and it is easy to see which one.`,
-    beats: [beat('hook', s.turn, twist), beat('turn', s.turn, `${cap(say(n.steps.length - 1))} in, one to go.`), beat('payoff', s.main, result), ...(back !== null ? [beat('why', s.contrast, `Take ${last} out, and there ${back === 1 ? 'is' : 'are'} ${say(back)}.`)] : []), beat('button', undefined, blame)],
+    beats: [beat('hook', s.turn, twist), beat('turn', s.turn, `${cap(say(n.steps.length - 1))} in, one to go.`), beat('payoff', s.main, result), ...(back !== null && left < 2 ? [beat('why', s.contrast, `Take ${last} out, and there ${back === 1 ? 'is' : 'are'} ${say(back)}.`)] : []), beat('button', undefined, blame)],
     evidence: ids(s.turn, s.main, s.contrast), bonus: people ? 0.1 : 0.03, ...(!turned || !s.turn ? { reject: `Choosing ${last} changes nothing, so there is no turn to build on.` } : {}) });
 
   const answer = left === 0 ? `${Many(n.of, O)}. Not one works.` : left === 1 ? `The only ${one} that works for ${who}.` : `${Many(n.of, O)}. Only ${say(left)} work for ${who}.`;

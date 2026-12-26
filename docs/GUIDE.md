@@ -18,7 +18,7 @@ While CUT works, it keeps a Mac from falling asleep by itself. Closing the lid s
 
 **On your own computer or network, the page's buttons really work.** For `localhost` and private addresses, CUT may press any button it finds, and the page may save, change or delete data. Give it a copy with sample data, never a live admin page.
 
-On public sites CUT stops ordinary requests that would post, buy or delete something. It cannot yet stop messages a page sends over a live connection, such as a chat box.
+On public sites CUT stops ordinary requests that would post, buy or delete something. It cannot yet stop messages a page sends over a live connection, such as a chat box. The page also loads its pictures, fonts and trackers from other addresses, as in any browser, so CUT’s visit can show up in its statistics.
 
 If the page needs a login, CUT stops and says so.
 
@@ -39,7 +39,7 @@ Add footage to a website project, or a website to a footage project, from the pa
 You get a TikTok, a Reel and a Short, each from a different story. Each appears as soon as it is ready.
 
 - **Openings.** Every cut has alternative openings that end on the same frame, so you can swap them without touching the rest. Compare them side by side, with the sound off if you like.
-- **Direction** says what was done differently and why. **Post** holds the text to copy. **Checks** shows what CUT verified in the finished file. **Files** has the MP4, a version without music for in-app audio, subtitles, covers, the source log, a test plan and the editable `.cut` file.
+- **Direction** says what was done differently and why. **Post** holds the text to copy. **Checks** lists what is worth a look in the edit as it is now, and what CUT verified in the finished file. **Files** has the MP4, a version without music for in-app audio, subtitles, covers, the source log, a test plan and the editable `.cut` file. The `.cut` file can be passed on: it names your recordings without their folders, and leaves out your notes and what you asked to leave out.
 - **Ideas.** Choose any idea for any platform, or make all nine.
 - The chips under the button are CUT's guesses about topic, audience and so on. Change any of them, or ignore them.
 
@@ -56,7 +56,7 @@ Open a cut in the editor. The timeline works like other editors; press `?` for e
 
 ## Research
 
-Research is off until you turn it on. When you do, CUT shows the exact words it will send. It never sends addresses, product names, transcripts or footage. Mark a project confidential to rule it out.
+Research is off until you turn it on, for one project or for new ones too. The words CUT will send stand under **Trends** and beside **Make my cuts**, and nothing is sent before you press a button there. It never sends addresses, product names, transcripts or footage. The first check downloads about 250 MB of public news data; later ones need far less. Mark a project confidential to rule it out, or change what new projects do under **Setup**.
 
 Results always carry their dates and say whether they are current, saved earlier, entered by you, or general storytelling advice. TikTok, Instagram and YouTube Studio have no open interface for their trend tools, so CUT tells you what to export or photograph and reads that.
 

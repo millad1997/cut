@@ -140,6 +140,7 @@ function structure(p: Project, seq: Sequence, t: Track, say: (s: string) => void
       const a = p.assets[c.assetId];
       if (!a) { say(`Media used at ${at(c.start)} is not in the project.`); return; }
       if (a.offline) say(`“${a.name}” cannot be found on disk. Relink it.`);
+      else if (a.changed) say(`Another file has been saved under the name of “${a.name}”. Choose which version to use before exporting.`);
       const len = c.kind === 'video' ? a.video?.durationSec : a.audio?.durationSec;
       if (len !== undefined && sourceTimeAt(c, c.duration - 1, seq.fps) > len + 0.1) say(`“${a.name}” at ${at(c.start)} runs past the end of its source, which would show as a frozen or black picture.`);
     }
@@ -184,6 +185,9 @@ function hidesThing(p: Project, seq: Sequence, text: Rect, frame: number): strin
     for (const e of things) {
       if (e.source.assetId !== c.assetId) continue;
       const [bx, by, bw, bh] = e.data.box as Rect, r: Rect = [x0 + ((bx - cx) / cw) * c.box[0], y0 + ((by - cy) / ch) * c.box[1], (bw / cw) * c.box[0], (bh / ch) * c.box[1]];
+      // Cut off by the edge of the picture it is only a corner of something; nobody looks there.
+      const seen = Math.max(0, Math.min(r[0] + r[2], x0 + c.box[0]) - Math.max(r[0], x0)) * Math.max(0, Math.min(r[1] + r[3], y0 + c.box[1]) - Math.max(r[1], y0));
+      if (seen < 0.6 * r[2] * r[3]) continue;
       const w = Math.min(r[0] + r[2], text[0] + text[2], x0 + c.box[0]) - Math.max(r[0], text[0], x0), h = Math.min(r[1] + r[3], text[1] + text[3], y0 + c.box[1]) - Math.max(r[1], text[1], y0);
       if (w > 0 && h > 0 && w * h > 0.25 * Math.min(r[2] * r[3], text[2] * text[3])) return 'the thing the story is about';
     }

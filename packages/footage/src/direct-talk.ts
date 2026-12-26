@@ -1,7 +1,7 @@
 /** Directs what is told in words: a question and its answer, an argument, a lesson, an anecdote, one person talking to the camera. */
 import { guardLine, type OpeningSpec } from '@cut/director';
 import { STILL, type Framing } from './cutter.ts';
-import { asSpecs, budgetFor, finishSound, fit, HEAR, mostFor, overLength, wayOpener, type Directing, type Opener, type Scene } from './direct.ts';
+import { asSpecs, between, budgetFor, finishSound, fit, HEAR, mostFor, overLength, wayOpener, type Directing, type Opener, type Scene } from './direct.ts';
 import type { Line } from './lines.ts';
 import { plain, upper, type Reel } from './material.ts';
 import { faceAt } from './people.ts';
@@ -27,7 +27,7 @@ export function directTalk(d: Directing): OpeningSpec[] {
   };
 
   // ── where the body starts, and the ways to get there ──
-  const entry = waysIn({ lines: told, asked: told.filter((l) => asked.includes(l)), premise, paid, archetype: s.archetype, measure: (l) => c.measure(l, HEAR), words: r.transcript?.words ?? [], listener: talkers > 1 && !!r.analysis.people.length, worth: punch, needed: (l) => paid.lines.includes(l) || (s.archetype === 'disagreement' && beats.some((x) => x.need === 1 && x.lines.includes(l))) });
+  const entry = waysIn({ lines: told, asked: told.filter((l) => asked.includes(l)), premise, paid, archetype: s.archetype, measure: (l, pauses) => c.measure(l, { ...HEAR, ...(pauses && { keepPauses: between(l) }) }), words: r.transcript?.words ?? [], listener: talkers > 1 && !!r.analysis.people.length, worth: punch, needed: (l) => paid.lines.includes(l) || (s.archetype === 'disagreement' && beats.some((x) => x.need === 1 && x.lines.includes(l))) });
   const lead = new Set(entry ? told.slice(0, entry.from) : []);
   const openers: Opener[] = (entry?.ways ?? []).map((w, n) => wayOpener(d, w, {
     ...(talkers > 1 && w.lines.at(-1)!.speaker && { listener: w.lines.at(-1)!.speaker }),

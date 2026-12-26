@@ -9,7 +9,7 @@ import { frameOf, openFrame, remember } from './look.ts';
 export interface Thing { rect: Rect; kind: 'type' | 'shape'; /** A shape with other things on it. */ panel?: boolean }
 export interface Row { color: string; /** Share of the row in that colour. */ share: number; /** Colour at both ends, when they are the same: the page can be continued sideways there. */ edge: string | null }
 /** Everything in CSS pixels of the page. `rows[y]` describes the line of pixels at y. */
-export interface Seen { width: number; height: number; things: Thing[]; rows: Row[] }
+export interface Seen { width: number; height: number; things: Thing[]; rows: Row[]; /** Stretches between two lines of the same sentence or heading: an edge there leaves half of it behind. */ joins: [number, number][] }
 
 const DIFFERS = 48;
 const hex = (k: number) => `#${[(k >> 16) & 255, (k >> 8) & 255, k & 255].map((v) => v.toString(16).padStart(2, '0')).join('')}`;
@@ -28,7 +28,9 @@ async function measure(projectDir: string, c: Capture, sec: number): Promise<See
   const shapes = things.filter((t) => t.kind === 'shape'), type = things.filter((t) => t.kind === 'type');
   const inside = ([x, y, tw, th]: Rect, [X, Y, W, H]: Rect) => x >= X && y >= Y && x + tw <= X + W && y + th <= Y + H;
   const corner = ([x, y, tw, th]: Rect) => tw < 24 && th < 24 && shapes.some(({ rect: [X, Y, W, H] }) => Math.min(Math.abs(x - X), Math.abs(x + tw - X - W)) < 5 && Math.min(Math.abs(y - Y), Math.abs(y + th - Y - H)) < 5);
-  return { width: w, height: h, rows, things: [...shapes, ...type.filter((t) => !corner(t.rect) && !type.some((o) => o !== t && o.rect[2] * o.rect[3] > t.rect[2] * t.rect[3] * 2 && inside(t.rect, o.rect)))] };
+  const kept = type.filter((t) => !corner(t.rect) && !type.some((o) => o !== t && o.rect[2] * o.rect[3] > t.rect[2] * t.rect[3] * 2 && inside(t.rect, o.rect)));
+  const joins = kept.flatMap(({ rect: a }) => kept.flatMap(({ rect: b }): [number, number][] => { const gap = b[1] - a[1] - a[3], tall = Math.max(a[3], b[3]); return gap > 0 && gap < tall * 0.9 && Math.abs(a[0] - b[0]) < 5 && Math.min(a[3], b[3]) > tall * 0.6 && tall > 8 ? [[a[1] + a[3], b[1]]] : []; }));
+  return { width: w, height: h, rows, things: [...shapes, ...kept], joins };
 }
 const apart = (a: number, b: number) => Math.abs((a >> 16) - (b >> 16)) + Math.abs(((a >> 8) & 255) - ((b >> 8) & 255)) + Math.abs((a & 255) - (b & 255));
 function commonest(rgb: Uint32Array, w: number, x0: number, y0: number, x1: number, y1: number): { color: number; share: number } {
@@ -91,7 +93,9 @@ export function slicedBy(seen: Pick<Seen, 'things'>, [vx, vy, vw, vh]: Rect, sid
     if (l >= w || r >= w || t >= h || b >= h) continue;
     const over = ([['left', l / w], ['right', r / w], ['top', t / h], ['bottom', b / h]] as const).filter(([s, v]) => v > 0 && sides.includes(s) && v * (s === 'left' || s === 'right' ? w : h) > 1);
     if (!over.length) continue;
-    const [side, lost] = over.reduce((a, z) => (z[1] > a[1] ? z : a));
+    const [side, lost] = over.reduce((a, z) => (z[1] > a[1] ? z : a)), beside = side === 'left' || side === 'right';
+    // Only its rim is in the picture anyway: that it also ends at a side is not what anyone notices.
+    if ((beside ? Math.min(y + h, vy + vh) - Math.max(y, vy) : Math.min(x + w, vx + vw) - Math.max(x, vx)) / (beside ? h : w) < 0.25) continue;
     out.push({ thing, lost, side });
   }
   return out;

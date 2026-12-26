@@ -112,7 +112,7 @@ function lookFor(r: Recipe, ctx: StudioContext, idea: StoryIdea, s: Story, o: Di
   if (free && wide && r.look.framing.layout !== 'bleed' && s.assetIds.every((id) => { const v = ctx.project.assets[id]?.video; return across(v?.width, v?.height); })) out = other(take % 2 ? 'creator' : 'documentary', 'The footage is as wide as the film, so it fills the frame.');
   else if (free && !wide && o.destination === 'shorts' && s.archetype === 'tutorial' && r.look.framing.layout === 'page') out = other('fast-tutorial', 'Each piece of advice gets a number and stays up long enough to be used.');
   if (wide || out.look.framing.layout !== 'page') return out;
-  const look = { ...out.look, framing: { ...out.look.framing, split: 0.61 } };
+  const [, top, , high] = out.layout.safe, look = { ...out.look, framing: { ...out.look.framing, split: Math.min(0.61, (top + high) / out.layout.height - 0.165) } };
   return { ...out, look, layout: layoutFor(look, o.destination, o.size, out.hookPlacement) };
 }
 
@@ -144,8 +144,10 @@ export const asSpecs = (c: Cutter, openers: Opener[]): OpeningSpec[] => openers.
 /** The shortest and longest time real sentences can fill, with the silence that was recorded around them. */
 export function spoken(d: Directing, lines: Line[], o: { kind?: Opener['kind']; label: string; hypothesis: string; listener?: boolean }): WayIn {
   const last = lines[lines.length - 1], min = d.c.measure(lines, HEAR);
-  return { tease: null, lines, kind: o.kind ?? 'line', label: o.label, hypothesis: o.hypothesis, min, max: min + spare(last, 'after', o.listener ? 0.9 : 0.4), again: 0, value: 0 };
+  return { tease: null, lines, kind: o.kind ?? 'line', label: o.label, hypothesis: o.hypothesis, min, max: min + spare(last, 'after', o.listener ? 0.9 : 0.4), loose: 0, again: 0, value: 0 };
 }
+/** The pauses between sentences, as places in the recording. */
+export const between = (l: Line[]): number[] => l.slice(1).map((x) => x.t0 - 0.05);
 /** A sentence starts at once: nobody waits for the first word. */
 export const HEAR = { head: 0.05, tail: 0.1 };
 const spare = (l: Line, side: 'gap' | 'after', most: number): number => Math.max(0, Math.min(most, l[side] - 0.14));
@@ -159,14 +161,16 @@ export function wayOpener(d: Directing, w: WayIn, o: { framing?: (c: Cutter, l: 
     build: (c, s) => {
       const last = w.lines[w.lines.length - 1], first = w.lines[0];
       let extra = Math.max(0, s - w.min);
-      const take = (most: number) => { const n = Math.min(extra, most); extra -= n; return n; }, tail = take(spare(last, 'after', o.listener ? 0.9 : 0.4)), pause = w.tease ? take(spare(w.tease, 'after', PAUSE.after)) : 0, breath = w.tease ? take(spare(first, 'gap', PAUSE.before)) : 0;
+      const take = (most: number) => { const n = Math.min(extra, most); extra -= n; return n; }, tail = take(spare(last, 'after', o.listener ? 0.9 : 0.4)), pause = w.tease ? take(spare(w.tease, 'after', PAUSE.after)) : 0, breath = w.tease ? take(spare(first, 'gap', PAUSE.before)) : 0, apart = extra > 0.04 && w.loose > 0;
       if (w.written && c.recipe.look.framing.layout !== 'bleed') c.onPicture = true;
       const all = [...(w.tease ? [w.tease] : []), ...w.lines], big = all.filter((l, i) => headed(c, all, i) && !(w.written && !i)), laid: Placed[] = [], say = (lines: Line[], at: number, from: number, more: Partial<Parameters<Cutter['talk']>[1]>) => { const f = lines.map((l, i) => o.framing?.(c, l, from + i)); laid.push(c.talk(lines, { at, reactions: false, unsaid: big, ...(f.some(Boolean) && { framing: (p) => f[Math.max(0, lines.findLastIndex((l) => l.t0 <= p.from + 0.3))] ?? { type: 'one', subject: { type: 'person', speaker: p.speaker } } }), ...more })); };
       if (w.tease) say([w.tease], 0, 0, { head: HEAR.head, tail: HEAR.tail + pause });
-      const at = laid.at(-1)?.to ?? 0, quiet = HEAR.tail + tail - 0.1;
-      say(w.lines, at, w.tease ? 1 : 0, { head: HEAR.head + breath, tail: HEAR.tail + tail, ...(o.listener && quiet >= 0.6 && { close: { sec: quiet, framing: { type: 'one', subject: { type: 'person', not: o.listener }, full: true } } }) });
-      const end = laid[laid.length - 1].to;
-      if (end > s) c.b.endAt(s); else c.holdTo(end, s);
+      const at = laid.at(-1)?.to ?? 0, quiet = HEAR.tail + tail - 0.1 - (apart ? tail : 0);
+      // Whatever is still missing is the pause that was really made between two sentences; the silence at the end gives way to it.
+      const end = apart ? Math.max(HEAR.tail, s - c.measure(w.lines, { head: HEAR.head, tail: 0, keepPauses: between(w.lines) })) : HEAR.tail + tail;
+      say(w.lines, at, w.tease ? 1 : 0, { head: HEAR.head + breath, tail: end, ...(apart && { keepPauses: between(w.lines) }), ...(o.listener && quiet >= 0.6 && { close: { sec: quiet, framing: { type: 'one', subject: { type: 'person', not: o.listener }, full: true } } }) });
+      const to = laid[laid.length - 1].to;
+      if (to > s) c.b.endAt(s); else c.holdTo(to, s);
       headlines(c, d, all, laid, s, w.written);
     },
   };
@@ -189,26 +193,30 @@ export function hookOn(c: Cutter, d: Directing, text: string, to: number, o: { e
   if (!g.ok) { d.warnings.push(`The opening text “${text}” was left out: ${g.problems[0]}`); return; }
   // Over two stacked pictures the words sit on the seam, where they cover neither face nor thing.
   const l = c.b.layout, [px, py, pw, ph] = l.picture, seam = ((o.over?.type === 'stack' && !o.over.beside) || c.stacked(o.at ?? 0, to)) && l.hook.y >= py && l.hook.y < py + ph * 0.9 && l.hook.x >= px, y = Math.round(py + ph * 0.48), room = 2 * Math.min(rightLimit(c.b.destination, c.b.width, c.b.height, y - 130 * l.k, y + 130 * l.k, 60 * l.k) - c.b.width / 2, pw * 0.42);
-  const off = seam ? {} : offFaces(c, text, o.at ?? 0, to, !!o.said);
+  const off = seam ? {} : clearSpot(c, text, o.at ?? 0, to, !!o.said);
   // It leaves with the cut: fading it out first would only take reading time away.
-  const clip = c.b.hook(text, { at: o.at ?? 0, to, ...off, ...(o.still && { animIn: STILL }), ...(o.room && { spot: { maxHeight: o.room * c.b.layout.k }, minSize: 56 }), animOut: STILL, ...(seam && { spot: { x: px + pw / 2, y, anchor: [0.5, 0.5], align: 'center', maxWidth: Math.round(room), maxHeight: Math.round(ph * 0.15), maxLines: 3 }, style: { align: 'center' as const, size: 84 }, minSize: 60 }), ...(o.emphasis && text.includes(o.emphasis) && { emphasis: o.emphasis }) });
+  const clip = c.b.hook(text, { at: o.at ?? 0, to, ...off, ...(o.still && { animIn: STILL }), ...(o.said && !('minSize' in off) && { minSize: 56 }), ...(o.room && { spot: { maxHeight: o.room * c.b.layout.k }, minSize: 56 }), animOut: STILL, ...(seam && { spot: { x: px + pw / 2, y, anchor: [0.5, 0.5], align: 'center', maxWidth: Math.round(room), maxHeight: Math.round(ph * (text.length > 48 ? 0.21 : 0.15)), maxLines: text.length > 48 ? 4 : 3 }, style: { align: 'center' as const, size: 84 }, minSize: 56 }), ...(o.emphasis && text.includes(o.emphasis) && { emphasis: o.emphasis }) });
   if (o.said) clip.name = SAID + clip.name;
 }
-/** Moves a headline off the faces under it: a little smaller where it is, or else below the chin and above the subtitles. */
-function offFaces(c: Cutter, text: string, from: number, to: number, free: boolean): { spot?: Partial<TextSpot>; minSize?: number } {
-  const { hook: h, caption, k } = c.b.layout, { hook, caption: cap } = c.recipe.look.type, style = { ...scaleStyle(hook, k), align: h.align }, pad = 2 * (style.box?.padY ?? 0), x0 = h.x - h.maxWidth * h.anchor[0];
-  // Hair and beard belong to a face, although the face finder stops at brow and chin.
-  const faces = c.faces(from, to).map(([x, y, w, h]) => [x, y - h * 0.32, w, h * 1.45]).filter((r) => r[0] < x0 + h.maxWidth && r[0] + r[2] > x0);
-  if (!faces.length || h.anchor[1] === 0.5) return {};
-  const top = Math.min(...faces.map((r) => r[1])), chin = Math.max(...faces.map((r) => r[1] + r[3])), min = 62 * k, air = 16 * k, up = h.anchor[1] === 0;
-  const fit = (room: number) => fitText(text, style, { maxWidth: h.maxWidth, maxHeight: room, maxLines: h.maxLines, min }), tall = fit(h.maxHeight).height + pad, y0 = up ? h.y : h.y - tall;
-  if (y0 + tall < top || y0 > chin) return {};
-  const here = up ? top - air - h.y - pad : h.y - chin - air - pad, floor = free ? c.b.layout.safe[1] + c.b.layout.safe[3] : caption.y - cap.size * cap.lineHeight * k, below = Math.min(h.maxHeight, floor - chin - 2 * air - pad);
-  if (here > min && fit(here).ok) return { spot: { maxHeight: here }, minSize: 62 };
-  if (below <= min) return {};
-  // Lower down the app's buttons reach further in, so the lines get shorter.
-  const y = Math.round(chin + air + pad / 2), wide = h.align === 'center' ? Math.round(2 * Math.min(rightLimit(c.b.destination, c.b.width, c.b.height, y, y + below, 60 * k) - h.x, h.x - 48 * k)) : h.maxWidth, there = fitText(text, style, { maxWidth: wide, maxHeight: below, maxLines: h.maxLines, min });
-  return there.ok ? { spot: { y, anchor: [h.anchor[0], 0], maxWidth: wide, maxHeight: below }, minSize: 62 } : {};
+/**
+ * Where a headline hides least: its usual place, a little smaller above a head, below the chin, or at the top. The usual place
+ * wins when it is free. `free` means no subtitles run at the same time, so it may use their room.
+ */
+function clearSpot(c: Cutter, text: string, from: number, to: number, free: boolean): { spot?: Partial<TextSpot>; minSize?: number } {
+  const { hook: h, caption, k, safe } = c.b.layout, { hook, caption: cap } = c.recipe.look.type, style = { ...scaleStyle(hook, k), align: h.align }, padY = style.box?.padY ?? 0, min = 62 * k, air = 16 * k, left = h.x - h.maxWidth * h.anchor[0];
+  if (h.anchor[1] === 0.5 || c.recipe.look.framing.layout !== 'bleed') return {};
+  const heads = c.faces(from, to).map(([, y, , d]) => [y - d * 0.32, y + d * 1.13]), floor = free ? safe[1] + safe[3] : caption.y - cap.size * cap.lineHeight * k, top = safe[1] + 44 * k;
+  /** The headline set from `y` down, in lines short enough for the app's buttons at that height. */
+  const set = (y: number, room: number): { spot: Partial<TextSpot>; cost: number } | null => {
+    if (room < min) return null;
+    const wide = h.align === 'center' ? Math.round(2 * Math.min(rightLimit(c.b.destination, c.b.width, c.b.height, y, y + room, 60 * k) - h.x, h.x - 48 * k)) : h.maxWidth, m = fitText(text, style, { maxWidth: wide, maxHeight: room, maxLines: free ? 5 : h.maxLines, min });
+    return m.ok ? { spot: { y: Math.round(y), anchor: [h.anchor[0], 0], maxWidth: wide, maxHeight: Math.round(room), ...(free && { maxLines: 5 }) }, cost: c.hides([h.align === 'center' ? h.x - m.width / 2 : left, y - padY, m.width, m.height + 2 * padY], from, to) + (1 - m.style.size / style.size) * 0.25 } : null;
+  };
+  const usual = fitText(text, style, { maxWidth: h.maxWidth, maxHeight: h.maxHeight, maxLines: free ? 5 : h.maxLines, min: 56 * k }), y0 = h.anchor[1] === 0 ? h.y : h.y - usual.height, here = c.hides([h.align === 'center' ? h.x - usual.width / 2 : left, y0 - padY, usual.width, usual.height + 2 * padY], from, to);
+  if (usual.ok && here < 0.04) return free ? { spot: { maxLines: 5 }, minSize: 56 } : {};
+  const head = Math.min(...heads.map((x) => x[0])), chin = Math.max(...heads.map((x) => x[1]));
+  const options = [set(top, h.maxHeight), ...(heads.length ? [set(top, head - top - air - padY), set(chin + air + padY, Math.min(h.maxHeight, floor - chin - 2 * air - 2 * padY))] : [])].filter((x) => !!x).sort((x, y) => x.cost - y.cost);
+  return options[0] && options[0].cost < here - 0.03 ? { spot: options[0].spot, minSize: 62 } : {};
 }
 export const quote = (s: string): string => `“${s.replace(/[“”"]/g, '').trim()}”`;
 export const numberIn = (s: string): string | undefined => /[$€£]?\d[\d,.]*\d|[$€£]?\d/.exec(s)?.[0];

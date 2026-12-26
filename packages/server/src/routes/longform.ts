@@ -70,7 +70,7 @@ export function longformRoutes(app: App): void {
       return { made: id };
     });
     // The master is there at once with titles in the speakers' own words. A writer may shorten them afterwards.
-    void app.services.writer().then((w) => { if (w && (w.local || !project.brief.confidential)) jobs.add({ task: 'chapters', kind: 'make', projectId: project.id, title: 'Shortening the chapter titles', input: { task: 'chapters', sequenceId: made } }); }).catch(() => undefined);
+    void app.services.writer(project).then((w) => { if (w) jobs.add({ task: 'chapters', kind: 'make', projectId: project.id, title: 'Shortening the chapter titles', input: { task: 'chapters', sequenceId: made } }); }).catch(() => undefined);
     return { ...(await store.payload(project.id)), sequenceId: made };
   });
   http.post<Params<'id' | 's'>>('/api/projects/:id/longform/master/:s/cleanup', async (req) => {
@@ -80,9 +80,10 @@ export function longformRoutes(app: App): void {
     if (level !== 'none' && !plan.length) throw new UserError('There is nothing to take out. The pauses are short and nobody hesitates.', { status: 409, retryable: false });
     let result: Awaited<ReturnType<typeof l.applyCleanup>> | undefined;
     await told(() => store.change(project.id, level === 'none' ? 'Put everything back' : `Clean up the master, ${level}`, (d) => {
-      const before = l.longform(d).masters[req.params.s];
+      const before = l.longform(d).masters[req.params.s], byHand = l.cutByHand(d.sequences[req.params.s], before);
       result = l.applyCleanup(d, req.params.s, level, plan);
-      if (before.groupId) l.replan(d, req.params.s, l.reactionsOf(r.material.analyses[info.assetId]));
+      // Angles are chosen again around the new joins, unless somebody has cut the picture by hand.
+      if (before.groupId && !byHand) l.replan(d, req.params.s, l.reactionsOf(r.material.analyses[info.assetId]));
     }, { origin: 'user' }));
     return { ...(await store.payload(project.id)), cleanup: { removed: result!.removed, seconds: Math.round(result!.seconds * 10) / 10, kept: result!.kept.map((k) => ({ id: k.removal.id, why: k.why })) } };
   });

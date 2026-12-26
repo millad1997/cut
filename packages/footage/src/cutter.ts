@@ -4,7 +4,7 @@
  * keeps the time offset of the piece it belongs to, so lips and hands stay in sync wherever the picture changes.
  */
 import type { AudioClip, CaptionClip, Ease, Project, Rect, TextStyle, Vec4, VideoClip } from '@cut/core';
-import { breakText, contrast, measureText, rightLimit, scaleStyle, type CutBuilder, type Look, type Recipe } from '@cut/director';
+import { breakText, charsPerLine, contrast, measureText, rightLimit, scaleStyle, type CutBuilder, type Look, type Recipe } from '@cut/director';
 import { activity, lookAt, movers, union, type Box } from '@cut/media';
 import { levelVoices, roomTone, seconds, trim, type Piece, type Removed } from './assemble.ts';
 import type { Line } from './lines.ts';
@@ -93,7 +93,7 @@ export class Cutter {
     const a = this.reel(assetId).analysis, src = this.src(assetId), to = from + dur;
     if (f.type === 'reveal') {
       const roomy = f.wide.type !== 'boxes' || fits(src, this.box[2] / this.box[3], f.wide.boxes, 0.04), area = roomy ? this.box : this.shortBox(), aspect = area[2] / area[3], full = cropSize(src, aspect);
-      const z = Math.min(0.62, Math.max(0.34, (f.tight[2] * 1.15) / full[0], (f.tight[3] * 1.05) / full[1])), near = cropAt([f.tight[0] + f.tight[2] / 2, f.tight[1] + f.tight[3] / 2], cropSize(src, aspect, z)), wide = frame(a, src, f.wide, from + dur * 0.7, to, { aspect }).first;
+      const z = Math.min(0.62, Math.max(0.34, (f.tight[2] * 1.15) / full[0], (f.tight[3] * 1.05) / full[1])), near = this.clearOfFaces(a, cropAt([f.tight[0] + f.tight[2] / 2, f.tight[1] + f.tight[3] / 2], cropSize(src, aspect, z)), f.tight, from), wide = frame(a, src, f.wide, from + dur * 0.7, to, { aspect }).first;
       put(assetId, from, dur, area, [{ t: 0, crop: near, ease: 'linear' }, { t: dur * 0.42, crop: near.map((v, i) => v + (wide[i] - v) * 0.04) as Vec4, ease: 'inOutCubic' }, { t: Math.min(dur * 0.8, dur * 0.42 + 1), crop: wide }], 'picture');
       return out;
     }
@@ -123,6 +123,16 @@ export class Cutter {
     put(assetId, from, dur, area, shot.crop, 'picture', 1);
     if (f.full) this.fulls.push({ from: at, to: at + dur });
     return out;
+  }
+  /** Moves a close view of a thing sideways until its edge no longer cuts through somebody's face, as far as the thing stays in it. */
+  private clearOfFaces(a: Reel['analysis'], [x, y, w, h]: Vec4, thing: Box, t: number): Vec4 {
+    for (const p of a.people) {
+      const [fx, , fw] = faceAt(p, t), l = fx - fw * 0.35, r = fx + fw * 1.35;
+      if (unseen(p, t) > 2) continue;
+      if (x + w > l && x + w < r && l - w >= 0 && l >= thing[0] + thing[2]) x = l - w;
+      else if (x > l && x < r && r + w <= 1 && r <= thing[0]) x = r;
+    }
+    return [x, y, w, h];
   }
   private slices(a: Reel['analysis'], s: Extract<Subject, { type: 'person' }>, crop: Vec4, t: number): boolean {
     const own = personFor(a, s, t);
@@ -216,7 +226,7 @@ export class Cutter {
 
   // ── talk ──
 
-  measure(lines: Line[], o: { head?: number; tail?: number } = {}): number { const r = this.reel(lines[0].assetId); return seconds(trim(r.transcript!, lines, r.analysis, { cleanup: this.cleanup, pace: this.recipe.pace, ...o }).pieces); }
+  measure(lines: Line[], o: { head?: number; tail?: number; keepPauses?: number[] } = {}): number { const r = this.reel(lines[0].assetId); return seconds(trim(r.transcript!, lines, r.analysis, { cleanup: this.cleanup, pace: this.recipe.pace, ...o }).pieces); }
 
   talk(lines: Line[], o: TalkOptions = {}): Placed {
     const { b } = this, id = lines[0].assetId, r = this.reel(id), start = b.sec(b.frame(o.at ?? b.now));
@@ -367,17 +377,18 @@ export class Cutter {
    */
   private settle(clips: CaptionClip[], look: Look): void {
     const { b } = this, l = b.layout, k = l.k, base = scaleStyle(look.type.caption, k), beside = l.picture[1] + l.picture[3] < b.height * 0.75 && !this.onPicture, framed = look.framing.layout !== 'bleed';
-    if (this.bare || b.width > b.height) return;
+    if (this.bare || (framed && b.width > b.height)) return;
     const shots = [...new Map(this.shown.map((c) => [c.start, { from: b.sec(c.start), to: b.sec(c.start + c.duration) }])).values()].sort((x, y) => x.from - y.from), groups = new Map<number, CaptionClip[]>();
     for (const c of clips) { const mid = b.sec(c.start + Math.min(c.duration, 30) / 2), i = shots.findIndex((s) => mid >= s.from && mid < s.to); if (i >= 0) groups.set(i, [...(groups.get(i) ?? []), c]); }
     let before = l.caption.y;
     for (const [i, own] of groups) {
       const shot = shots[i], full = this.fulls.some((f) => f.from < shot.to - 0.05 && f.to > shot.from + 0.05), seam = this.seams.some((s) => s.from < shot.to - 0.05 && s.to > shot.from + 0.05);
-      if (seam || (framed && !this.onPicture && !full && (beside || look.captions.spot === 'headline'))) continue;
+      if (!seam && (framed && !this.onPicture && !full && (beside || look.captions.spot === 'headline'))) continue;
       // Words set for the plain ground need a panel once they sit on the picture.
       if (full && framed) for (const c of own) c.style = { ...base, ...c.style, ...this.pictureCaption(look).style, size: Math.round(base.size * 1.12), align: 'center' };
       const from = b.sec(own[0].start), to = b.sec(Math.max(...own.map((c) => c.start + c.duration))), sizes = own.map((c) => { const st = { ...base, ...c.style }, m = measureText(c.text, st, l.caption.maxWidth); return { h: m.height / 2 + (st.box?.padY ?? 8 * k), w: m.width / 2 + (st.box?.padX ?? 8 * k) }; }), h = Math.max(...sizes.map((x) => x.h)), w = Math.max(...sizes.map((x) => x.w));
-      const usual = own[0].y ?? l.caption.y, area = full || !framed ? [l.safe[1], l.safe[1] + l.safe[3]] : [l.picture[1] + 20 * k, Math.min(l.picture[1] + l.picture[3], l.safe[1] + l.safe[3])];
+      const usual = own[0].y ?? l.caption.y;
+      const area = full || !framed ? [l.safe[1], l.safe[1] + l.safe[3]] : [Math.max(l.picture[1], l.safe[1]) + 20 * k, Math.min(l.picture[1] + l.picture[3], l.safe[1] + l.safe[3])];
       const busy: { r: Rect; weight: number }[] = [...b.written.filter((a) => a.from < to && a.to > from).map((a) => ({ r: [0, a.y0 - 12 * k, b.width, a.y1 - a.y0 + 24 * k] as Rect, weight: 6 })), ...this.faces(from, to).map(([x, y, w, h]) => ({ r: [x, y, w, h * 1.16] as Rect, weight: 2 / Math.max(1, (to - from) * 4) })), ...this.thingsOn(from, to)];
       const cost = (y: number) => busy.reduce((n, { r, weight }) => { const x = Math.min(b.width / 2 + w, r[0] + r[2]) - Math.max(b.width / 2 - w, r[0]), v = Math.min(y + h, r[1] + r[3]) - Math.max(y - h, r[1]); return n + (x > 0 && v > 0 ? (weight * x * v) / Math.min(4 * w * h, r[2] * r[3]) : 0); }, 0) + (Math.abs(y - usual) / b.height) * 0.12 + (Math.abs(y - before) / b.height) * 0.06;
       let best = usual, low = cost(usual);
@@ -394,6 +405,11 @@ export class Cutter {
       }
     }
   }
+  /** How much words in this rectangle would hide of faces and of what the story is about, 0 for nothing. Hair and beard count as face. */
+  hides([x, y, w, h]: Rect, from: number, to: number): number {
+    const n = Math.max(1, Math.round((to - from) * 4)), seen = [...this.faces(from, to).map(([a, b, c, d]) => ({ r: [a, b - d * 0.32, c, d * 1.45] as Rect, weight: 2 / n })), ...this.thingsOn(from, to)];
+    return seen.reduce((s, { r, weight }) => { const u = Math.min(x + w, r[0] + r[2]) - Math.max(x, r[0]), v = Math.min(y + h, r[1] + r[3]) - Math.max(y, r[1]); return s + (u > 0 && v > 0 ? (weight * u * v) / Math.min(w * h, r[2] * r[3]) : 0); }, 0);
+  }
   /** Where the things this story is about are on the canvas during a stretch, sampled along the camera's path. */
   private thingsOn(from: number, to: number): { r: Rect; weight: number }[] {
     const { b } = this, out: { r: Rect; weight: number }[] = [];
@@ -406,7 +422,7 @@ export class Cutter {
         if (!r) continue;
         const cut: Rect = [Math.max(r[0], x - half[0]), Math.max(r[1], y - half[1]), 0, 0]; cut[2] = Math.min(r[0] + r[2], x + half[0]) - cut[0]; cut[3] = Math.min(r[1] + r[3], y + half[1]) - cut[1];
         // Seen from far away it is a detail of the room; only what can be made out is worth clearing.
-        if (cut[2] > 20 && cut[3] > 20 && cut[2] * cut[3] > r[2] * r[3] * 0.6) out.push({ r: cut, weight: (1.6 * (t.matters ?? 1)) / n });
+        if (cut[2] > 20 && cut[3] > 20 && cut[2] * cut[3] > r[2] * r[3] * 0.6) out.push({ r: cut, weight: (3 * (t.matters ?? 1)) / n });
       }
     }
     return out;
@@ -421,8 +437,8 @@ export class Cutter {
     return { y: this.b.layout.caption.alt, cues: { maxChars: 36 }, style: { size: Math.round(cap.size * 0.92 * k), align: 'center', color: look.palette.panelInk, box: { color: look.palette.panel, padX: 22 * k, padY: 9 * k, radius: look.framing.radius ? 14 * k : 0, mode: 'line' } } };
   }
   private pageCaption(look: Look): { y: number; cues: { maxChars: number; maxWords: number }; style: Partial<TextStyle> } {
-    const l = this.b.layout, top = l.picture[1] + l.picture[3], bottom = l.safe[1] + l.safe[3];
-    return { y: Math.round(top + (bottom - top) * 0.5), cues: { maxChars: 34, maxWords: 8 }, style: { size: Math.round(look.type.caption.size * 1.3 * l.k) } };
+    const l = this.b.layout, top = l.picture[1] + l.picture[3], bottom = l.safe[1] + l.safe[3], size = Math.round(look.type.caption.size * 1.3 * l.k), style = { ...scaleStyle(look.type.caption, l.k), size };
+    return { y: Math.round(top + (bottom - top) * 0.5), cues: { maxChars: Math.min(38, Math.floor(charsPerLine(style, rightLimit(this.b.destination, this.b.width, this.b.height, top, bottom, l.hook.x) - l.hook.x) * 1.8)), maxWords: 8 }, style: { size } };
   }
   /** Breaks a line where the app's buttons would cover its end. */
   wrapped(text: string, look: Look = this.recipe.look): string { const { style, y } = this.pictureCaption(look); return this.fitted(text, { ...scaleStyle(look.type.caption, this.b.layout.k), ...style }, y); }

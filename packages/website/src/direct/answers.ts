@@ -110,7 +110,8 @@ export async function directAnswers(j: Job): Promise<Laid> {
   f.settle(first);
 
   const ids = openingsFor(told, j.shape), needs = ids.map((id, i) => Math.max(voice.spoken ? voice.sec(lineId(id, i)) + 0.05 : 0, readable(j, voice.text(lineId(id, i)), true)) + (id === 'answer' || id === 'flip' ? 0.2 : 0));
-  const handoff = handoffAt(j, Math.max(loop ? 1.2 : 1.8, ...needs.map((n) => Math.min(n, 3.4))));
+  /** The last picture is the first one again, which only works when the cut opens on it. */
+  const loops = loop || (take && told !== 'change' && ids[0] !== 'answer'), handoff = handoffAt(j, Math.max(loop ? 1.2 : 1.8, ...needs.map((n) => Math.min(n, 3.4))));
   b.openingUntil(handoff);
 
   // Lay the shots out in time first; how they are filmed comes after.
@@ -200,7 +201,7 @@ export async function directAnswers(j: Job): Promise<Laid> {
   }
 
   // A loop runs straight back to its first picture. Everything else ends on the answer and one line.
-  const end = take && !loop ? line : b.now, wash = loop || (take && told !== 'change') ? 0.4 : 0, back = () => { shoot(j, b, cam, first, { at: b.now, spans: rewind([main.rest, start], wash), finger: false, beat: 'Back to the start' }); b.sfx('whoosh', { at: b.now - wash * 0.5, dur: 0.5, gain: -7 }); };
+  const end = take && !loop ? line : b.now, wash = loops ? 0.4 : 0, back = () => { shoot(j, b, cam, first, { at: b.now, spans: rewind([main.rest, start], wash), finger: false, beat: 'Back to the start' }); b.sfx('whoosh', { at: b.now - wash * 0.5, dur: 0.5, gain: -7 }); };
   if (loop) { back(); b.endOnBar(0.4); }
   else {
     // The verdict stays where it is, still coming closer, while one line says what to take from it.
@@ -219,7 +220,7 @@ export async function directAnswers(j: Job): Promise<Laid> {
     shots: told === 'change' ? `${take ? 'One camera' : 'Two shots'}: the one thing that changes together with the answer it changes, then the answer close up.` : told === 'reveal' ? `${take ? 'One camera' : 'One shot'} on everything but the last value, held while the viewer guesses, then the answer.` : take ? 'One camera that walks from the fields to the answer and back.' : 'One shot for each thing that goes in, then the answer with the numbers behind it.',
     sound: told === 'reveal' ? 'The music stops for three beats of ticking while the viewer guesses.' : 'Real keystrokes and taps, with the music down just before the answer.',
     text: 'What goes in is spelled out next to the field. The verdict is left to the page itself.',
-    loops: loop || (take && told !== 'change'),
+    loops,
     ending: wash ? 'The page runs back to its first picture, so a replay starts clean.' : `“${voice.text('button')}” over the last answer, with the name under it.`,
   };
 }
@@ -231,7 +232,7 @@ function withResult(j: Job, r: Round, cause: Rect): Framing {
   return j.f.parted(fr, a, z, r.rest) ?? fr;
 }
 /** The answer as large as it stays sharp. One that needs the page's whole width keeps a clear area for words above it. */
-const close = (j: Job, r: Round, like?: Framing): Framing => (like || r.answer[2] > j.cam.at(r.rest).width * 0.72 ? j.f.shared(r.answer, { sec: r.rest, pad: 14, like, low: true }) : j.f.close(r.answer, { sec: r.rest }));
+const close = (j: Job, r: Round, like?: Framing): Framing => (like || r.answer[2] > j.cam.at(r.rest).width * 0.72 ? j.f.shared(r.answer, { sec: r.rest, pad: 14, like, low: true, centre: true }) : j.f.close(r.answer, { sec: r.rest }));
 
 // ───────────────────────────── openings ─────────────────────────────
 

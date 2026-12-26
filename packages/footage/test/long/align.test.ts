@@ -27,7 +27,7 @@ function heard(x: Float32Array, start: number, drift: number, noise: number, see
 }
 const save = (name: string, x: Float32Array) => { const f = join(dir, name); writeFileSync(f, encodeWav({ sampleRate: RATE, channels: [x, x] }, 16)); return f; };
 let a: string, b: string, c: string;
-beforeAll(() => { const x = talk(90, 1); a = save('a.wav', x); b = save('b.wav', heard(x, 12.345, -0.0002, 0.02, 5)); c = save('c.wav', talk(80, 99)); });
+beforeAll(() => { const x = talk(90, 1); a = save('a.wav', x); b = save('b.wav', heard(x, 12.345, -0.0002, 0.02, 5)); c = save('c.wav', talk(80, 99)); }, 90_000);
 
 test('finds a later, duller, faster-running recorder to a millisecond at every point', async () => {
   const r = await align({ path: a, curve: await onsetCurve(a) }, { path: b, curve: await onsetCurve(b) });

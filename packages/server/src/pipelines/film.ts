@@ -63,7 +63,7 @@ export const filmTask = (kit: Kit): TaskSpec => ({
         try { set = await film.thumbnails(ctx, look); } catch (e) { if (t.signal.aborted || !makesFilm) throw e; t.warn(`The film is being made without campaign stills: ${errorText(e)}`); }
         for (const w of set?.warnings ?? []) if (!plan?.cut.warnings.includes(w)) t.warn(w);
       }
-      const insert = (d: Project) => { if (plan) insertPlans(d, [plan]); if (set) insertStills(d, set); };
+      const insert = (d: Project) => { if (plan) insertPlans(d, [plan], project); if (set) insertStills(d, set); };
       // Tried on a copy first, so a faulty direction is refused before it reaches the project.
       const trial = structuredClone(project);
       insert(trial);
