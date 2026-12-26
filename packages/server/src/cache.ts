@@ -2,7 +2,7 @@
 import { mkdir, readdir, rm, stat, utimes } from 'node:fs/promises';
 import { join } from 'node:path';
 import { collectDeps, hashJson, type Project } from '@cut/core';
-import { UserError } from './errors.ts';
+import { notFound, UserError } from './errors.ts';
 import { exists } from './files.ts';
 
 /** Raise when the way frames or mixes are produced changes without a new renderer version. */
@@ -65,7 +65,14 @@ export class FileCache {
   async file(dir: string, folder: string, name: string, o: Omit<Making, 'make'> & { make(to: string): Promise<void> }): Promise<string> {
     const at = join(dir, 'cache', folder), file = join(at, name);
     if (await exists(file)) { const t = new Date(); await utimes(file, t, t).catch(() => undefined); return file; }
-    return this.once(file, { ...o, make: async () => { await mkdir(at, { recursive: true }); await o.make(file); return file; } });
+    // The project may be on its way to the trash. Its folder must not come back because a picture of it was still waiting.
+    const gone = async () => !(await exists(join(dir, 'project.cut')));
+    return this.once(file, { ...o, make: async () => {
+      if (await gone()) throw notFound('That project');
+      await mkdir(at, { recursive: true });
+      try { await o.make(file); } catch (e) { throw (await gone()) ? notFound('That project') : e; }
+      return file;
+    } });
   }
   /** Drops pictures nobody has asked for in two weeks. Render chunks and mixes are managed by the exporter. */
   async tidy(dir: string): Promise<void> {

@@ -22,7 +22,7 @@ function OfflineBanner() {
   return (
     <div className="server-gone" role="status">
       <strong>CUT’s local server is not answering.</strong> Start it again with <code>./cut</code> in the CUT folder; this page reconnects by itself.
-      {saving === 'offline' && ' Your latest edits are kept in this tab until then, so leave it open.'}
+      {saving === 'offline' && ' Your latest edits are kept in this browser until then.'}
     </div>
   );
 }

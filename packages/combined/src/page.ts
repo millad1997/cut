@@ -95,7 +95,8 @@ export class Film {
   shows(place: Place, tap: Tap): boolean { return !!this.all(place) || this.within(this.around(place, tap), place, tap.answer?.type ?? this.headline); }
   crop(scene: Scene, place: Place, tap = this.last): Crop {
     const all = this.all(place);
-    if (scene === 'start' || scene === 'follow') return all ?? (scene === 'follow' ? this.around(place, tap) : this.frame(place, [this.board[0], this.board[1], this.board[2], Math.min(this.board[3], 90)], 0, this.whole));
+    // Before anything is chosen the camera already stands where the first choice is going to be made.
+    if (scene === 'start' || scene === 'follow') return all ?? this.around(place, scene === 'start' ? this.taps[0] ?? tap : tap);
     // The deciding step is seen from nearer, unless that would only be a nudge.
     const near = scene === 'last' ? this.around(place, tap) : this.on(place, tap);
     return all && moveSize(all.view, near.view) < 0.2 ? all : near;

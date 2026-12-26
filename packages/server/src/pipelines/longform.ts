@@ -185,6 +185,21 @@ const anglesTask = (kit: Kit): TaskSpec => ({
   },
 });
 
+/** Shorter chapter titles from the writer. A title somebody typed is left alone, and so is one the writer could not base on what was said. */
+const chaptersTask = (kit: Kit): TaskSpec => ({
+  lane: 'light', resumable: false,
+  async run(t) {
+    const seqId = String(t.input.sequenceId), l = await long();
+    t.stages([{ id: 'titles', label: 'Reading what each part is about' }]);
+    await t.step('titles', async () => {
+      const { project, read } = await reading(kit, t.projectId), info = l.longform(project).masters[seqId], reel = info && read.reels.get(info.assetId), writer = await writerFor(kit, project);
+      if (!info?.chapters.length || !reel) return;
+      const was = new Map(info.chapters.map((c) => [c.id, c.title])), named = await l.nameChapters(writer, info.chapters, reel.lines, t.signal);
+      await kit.store.change(t.projectId, 'Shorten the chapter titles', (d) => { const m = l.editLongform(d).masters[seqId]; for (const c of m?.chapters ?? []) { const n = named.find((x) => x.id === c.id); if (n && c.title === was.get(c.id)) c.title = n.title; } l.syncFlags(d); }, { origin: 'user' });
+    });
+  },
+});
+
 // ───────────────────────────── translation ─────────────────────────────
 
 const translateTask = (kit: Kit): TaskSpec => ({
@@ -210,4 +225,4 @@ export async function writerFor(kit: Kit, p: Project) {
   return w;
 }
 
-export const longformTasks = (kit: Kit): Record<string, TaskSpec> => ({ shorts: shortsTask(kit), again: againTask(kit), tale: taleTask(kit), angles: anglesTask(kit), translate: translateTask(kit) });
+export const longformTasks = (kit: Kit): Record<string, TaskSpec> => ({ shorts: shortsTask(kit), again: againTask(kit), tale: taleTask(kit), angles: anglesTask(kit), translate: translateTask(kit), chapters: chaptersTask(kit) });

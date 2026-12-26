@@ -1,8 +1,8 @@
 /** What the editor is looking at. The project itself lives in state/project.ts; nothing here is saved with it. */
-import { clipEnd, edit as makeChange, type Clip, type Project, type Sequence, type Track } from '@cut/core';
+import { clipEnd, type Clip, type Project, type Sequence, type Track } from '@cut/core';
 import { create } from 'zustand';
 import { useShallow } from 'zustand/react/shallow';
-import { useProject } from '../state/project.ts';
+import { tryEdit, useProject } from '../state/project.ts';
 import { toast } from '../state/ui.ts';
 
 export type Tool = 'select' | 'slip';
@@ -117,7 +117,7 @@ export function preview(recipe: Recipe): boolean {
   const { shown } = useEditor.getState();
   if (shown) { useEditor.setState({ refused: shown.why }); return false; }
   try {
-    const { project } = makeChange(base, '', recipe);
+    const { project } = tryEdit(base, '', recipe);
     pending = recipe;
     useEditor.setState({ draft: project, refused: null });
     return true;

@@ -6,7 +6,7 @@
 import type { OpeningSpec } from '@cut/director';
 import { guardLine } from '@cut/director';
 import { pathOf, union, type Box } from '@cut/media';
-import type { Cutter, Framing } from './cutter.ts';
+import { RACE_HEAD, type Cutter, type Framing } from './cutter.ts';
 import { asSpecs, budgetFor, commonLength, finishSound, fit, hookOn, mostFor, overLength, type Directing, type Opener, type Scene } from './direct.ts';
 import type { Beat } from './stories.ts';
 
@@ -41,7 +41,7 @@ export function directTries(d: Directing): OpeningSpec[] {
   // How much of the very start is left out, so that the hit falls on a strong beat of a race that begins with the film.
   const offset = side ? late(b.nextBar.bind(b), b.snap.bind(b), hit - motionOf(last).from) : 0;
 
-  if (side) openers.push({ kind: 'problem', label: 'Both tries at once', hypothesis: 'Two runs from the same start should make people look for the difference and stay for the end.', min: 1.6, max: Math.max(1.8, stop - start - 1.4), build: (o, sec) => { race(o, 0, sec, 0); hookOn(o, d, change ? 'Same start. One thing changed.' : 'Same start.', sec); } });
+  if (side) openers.push({ kind: 'problem', label: 'Both tries at once', hypothesis: 'Two runs from the same start should make people look for the difference and stay for the end.', min: 1.6, max: Math.max(1.8, stop - start - 1.4), build: (o, sec) => { race(o, 0, sec, 0); hookOn(o, d, change ? 'Same start. One thing changed.' : 'Same start.', sec, { room: RACE_HEAD }); } });
   else openers.push({ kind: 'problem', label: 'The first try, from the start', hypothesis: 'Starting with the first try, with the goal already in the picture, should be easier to follow than starting with the ending.', min: 1.4, max: Math.max(1.6, motionOf(attempts[0]).to - motionOf(attempts[0]).from - 1.4), build: (o, sec) => { const x = attempts[0], t = motionOf(x).from + 0.1; o.shoot(x.assetId, t, sec, whole(x, t, motionOf(x).to), { at: 0, beat: name(x), evidenceId: x.evidenceId }); hookOn(o, d, title, sec); } });
   openers.push({ kind: 'result', label: 'The last moment first', hypothesis: 'Showing where it ends up should raise watch time if people want to see how it got there.', min: 1.4, max: length(paid) - hit + 0.6, build: (o, sec) => { o.shoot(paid.assetId, Math.max(0, hit - 0.6), sec, near(paid.box), { at: 0, beat: 'The result', evidenceId: paid.evidenceId }); hookOn(o, d, stays ? (attempts.length === 2 ? 'Two tries to get here.' : `${attempts.length} tries to get here.`) : 'The last try.', sec); } });
   if (change) openers.push({ kind: 'line', label: 'The one change first', hypothesis: 'Starting on hands at work should earn more saves, because it shows the part people can copy.', min: 1.4, max: change.t1 - change.t0, build: (o, sec) => { o.shoot(change.assetId, change.t0, sec, near(change.box), { at: 0, beat: 'The change', evidenceId: change.evidenceId }); hookOn(o, d, 'Only this changed.', sec); } });
@@ -70,8 +70,15 @@ export function directTries(d: Directing): OpeningSpec[] {
 
   if (side) {
     // One run without a break: the race that began in the opening goes on until the later try is done.
-    const goal = hit - motionOf(last).from - offset, end = Math.min(beat(goal + 1.9, goal + 1.4), length(last) - motionOf(last).from - offset);
-    add({ name: 'both', need: 1, sec: end - handoff, lay: () => { race(c, handoff, end - handoff, handoff); b.payoff({ at: goal, text: 'The second try gets further', evidenceId: paid.evidenceId }); d.hits = [goal]; } });
+    const goal = hit - motionOf(last).from - offset, end = Math.min(beat(goal + 2.6, goal + 2), length(last) - motionOf(last).from - offset);
+    add({ name: 'both', need: 1, sec: end - handoff, lay: () => {
+      // Once it is decided, the picture goes closer to what happened, in the same run and at the same moment.
+      const close = beat(goal + 0.65, goal + 0.5), at = motionOf(last).from + offset + close;
+      race(c, handoff, close - handoff, handoff);
+      c.shoot(last.assetId, at, end - close, near(paid.box), { at: close, beat: 'The result', evidenceId: paid.evidenceId });
+      if (stays) line(`${name(prev)} never got here.`, close + 0.08, end - 0.05, paid.evidenceId);
+      b.payoff({ at: goal, text: 'The second try gets further', evidenceId: paid.evidenceId }); d.hits = [goal];
+    } });
     adjust(2.6, true);
     d.ending = 'Ends on the one thing that was different, so a second viewing starts with the answer in mind.';
   } else {

@@ -62,6 +62,14 @@ describe('dated examples and decisions', () => {
     }
     const { s } = await run(websiteProject(), { providers: [] }); expect(s.trends.find((t) => t.id === 'trend_four-versions')).toMatchObject({ decision: 'rejected', fitWhy: expect.stringMatching(/four genuine variations/) });
   });
+  it('does not claim to have opened the pages, and rests no edit on a report that could not be found again', async () => {
+    const { s } = await run(websiteProject(), { providers: [] }), source = s.sources.find((x) => x.id === 'examples')!;
+    expect(source.retrievedAt).toBeNull(); expect(source.note).toMatch(/has not opened these pages/); expect(s.why.filter((w) => w.trendId).every((w) => /according to a list that came with CUT/.test(w.because))).toBe(true);
+    expect(s.trends.find((t) => t.id === 'trend_constraint')).toMatchObject({ decision: 'rejected', fitWhy: expect.stringMatching(/could not be found again/) });
+    expect(applyToIdeas(s, [idea('dare', 'challenge')]).fits[0].trendId).not.toBe('trend_constraint');
+    const own = { ...EXAMPLES.find((e) => e.id === 'ex-constraint')!, id: 'seen', sourceId: 'import-url', limitations: [] }; // the same idea, from a page that was read
+    expect(formatTrends([...EXAMPLES, own], factsOf(footageProject()), NOW).find((t) => t.id === 'trend_constraint')).toMatchObject({ observationIds: ['seen'], fit: expect.closeTo(0.6, 0) });
+  });
   it('stops applying the examples once they are old', async () => {
     const { s } = await run(websiteProject(), { providers: [], now: new Date('2027-03-01T00:00:00Z') });
     expect(s.trends.some((t) => t.decision === 'applied')).toBe(false); expect(s.mode).toBe('cached'); expect(s.limitations.join()).toMatch(/dated examples are 65 days old/);

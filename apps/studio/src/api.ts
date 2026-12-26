@@ -4,7 +4,7 @@
  */
 import type { CheckpointChoices, LiveRecord, Suggestion } from '@cut/livekit';
 import type {
-  Asset, Brief, BrandKit, Capability, ChatProposal, ExportRecord, Health, Job, MakeRequest, PatchRequest, Project,
+  Asset, Brief, BrandKit, Capability, ChatProposal, ExportRecord, Health, Job, MakeRequest, PatchRequest, PatchResult, Project,
   ProjectPayload, ProjectSummary, Quality, RenderSettings, ResearchSnapshot, Transcript, VersionInfo, Word,
 } from '@cut/core';
 
@@ -88,7 +88,7 @@ export const api = {
   deleteProject: (id: string) => call<{ trashed: string }>('DELETE', at(id)),
   restoreProject: (entry: string) => post<ProjectPayload>(`/api/trash/${enc(entry)}/restore`),
   duplicateProject: (id: string) => post<ProjectPayload>(at(id, '/duplicate')),
-  patch: (id: string, change: PatchRequest) => post<{ rev: number }>(at(id, '/patch'), change),
+  patch: (id: string, change: PatchRequest) => post<PatchResult>(at(id, '/patch'), change),
   undo: (id: string) => post<ProjectPayload>(at(id, '/undo')),
   redo: (id: string) => post<ProjectPayload>(at(id, '/redo')),
 

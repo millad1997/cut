@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { applyChange, createProject, edit, flattenAudio, flattenCaptions, makeSequence, makeTrack, type Asset, type AudioClip, type CaptionClip, type Cut, type Project, type TimedWord } from '@cut/core';
+import { activateOpening, applyChange, createProject, disclosureOf, edit, flattenAudio, flattenCaptions, makeSequence, makeTrack, type Asset, type AudioClip, type CaptionClip, type Cut, type Project, type TimedWord } from '@cut/core';
 import { fitLines, inOnePiece, placeVoice, scriptOf, wordsByLine, type Piece } from '../src/pipelines/voiceover.ts';
 import { plan } from './helpers.ts';
 
@@ -90,6 +90,16 @@ test('the voice replaces the narration in one undoable change, crosses the hando
   expect(notes.join(' ')).toMatch(/other opening still sounds as before/);
   expect(next.post.disclosure).toBe('Gifted.');
   expect(applyChange(q, change.inverse)).toEqual(before);
+});
+test('once your voice is in, nothing on the card still speaks of the narrator, and an opening that kept it is disclosed by itself', () => {
+  const { p, cut } = narrated(), own = 'Segoe UI is not installed in CUT.';
+  cut.warnings = [own, 'You asked for your own voice. This cut uses narration until you record it for this cut.', 'These clips have no sound of their own. The music is made by CUT and nothing you hear was recorded.'];
+  expect(disclosureOf(p, cut).text).toBe('Gifted. Voice: computer-generated.');
+  placeVoice(p, { cutId: cut.id, asset: sound('mine', 'voiceover'), transcript: null, pieces: [{ t0: 0, t1: 2, at: 0, words: [] }], gain: 0, original: 'keep' });
+  expect(cut.warnings).toEqual([own, 'These clips have no sound of their own. The music is made by CUT and the voice is yours.']);
+  expect(disclosureOf(p, cut).text).toBe('Gifted.');
+  activateOpening(p, cut.sequenceId, 'b');
+  expect(disclosureOf(p, cut).text).toBe('Gifted. Voice: computer-generated.');
 });
 test('recording again replaces the first take, and speech past the end is reported', () => {
   const { p, cut } = narrated();

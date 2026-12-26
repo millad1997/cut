@@ -8,12 +8,11 @@
 import { cp, mkdir, open, readdir, readFile, rename, rm, stat, type FileHandle } from 'node:fs/promises';
 import { constants } from 'node:fs';
 import { join } from 'node:path';
-import { applyChange, createProject, edit, newId, openProject, stableStringify, type Brief, type HistoryEntry, type Patch, type PatchRequest, type Project, type ProjectPayload, type VersionInfo } from '@cut/core';
+import { applyChange, assertLocksKept, createProject, edit, newId, openProject, stableStringify, type Brief, type HistoryEntry, type Patch, type PatchRequest, type PatchResult, type Project, type ProjectPayload, type VersionInfo } from '@cut/core';
 import { messageOf, notFound, UserError } from './errors.ts';
 import type { EventHub } from './events.ts';
 import { exists, readJson, writeAtomic } from './files.ts';
 import { collidesWithHistory, push, redone, undone, type Stacks } from './history-stack.ts';
-import { assertLocksKept } from './locks.ts';
 
 export type Origin = HistoryEntry['origin'];
 type JournalLine =
@@ -25,6 +24,8 @@ interface OpenProject extends Stacks {
   /** Revision that is safely in project.cut. */
   savedRev: number;
   recovered: boolean; journal: FileHandle; timer?: NodeJS.Timeout;
+  /** Ids of edits that are in the project or were undone again, to recognise one that is sent a second time. */
+  known: Set<string>;
   /** Everything that writes this project's files waits its turn here. */
   tail: Promise<unknown>;
 }
@@ -35,6 +36,26 @@ const AUTO_VERSIONS_KEPT = 30;
 const EVENT_PATCH_LIMIT = 512 * 1024;
 const isId = (id: string) => /^[A-Za-z0-9_-]{1,80}$/.test(id);
 
+/** What must never be true of a timeline. Clips overlap only where one blends into the next; pairs are named so an old fault does not block new edits. */
+function faults(seq: Project['sequences'][string] | undefined): Set<string> {
+  const out = new Set<string>(), seen = new Set<string>();
+  for (const t of seq?.tracks ?? []) {
+    let last: { id: string; end: number } | undefined;
+    for (const c of [...t.clips].sort((a, b) => a.start - b.start)) {
+      if (seen.has(c.id)) out.add(`Two clips have the same id (${c.id}).`);
+      seen.add(c.id);
+      if (last && last.end - c.start > ('in' in c && c.in ? c.in.frames : 0)) out.add(`Two clips on “${t.name}” would lie on top of each other (${last.id}, ${c.id}).`);
+      if (!last || c.start + c.duration > last.end) last = { id: c.id, end: c.start + c.duration };
+    }
+  }
+  return out;
+}
+function assertSound(before: Project, after: Project, patches: Patch[]): void {
+  for (const id of new Set(patches.flatMap(({ path: [area, id] }) => (area !== 'sequences' ? [] : id === undefined ? Object.keys(after.sequences) : [String(id)])))) {
+    const known = faults(before.sequences[id]);
+    for (const f of faults(after.sequences[id])) if (!known.has(f)) throw new UserError('That edit would damage the project, so it was not applied.', { status: 422, hint: f });
+  }
+}
 function applyEntry(p: Project, patches: Patch[], at: string): Project { return openProject({ ...applyChange(p, patches), updatedAt: at }); }
 
 export class ProjectStore {
@@ -90,8 +111,9 @@ export class ProjectStore {
     if (project.id !== id) project = { ...project, id }; // the folder was copied or renamed by hand
 
     const history = await readJson<{ rev: number } & Stacks>(join(dir, 'history.json')).catch((e) => { this.#o.log(`Undo history of ${id} could not be read and starts empty.`, e); return null; });
-    const s: OpenProject = { id, dir, project, rev, savedRev: rev, undo: history?.undo ?? [], redo: history?.redo ?? [], recovered: false, journal: null as unknown as FileHandle, tail: Promise.resolve() };
+    const s: OpenProject = { id, dir, project, rev, savedRev: rev, undo: history?.undo ?? [], redo: history?.redo ?? [], recovered: false, journal: null as unknown as FileHandle, known: new Set(), tail: Promise.resolve() };
     const damaged = await this.#replay(s, history?.rev ?? 0);
+    for (const e of [...s.undo, ...s.redo]) s.known.add(e.id);
     s.journal = await open(join(dir, 'journal.jsonl'), 'a');
     s.recovered = s.rev > rev;
     if (s.recovered || damaged) await this.#save(s);
@@ -171,9 +193,10 @@ export class ProjectStore {
    * Applies an edit. `undoable: false` is for facts about the source (proxies, transcripts) that a person would not expect
    * to undo; it still becomes undoable if it touches data an undo step refers to.
    */
-  async change(id: string, label: string, recipe: (draft: Project) => void, o: { origin: Origin; undoable?: boolean; baseRev?: number }): Promise<{ project: Project; rev: number }> {
+  async change(id: string, label: string, recipe: (draft: Project) => void, o: { origin: Origin; undoable?: boolean; baseRev?: number; id?: string }): Promise<{ project: Project } & PatchResult> {
     const s = await this.#get(id);
     return this.#exclusive(s, async () => {
+      if (o.id && s.known.has(o.id)) return { project: s.project, rev: s.rev, known: true };
       if (o.baseRev !== undefined && o.baseRev !== s.rev) throw new UserError('This project changed in the meantime.', { status: 409, hint: 'Reload the project, then repeat the edit.', extra: { rev: s.rev } });
       const made = edit(s.project, label, recipe).change;
       if (!made.patches.length) return { project: s.project, rev: s.rev };
@@ -182,19 +205,23 @@ export class ProjectStore {
       const at = new Date().toISOString();
       const next = applyEntry(s.project, patches, at);
       if (next.id !== s.id) throw new UserError('An edit cannot change which project it belongs to.');
-      if (o.origin !== 'system' && patches.some((p) => p.path[0] === 'sequences')) assertLocksKept(s.project, next, o.origin !== 'user');
-      const entry: HistoryEntry = { id: newId('chg'), at, origin: o.origin, label, patches, inverse };
+      if (o.origin !== 'system' && patches.some((p) => p.path[0] === 'sequences' || p.path[0] === 'captures' || p.path[0] === 'assets')) assertLocksKept(s.project, next, o.origin !== 'user');
+      // Only what a page sends is checked: it may have been worked out on a project that has moved on.
+      if (o.baseRev !== undefined) assertSound(s.project, next, patches);
+      const entry: HistoryEntry = { id: o.id ?? newId('chg'), at, origin: o.origin, label, patches, inverse };
       const undoable = o.undoable !== false || collidesWithHistory(s, patches);
       await this.#record(s, { t: 'do', rev: s.rev + 1, undoable, entry }, next, undoable ? push(s, entry) : s, { origin: o.origin, patches });
+      s.known.add(entry.id);
       return { project: s.project, rev: s.rev };
     });
   }
 
   /** An edit made in the browser. The inverse is worked out here rather than trusted, so undo always leads back to where this was. */
-  async patch(id: string, r: PatchRequest): Promise<number> {
+  async patch(id: string, r: PatchRequest): Promise<PatchResult> {
     if (r.patches.some((p) => p.path.length === 0)) throw new UserError('An edit cannot replace the whole project.');
     try {
-      return (await this.change(id, r.label, (d) => { applyChange(d, r.patches); }, { origin: r.origin ?? 'user', baseRev: r.baseRev })).rev;
+      const { rev, known } = await this.change(id, r.label, (d) => { applyChange(d, r.patches); }, { origin: r.origin ?? 'user', baseRev: r.baseRev, id: r.id });
+      return { rev, ...(known && { known }) };
     } catch (e) {
       if (e instanceof Error && (/^The project file is damaged at/.test(e.message) || /\[Immer\]|Cannot (read|set) properties/.test(e.message))) {
         throw new UserError('That edit would damage the project, so it was not applied.', { status: 422, hint: e.message.replace('The project file is damaged at', 'Problem at'), cause: e });
@@ -270,7 +297,10 @@ export class ProjectStore {
     if (!raw) throw notFound('That version');
     return openProject(raw);
   }
-  /** Puts a version back as one undoable change. Where files are on this computer is kept from today, since that is not a creative choice. */
+  /**
+   * Puts a version back as one undoable change. Where files are on this computer is kept from today, since that is not a creative choice.
+   * Which recording is used is one: an asset that had another file behind it gets that one back, with its own working files.
+   */
   async restore(id: string, versionId: string): Promise<ProjectPayload> {
     const old = await this.version(id, versionId);
     if (await this.#isDamaged(id)) return this.#replaceDamaged(id, old);
@@ -278,7 +308,7 @@ export class ProjectStore {
     await this.addVersion(id, `Before restoring “${label}”`, true);
     await this.change(id, `Restore “${label}”`, (d) => {
       const now = JSON.parse(JSON.stringify(d)) as Project;
-      for (const [k, a] of Object.entries(old.assets)) if (now.assets[k]) old.assets[k] = { ...a, file: now.assets[k].file, derived: { ...a.derived, ...now.assets[k].derived }, offline: now.assets[k].offline };
+      for (const [k, a] of Object.entries(old.assets)) if (now.assets[k] && (!a.file.hash || !now.assets[k].file.hash || a.file.hash === now.assets[k].file.hash)) old.assets[k] = { ...a, file: now.assets[k].file, derived: { ...a.derived, ...now.assets[k].derived }, offline: now.assets[k].offline };
       const { id: _i, createdAt: _c, updatedAt: _u, ...rest } = old;
       const draft = d as unknown as Record<string, unknown>;
       for (const key of Object.keys(now)) if (!(key in old)) delete draft[key];
@@ -336,8 +366,11 @@ export class ProjectStore {
   async restoreFromTrash(entry: string): Promise<ProjectPayload> {
     const found = (await this.listTrash()).find((t) => t.entry === entry);
     if (!found) throw notFound('That deleted project');
-    if (await exists(this.dir(found.id))) throw new UserError('A project with the same id already exists.', { status: 409 });
-    await rename(join(this.trash, entry), this.dir(found.id));
+    const dir = this.dir(found.id);
+    if (await exists(join(dir, 'project.cut'))) throw new UserError('A project with the same id already exists.', { status: 409 });
+    // Pictures that were still being drawn while it was deleted leave a folder without a project in it.
+    if (await exists(dir)) await rename(dir, join(this.trash, `${found.id}~leftover-${Date.now()}`));
+    await rename(join(this.trash, entry), dir);
     return this.payload(found.id);
   }
   modified(id: string): Promise<number> { return stat(join(this.dir(id), 'project.cut')).then((s) => s.mtimeMs); }

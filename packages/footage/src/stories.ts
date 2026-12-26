@@ -82,12 +82,12 @@ type Keep = (e: Evidence) => string;
 const ROLE: Record<BeatRole, Evidence['roles']> = { problem: ['problem', 'hook'], attempt: ['attempt'], failure: ['failure'], correction: ['correction', 'turn'], turn: ['turn'], setup: ['setup'], payoff: ['payoff', 'proof'], reaction: ['reaction'], button: ['button', 'payoff'], context: ['context'] };
 const contextOf = (lines: Line[]): Evidence['context'] => lines.map((l) => ({ assetId: l.assetId, t0: l.t0, t1: l.t1, quote: l.text }));
 
-function say(r: Reel, role: BeatRole, lines: Line[], need: Beat['need'], keep: Keep, more: Partial<Beat> & { context?: Line[]; strength?: number } = {}): Beat {
-  const quote = lines.map((l) => l.text).join(' '), people = new Set(r.lines.map((l) => l.speaker)).size, who = people > 1 ? (lines[0].speaker === r.host ? 'The interviewer' : 'The guest') : 'The speaker', { context, strength, ...rest } = more;
+function say(r: Reel, role: BeatRole, lines: Line[], need: Beat['need'], keep: Keep, more: Partial<Beat> & { context?: Line[]; strength?: number; /** It gives away what was wrong. */ answers?: boolean } = {}): Beat {
+  const quote = lines.map((l) => l.text).join(' '), people = new Set(r.lines.map((l) => l.speaker)).size, who = people > 1 ? (lines[0].speaker === r.host ? 'The interviewer' : 'The guest') : 'The speaker', { context, strength, answers, ...rest } = more;
   const id = keep(evidence(r.asset, {
     kind: role === 'reaction' ? 'reaction' : 'speech', claim: role === 'reaction' ? `${who} reacts: “${quote}”` : `${who} ${lines[0].tags.has('question') ? 'asks' : 'says'}: “${quote}”`, basis: 'quoted', roles: ROLE[role],
     t0: lines[0].t0, t1: lines[lines.length - 1].t1, quote, strength: (strength ?? 0.75) - Math.min(0.2, lines.reduce((n, l) => n + l.unsure.length, 0) * 0.06), context: contextOf(context ?? []),
-    data: { ...(lines[0].speaker && { voice: lines[0].speaker }), ...(lines.some((l) => l.unsure.length) && { checkWords: lines.flatMap((l) => l.unsure) }) },
+    data: { ...(answers && { answers }), ...(lines[0].speaker && { voice: lines[0].speaker }), ...(lines.some((l) => l.unsure.length) && { checkWords: lines.flatMap((l) => l.unsure) }) },
   }));
   return { role, kind: 'say', assetId: r.asset.id, t0: lines[0].t0, t1: lines[lines.length - 1].t1, lines, evidenceId: id, need, ...rest };
 }
@@ -119,6 +119,7 @@ function arc(r: Reel, lines: Line[], keep: Keep, all: Reel[]): Story | null {
   if (first < 0 || (winAt < 0 && !after) || (after ? after.t1 : lines[winAt].t1) - lines[pivot].t0 > (after ? 300 : 60)) return null;
 
   const beats: Beat[] = [], suspects: Story['suspects'] = [];
+  const tell = (role: BeatRole, own: Line[], need: Beat['need'], k: Keep, more: Parameters<typeof say>[5] = {}) => say(r, role, own, need, k, { ...more, answers: role === 'turn' || role === 'correction' || role === 'button' });
   let attempt = 0, turned = false, i = first;
   /** Sound and work between two lines, as beats of their own. */
   const between = (a: number, b: number) => {
@@ -142,24 +143,24 @@ function arc(r: Reel, lines: Line[], keep: Keep, all: Reel[]): Story | null {
     let beat: Beat | null = null;
     if (won || (!after && i >= winAt)) {
       const reacted = beats.some((b) => b.role === 'reaction');
-      if (!reacted && has(l, 'success', 'reaction')) beat = say(r, after ? 'reaction' : 'payoff', [l], 1, keep, { strength: 0.9 });
-      else if (join('button')) { prev!.lines.push(l); prev!.t1 = l.t1; prev!.evidenceId = say(r, 'button', prev!.lines, 1, keep, { strength: 0.85 }).evidenceId; } else if (reacted || !after) beat = say(r, 'button', [l], has(l, 'number', 'cause', 'contrast') || lines[i + 1]?.tags.has('cause') ? 1 : 2, keep, { strength: 0.85 });
+      if (!reacted && has(l, 'success', 'reaction')) beat = tell(after ? 'reaction' : 'payoff', [l], 1, keep, { strength: 0.9 });
+      else if (join('button')) { prev!.lines.push(l); prev!.t1 = l.t1; prev!.evidenceId = tell('button', prev!.lines, 1, keep, { strength: 0.85 }).evidenceId; } else if (reacted || !after) beat = tell('button', [l], has(l, 'number', 'cause', 'contrast') || lines[i + 1]?.tags.has('cause') ? 1 : 2, keep, { strength: 0.85 });
     } else if (l.not !== undefined || (has(l, 'correction') && !has(l, 'number'))) {
       turned = true;
-      beat = say(r, 'correction', [l], 1, keep, { context: prev ? prev.lines : [], strength: 0.85 });
+      beat = tell('correction', [l], 1, keep, { context: prev ? prev.lines : [], strength: 0.85 });
       if (join('correction')) { prev!.lines.push(l); beat = null; }
-    } else if (turned && has(l, 'test')) beat = say(r, 'setup', [l], 2, keep);
-    else if (turned) { if (l.is) suspects.push({ text: l.is, attempt: attempt + 1, right: true }); if (join('turn') && !l.is) prev!.lines.push(l); else beat = say(r, 'turn', [l], 1, keep, { strength: 0.85 }); } else if (has(l, 'hypothesis') || (has(l, 'attempt') && !has(l, 'failure'))) {
+    } else if (turned && has(l, 'test')) beat = tell('setup', [l], 2, keep);
+    else if (turned) { if (l.is) suspects.push({ text: l.is, attempt: attempt + 1, right: true }); if (join('turn') && !l.is) prev!.lines.push(l); else beat = tell('turn', [l], 1, keep, { strength: 0.85 }); } else if (has(l, 'hypothesis') || (has(l, 'attempt') && !has(l, 'failure'))) {
       attempt++;
       if (l.is) suspects.push({ text: l.is, attempt, right: false });
-      beat = say(r, 'attempt', [l], attempt === 1 ? 1 : 2, keep, { attempt });
-    } else if (has(l, 'failure', 'test') && attempt) beat = say(r, 'failure', [l], has(l, 'problem', 'failure') && !has(l, 'test') ? 1 : 2, keep, { attempt });
-    else if (has(l, 'listen')) beat = say(r, 'problem', [l], 3, keep);
-    else beat = say(r, 'problem', [l], beats.length ? 2 : 1, keep, { strength: 0.8 });
+      beat = tell('attempt', [l], attempt === 1 ? 1 : 2, keep, { attempt });
+    } else if (has(l, 'failure', 'test') && attempt) beat = tell('failure', [l], has(l, 'problem', 'failure') && !has(l, 'test') ? 1 : 2, keep, { attempt });
+    else if (has(l, 'listen')) beat = tell('problem', [l], 3, keep);
+    else beat = tell('problem', [l], beats.length ? 2 : 1, keep, { strength: 0.8 });
     if (beat) beats.push(beat);
     // A beat that grew is described again, with everything that is in it.
     const grown = beats.findLast((b) => b.kind === 'say');
-    if (grown && grown.lines.length > 1) { grown.t1 = grown.lines[grown.lines.length - 1].t1; grown.evidenceId = say(r, grown.role, grown.lines, grown.need, keep, { strength: 0.85, context: grown.role === 'correction' ? beats[beats.indexOf(grown) - 1]?.lines ?? [] : [] }).evidenceId; }
+    if (grown && grown.lines.length > 1) { grown.t1 = grown.lines[grown.lines.length - 1].t1; grown.evidenceId = tell(grown.role, grown.lines, grown.need, keep, { strength: 0.85, context: grown.role === 'correction' ? beats[beats.indexOf(grown) - 1]?.lines ?? [] : [] }).evidenceId; }
     between(l.t1, lines[i + 1]?.t0 ?? r.analysis.durationSec);
   }
   const paid = beats.find((b) => b.role === 'payoff');

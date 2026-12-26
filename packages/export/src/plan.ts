@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { clipEnd, collectDeps, fpsNumber, getSequence, hashJson, stableStringify, walk, type Anim, type Asset, type Clip, type Project, type Rational, type RenderSettings, type SequenceClip, type VideoClip } from '@cut/core';
-import { fingerprintFile, MediaError, resolveFile } from '@cut/media';
+import { fingerprintFile, MediaError, REPLACED, resolveFile, wasReplaced } from '@cut/media';
 import { RENDERER_VERSION } from '@cut/renderer';
 import { canvasVersion, codeStamp } from './engine.ts';
 import type { Format } from './formats.ts';
@@ -130,23 +130,28 @@ function describe(p: Project, seqId: string, from: number, to: number, assets: S
   return { width: seq.width, height: seq.height, fps: seq.fps, background: seq.background, ends: Math.min(seq.duration, to), tracks, nested };
 }
 
-/** Checks that every needed file is there and fingerprints it as it is now, not as it was when imported. */
-export async function sourceHashes(p: Project, projectDir: string, ids: Iterable<string>, useProxy: boolean): Promise<Record<string, { path: string; hash: string }>> {
-  const out: Record<string, { path: string; hash: string }> = {}, missing: string[] = [];
+/**
+ * Checks that every needed file is there and is the one the project was made from. The sound comes from a working copy, so a file that
+ * was replaced since would put a new picture on an old sound: that is refused. `glance` is for a single picture on screen, which
+ * shows the working copy then.
+ */
+export async function sourceHashes(p: Project, projectDir: string, ids: Iterable<string>, useProxy: boolean, glance = false): Promise<Record<string, { path: string; hash: string }>> {
+  const out: Record<string, { path: string; hash: string }> = {}, missing: string[] = [], replaced: string[] = [];
   for (const id of ids) {
     const a = p.assets[id];
     if (!a) { missing.push(`an item that is no longer in the project (${id})`); continue; }
+    const proxy = a.derived.proxy ? join(projectDir, a.derived.proxy) : null, other = !(useProxy && (proxy || a.kind === 'audio')) && await wasReplaced(a.file);
+    if (other && !glance) replaced.push(`“${a.name}”`);
     if (a.kind === 'audio') continue;
     const original = resolveFile(a.file, projectDir);
-    const viaProxy = useProxy && a.derived.proxy ? join(projectDir, a.derived.proxy) : null;
-    const converted = a.kind === 'image' && a.derived.proxy ? join(projectDir, a.derived.proxy) : null;
-    const path = viaProxy ?? converted ?? original;
+    const path = (useProxy || a.kind === 'image' || other ? proxy : null) ?? original;
     const s = await stat(path).catch(() => null);
     if (!s) { missing.push(`“${a.name}” (${original})`); continue; }
     const unchanged = path === original && a.file.hash && a.file.size === s.size && a.file.mtimeMs === s.mtimeMs;
     out[id] = { path, hash: unchanged ? a.file.hash! : await fingerprintFile(path) };
   }
   if (missing.length) throw new MediaError(`This cut needs ${missing.length === 1 ? 'a file' : `${missing.length} files`} CUT cannot find: ${missing.join(', ')}.`, { hint: 'Reconnect the disk or relink the file, then render again.' });
+  if (replaced.length) throw new MediaError(`${replaced.length === 1 ? 'Another file has' : 'Other files have'} been saved under the name of ${replaced.join(', ')} since ${replaced.length === 1 ? 'it was' : 'they were'} added, so picture and sound would come from different versions.`, REPLACED);
   return out;
 }
 

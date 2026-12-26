@@ -8,11 +8,17 @@
 
 CUT opens in your browser. Leave the terminal window open while you work; Ctrl-C stops it. Your projects stay in `~/CUT`.
 
+While CUT works, it keeps a Mac from falling asleep by itself. Closing the lid still puts it to sleep, and the work waits until you open it again.
+
 ## From a website
 
 1. Paste an address into **Paste a website**. Pages on your own computer work, for example `localhost:3000`.
-2. CUT opens the page in a separate, empty browser, tries what it does, and films it. It never logs in, buys, posts or deletes anything, and it stays on the site you gave it.
+2. CUT opens the page in a separate, empty browser, tries what it does, and films it. It never logs in, and it stays on the site you gave it.
 3. Press **Make my cuts**.
+
+**On your own computer or network, the page's buttons really work.** For `localhost` and private addresses, CUT may press any button it finds, and the page may save, change or delete data. Give it a copy with sample data, never a live admin page.
+
+On public sites CUT stops ordinary requests that would post, buy or delete something. It cannot yet stop messages a page sends over a live connection, such as a chat box.
 
 If the page needs a login, CUT stops and says so.
 

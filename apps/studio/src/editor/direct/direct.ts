@@ -109,7 +109,7 @@ export function apply(): void {
   const first = on[0].change.summary, label = on.length > 1 ? `${first} and ${on.length - 1} more` : first;
   useEditor.setState({ shown: null });
   // Undoing a lock is the person's own decision, which the server only accepts from a person.
-  const ok = useProject.getState().edit(label, (d) => { for (const x of on) applyChange(d, x.change.patches); }, on.some((x) => /^Unlock/.test(x.change.summary)) ? 'user' : 'chat');
+  const ok = useProject.getState().edit(label, (d) => { for (const x of on) applyChange(d, x.change.patches); }, on.some((x) => /^Unlock/.test(x.change.summary)) ? 'user' : 'chat', { fixed: true });
   if (!ok) { show(false); return; }
   turn++; basis = null;
   useDirect.setState((s) => ({ ...IDLE, text: '', done: [{ request: asked, summary: on.map((x) => x.change.summary).join(', ') }, ...s.done].slice(0, 12) }));

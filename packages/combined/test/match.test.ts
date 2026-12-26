@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { Word } from '@cut/core';
 import { bondsOf } from '../src/bond.ts';
 import { align } from '../src/match.ts';
-import { corrected, correctionIn, countsIn, mend, readSpeech } from '../src/speech.ts';
+import { corrected, correctionIn, countsIn, leansOn, mend, readSpeech } from '../src/speech.ts';
 import { readLines } from '@cut/footage';
 import { script } from '../../footage/test/helpers.ts';
 import { invented, NONE, TALK, type Script } from './invented.ts';
@@ -23,10 +23,20 @@ describe('counts in a sentence', () => {
     expect(correctionIn(plain, countsIn(plain))).toBeNull();
   });
   it('cuts the mistake out, and gives up when the words leave no room for a cut', () => {
-    expect(corrected(speech('There are seven shifts here, no wait five.'))!.text).toBe('There are five.');
-    const s = speech('There are seven shifts here, no wait five.');
+    expect(corrected(speech('There are seven shifts here, no wait five shifts.')).speech!.text).toBe('There are five shifts.');
+    const s = speech('There are seven shifts here, no wait five shifts.');
     s.words[2].t0 = s.words[1].t1;
-    expect(corrected(s)).toBeNull();
+    expect(corrected(s)).toEqual({ speech: null, why: 'close' });
+  });
+  it('does not leave a number without the thing it counts', () => {
+    expect(corrected(speech('There are seven shifts here, no wait five.'))).toEqual({ speech: null, why: 'bare' });
+  });
+});
+
+describe('a sentence on its own', () => {
+  it('leans on the one before it when a pronoun comes before anything it could stand for', () => {
+    for (const s of ['It took three weeks of messages.', 'That was the week I gave up.', 'They all said no.', 'So it went on for days.', 'We booked it that night.', 'This took an hour.']) expect(leansOn(words(s)), s).toBe(true);
+    for (const s of ['Last year six of us tried to pick one weekend.', 'That week my car broke down.', 'Watch what happens when I add Sam.', 'It turns out bread freezes well.', 'Sam still has not replied.', 'You just tap the friends who are coming.']) expect(leansOn(words(s)), s).toBe(false);
   });
 });
 
@@ -40,6 +50,12 @@ describe('the transcript, mended for cutting', () => {
   it('keeps "One. One shift": after a pause that is emphasis', () => {
     const { transcript } = mend(at([['Ollie.', 0, 0.4], ['one,', 1.6, 1.9, { flags: ['repeat'] }], ['one', 2, 2.2], ['the', 3, 3.1, { flags: ['repeat'] }], ['the', 3.2, 3.3]]), []);
     expect(transcript.words.map((w) => w.flags?.length ?? 0)).toEqual([0, 0, 0, 1, 0]);
+  });
+  it('hears the full stop in "one, one shift left" when the voice stops there, and only then', () => {
+    const said = (gap: number, level?: number[]) => mend(at([['Ollie.', 0, 0.4], ['one,', 1.6, 1.9], ['one', 1.9 + gap, 2.4], ['shift', 2.4, 2.8]]), [], level && { level, floor: -60 }).transcript.words.map((w) => w.text).slice(1, 3);
+    expect(said(0.3)).toEqual(['One.', 'One']); expect(said(0.05)).toEqual(['one,', 'one']);
+    // The recogniser let the word run on into the silence; the sound knows better.
+    expect(said(0.05, Array.from({ length: 300 }, (_, i) => (i > 174 && i < 196 ? -58 : -20)))).toEqual(['One.', 'One']);
   });
 });
 
@@ -62,7 +78,7 @@ describe('what is said and what the product was filmed doing', () => {
   it('puts each sentence on its moment, in order, with reasons', async () => {
     const [b] = (await bondsOf(await invented())).bonds, k = kinds(b);
     expect(k.run).toMatch(/pick the volunteers/); expect(k.drop).toBe(k.run);
-    expect(k.last).toMatch(/add Ollie/); expect(k.answer).toMatch(/One shift left/); expect(k.start).toBe('There are five.');
+    expect(k.last).toMatch(/add Ollie/); expect(k.answer).toMatch(/One shift left/); expect(k.start).toBe('There are seven shifts here, no wait five.');
     expect(b.matches.every((m) => m.score >= 0.55 && m.reasons.length > 0)).toBe(true);
     expect(b.roles.problem.map((s) => s.text)).toEqual(['Last month four of us argued about one shift.', 'It went on for nine days.']);
     expect(b.roles.punch!.text).toBe('Ollie still has not said yes.'); expect(b.roles.who).toBe('Dara, who built Rota');
@@ -74,9 +90,10 @@ describe('what is said and what the product was filmed doing', () => {
   it('notices when the page no longer shows what is said, and what leaned on it', async () => {
     const talk: Script = TALK.map(([s, t, g]) => [s, t === 'We sent it to everybody.' ? 'We booked it that night.' : t, g]);
     const [b] = (await bondsOf(await invented({ site: NONE, talk }))).bonds, left = b.troubles.filter((t) => t.kind !== 'corrected').map((t) => t.speech.text);
-    expect(left).toEqual(['One. One shift left for all four of us.', 'We booked it that night.']);
+    expect(left).toEqual(['One. One shift left for all four of us.', 'We booked it that night.', 'Ollie still has not said yes.']);
     expect(b.speech.some((s) => left.includes(s.text))).toBe(false); expect(kinds(b).answer).toBeUndefined();
-    expect(b.roles.punch!.text).toBe('Ollie still has not said yes.');
+    // The last line was about a booking that never happened, so it goes with the result it leaned on.
+    expect(b.roles.punch).toBeNull(); expect(b.roles.after).toEqual([]);
   });
   it('sets aside a sentence that points at something the film does not have', async () => {
     const talk: Script = [...TALK.slice(0, 5), ['a', 'Now I add Tamsin to the same list here.', 0.6], ...TALK.slice(5)], [b] = (await bondsOf(await invented({ talk }))).bonds;

@@ -9,7 +9,7 @@ import {
 import { trim } from '../assemble.ts';
 import { clock, type Reel } from '../material.ts';
 import type { Story } from '../stories.ts';
-import { masterCut, syncFlags, takeOut, editLongform, putBack, type Chapter, type MasterInfo, type Removal, type RemovalKind } from './model.ts';
+import { masterCut, syncFlags, takeOut, editLongform, putAllBack, type Chapter, type MasterInfo, type Removal, type RemovalKind } from './model.ts';
 
 const RATES: Rational[] = [{ num: 24000, den: 1001 }, { num: 24, den: 1 }, { num: 25, den: 1 }, { num: 30000, den: 1001 }, { num: 30, den: 1 }];
 /** The recording's own rate, or half of it for 50 and 60 pictures a second. A variable rate gets the nearest usual one. */
@@ -95,8 +95,7 @@ export function applyCleanup(d: Project, seqId: string, level: MasterInfo['level
   const m = editLongform(d).masters[seqId], seq = d.sequences[seqId];
   if (!m || !seq) throw new Error('That master is no longer in the project.');
   const refused = m.removals.filter((r) => !r.out && m.level !== 'none').map((r) => [r.from, r.to]);
-  // From the end, so that every place still has the neighbours it had when it was taken out.
-  for (const r of [...m.removals].filter((x) => x.out).sort((a, b) => b.from - a.from)) putBack(d, seqId, r.id);
+  putAllBack(d, seqId, m.removals.filter((r) => r.out).map((r) => r.id));
   m.level = level;
   m.removals = level === 'none' ? [] : plan.map((r) => ({ ...r }));
   if (level === 'none') { syncFlags(d); return { removed: 0, seconds: 0, kept: [] }; }

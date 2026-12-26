@@ -61,16 +61,16 @@ export function longformRoutes(app: App): void {
     const old = l.mastersOf(project).find((m) => (group ? m.info.groupId === group.id : m.info.assetId === assetId && !m.info.groupId));
     if (old) return { ...(await store.payload(project.id)), sequenceId: old.sequence.id };
     const { made } = await told(async () => {
-      const reel = r.reels.get(assetId), chapters = reel ? l.chaptersOf(reel.lines, reel.units, asset.audio?.durationSec ?? 0) : [], writer = chapters.length > 1 ? await app.services.writer(project) : null;
-      // Shorter chapter titles are a nicety. A slow or missing writer never holds the master up.
-      const named = writer && reel ? await l.nameChapters(writer, chapters, reel.lines, AbortSignal.timeout(25_000)).catch(() => chapters) : chapters;
-      const plan = group ? l.planAngles(project, group, named) : l.planMaster(asset, asset.transcriptId ? project.transcripts[asset.transcriptId] ?? null : null, named), id = plan.sequence.id, laughs = l.reactionsOf(r.material.analyses[assetId]);
+      const reel = r.reels.get(assetId), chapters = reel ? l.chaptersOf(reel.lines, reel.units, asset.audio?.durationSec ?? 0) : [];
+      const plan = group ? l.planAngles(project, group, chapters) : l.planMaster(asset, asset.transcriptId ? project.transcripts[asset.transcriptId] ?? null : null, chapters), id = plan.sequence.id, laughs = l.reactionsOf(r.material.analyses[assetId]);
       await store.change(project.id, group ? `Open ${plural(group.angles.length, 'angle')} as one master` : `Open “${asset.name}” as a master`, (d) => {
         l.insertMaster(d, plan, { shots: group ? 'The picture follows whoever talks, with the listener now and then.' : 'One picture all the way through.', sound: `The sound of “${asset.name}”.` });
         if (group) { l.editLongform(d).groups[group.id].masterId = id; l.replan(d, id, laughs); }
       }, { origin: 'user' });
       return { made: id };
     });
+    // The master is there at once with titles in the speakers' own words. A writer may shorten them afterwards.
+    void app.services.writer().then((w) => { if (w && (w.local || !project.brief.confidential)) jobs.add({ task: 'chapters', kind: 'make', projectId: project.id, title: 'Shortening the chapter titles', input: { task: 'chapters', sequenceId: made } }); }).catch(() => undefined);
     return { ...(await store.payload(project.id)), sequenceId: made };
   });
   http.post<Params<'id' | 's'>>('/api/projects/:id/longform/master/:s/cleanup', async (req) => {

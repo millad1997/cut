@@ -1,9 +1,17 @@
 import { accessSync, constants, statSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { MediaError } from './errors.ts';
 
-/** GUI launches on macOS do not inherit the shell's PATH, so Homebrew's folders are always checked too. */
-const EXTRA_DIRS = ['/opt/homebrew/bin', '/usr/local/bin', '/opt/local/bin', '/usr/bin'];
+/**
+ * Where ffmpeg is looked for, best first: programs put there by hand for CUT, Homebrew's complete build (which it keeps out
+ * of the usual folder), then PATH. GUI launches on macOS do not inherit the shell's PATH, so Homebrew's folders are always
+ * checked too. scripts/lib.mjs has the same list.
+ */
+export function toolDirs(env: NodeJS.ProcessEnv = process.env): string[] {
+  const brew = env.HOMEBREW_PREFIX ? [env.HOMEBREW_PREFIX] : ['/opt/homebrew', '/usr/local'];
+  return [join(homedir(), '.cut', 'bin'), ...brew.map((d) => join(d, 'opt', 'ffmpeg-full', 'bin')), ...(env.PATH ?? '/usr/bin').split(delimiter).filter(Boolean), ...brew.map((d) => join(d, 'bin')), '/opt/local/bin'];
+}
 
 function runnable(file: string): boolean {
   try {
@@ -18,9 +26,10 @@ export function findTool(name: 'ffmpeg' | 'ffprobe', env: NodeJS.ProcessEnv = pr
     if (runnable(override)) return override;
     throw new MediaError(`${name === 'ffmpeg' ? 'CUT_FFMPEG' : 'CUT_FFPROBE'} points to ${override}, which is not a program that can be run.`);
   }
-  for (const dir of [...(env.PATH ?? '').split(delimiter), ...EXTRA_DIRS]) {
-    if (dir && runnable(join(dir, name))) return join(dir, name);
-  }
+  const dirs = toolDirs(env), usable = (dir: string, names: string[]) => names.every((n) => runnable(join(dir, n)));
+  // Both programs from one folder when possible, so that they are the same version.
+  const dir = dirs.find((d) => usable(d, ['ffmpeg', 'ffprobe'])) ?? dirs.find((d) => usable(d, [name]));
+  if (dir) return join(dir, name);
   throw new MediaError(`${name} is not installed.`, { hint: process.platform === 'darwin' ? 'Run "brew install ffmpeg", then start CUT again.' : 'Install ffmpeg with your package manager (for example "sudo apt install ffmpeg"), then start CUT again.' });
 }
 

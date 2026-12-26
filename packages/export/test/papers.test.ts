@@ -25,6 +25,11 @@ describe('written files', () => {
     expect(log).toContain('NOT allowed on TikTok');
     expect(log).not.toContain('/films/b.mov');
   });
+  it('says when a recording was generated for testing', () => {
+    const p = make(); expect(sourceLog(p, 'main', { cut })).not.toContain('Generated test material');
+    p.assets.a.testAsset = true;
+    expect(sourceLog(p, 'main', { cut })).toContain('### Clip a\n\n**Generated test material, not a real recording.**');
+  });
   it('lists every sound and never lets a spreadsheet run a name as a formula', () => {
     const csv = cueSheet(make(), 'main', 'tiktok').split('\r\n');
     expect(csv[0]).toBe('Start,End,Kind,Name,Source,Rights');
@@ -35,6 +40,12 @@ describe('written files', () => {
     expect(postCopyText(cut, make())).toContain('mic hum fix\n    Why: Said twice');
     expect(postCopyText(cut, make())).toContain('#audio');
     expect(testPlanText(cut, make())).toContain('- Post at the same hour.');
+  });
+  it('discloses the voice that is in the exported timeline, and keeps the reminder apart', () => {
+    const p = make(); expect(postCopyText(cut, p)).not.toMatch(/DISCLOSURE|BEFORE YOU POST/);
+    p.assets.song.origin = 'narration';
+    expect(postCopyText(cut, p)).toContain('DISCLOSURE\nVoice: computer-generated.\n\nBEFORE YOU POST (for you, not part of the text)\nThis cut uses a computer voice.');
+    expect(postCopyText(cut, p, 'other')).not.toContain('DISCLOSURE');
   });
 });
 
@@ -58,7 +69,7 @@ describe('addresses that can open a private page', () => {
     expect(log).toContain(`filmed from ${page}`);
     expect(JSON.stringify(out)).not.toContain('SECRET');
     expect([out.sites[0].url, out.captures.shot.finalUrl, out.evidence.e.source.url, out.evidence.e.data.page]).toEqual([page, page, page, page]);
-    expect(out.brief.notes).toContain('watch?v=abc'); // somebody else's address, and part of what the user wrote
+    expect(withoutKeys(p).brief.notes).toContain('watch?v=abc'); // an address that is not a filmed site is not CUT's to shorten
     expect(JSON.stringify(p).match(/SECRET-1/g)!.length).toBeGreaterThan(8);
   });
   it('are left alone when there is nothing to hide', () => {
@@ -77,6 +88,18 @@ describe('.cut package', () => {
     expect(p.cuts.map((c) => c.id)).toEqual(['cut1']);
     expect(p.assets.a.derived).toEqual({});
     expect(Project.safeParse(p).success).toBe(true);
+  });
+  it('leaves out what was only meant for CUT, and the folders the recordings are in', () => {
+    const p = make();
+    p.brief = { ...p.brief, topic: 'mic hum', exclude: ['Dana’s salary'], notes: 'Do not tell the agency we may cancel' }; p.brand = { ...p.brand, avoid: ['redundancies'] }; p.settings = { research: 'on' };
+    p.assets.a = { ...p.assets.a, file: { ...p.assets.a.file, path: '/Users/dana/Clients/Northwind takeover/a take.mov' }, rights: { provenance: 'Added by you from /Users/dana/Clients/Northwind takeover/a take.mov', allowed: {} } };
+    p.looks = { x: { label: 'Used' }, y: { label: 'Learned from Rival leaked.mp4' } };
+    p.sequences.main.markers = [{ id: 'm', frame: 0, kind: 'note', label: 'Taken out: “He still owes me money.”', data: { removed: { text: 'He still owes me money.' } } }, { id: 'n', frame: 3, kind: 'beat', label: 'Bar' }];
+    const out = projectForCut(p, 'main'), text = JSON.stringify(out);
+    expect(text).not.toMatch(/salary|agency|redundancies|dana|Northwind|Rival|owes/i);
+    expect(out.assets.a.file).toMatchObject({ path: 'a take.mov', hash: 'a' }); expect(out.assets.a.rights.provenance).toBe('Added by you from a take.mov');
+    expect(out.brief.topic).toBe('mic hum'); expect(out.sequences.main.markers.map((m) => m.id)).toEqual(['n']); expect(Object.keys(out.looks)).toEqual(['x']);
+    expect(Project.safeParse(out).success).toBe(true); expect(p.brief.exclude).toHaveLength(1);
   });
   it('carries only the words the cut uses, never something said elsewhere on the recording', () => {
     const p = make(), a = p.sequences.main.tracks.flatMap((t) => t.clips).find((c) => c.kind === 'video' && c.assetId === 'a') as VideoClip;

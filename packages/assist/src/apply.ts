@@ -1,5 +1,5 @@
 import {
-  activateOpening, assertUnlocked, clipEnd, edit, framesToSec, getSequence, insertTime, lockAt, LockedError, mapTime, newId, rippleDelete, secToFrames, setCaptionText, sourceTimeAt, unmapTime,
+  activateOpening, assertUnlocked, clipEnd, edit, framesToSec, getSequence, insertTime, lockAt, LockedError, mapTime, newId, rippleDelete, secToFrames, setCaptionText, sourceTimeAt, unmapTime, withCutFrames,
   type AudioClip, type Change, type Clip, type Project, type Sequence, type Track, type VisualClip,
 } from '@cut/core';
 import { checkCut, LOOKS, measureText } from '@cut/director';
@@ -22,6 +22,9 @@ const isMusic = (t: Track, c: Clip) => t.kind === 'audio' && 'bus' in c && c.bus
 const paidAt = (p: Project, seq: Sequence): number | null => p.cuts.find((c) => c.sequenceId === seq.id)?.promise?.paidAtFrame ?? seq.markers.find((m) => m.kind === 'payoff')?.frame ?? null;
 const family = (p: Project, id: string): Sequence[] => { const s = getSequence(p, id); return [s, ...(s.openings?.variants.map((v) => p.sequences[v.sequenceId]).filter(Boolean) ?? [])]; };
 
+/** For an edit that adds or takes out time: the covers and the payoff stay on their shots. */
+const timed = (seqId: string, recipe: (d: Project) => void) => (d: Project): void => withCutFrames(d, d.sequences[seqId], () => recipe(d));
+
 /** Closes [from,to) while the music plays on: a bed must never jump because a pause was removed above it. */
 function tighten(seq: Sequence, from: number, to: number): void {
   const held: { t: Track; c: Clip }[] = [];
@@ -42,7 +45,7 @@ function holdShot(p: Project, seq: Sequence, at: number, add: number, run: (summ
     const from = sourceTimeAt(shot, shot.duration, seq.fps), to = from + seconds * shot.speed, asset = p.assets[shot.assetId];
     if (shot.timeMap || to > (asset?.video?.durationSec ?? 0) - 0.05 || Object.values(p.transcripts).some((t) => t.assetId === shot.assetId && t.words.some((w) => w.t1 > from + 0.05 && w.t0 < to))) throw new CannotDo(`The recording has nothing quiet left after this moment to hold on. Select the clip and choose Freeze under Curves, Speed.`);
   }
-  return run(`Hold the payoff ${sec(seconds)} longer`, (d) => {
+  return run(`Hold the payoff ${sec(seconds)} longer`, timed(seq.id, (d) => {
     const s = d.sequences[seq.id], held: { t: Track; c: Clip }[] = [];
     for (const t of s.tracks) for (const c of [...t.clips]) if (isMusic(t, c) && clipEnd(c) > end) { assertUnlocked(s, t, c, c.start, clipEnd(c), 'music'); held.push({ t, c }); t.clips.splice(t.clips.indexOf(c), 1); }
     insertTime(s, end, add);
@@ -52,7 +55,7 @@ function holdShot(p: Project, seq: Sequence, at: number, add: number, run: (summ
       c.duration += add;
     }
     for (const { t, c } of held) { if (c.start >= end) c.start += add; else c.duration += add; t.clips.push(c); t.clips.sort((a, b) => a.start - b.start); }
-  }, { range: [end, end + add], detail: 'Everything after it moves back by the same time.' });
+  }), { range: [end, end + add], detail: 'Everything after it moves back by the same time.' });
 }
 
 const norm = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N} ]/gu, '').replace(/\s+/g, ' ').trim();
@@ -71,14 +74,14 @@ export async function applyIntent(p: Project, seqId: string, intent: Intent, lim
       if (!o) {
         const len = Math.min(f(2), seq.duration - at);
         if (shield) throw new CannotDo('This timeline has no separate opening, so putting the payoff first would push back the part you asked to leave alone.');
-        return run('Open on the payoff', (d) => {
+        return run('Open on the payoff', timed(seqId, (d) => {
           const s = d.sequences[seqId], ex = excerpt(p, seq, at, len, 'Payoff first');
           for (const t of s.tracks) for (const c of t.clips) { assertUnlocked(s, t, c, c.start, clipEnd(c)); c.start += len; }
           for (const m of s.markers) m.frame += len;
           s.duration += len;
           d.sequences[ex.id] = ex;
           s.tracks.push({ id: newId('trk'), kind: 'visual', name: 'Payoff first', locked: false, hidden: false, muted: false, solo: false, height: 64, burnIn: true, clips: [{ id: newId('clip'), kind: 'sequence', name: 'Payoff first', sequenceId: ex.id, sourceIn: 0, start: 0, duration: len, box: [s.width, s.height], locked: false, enabled: true, transform: { x: s.width / 2, y: s.height / 2, scale: 1, rotation: 0, anchor: [0.5, 0.5], opacity: 1 }, blend: 'normal', effects: [] }] });
-        }, { range: [0, len], detail: `Repeats the payoff for ${sec(framesToSec(len, fps))} at the start.` });
+        }), { range: [0, len], detail: `Repeats the payoff for ${sec(framesToSec(len, fps))} at the start.` });
       }
       const from = Math.max(body, Math.min(cleanStart(seq, at, fps.num / fps.den), seq.duration - o.handoff));
       return run('Open on the payoff', (d) => {
@@ -120,7 +123,7 @@ export async function applyIntent(p: Project, seqId: string, intent: Intent, lim
       const stays = [targets.length ? `Keeps ${targets.map((x) => said(x.pause, x.what)).join(' and ')}.` : '', busy.length ? `Also keeps ${said(busy[0])}, because there is ${busy[0].job} in it${busy.length > 1 ? `, and ${busy.length - 1} more like it` : ''}.` : ''].filter(Boolean).join(' ');
       if (!cuts.length) throw new CannotDo(`There is no other dead air in this cut. ${stays}`.trim());
       const total = framesToSec(cuts.reduce((s, [a, b]) => s + b - a, 0), fps);
-      return run(`Remove ${cuts.length} pause${cuts.length === 1 ? '' : 's'}`, (d) => { for (const [a, b] of [...cuts].reverse()) tighten(d.sequences[seqId], a, b); }, { detail: `Takes out ${sec(total)} and leaves a natural breath at each join. ${stays}`.trim() });
+      return run(`Remove ${cuts.length} pause${cuts.length === 1 ? '' : 's'}`, timed(seqId, (d) => { for (const [a, b] of [...cuts].reverse()) tighten(d.sequences[seqId], a, b); }), { detail: `Takes out ${sec(total)} and leaves a natural breath at each join. ${stays}`.trim() });
     }
     case 'length': {
       const goal = f(intent.seconds);
@@ -133,7 +136,7 @@ export async function applyIntent(p: Project, seqId: string, intent: Intent, lim
         const pay = paidAt(p, seq), spare = spoken(p, seq).filter((x) => !narration(p, seq, x.clipId) && x.from >= body && !shielded(x.from, x.to) && !(pay !== null && pay >= x.from - 6 && pay < x.to + 6)).sort((a, b) => b.to - b.from - (a.to - a.from)).slice(0, 2);
         throw new CannotDo(`Removing every pause only gets this to ${sec(framesToSec(goal + need, fps))}. Going to ${sec(intent.seconds)} would mean cutting something that is said or shown.${spare.length ? ` You could ask to cut ${spare.map((x) => `“${short(x.text)}” (${sec(framesToSec(x.to - x.from, fps))})`).join(' or ')}.` : ' Tell me which part can go.'}`);
       }
-      return run(`Shorten to ${sec(intent.seconds)}`, (d) => { for (const [a, b] of cuts.sort((x, y) => y[0] - x[0])) tighten(d.sequences[seqId], a, b); }, { detail: `Only pauses were removed (${cuts.length}).` });
+      return run(`Shorten to ${sec(intent.seconds)}`, timed(seqId, (d) => { for (const [a, b] of cuts.sort((x, y) => y[0] - x[0])) tighten(d.sequences[seqId], a, b); }), { detail: `Only pauses were removed (${cuts.length}).` });
     }
     case 'captions': return run(intent.show !== undefined ? `Turn captions ${intent.show ? 'on' : 'off'}` : intent.move ? `Move captions ${intent.move}` : `Make captions ${intent.size! > 1 ? 'larger' : 'smaller'}`, (d) => {
       let any = false;
@@ -220,14 +223,14 @@ export async function applyIntent(p: Project, seqId: string, intent: Intent, lim
       }, { range: [voiced[0].start, clipEnd(voiced[0])], detail: 'Only the voice goes. The picture stays as it was.' });
       if (!hits.length) throw new CannotDo(`Nobody says “${intent.quote}” on this timeline. Quote words that are said there, or select the part and delete it.`);
       if (hits.some(([a, b]) => shielded(a, b))) throw new CannotDo('That line is inside the part you asked to leave alone.');
-      return run(`Cut “${intent.quote}”`, (d) => { for (const [a, b] of [...hits].reverse()) tighten(d.sequences[seqId], a, b); }, { range: hits[0], detail: 'Check that what remains still means what was said.' });
+      return run(`Cut “${intent.quote}”`, timed(seqId, (d) => { for (const [a, b] of [...hits].reverse()) tighten(d.sequences[seqId], a, b); }), { range: hits[0], detail: 'Check that what remains still means what was said.' });
     }
     case 'remove-shot': {
       const main = seq.tracks.filter((t) => t.kind === 'visual').sort((a, b) => b.clips.filter((c) => ['video', 'capture', 'image', 'scene3d'].includes(c.kind)).length - a.clips.filter((c) => ['video', 'capture', 'image', 'scene3d'].includes(c.kind)).length)[0];
       const shots = main?.clips.filter((c) => ['video', 'capture', 'image', 'scene3d'].includes(c.kind)) ?? [], c = shots.at(intent.index < 0 ? intent.index : intent.index - 1);
       if (!c) throw new CannotDo(`There ${shots.length === 1 ? 'is one shot' : `are ${shots.length} shots`} on the main picture track after the opening.`);
       if (shielded(c.start, clipEnd(c))) throw new CannotDo('That shot is inside the part you asked to leave alone.');
-      return run('Remove a shot', (d) => tighten(d.sequences[seqId], c.start, clipEnd(c)), { range: [c.start, clipEnd(c)] });
+      return run('Remove a shot', timed(seqId, (d) => tighten(d.sequences[seqId], c.start, clipEnd(c))), { range: [c.start, clipEnd(c)] });
     }
     case 'closer': {
       const at = paidAt(p, seq);

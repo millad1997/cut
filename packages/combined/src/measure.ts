@@ -11,7 +11,8 @@ export function pressesIn(s: Sequence, captures: Record<string, Capture>): Press
     if (!e.point || !FINGER.has(e.type) || !e.stepId) continue;
     const f = extendedFrame(c.timeMap, e.t), at = f === null ? -1 : c.start + Math.round(f);
     if (f === null || f < 0 || at >= clipEnd(c) || out.some((p) => p.stepId === e.stepId && Math.abs(p.seen - at) < 3)) continue;
-    const change = captures[c.captureId].events.find((x) => x.stepId === e.stepId && x.type === 'change'), g = change ? extendedFrame(c.timeMap, change.t) : null, own = sounds.filter((x) => x.name.endsWith(`: ${e.label ?? ''}`)).sort((a, b) => Math.abs(a.start - at) - Math.abs(b.start - at))[0];
+    // The page has answered when its picture is another one than at the moment of the press.
+    const { frames } = captures[c.captureId], before = frames.findLast((x) => x.t <= e.t + 1e-3), change = frames.find((x) => x.t > e.t + 1e-3 && x.file !== before?.file), g = change ? extendedFrame(c.timeMap, change.t) : null, own = sounds.filter((x) => x.name.endsWith(`: ${e.label ?? ''}`)).sort((a, b) => Math.abs(a.start - at) - Math.abs(b.start - at))[0];
     out.push({ stepId: e.stepId, name: e.label ?? '', seen: at, heard: own ? own.start : null, answered: g === null || g >= c.duration ? null : c.start + Math.round(g) });
   }
   return out;

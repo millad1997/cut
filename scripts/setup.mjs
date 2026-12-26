@@ -6,7 +6,7 @@
 import { totalmem } from 'node:os';
 import { createInterface } from 'node:readline/promises';
 import { parseArgs } from 'node:util';
-import { bold, checkBrowser, checkFfmpeg, checkSpeechEngine, CUT_HOME, dim, ensurePackages, green, installBrowser, MAC, nodeOk, packagesState, Problem, red, run, say, size, which, yellow } from './lib.mjs';
+import { bold, checkBrowser, checkFfmpeg, checkMacos, checkSpeechEngine, CUT_HOME, dim, ensurePackages, green, installBrowser, MAC, nodeOk, packagesState, Problem, red, requireMacos, run, say, size, translated, which, yellow } from './lib.mjs';
 
 const HELP = `Usage: ./cut setup [options]
 
@@ -17,7 +17,7 @@ const HELP = `Usage: ./cut setup [options]
   --model <id>        Install one model. Can be repeated.
   --no-models         Skip model downloads.
   --accept-changed    Accept a model whose publisher has replaced the file CUT was tested with.
-  --yes               Ask nothing.
+  --yes               Ask nothing. Homebrew may then install ffmpeg without a question.
 `;
 
 /** @returns {Promise<import('../packages/speech/src/models/install.ts') & import('../packages/speech/src/models/registry.ts')>} */
@@ -28,7 +28,11 @@ const memoryGb = totalmem() / 2 ** 30;
 export async function findings() {
   // An old Node cannot even read the files the other checks need.
   if (!nodeOk()) return [{ id: 'node', label: 'Node', state: 'missing', detail: `Version ${process.versions.node} is too old; CUT needs 22.18 or newer.`, fix: MAC ? 'brew install node@24, or https://nodejs.org/en/download' : 'https://nodejs.org/en/download', essential: true }];
-  const out = [{ id: 'node', label: 'Node', state: 'ok', detail: process.versions.node, essential: true }];
+  const out = [translated()
+    ? { id: 'node', label: 'Node', state: 'note', detail: `${process.versions.node}, but made for Intel Macs. Drawing, speech and the writer run several times slower, and the writer cannot use the graphics chip.`, fix: 'Install Node for Apple Silicon (https://nodejs.org/en/download), then run ./cut setup', essential: true }
+    : { id: 'node', label: 'Node', state: 'ok', detail: process.versions.node, essential: true }];
+  const macos = checkMacos();
+  if (macos) out.unshift(macos);
   const packages = packagesState();
   out.push({ id: 'packages', label: 'Packages', essential: true, ...(packages === 'ok' ? { state: 'ok', detail: 'Installed and up to date' } : { state: 'missing', detail: packages === 'missing' ? 'Not installed yet.' : 'Out of date.', fix: './cut setup' }) });
   out.push(...checkFfmpeg());
@@ -65,21 +69,31 @@ export function report(list) {
   return open.length;
 }
 
-async function installFfmpeg() {
+/** Homebrew changes the whole computer, not only CUT, so it runs after a yes. Without a terminal there is nobody to ask. */
+async function mayBrew(command, yes) {
+  if (yes) return true;
+  if (!process.stdin.isTTY || !process.stdout.isTTY) return false;
+  const io = createInterface({ input: process.stdin, output: process.stdout }), answer = await io.question(`Install it now with Homebrew (${command})? [Y/n] `);
+  io.close();
+  return !/^\s*n/i.test(answer);
+}
+
+export async function installFfmpeg(yes) {
   const f = checkFfmpeg()[0];
   if (f.state === 'ok') return;
   say(`${f.detail}`);
-  const brew = MAC && which('brew');
-  if (brew) {
-    say(`Installing it with Homebrew: ${f.fix}`);
+  const brew = MAC && f.fix.startsWith('brew ') && which('brew');
+  if (brew && await mayBrew(f.fix, yes)) {
     if (await run(brew, f.fix.split(' ').slice(1)) || checkFfmpeg()[0].state !== 'ok') say(red('Homebrew could not install a working ffmpeg. Its messages are above.'));
     return;
   }
-  if (MAC) {
+  if (MAC && !brew && f.fix.startsWith('brew ')) {
     say(`CUT does not install Homebrew for you. Choose one:
-  1. Open https://brew.sh, run the command shown there, then run: brew install ffmpeg
-  2. Or open https://ffmpeg.org/download.html, choose macOS, download a static build of ffmpeg and ffprobe,
-     and put both programs in /usr/local/bin.
+  1. Open https://brew.sh, run the command shown there, then run: ${f.fix}
+  2. Or open https://ffmpeg.org/download.html, choose macOS, download ffmpeg and ffprobe for your kind of Mac and unpack them.
+     Then put both where CUT looks for them, and tell macOS that you trust them:
+       mkdir -p ~/.cut/bin && mv ~/Downloads/ffmpeg ~/Downloads/ffprobe ~/.cut/bin/
+       chmod +x ~/.cut/bin/ff* && xattr -c ~/.cut/bin/ff*
 Then run ./cut setup again.`);
   } else say(`Run this, then ./cut setup again:\n  ${f.fix}`);
 }
@@ -137,8 +151,14 @@ async function chooseWriter() {
 /** Installs the essentials. `models` lists extra model ids. Returns the number of things still missing. */
 export async function setup(o = {}) {
   if (!nodeOk()) throw new Problem(`Node ${process.versions.node} is too old; CUT needs 22.18 or newer.`, MAC ? 'Run “brew install node@24”, or use the installer from https://nodejs.org/en/download.' : 'See https://nodejs.org/en/download.');
+  requireMacos();
+  // The downloads can take an hour, and a Mac nobody touches falls asleep before that.
+  const { stayAwake } = await import('../packages/server/src/awake.ts'), rest = stayAwake();
+  try { return await install(o); } finally { rest(); }
+}
+async function install(o) {
   await ensurePackages();
-  await installFfmpeg();
+  await installFfmpeg(o.yes);
   const browser = checkBrowser();
   if (browser.state !== 'ok') {
     say(browser.detail);
@@ -164,7 +184,7 @@ async function main() {
   models.forEach(modelSpec);
   if (v.writer) models.push(v.writer === 'auto' ? recommendedWriter(memoryGb) : v.writer === 'large' ? 'writer-qwen3-30b' : 'writer-qwen3-4b');
   else if (!v.yes && !v['no-models'] && process.stdin.isTTY && process.stdout.isTTY) models.push(...await chooseWriter());
-  return await setup({ models: v['no-models'] ? null : models, better: v.better, acceptChanged: v['accept-changed'] }) ? 1 : 0;
+  return await setup({ models: v['no-models'] ? null : models, better: v.better, acceptChanged: v['accept-changed'], yes: v.yes }) ? 1 : 0;
 }
 if (process.argv[1] && import.meta.filename === (await import('node:fs')).realpathSync(process.argv[1])) {
   main().then((code) => process.exit(code), (e) => { console.error(`\n${red(e.message)}${e.hint ? `\n${e.hint}` : ''}`); process.exit(1); });

@@ -1,4 +1,5 @@
-import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -49,4 +50,13 @@ it('freePort skips a port that is in use', async () => {
   const s = createServer(); await new Promise<void>((ok) => s.listen(0, '127.0.0.1', ok));
   const { port } = s.address() as { port: number };
   try { expect(await lib.freePort(port)).toBeGreaterThan(port); } finally { s.close(); }
+});
+
+it('runs Homebrew only after a yes, and shows the command when there is nobody to ask', () => {
+  put('bin/brew', '#!/bin/sh\necho "brew was run: $@"\n'); chmodSync(join(root, 'bin/brew'), 0o755);
+  const setup = new URL('../../../scripts/setup.mjs', import.meta.url).href;
+  const install = (yes: boolean) => spawnSync(process.execPath, ['--input-type=module', '-e', `Object.defineProperty(process, 'platform', { value: 'darwin' }); const { installFfmpeg } = await import(${JSON.stringify(setup)}); await installFfmpeg(${yes});`], { encoding: 'utf8', env: { PATH: join(root, 'bin'), HOMEBREW_PREFIX: root, HOME: root } }).stdout; // no ffmpeg anywhere
+  expect(install(false)).toContain('Run this, then ./cut setup again:\n  brew install ffmpeg');
+  expect(install(false)).not.toContain('brew was run');
+  expect(install(true)).toContain('brew was run: install ffmpeg');
 });

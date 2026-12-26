@@ -2,7 +2,7 @@ import { copyFile, mkdir, readdir, rename, rm, stat, statfs, unlink, utimes, wri
 import { cpus } from 'node:os';
 import { basename, dirname, extname, join } from 'node:path';
 import { fpsNumber, getSequence, type Project, type RenderSettings } from '@cut/core';
-import { abortError, ffmpeg, ffprobe, MediaError } from '@cut/media';
+import { abortError, ffmpeg, ffmpegHas, ffprobe, MediaError } from '@cut/media';
 import { chooseFormat, clock, workerCount, type Format } from './formats.ts';
 import { contentHash, planRender, type Chunk, type RenderPlan } from './plan.ts';
 import { EncoderError, renderChunks } from './pool.ts';
@@ -36,7 +36,7 @@ const CACHE_BYTES = 8e9;
 export async function renderSequence(o: RenderOptions): Promise<RenderResult> {
   if (o.signal?.aborted) throw abortError();
   const { fps } = getSequence(o.project, o.sequenceId), format = await chooseFormat(o.settings, fps);
-  const spare = format.encoder === 'h264_videotoolbox' && o.settings.encoder === 'auto' ? await chooseFormat({ ...o.settings, encoder: 'software' }, fps) : null;
+  const spare = format.encoder === 'h264_videotoolbox' && o.settings.encoder === 'auto' && (await ffmpegHas('encoders')).has('libx264') ? await chooseFormat({ ...o.settings, encoder: 'software' }, fps) : null;
   return renderWith(o, format, spare);
 }
 

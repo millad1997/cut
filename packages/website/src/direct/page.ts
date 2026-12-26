@@ -133,7 +133,7 @@ export async function directPage(ctx: StudioContext, idea: StoryIdea, recipe: Re
     shots: `${take ? 'One camera that glides' : 'Cuts'} ${items ? 'from step to step of the real page, each one marked as it is read' : art ? 'between the page and the picture on it' : 'between the page and its own words, set large'}.`,
     text: quoted ? 'Lines the page sets small are quoted word for word, in quotation marks, and shown on the page itself at the end.' : 'The page does the talking. Our own words only point.',
     ending: `“${button}” over ${proof ? 'the line where the page says it' : 'the headline the story started from'}.`,
-  }), voice, built), { answered: times[k].to });
+  }), voice, built), { answered: times[k].to, art });
 }
 /** Where a slow push into a framing has got to by its end. The lower edge stays put, so nothing new is cut there. */
 const slow = (fr: Framing): [number, number, number] => [fr.view[0], fr.view[1], fr.view[2] * 0.985];

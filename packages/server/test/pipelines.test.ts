@@ -1,11 +1,12 @@
 import { mkdir, readdir, readFile, rename, stat, symlink, writeFile } from 'node:fs/promises';
 import { basename, join } from 'node:path';
-import type { Job, MakeRequest, ResearchSnapshot, SiteSummary } from '@cut/core';
+import { createProject, type Job, type MakeRequest, type ResearchSnapshot, type SiteSummary, type Writer } from '@cut/core';
 import { afterEach, describe, expect, test } from 'vitest';
 import { choosePicks } from '../src/pipelines/make.ts';
+import { applyRecapture } from '../src/pipelines/recapture.ts';
 import { siteAddress } from '../src/pipelines/site.ts';
 import type { ServiceOverrides } from '../src/index.ts';
-import { asset, capture, evidence, fakeExporter, fakeStudio, harness, idea, plan, quiet, type Harness } from './helpers.ts';
+import { asset, capture, evidence, fakeExporter, fakeStudio, harness, idea, plan, quiet, text, type Harness } from './helpers.ts';
 
 let h: Harness | undefined;
 afterEach(async () => { await h?.dispose(); h = undefined; });
@@ -247,14 +248,46 @@ test('research is off until asked for, keeps earlier snapshots, and never runs f
   expect((await run(at, { action: 'now' })).error!.message).toContain('frozen');
   expect((await project(id)).research).toMatchObject({ frozen: true, mode: 'live' });
 
-  const next = (await h!.call('POST', '/api/projects', {})).body.project.id; // new projects follow the choice
-  expect((await run(`/api/projects/${next}/site`, { url: 'http://localhost:9' })).state).toBe('done');
+  const blank = async () => (await h!.call('POST', '/api/projects', {})).body.project;
+  expect((await blank()).settings.research).toBe('off'); // one project’s yes is not a yes for the next
+  expect((await h!.call('POST', '/api/setup/research', { newProjects: true })).body).toMatchObject({ id: 'research', status: 'ready', local: false });
+  const next = (await blank()).id;
+  const read = await run(`/api/projects/${next}/site`, { url: 'http://localhost:9' });
+  expect(read).toMatchObject({ state: 'done', stages: [{}, { id: 'research', state: 'skipped', detail: expect.stringMatching(/Waits until you make cuts/) }, {}] });
+  expect(runs).toBe(2); // the topic was guessed a moment ago, and nobody has seen the words yet
+  await run(`/api/projects/${next}/ideas`, { refresh: true });
   expect(runs).toBe(3);
   expect((await project(next)).ideas.map((i) => i.trendId)).toEqual(['t1', undefined, 't1', 't1', 't1', 't1']); // one idea stays free of trends for comparison
   expect((await h!.call('GET', `/api/projects/${next}/research`)).body.why).toHaveLength(1);
   await h!.call('PATCH', `/api/projects/${next}`, { brief: { confidential: true } });
   expect((await run(`/api/projects/${next}/research`, { action: 'now' })).error!.message).toContain('confidential');
   expect(runs).toBe(3);
+  expect((await h!.call('POST', '/api/setup/research', { newProjects: false })).body.status).toBe('optional');
+  expect((await blank()).settings.research).toBe('off');
+});
+
+test('making cuts is the yes for a project that follows the choice, and its ideas are then compared with what was found', async () => {
+  let runs = 0;
+  const id = await create({ research: { runResearch: async () => snapshot(`r${++runs}`), applyToIdeas: (r, ideas) => ({ snapshot: r, comparison: null, fits: ideas.map((i) => ({ ideaId: i.id, trendId: 't1' })) }) }, website: { studio: fakeStudio('website', six('website')), analyzeSite: async () => ({ site: site(), captures: [], evidence: [] }) }, exporter: fakeExporter() });
+  await h!.server.app.store.change(id, 'x', (d) => { d.settings.research = 'on'; }, { origin: 'system', undoable: false });
+  await run(`/api/projects/${id}/site`, { url: 'http://localhost:9' });
+  expect([runs, (await project(id)).ideas[0].trendId]).toEqual([0, undefined]);
+  expect((await run(`/api/projects/${id}/make`, { platforms: ['tiktok'], count: 1 })).state).toBe('done');
+  expect([runs, (await project(id)).ideas[0].trendId]).toEqual([1, 't1']);
+});
+
+test('a confidential project never reaches a writer on another computer, from chat or from a job', async () => {
+  const sent: string[] = [], away: Writer = { id: 'ollama:big', label: 'big (Ollama)', local: false, json: async (o) => { sent.push(o.prompt); throw new Error('unused'); } };
+  let given: unknown;
+  const id = await create({ speech: { createWriter: async () => away, createNarrator: async () => null }, website: { studio: { ...fakeStudio('website', six('website')), propose: async (ctx) => { given = ctx.writer; return six('website'); } }, analyzeSite: async () => ({ site: site(), captures: [], evidence: [] }) } });
+  const made = plan('w0', 'tiktok');
+  await h!.server.app.store.change(id, 'x', (d) => { for (const s of made.sequences) d.sequences[s.id] = s; d.cuts.push(made.cut); }, { origin: 'system', undoable: false });
+  const ask = () => h!.call('POST', `/api/projects/${id}/chat`, { text: 'make it feel like Dana never mentioned the Northwind takeover', sequenceId: made.cut.sequenceId });
+  await h!.call('PATCH', `/api/projects/${id}`, { brief: { confidential: true } });
+  expect((await ask()).status).toBe(200); expect(sent).toEqual([]);
+  await run(`/api/projects/${id}/site`, { url: 'http://localhost:9' }); expect(given).toBeNull();
+  await h!.call('PATCH', `/api/projects/${id}`, { brief: { confidential: false } });
+  await ask(); expect(sent.join()).toContain('Northwind');
 });
 
 test('recapture replaces shots as one undoable change and marks cuts whose claim is gone', async () => {
@@ -281,6 +314,32 @@ test('recapture replaces shots as one undoable change and marks cuts whose claim
   expect(p.ideas[1]).toMatchObject({ status: 'rejected' });
   const back = (await h!.call('POST', `/api/projects/${id}/undo`)).body.project;
   expect([back.captures.c1.pageTitle, back.cuts[0].warnings]).toEqual(['t', []]);
+});
+
+test('a cut is marked while the site shows something else than it says, and no longer once the fact is back', () => {
+  const d = createProject('P'), made = plan('w0', 'tiktok'), fact = (claim: string) => ({ ...evidence('e1', 'website', { captureId: 'c1' }), claim });
+  for (const s of made.sequences) d.sequences[s.id] = s;
+  d.sequences[made.cut.sequenceId].tracks[0].clips.push({ ...text('shot', 90, 30), kind: 'capture', captureId: 'c1', timeMap: [{ f: 0, s: 0 }], box: [1080, 1920], view: [195, 422, 390], pointer: { style: 'none', color: '#fff', size: 1, travel: 1 }, device: 'none', radius: 0, highlights: [] } as never);
+  d.captures.c1 = capture('c1'); d.evidence.e1 = fact('One weekend works'); d.ideas = [idea('w0', 'website', 1, { evidence: ['e1'] })]; d.cuts.push(made.cut);
+  const film = (status: 'ok' | 'claim-changed', claim: string | null, detail = '') => applyRecapture(d, { captures: [{ ...capture('c1'), status, issues: detail ? [detail] : [] }], changes: [{ captureId: 'c1', status, detail }], evidence: claim ? [fact(claim)] : [], withdrawn: [] });
+  const cut = d.cuts[0], marked = ['The site no longer shows this: One weekend works'];
+  film('claim-changed', 'No weekend works', 'It used to say “One”. It now says “No”.');
+  expect(cut.warnings).toEqual(marked); expect(d.captures.c1.status).toBe('claim-changed');
+  film('ok', null); // filmed again without a change: the cut still says what is no longer there
+  expect(cut.warnings).toEqual(marked);
+  film('claim-changed', 'Two weekends work', 'It used to say “No”. It now says “Two”.');
+  expect(cut.warnings).toEqual(marked); // still about what the cut says, not about what the last film said
+  film('claim-changed', 'One weekend works', 'It used to say “Two”. It now says “One”.');
+  expect(cut.warnings).toEqual([]); expect(cut.gone).toBeUndefined(); expect(d.captures.c1).toMatchObject({ status: 'ok', issues: [] });
+});
+
+test('the notes on a cut are worked out from the edit as it is now', async () => {
+  const id = await create({}), made = plan('w0', 'tiktok'), at = `/api/projects/${id}/cuts/${made.cut.id}/checks`;
+  await h!.server.app.store.change(id, 'x', (d) => { for (const s of made.sequences) d.sequences[s.id] = s; d.sequences[made.cut.sequenceId].master.normalize = false; d.cuts.push(made.cut); }, { origin: 'system', undoable: false });
+  expect((await h!.call('GET', at)).body.notes).toContain('Loudness levelling is off for this cut.');
+  await h!.server.app.store.change(id, 'x', (d) => { d.sequences[made.cut.sequenceId].master.normalize = true; }, { origin: 'user' });
+  expect((await h!.call('GET', at)).body.notes).not.toContain('Loudness levelling is off for this cut.');
+  expect((await h!.call('GET', `/api/projects/${id}/cuts/nope/checks`)).status).toBe(404);
 });
 
 test('relinking finds files that moved together and refuses a different recording', async () => {

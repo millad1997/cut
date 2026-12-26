@@ -49,3 +49,17 @@ test('the app is served for any page address, with real files beside it', async 
   expect((await h.call('GET', '/live/demo')).body).toBe('<title>Studio</title>');
   expect((await h.call('GET', '/api/unknown')).status).toBe(404);
 });
+
+test('health names a writer that sends words away, with what it sends, and says what new projects do about research', async () => {
+  const cap = async (id: string) => (await h.call('GET', '/api/health')).body.capabilities.find((c: { id: string }) => c.id === id);
+  h = await harness({ services: { ...quiet, speech: { ...quiet.speech, createWriter: async () => ({ id: 'anthropic:claude-opus-5-6', label: 'Claude (claude-opus-5-6)', local: false, json: async () => { throw new Error('unused'); } }) } } });
+  expect(await cap('writer')).toMatchObject({ label: 'Claude (claude-opus-5-6)', status: 'ready', local: false, detail: expect.stringMatching(/^Sends facts and lines of your project, with quotations.* to Anthropic.*Confidential projects never use it\.$/) });
+  expect((await h.call('GET', '/api/setup/writer')).body).toEqual(await cap('writer'));
+  expect(await cap('research')).toMatchObject({ status: 'optional', local: false });
+  await h.call('POST', '/api/setup/research', { newProjects: true });
+  expect(await cap('research')).toMatchObject({ status: 'ready' });
+});
+test('without a writer, health does not name a service that sends anything', async () => {
+  h = await harness({ services: quiet });
+  expect((await h.call('GET', '/api/setup/writer')).body).toMatchObject({ status: 'optional', local: true });
+});

@@ -4,7 +4,7 @@
  * talk can be hidden behind a change of angle. Free of Node: the studio page re-plans with the same function.
  */
 import { clipEnd, framesToSec, LockedError, lockAt, newId, secToFrames, type Clip, type Project, type Sequence, type VideoClip } from '@cut/core';
-import { covers, editLongform, frameNear, frameOf, secondAt, toAngle, toEvent, type AngleGroup, type MasterInfo } from '../model.ts';
+import { clockOf, covers, editLongform, secondAt, toAngle, toEvent, type AngleGroup, type MasterInfo } from '../model.ts';
 
 export interface Shot { from: number; to: number; assetId: string; why: string; own?: boolean }
 interface Talk { from: number; to: number; speaker?: string; /** Where sentences end, seconds. */ stops: number[]; words: number }
@@ -106,10 +106,10 @@ const sentenceEnd = (t: Talk[], from: number, lo: number, hi: number) => (hi > f
 
 /** Everything the plan needs, read from the master as it is now. */
 export function switchInput(p: Project, seq: Sequence, m: MasterInfo, g: AngleGroup, reactions: number[] = []): SwitchInput {
-  const { fps } = seq, sound = g.angles.find((a) => a.assetId === m.assetId)!, tr = p.assets[m.assetId]?.transcriptId ? p.transcripts[p.assets[m.assetId].transcriptId!] : undefined, sec = (s: number) => framesToSec(frameNear(seq, m, s), fps);
+  const { fps } = seq, sound = g.angles.find((a) => a.assetId === m.assetId)!, tr = p.assets[m.assetId]?.transcriptId ? p.transcripts[p.assets[m.assetId].transcriptId!] : undefined, at = clockOf(seq, m), sec = (s: number) => framesToSec(at.near(s), fps);
   const talks: Talk[] = [];
   for (const s of tr?.sentences ?? []) {
-    const gone = frameOf(seq, m, (s.t0 + s.t1) / 2) === null && frameOf(seq, m, s.t0) === null;
+    const gone = at.frame((s.t0 + s.t1) / 2) === null && at.frame(s.t0) === null;
     if (gone) continue;
     const from = sec(s.t0), to = Math.max(from, sec(s.t1)), last = talks.at(-1);
     if (last && last.speaker === s.speaker && from - last.to < 1.4) { last.to = to; last.stops.push(to); last.words += s.w1 - s.w0; } else talks.push({ from, to, speaker: s.speaker, stops: [to], words: s.w1 - s.w0 });

@@ -1,5 +1,5 @@
 /** Direction by chat: a request becomes a list of previewable, undoable changes. Nothing is applied here. */
-import { LockedError, newId, type ChatProposal, type Project, type Writer } from '@cut/core';
+import { applyChange, assertLocksKept, LockedError, newId, withInheritedLocks, type ChatProposal, type Project, type Writer } from '@cut/core';
 import { LOOKS } from '@cut/director';
 import { applyIntent, CannotDo, type AssistEnv } from './apply.ts';
 import { INTENT_SCHEMA, type Constraints, type Intent } from './intents.ts';
@@ -35,12 +35,14 @@ export async function propose(o: { project: Project; sequenceId: string; text: s
     else for (const what of parsed.leftover) skipped.push({ what, why: 'CUT did not understand this part. Try naming the thing to change, for example “captions”, “music”, “the payoff” or a quoted line.' });
   }
   const changes: ChatProposal['changes'] = [];
-  let project = o.project;
+  let plain = o.project;
   for (const [step, intent] of intents.entries()) {
     if (o.only && !o.only.includes(step)) continue;
     try {
-      const r = await applyIntent(project, o.sequenceId, intent, parsed.constraints, o.env);
-      project = r.project;
+      // Openings are timelines of their own, so the locks of the cut they belong to are written on them first.
+      const project = withInheritedLocks(plain), r = await applyIntent(project, o.sequenceId, intent, parsed.constraints, o.env);
+      if (intent.do !== 'lock') assertLocksKept(project, r.project, true);
+      plain = applyChange(plain, r.change.patches);
       changes.push({ id: newId('chg'), step, summary: r.summary, detail: r.detail, sequenceId: r.sequenceId, range: r.range, patches: r.change.patches, inverse: r.change.inverse });
     } catch (e) {
       if (!(e instanceof CannotDo) && !(e instanceof LockedError)) throw e;

@@ -7,7 +7,7 @@ import { cx } from '../ui/index.tsx';
 import { player, useLong } from './state.ts';
 
 interface Para { speaker?: string; from: number; to: number }
-export function Words({ transcript: t, selects, current, aside, removals, onEdge }: { transcript: Transcript; selects: Select[]; current: Select | null; aside?: LeftOut[]; removals?: Removal[]; onEdge?(edge: 'in' | 'out', sec: number): void }) {
+export function Words({ transcript: t, selects, current, aside, removals, onEdge, onPick }: { transcript: Transcript; selects: Select[]; current: Select | null; aside?: LeftOut[]; removals?: Removal[]; onEdge?(edge: 'in' | 'out', sec: number): void; /** Begins a select of one's own with this sentence. */ onPick?(s: { t0: number; t1: number }): void }) {
   const list = useRef<HTMLDivElement>(null), sentence = useLong((s) => s.sentence), playing = useLong((s) => s.playing);
   const paras = useMemo(() => { const out: Para[] = []; t.sentences.forEach((s, i) => { const p = out.at(-1), before = t.sentences[i - 1]; if (p && p.speaker === s.speaker && s.t0 - before.t1 < 2.5 && i - p.from < 7) p.to = i + 1; else out.push({ speaker: s.speaker, from: i, to: i + 1 }); }); return out; }, [t]);
   const live = useMemo(() => selects.filter((s) => s.status !== 'rejected'), [selects]);
@@ -17,11 +17,11 @@ export function Words({ transcript: t, selects, current, aside, removals, onEdge
   const people = Object.keys(t.speakers).length;
   return (
     <div className="lf-words" ref={list} tabIndex={0} aria-label="Transcript">
-      {paras.map((p) => <Paragraph key={p.from} t={t} p={p} live={live} current={current} aside={aside} removals={removals} now={sentence >= p.from && sentence < p.to ? sentence : -1} named={people > 1} onEdge={onEdge} />)}
+      {paras.map((p) => <Paragraph key={p.from} t={t} p={p} live={live} current={current} aside={aside} removals={removals} now={sentence >= p.from && sentence < p.to ? sentence : -1} named={people > 1} onEdge={onEdge} onPick={onPick} />)}
     </div>
   );
 }
-const Paragraph = memo(function Paragraph({ t, p, live, current, aside, removals, now, named, onEdge }: { t: Transcript; p: Para; live: Select[]; current: Select | null; aside?: LeftOut[]; removals?: Removal[]; now: number; named: boolean; onEdge?(edge: 'in' | 'out', sec: number): void }) {
+const Paragraph = memo(function Paragraph({ t, p, live, current, aside, removals, now, named, onEdge, onPick }: { t: Transcript; p: Para; live: Select[]; current: Select | null; aside?: LeftOut[]; removals?: Removal[]; now: number; named: boolean; onEdge?(edge: 'in' | 'out', sec: number): void; onPick?(s: { t0: number; t1: number }): void }) {
   const first = t.sentences[p.from], end = t.sentences[p.to - 1].t1, here = live.filter((s) => s.t0 < end && s.t1 > first.t0), out = aside?.find((a) => a.kind !== 'thin' && a.t0 < end - 0.2 && a.t1 > first.t0 + 0.2), who = first.speaker ? t.speakers[first.speaker] : undefined, gone = removals?.filter((r) => r.out && r.from < end && r.to > first.t0 && r.text) ?? [];
   return (
     <section className={cx('lf-para', here.some((s) => s.id === current?.id) && 'now', here.some((s) => s.status === 'approved') && 'approved', here.length > 0 && 'in', out && 'out')}>
@@ -30,7 +30,7 @@ const Paragraph = memo(function Paragraph({ t, p, live, current, aside, removals
         const inside = current && s.t1 > current.t0 + 0.05 && s.t0 < current.t1 - 0.05, cut = inside && (s.t0 < current.t0 - 0.02 || s.t1 > current.t1 + 0.02), dead = gone.some((r) => r.from <= s.t0 + 0.15 && r.to >= s.t1 - 0.15);
         return <span key={s.id} data-s={p.from + k} className={cx('lf-line', now === p.from + k && 'playing', inside && 'inside', dead && 'dead')} onClick={() => player.seek(s.t0)}>
           {cut ? <Partial t={t} s={s} a={current.t0} z={current.t1} /> : gone.length && !dead ? <Struck t={t} s={s} gone={gone} /> : s.text}{' '}
-          {onEdge && <span className="lf-here"><button type="button" onClick={(e) => { e.stopPropagation(); onEdge('in', s.t0); }}>Start here</button><button type="button" onClick={(e) => { e.stopPropagation(); onEdge('out', s.t1); }}>End here</button></span>}
+          {(onEdge || onPick) && <span className="lf-here">{onEdge && <><button type="button" onClick={(e) => { e.stopPropagation(); onEdge('in', s.t0); }}>Start here</button><button type="button" onClick={(e) => { e.stopPropagation(); onEdge('out', s.t1); }}>End here</button></>}{onPick && <button type="button" onClick={(e) => { e.stopPropagation(); onPick(s); }}>New select</button>}</span>}
         </span>;
       })}</p>
     </section>

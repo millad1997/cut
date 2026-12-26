@@ -16,9 +16,9 @@ import { compareExcerpt, EXCERPT_PARTS, frameNear, keptParts, longform, masterFo
 
 const within = (l: Pick<Line, 't0' | 't1'>, t0: number, t1: number) => (l.t0 + l.t1) / 2 >= t0 && (l.t0 + l.t1) / 2 <= t1;
 /** The approved passage as a story: beats that were found stay what they are, sentences somebody added are kept for certain. */
-export function storyOf(s: Pick<Select, 'key' | 'assetId' | 't0' | 't1'>, reel: Reel, all: Story[]): { story: Story; evidence: Evidence[] } {
+export function storyOf(s: Pick<Select, 'key' | 'assetId' | 't0' | 't1' | 'own'>, reel: Reel, all: Story[]): { story: Story; evidence: Evidence[] } {
   const own = all.filter((x) => x.assetIds[0] === s.assetId), base = own.find((x) => x.key === s.key.split(/[~+]/)[0]) ?? own.map((x) => ({ x, n: x.beats.flatMap((b) => b.lines).filter((l) => within(l, s.t0, s.t1)).length })).sort((a, b) => b.n - a.n)[0]?.x;
-  const lines = reel.lines.filter((l) => !l.off && within(l, s.t0, s.t1)), extra: Evidence[] = [];
+  const lines = reel.lines.filter((l) => (!l.off || (s.own && (l.off.kind === 'asked' || l.off.kind === 'excluded'))) && within(l, s.t0, s.t1)), extra: Evidence[] = [];
   if (!lines.length) throw new Error('Nothing is said between the ends of this select. Move them apart, or choose another passage.');
   const known = base?.beats.flatMap((b) => b.lines.map((l) => l.id)) ?? [];
   // Untouched: the story exactly as it was found.
@@ -38,10 +38,12 @@ export function storyOf(s: Pick<Select, 'key' | 'assetId' | 't0' | 't1'>, reel: 
     b.evidenceId = e.id; extra.push(e);
   }
   const first = beats[0], asks = first.lines.some((l) => l.tags.has('question'));
+  // What opens the passage is its question; a question further on is part of the telling.
+  beats.forEach((b, i) => { if (b.role === 'setup' && beats.slice(0, i).some((x) => x.role !== 'setup')) b.role = 'attempt'; });
   if (asks && beats.length > 1) first.role = 'setup'; else if (beats.length === 1 || beats.every((b) => b.role === 'setup')) beats[beats.length - 1].role = 'payoff';
   const rest = beats.filter((b) => b.role !== 'setup'), paid = rest.find((b) => b.role === 'payoff') ?? rest[rest.length - 1], texts = lines.map((l) => l.text), strongest = [...lines].sort((a, b) => punch(b) - punch(a))[0];
   const shape: Story['shape'] = 'exchange', keep = base?.shape === 'exchange';
-  return { story: { key: s.key, shape, archetype: keep ? base!.archetype : 'moment', assetIds: [s.assetId], title: keep ? base!.title : strongest.text.replace(/[.!?]$/, ''), beats, premise: base && texts.includes(base.premise) ? base.premise : (lines.find((l) => l.tags.has('question') && l.t0 - lines[0].t0 < 10) ?? lines[0]).text, suspects: [], inserts: base?.inserts ?? [], payoffId: paid.evidenceId, strength: base?.strength ?? 0.6, ...(base?.who && { who: base.who }) }, evidence: extra };
+  return { story: { key: s.key, shape, archetype: keep ? base!.archetype : 'moment', assetIds: [s.assetId], title: keep ? base!.title : strongest.text.replace(/[.!?]$/, ''), beats, premise: base && texts.includes(base.premise) && base.beats[0].t0 <= lines[0].t0 + 0.1 ? base.premise : (lines.find((l) => l.tags.has('question') && l.t0 - lines[0].t0 < 10) ?? lines[0]).text, suspects: [], inserts: base?.inserts ?? [], payoffId: paid.evidenceId, strength: base?.strength ?? 0.6, ...(base?.who && { who: base.who }) }, evidence: extra };
 }
 
 /** What is read once for a whole batch. */

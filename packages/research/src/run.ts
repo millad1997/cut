@@ -3,7 +3,7 @@ import { basename, dirname, join } from 'node:path';
 import { newId, Platform, ResearchSnapshot, type Observation, type Progress, type Project } from '@cut/core';
 import { decide, dedupe, formatTrends, isFormatTrend, signalTrends } from './analyze.ts';
 import { EVERGREEN } from './evergreen.ts';
-import { EXAMPLES, EXAMPLES_SOURCE } from './examples.ts';
+import { CHECKED, EXAMPLES, EXAMPLES_SOURCE } from './examples.ts';
 import { factsOf, type Facts } from './formats.ts';
 import { createHttp, FetchError } from './http.ts';
 import { gdelt } from './providers/gdelt.ts';
@@ -103,7 +103,7 @@ function assemble(a: Assembly): ResearchSnapshot {
     for (const p of a.platforms) if (!results.some(([, r]) => r.current && r.observations.some((x) => x.platform === p))) limitations.push(`Nothing current was read about ${NAME[p]} itself${examples.some((e) => e.platform === p) ? '. Dated reports were used and are marked as such.' : '.'}`);
     limitations.push(`Sources that take a search received only the topic words${query.region ? ' and, where they support it, the country' : ''}. The audience and the platforms were used on this computer.`);
     if (query.withheld.length) limitations.push(`${count(query.withheld.length, 'part')} of the brief ${query.withheld.length === 1 ? 'was' : 'were'} not sent, because ${query.withheld.length === 1 ? 'it' : 'they'} could identify the project.`);
-    const age = Math.floor((now.getTime() - Date.parse(EXAMPLES_SOURCE.retrievedAt!)) / DAY_MS);
+    const age = Math.floor((now.getTime() - Date.parse(CHECKED)) / DAY_MS);
     if (examples.length && age > 14) limitations.push(`The dated examples are ${count(age, 'day')} old.`);
   }
   if (merged) limitations.push(`${count(merged, 'copy', 'copies')} of the same item ${merged === 1 ? 'was' : 'were'} merged.`);
@@ -122,7 +122,7 @@ const NAME: Record<Platform, string> = { tiktok: 'TikTok', reels: 'Instagram Ree
 export function reasons(trends: ResearchSnapshot['trends'], observations: Observation[], facts: Facts | null): ResearchSnapshot['why'] {
   const say = (t: ResearchSnapshot['trends'][number]) => {
     const seen = observations.filter((o) => t.observationIds.includes(o.id)), dates = seen.map((o) => o.publishedAt).filter((d): d is string => !!d).sort();
-    return `${listOf([...new Set(seen.map((o) => sourceName(o)))].slice(0, 3))} described it${dates.length ? ` on ${sayDay(dates[dates.length - 1])}` : ', without a date'}. ${t.fitWhy}`;
+    return `${listOf([...new Set(seen.map((o) => sourceName(o)))].slice(0, 3))} described it${dates.length ? ` on ${sayDay(dates[dates.length - 1])}` : ', without a date'}${seen.length && seen.every((o) => o.sourceId === 'examples') ? ', according to a list that came with CUT' : ''}. ${t.fitWhy}`;
   };
   const eg = EVERGREEN.find((e) => e.id === (facts?.reaction ? 'eg-emotion' : facts?.situation ? 'eg-recognition' : facts?.action ? 'eg-useful' : 'eg-clarity'))!;
   return [

@@ -1,6 +1,6 @@
 import { readdir, realpath, stat, writeFile } from 'node:fs/promises';
 import { basename, isAbsolute, join } from 'node:path';
-import type { Asset } from '@cut/core';
+import { stableStringify, type Asset } from '@cut/core';
 import { applyDraft, draftFromTranscripts, nameTopic } from '../brief.ts';
 import { limiter } from '../cache.ts';
 import { UserError } from '../errors.ts';
@@ -57,7 +57,11 @@ export async function prepareAssets(kit: Kit, t: TaskContext, stage: string, ass
         share.set(a.id, Math.min(1, [...done.values()].reduce((x, y) => x + y, 0) / steps));
         show(p.label ? `${a.name}: ${p.label.charAt(0).toLowerCase()}${p.label.slice(1)}` : a.name);
       } });
-      await kit.store.change(t.projectId, `Prepare ${a.name}`, (d) => { if (d.assets[a.id]) d.assets[a.id].derived = { ...d.assets[a.id].derived, ...derived }; }, { origin: 'system', undoable: false });
+      await kit.store.change(t.projectId, `Prepare ${a.name}`, (d) => {
+        const now = d.assets[a.id];
+        // Another recording may have been put behind it meanwhile. Writing down what is there already would end up in the undo history for nothing.
+        if (now?.file.hash === a.file.hash && stableStringify({ ...now.derived, ...derived }) !== stableStringify(now.derived)) now.derived = { ...now.derived, ...derived };
+      }, { origin: 'system', undoable: false });
       ready.push({ ...a, derived: { ...a.derived, ...derived } });
     } catch (e) {
       if (t.signal.aborted) throw e;

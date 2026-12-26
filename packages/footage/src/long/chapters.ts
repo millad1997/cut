@@ -28,9 +28,9 @@ export function chaptersOf(all: Line[], units: Unit[], durationSec: number): Cha
     if (!i || !(starts.has(l.id) || l.gap > 2.5)) return [];
     const before = lines.filter((x) => x.t1 <= l.t0 + 0.01 && x.t0 > l.t0 - usual * 0.7), after = lines.filter((x) => x.t0 >= l.t0 && x.t0 < l.t0 + usual * 0.7);
     // Somebody new joining, or a different pair of voices, is a change of scene whatever the words are.
-    const voices = (x: Line[]) => new Set(x.map((y) => y.speaker)), a = voices(before), z = voices(after), fresh = [...z].filter((v) => v && !a.has(v)).length;
+    const voices = (x: Line[]) => new Set(x.map((y) => y.speaker)), a = voices(before), z = voices(after), changed = [...z].some((v) => v && !a.has(v)) && [...a].some((v) => v && !z.has(v));
     const s = norm(l.text), cue = (l.tags.has('greeting') ? 0.5 : 0) + (/\b(?:next (?:question|guest|conversation|topic)|last guest|let's talk about|moving on|another thing|today)\b/.test(s) ? 0.35 : 0);
-    return [{ i, t: l.t0, v: 1 - alike(bag(before, idf), bag(after, idf)) + Math.min(0.35, l.gap * 0.1) + (l.tags.has('question') ? 0.12 : 0) + cue + (fresh && z.size > 1 ? 0.6 : 0) - (housekeeping(l) ? 0.6 : 0) - (/^(?:and|but|because|or)\b/.test(s) ? 0.3 : 0) }];
+    return [{ i, t: l.t0, v: 1 - alike(bag(before, idf), bag(after, idf)) + Math.min(0.35, l.gap * 0.1) + (l.tags.has('question') ? 0.12 : 0) + cue + (changed ? 0.9 : 0) + (lines[i - 1].tags.has('farewell') || lines[i - 2]?.tags.has('farewell') ? 0.35 : 0) - (housekeeping(l) || l.tags.has('farewell') ? 0.6 : 0) - (/^(?:and|but|because|or)\b/.test(s) ? 0.3 : 0) }];
   });
   const picked: typeof spots = [], end = lines[lines.length - 1].t1, usable = spots.sort((a, b) => b.v - a.v);
   const free = (t: number, gap: number) => t - lines[0].t0 >= gap && end - t >= gap && picked.every((p) => Math.abs(p.t - t) >= gap);
@@ -45,17 +45,21 @@ const tidy = (s: string) => { const t = s.replace(/^(?:(?:so|and|but|okay|well|n
 /** The question, or failing that the sentence, that says best what a part is about. Always somebody's own words. */
 function titleOf(own: Line[], all: Line[], idf: (w: string) => number, used: Set<string>): string {
   const here = bag(own, idf), host = [...new Set(all.map((l) => l.speaker))].sort((a, b) => count(all, b) - count(all, a))[0];
+    // "Today I am with Nora, who has run the last ferry on this river for nineteen years" says it all.
+  for (const l of own.slice(0, 5)) { const m = /\b(?:with|is|meet) (\p{Lu}[\p{L}'-]+),? (who [^.!?]{8,})/u.exec(l.text), t = m && !l.unsure.some((w) => w.startsWith(m[1])) ? short(`${m[1]}, ${m[2]}`) : null; if (t && !used.has(t)) { used.add(t); return t; } }
   const rated = own.flatMap((l, i) => {
     const text = tidy(l.text), n = text.split(' ').length, s = norm(text);
-    if (n < 3 || n > 13 || text.length > 68 || l.unsure.length || housekeeping(l) || used.has(text) || l.tags.has('greeting') || l.tags.has('farewell')) return [];
+    if (n < 4 || n > 13 || text.length > 68 || l.unsure.length || housekeeping(l) || used.has(text) || l.tags.has('greeting') || l.tags.has('farewell')) return [];
     const weight = [...stems(text)].reduce((v, w) => v + (here.get(w) ?? 0), 0) / Math.sqrt(n);
-    const v = weight * 0.5 + (l.tags.has('question') ? 1.4 : 0) + (l.speaker === host ? 0.3 : 0) - (/^(?:it|he|she|they|that|this|those|these)\b/.test(s) ? 1.2 : 0) - (/\b(?:it|that|this|them|one)\??\.?$/.test(s) ? 0.7 : 0) - (/^(?:and|but|or)\b/.test(norm(l.text)) ? 0.8 : 0) - Math.min(0.9, (i / own.length) * 0.9) - (/^(?:did|do|does|is|are|was|were|has|have|can|will) (?:it|that|this|he|she|they)\b/.test(s) ? 0.9 : 0);
+    const v = weight * 0.5 + (l.tags.has('question') ? 1.4 : 0) + (/^\p{Lu}[\p{L}'-]+, you\b/u.test(l.text) ? 1.6 : 0) + (l.speaker === host ? 0.3 : 0) - (/^(?:it|he|she|they|that|this|those|these)\b/.test(s) ? 1.2 : 0) - (/\b(?:it|that|this|them|one)\??\.?$/.test(s) ? 0.7 : 0) - (/^(?:and|but|or)\b/.test(norm(l.text)) ? 0.8 : 0) - Math.min(0.9, (i / own.length) * 0.9) - (/^(?:did|do|does|is|are|was|were|has|have|can|will) (?:it|that|this|he|she|they)\b/.test(s) ? 0.9 : 0);
     return [{ text, v }];
   }).sort((a, b) => b.v - a.v)[0];
   const title = rated && rated.v > 0.4 ? rated.text.replace(/\.$/, '') : topWords(own, idf, 3).join(', ');
   used.add(title);
   return title || 'Untitled part';
 }
+/** Ends at a word before a preposition when it is too long for a list. */
+function short(s: string, most = 62): string | null { let t = s.replace(/[.!?]+$/, ''); while (t.length > most) { const i = Math.max(...[' for ', ' in ', ' on ', ' since ', ' and ', ' with ', ' of ', ' to '].map((w) => t.lastIndexOf(w))); if (i < 14) return null; t = t.slice(0, i); } return t; }
 const count = (l: Line[], v?: string) => l.filter((x) => x.speaker === v && x.tags.has('question')).length;
 /** The words that belong to this passage more than to the rest, as they were said. */
 export function topWords(own: Line[], idf: (w: string) => number, n: number): string[] {

@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import multipart from '@fastify/multipart';
 import Fastify, { type FastifyInstance } from 'fastify';
 import type { App } from './app.ts';
+import { stayAwake } from './awake.ts';
 import { FileCache } from './cache.ts';
 import { defaultHome, lockHome, makeHome, openDatabase, Prefs } from './db.ts';
 import { describeError, messageOf, UserError } from './errors.ts';
@@ -63,7 +64,8 @@ export async function createServer(o: ServerOptions = {}): Promise<CutServer> {
   const store = new ProjectStore({ home, events, saveDelayMs: o.saveDelayMs, log });
   const kit: Kit = { store, services, events, exports, prefs, log };
   const cores = availableParallelism();
-  const jobs = new JobQueue({ db, events, log, tasks: allTasks(kit), limits: { render: cores >= 10 ? 2 : 1, analysis: 2, light: 3, ...o.concurrency } });
+  let rest = () => {};
+  const jobs = new JobQueue({ db, events, log, onWorking: (working) => { rest(); rest = working ? stayAwake() : () => {}; }, tasks: allTasks(kit), limits: { render: cores >= 10 ? 2 : 1, analysis: 2, light: 3, ...o.concurrency } });
 
   const http = Fastify({ bodyLimit: 64 * 1024 * 1024, forceCloseConnections: true, routerOptions: { maxParamLength: 2000 } });
   const version = (JSON.parse(readFileSync(join(REPO, 'package.json'), 'utf8')) as { version: string }).version;

@@ -5,12 +5,25 @@ import { notFound, UserError } from '../errors.ts';
 import { exists } from '../files.ts';
 import type { Kit } from './shared.ts';
 
-/** Marks imported files that are not where they used to be, and clears the mark when they are back. */
-export async function checkOffline(kit: Pick<Kit, 'store'>, projectId: string): Promise<void> {
+/** Marks imported files that are not where they used to be, or that another file has replaced, and clears the mark when they are back. */
+export async function checkFiles(kit: Pick<Kit, 'store' | 'services'>, projectId: string): Promise<void> {
   const { project } = await kit.store.read(projectId);
-  const moved: string[] = [];
-  await Promise.all(Object.values(project.assets).map(async (a) => { if (a.file.scope === 'original' && (await exists(a.file.path)) === a.offline) moved.push(a.id); }));
-  if (moved.length) await kit.store.change(projectId, 'Check files', (d) => { for (const id of moved) if (d.assets[id]) d.assets[id].offline = !d.assets[id].offline; }, { origin: 'system', undoable: false });
+  const found = new Map<string, { offline: boolean; changed: boolean }>();
+  await Promise.all(Object.values(project.assets).map(async (a) => {
+    if (a.file.scope !== 'original') return;
+    const s = await stat(a.file.path).catch(() => null), { hash } = a.file;
+    // Looking inside is quick, but not free; the same size and date are proof enough.
+    const changed = !!s && !!hash && (s.size !== a.file.size || s.mtimeMs !== a.file.mtimeMs) && (await (await kit.services.use('media', 'fingerprintFile')).fingerprintFile(a.file.path)) !== hash;
+    if (a.offline !== !s || !!a.changed !== changed) found.set(a.id, { offline: !s, changed });
+  }));
+  if (found.size) await kit.store.change(projectId, 'Check files', (d) => {
+    for (const [id, { offline, changed }] of found) {
+      const a = d.assets[id];
+      if (!a || a.file.path !== project.assets[id].file.path) continue;
+      a.offline = offline;
+      if (changed) a.changed = true; else delete a.changed;
+    }
+  }, { origin: 'system', undoable: false });
 }
 
 /**
@@ -46,6 +59,7 @@ export async function relink(kit: Kit, projectId: string, assetId: string, path:
     const a = d.assets[assetId];
     a.file = fresh.file;
     a.offline = false;
+    delete a.changed;
     if (!same) { a.video = fresh.video; a.audio = fresh.audio; a.image = fresh.image; a.derived = {}; }
     for (const [id, f] of others) { d.assets[id].file = f; d.assets[id].offline = false; }
   }, { origin: 'user' });

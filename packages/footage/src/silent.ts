@@ -72,13 +72,13 @@ function tries(group: Reel[], all: Reel[], keep: Keep): Story | null {
   set.forEach((r, i) => {
     const from = Math.max(0, start(r) - 0.3), last = i === set.length - 1, stop = last ? top.from : Math.min(end(r) + 0.4, r.analysis.durationSec), path = pathOf(r.analysis.vision!, Math.floor((start(r) + 1.6) * L.perSecond), Math.floor(end(r) * L.perSecond)), stopAt = path.at(-1) ?? [0.5, 0.5];
     const word = ORDINAL[i] ?? `Try ${i + 1}`;
-    beats.push(see(r, i ? 'turn' : 'attempt', from, stop, i ? `${word} try: it begins the same way in the same place.` : `${word} try.${last ? '' : ` The movement ends in ${side([stopAt[0] - 0.02, stopAt[1] - 0.02, 0.04, 0.04])}.`}`, 1, keep, { attempt: i + 1, roles: i ? ['turn', 'attempt'] : ['attempt', 'hook'], data: { stops: stopAt.map((x) => Math.round(x * 100) / 100) } }));
+    beats.push(see(r, i ? 'turn' : 'attempt', from, stop, i ? `Try ${i + 1}, the ${word.toLowerCase()}, has the same start in the same place.` : `Try ${i + 1}, the first.${last ? '' : ` The movement stopped in ${side([stopAt[0] - 0.02, stopAt[1] - 0.02, 0.04, 0.04])}. It stops here.`}`, 1, keep, { attempt: i + 1, roles: i ? ['turn', 'attempt'] : ['attempt', 'hook'], data: { stops: stopAt.map((x) => Math.round(x * 100) / 100) } }));
     if (r === prevTry) for (const c of between) {
       const m = [...c.analysis.motion].sort((a, b) => b.strength - a.strength)[0];
-      beats.push(see(c, 'correction', Math.max(0, m.from - 0.1), Math.min(m.to + 0.2, c.analysis.durationSec), spot ? `Between the two tries, something in ${side(spot)} of the picture is moved.` : 'Something is adjusted between the two tries.', 1, keep, { kind2: 'action', roles: ['correction', 'turn'], box: spot ?? m.box, strength: 0.8 }));
+      beats.push(see(c, 'correction', Math.max(0, m.from - 0.1), Math.min(m.to + 0.2, c.analysis.durationSec), spot ? `Between the two tries, something in ${side(spot)} of the picture is moved. This is all that changed.` : 'Something is adjusted between the two tries.', 1, keep, { kind2: 'action', roles: ['correction', 'turn'], box: spot ?? m.box, strength: 0.8 }));
     }
   });
-  const claim = fresh ? `This time something in ${side(top.box)} moves that stayed still in the try before.` : `The liveliest moment of the last try is in ${side(top.box)}.`;
+  const claim = fresh ? `This time something in ${side(top.box)} moves that stayed still in the try before. Try ${set.length - 1} never got here.` : `The liveliest moment of the last try is in ${side(top.box)}.`;
   const paid = see(lastTry, 'payoff', top.from, Math.min(lastTry.analysis.durationSec, Math.max(top.to, top.from + 1.6)), claim, 1, keep, { kind2: 'comparison', box: top.box, strength: fresh ? 0.92 : 0.6, attempt: set.length, context: [{ assetId: prevTry.asset.id, t0: start(prevTry), t1: end(prevTry) }], data: { stillBefore: fresh } });
   beats.push(paid);
   const inserts: Insert[] = all.filter((r) => !group.includes(r) && r.analysis.closeup && set.some((x) => x.asset.id === r.analysis.closeup!.of)).map((r) => {

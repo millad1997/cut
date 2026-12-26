@@ -71,7 +71,8 @@ export function restyle(p: Project, view: Project, seqs: Sequence[], look: Look,
   const old = oldId ? LOOKS[oldId] : undefined, out: Restyled = { kept: 0, changed: 0 };
   for (const s of seqs) {
     const k = Math.min(s.width, s.height) / 1080, free = (t: Track, c: Clip, what: 'framing' | 'music' | 'captions') => !(c.locked || t.locked || lockAt(s, t, c.start, clipEnd(c), what));
-    s.background = look.palette.ground;
+    // The ground lies under every frame, the locked ones too.
+    if (!s.locks.some((l) => !l.trackIds.length && l.what.includes('all'))) s.background = look.palette.ground;
     for (const t of s.tracks) {
       if (t.captionStyle && t.clips.length) {
         let ok = !t.clips.some((c) => c.locked);

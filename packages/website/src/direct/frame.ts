@@ -58,11 +58,11 @@ export function price(seen: Seen, [x0, y0, w, h]: Rect, k: Weights): number {
     if (seenV > 0.15) {
       if (out > 0.5) {
         const lost = out / tw;
-        if (type) n += lost < 0.97 ? 9 * dim : 0;
+        if (type) n += (1 - lost) * tw > 0.4 ? 9 * dim : 0;
         else if (th > 4) n += dim * ((1 - lost) * tw < 12 ? 2 : lost < 0.32 ? 6 : tw / th > 6 && th < 50 ? 5 : 0.7);
       } else if (type && Math.min(x - x0, x1 - x - tw) < w * MARGIN) n += 1.5 * dim;
     }
-    if (up > 0.5) n += k.top * (type ? (up / th < 0.97 ? 9 : 0) : th > 60 ? (up / th < 0.15 ? 1.2 : 0.6) : th > 4 ? 3 : 0);
+    if (up > 0.5) n += k.top * (type ? 9 : th > 60 ? (up / th < 0.15 ? 1.2 : 0.6) : th > 4 ? 3 : 0);
     if (down > 0.5) n += k.bottom * (type ? (down / th < 0.985 ? 6 : 0) : th > 60 ? 0.4 : th > 4 ? 2 : 0);
   }
   return n;

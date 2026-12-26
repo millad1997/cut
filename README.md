@@ -10,9 +10,11 @@ Paste a website or drop in footage, press one button, and get finished short vid
 
 The first run installs what is missing (it asks before using Homebrew), downloads the speech models, builds the app and opens it at `http://127.0.0.1:4747`. On macOS you can double-click `CUT.command` instead.
 
+If you downloaded CUT as a ZIP rather than with `git clone`, macOS refuses to open `CUT.command` the first time. Allow it in System Settings, Privacy & Security, with **Open Anyway**, or start with `bash cut` in Terminal, in CUT's folder.
+
 | | |
 |---|---|
-| Needs | macOS 13 or later on Apple Silicon, or Linux. Node 22.18+, ffmpeg. 16 GB of memory; 32 GB or more for the large local writer. |
+| Needs | macOS 14 or later on Apple Silicon (15 or later recommended, because Homebrew has ready-made ffmpeg and Node for it), or Linux. Node 22.18+, ffmpeg. 16 GB of memory; 32 GB or more for the large local writer. |
 | Disk | About 1.5 GB for speech, 2.5 GB for the small writer, 19 GB for the large one (optional). |
 | Check the installation | `./cut doctor` |
 | Better writing on a 32 GB+ Mac | `./cut setup --writer large` |

@@ -2,6 +2,7 @@ import { createServer, type IncomingHttpHeaders, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { anthropicWriter } from '../src/write/anthropic.ts';
+import { writerOptions } from '../src/write/index.ts';
 import { localWriterModel } from '../src/write/local.ts';
 import { ollamaUrl, ollamaWriter } from '../src/write/ollama.ts';
 import { forClaude, forGrammar, mismatches } from '../src/write/schema.ts';
@@ -93,4 +94,12 @@ it('schema checks cover what CUT asks for', () => {
 it('a custom model file must exist', () => {
   process.env.CUT_WRITER_MODEL = '/nowhere/x.gguf';
   try { expect(localWriterModel(48)).toBeNull(); } finally { delete process.env.CUT_WRITER_MODEL; }
+});
+
+it('says where the words go for every writer, also for an Ollama on another computer', async () => {
+  const before = process.env.OLLAMA_HOST, ollama = async (host: string) => { process.env.OLLAMA_HOST = host; return (await writerOptions()).find((o) => o.id === 'ollama')!; };
+  try {
+    expect(await ollama(base)).toMatchObject({ local: true, detail: 'Uses qwen3:8b.' });
+    expect(await ollama('http://192.0.2.1:9')).toMatchObject({ local: false });
+  } finally { if (before === undefined) delete process.env.OLLAMA_HOST; else process.env.OLLAMA_HOST = before; }
 });

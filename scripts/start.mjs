@@ -1,12 +1,12 @@
 #!/usr/bin/env node
 /** Starts CUT: installs what is missing, builds the studio when its source changed, runs the server and opens the browser. */
 import { spawn } from 'node:child_process';
-import { existsSync, realpathSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { resolve, join } from 'node:path';
 import { parseArgs } from 'node:util';
-import { bold, buildState, checkFfmpeg, CUT_HOME, dim, ensurePackages, freePort, MAC, nodeOk, portFree, Problem, red, ROOT, run, say, which, yellow } from './lib.mjs';
+import { bold, buildState, checkFfmpeg, CUT_HOME, dim, ensurePackages, freePort, MAC, nodeOk, pickFfmpeg, portFree, Problem, red, requireMacos, ROOT, run, say, which, yellow } from './lib.mjs';
 
-const PORT = 4747;
+const PORT = 4747, PORT_FILE = join(CUT_HOME, 'port');
 const HELP = `Usage: ./cut [start] [options]
 
   --port <n>     Use this port. Default ${PORT}, or the next free one.
@@ -43,9 +43,13 @@ async function main() {
   if (!nodeOk()) throw new Problem(`Node ${process.versions.node} is too old; CUT needs 22.18 or newer.`, 'Start CUT with ./cut, which finds or installs the right version.');
   const asked = v.port ?? process.env.CUT_PORT;
   if (asked !== undefined && !(Number.isInteger(Number(asked)) && Number(asked) > 0 && Number(asked) < 65536)) throw new Problem(`“${asked}” is not a port number.`);
-  const running = await cutAt(Number(asked ?? PORT));
-  if (running && resolve(running.dataDir) === resolve(CUT_HOME)) { say(`CUT is already running at http://127.0.0.1:${asked ?? PORT}`); openPage(`http://127.0.0.1:${asked ?? PORT}`); return; }
+  // The last start may have had to use another port than the usual one.
+  for (const p of new Set([Number(asked ?? PORT), lastPort()])) {
+    const running = p ? await cutAt(p) : null;
+    if (running && resolve(running.dataDir) === resolve(CUT_HOME)) { say(`CUT is already running at http://127.0.0.1:${p}`); openPage(`http://127.0.0.1:${p}`); return; }
+  }
 
+  if (!v['no-setup']) requireMacos();
   await ensurePackages();
   if (!v['no-setup']) await firstRun();
   if (!v.dev) await build();
@@ -53,11 +57,14 @@ async function main() {
   const port = asked ? Number(asked) : await freePort(PORT);
   if (asked && !(await portFree(port))) throw new Problem(`Port ${port} is already used by another program.`, 'Leave out --port to use the next free one.');
   const proxied = process.env.HTTPS_PROXY || process.env.https_proxy;
-  const env = { ...process.env, CUT_PORT: String(port), CUT_HOME, ...(proxied && { NODE_USE_ENV_PROXY: '1' }) };
+  // The server is told which ffmpeg passed the checks; by itself it would take the first one it finds.
+  const tools = pickFfmpeg(), ffmpeg = tools.rank > 0 && { CUT_FFMPEG: tools.ffmpeg, CUT_FFPROBE: tools.ffprobe };
+  const env = { ...process.env, CUT_PORT: String(port), CUT_HOME, ...ffmpeg, ...(proxied && { NODE_USE_ENV_PROXY: '1' }) };
   const server = start([...(v.dev ? ['--watch', '--watch-preserve-output'] : []), '--disable-warning=ExperimentalWarning', '--disable-warning=UNDICI-EHPA', join(ROOT, 'packages/server/src/main.ts')], { env });
   const gone = new Promise((ok) => server.once('exit', (code) => ok(code ?? 0)));
   let url = `http://127.0.0.1:${port}`;
   if (!(await healthy(port, server))) { if (!stopping) say(red('CUT did not start. The reason is above.')); stop('SIGTERM'); process.exitCode = (await gone) || 1; return; }
+  writeFileSync(PORT_FILE, String(port));
   if (v.dev) url = await devStudio(url);
   say(`\n${bold('CUT is ready')}  ${url}\n${dim('Press Ctrl-C to stop.')}\n`);
   openPage(url);
@@ -97,6 +104,7 @@ async function devStudio(server) {
   return `http://127.0.0.1:${port}`;
 }
 
+function lastPort() { try { return Number(readFileSync(PORT_FILE, 'utf8')); } catch { return 0; } }
 async function cutAt(port) {
   try { const r = await fetch(`http://127.0.0.1:${port}/api/health`, { signal: AbortSignal.timeout(5000) }); const h = await r.json(); return h?.ok === true && typeof h.dataDir === 'string' ? h : null; } catch { return null; }
 }

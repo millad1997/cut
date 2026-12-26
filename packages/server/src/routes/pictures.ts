@@ -69,7 +69,7 @@ export function pictureRoutes(app: App): void {
     const { mixHash, cachedMix } = await services.use('exporter', 'mixHash', 'cachedMix');
     const o = { project, projectDir: dir, sequenceId: seq, music }, key = mixHash(o);
     if (req.headers['if-none-match'] === `"${key}"`) return reply.code(304).header('etag', `"${key}"`).send();
-    const file = await cache.once(`${dir}|${key}`, { turn: mixing, wanted: wanted(reply), make: async () => (await cachedMix(o)).file });
+    const file = await cache.once(`${dir}|${key}`, { turn: mixing, wanted: wanted(reply), make: async () => { await store.read(req.params.id); return (await cachedMix(o)).file; } });
     return sendFile(req, reply, file, { etag: key, cache: REVALIDATE, type: 'audio/wav' });
   };
   http.route<Params<'id'>>({ method: ['GET', 'HEAD'], url: '/api/projects/:id/mix', handler: mix });
@@ -85,6 +85,7 @@ export function pictureRoutes(app: App): void {
     if (!asset) throw notFound('That file');
     const file = asset.file.scope === 'project' ? await insideFolder(dir, asset.file.path) : asset.file.path;
     if (!(await exists(file))) throw new UserError(`“${asset.name}” is not where it used to be.`, { status: 404, hint: 'Reconnect its disk, or relink the file.' });
-    return { asset, file, dir };
+    // The copy on disk is another file by now; the working copy still shows the one the project was made from.
+    return { asset, file: asset.changed && asset.derived.proxy ? join(dir, asset.derived.proxy) : file, dir };
   }
 }

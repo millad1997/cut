@@ -29,6 +29,14 @@ export async function fingerprintFile(file: string): Promise<string> {
   } finally { await f.close(); }
 }
 
+/** True when the original at this path is no longer the file the project was made from. Looks inside only when size or date differ. */
+export async function wasReplaced(ref: FileRef): Promise<boolean> {
+  if (ref.scope !== 'original' || !ref.hash) return false;
+  const s = await stat(ref.path).catch(() => null);
+  return !!s && (s.size !== ref.size || s.mtimeMs !== ref.mtimeMs) && (await fingerprintFile(ref.path)) !== ref.hash;
+}
+export const REPLACED = { hint: 'Open the project page and choose to use the new version, or point CUT to the old file.' };
+
 export function resolveFile(ref: FileRef, projectDir: string): string {
   if (ref.scope === 'original') {
     if (!isAbsolute(ref.path)) throw new MediaError(`The project refers to “${ref.path}” without a full path.`, { hint: 'Relink this file.' });

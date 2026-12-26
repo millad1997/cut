@@ -21,11 +21,12 @@ export function byline(j: Job, b: CutBuilder, shots: Shot[], /** Second at which
 }
 /** Seconds the product's name stays up when it is the last thing in a cut. */
 export const SIGN_SEC = 1.15;
-/** The product's name as the closing line, in the place the words had until then. */
-export function sign(j: Job, b: CutBuilder, at: number, to: number, kind: Kind): void {
+/** One closing line of ours in the place the words had until then: what the page answered when nobody says it, or the product's name. */
+export function closing(j: Job, b: CutBuilder, text: string, at: number, to: number, kind: Kind): void {
+  if (!guardLine(text, j.facts).ok) return;
   const { look } = j.recipe, k = b.layout.k, w = j.stage.words[kind], cap = b.layout.caption, hook = look.type.hook, centred = look.type.caption.align === 'center', x = centred ? b.width / 2 : j.stage.byline?.on === 'both' ? j.stage.byline.x : b.layout.hook.x - b.layout.hook.maxWidth * b.layout.hook.anchor[0];
   const style: TextStyle = { ...hook, align: centred ? 'center' : 'left', size: Math.round(Math.min(hook.size, look.type.caption.size * 1.35)), ...(kind === 'face' && j.stage.shade && { shadow: { color: look.palette.ground, blur: 26 * k, x: 0, y: 0 } }) };
-  b.text(j.bond.site, { at, to, role: 'credit', style, minSize: 44, spot: { x: Math.round(x), y: Math.round(w.y ?? cap.y), anchor: [centred ? 0.5 : 0, 0.5], align: style.align, maxWidth: Math.round(w.wrap ?? cap.wrap), maxHeight: Math.round(200 * k), maxLines: 1 }, animIn: look.motion.labelIn, animOut: STILL });
+  b.text(text, { at, to, role: 'credit', style, minSize: 44, spot: { x: Math.round(x), y: Math.round(w.y ?? cap.y), anchor: [centred ? 0.5 : 0, 0.5], align: style.align, maxWidth: Math.round(w.wrap ?? cap.wrap), maxHeight: Math.round(200 * k), maxLines: 1 }, animIn: look.motion.labelIn, animOut: STILL });
 }
 /** Quiet under the voice, and gone before the last dry line, which gets the room to itself. */
 export function music(j: Job, b: CutBuilder, from: number, until: number, punch: Heard | null): void {

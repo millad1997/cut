@@ -102,9 +102,9 @@ Music bus ducking, loudness normalisation and the true-peak limiter are part of 
 ```ts
 function ffmpeg(args: string[], o?: { signal?: AbortSignal; input?: Readable | Buffer; onProgress?(sec: number): void; capture?: 'stdout' }): Promise<Buffer>; // throws MediaError with a readable message
 const tools: { ffmpeg: string; ffprobe: string };    // CUT_FFMPEG / CUT_FFPROBE override PATH
-function probe(file: string): Promise<{ kind: Asset['kind']; video?: VideoInfo; audio?: AudioInfo; image?: ... }>;
+function probe(file: string, o?: { signal?: AbortSignal }): Promise<{ kind: Asset['kind']; video?: VideoInfo; audio?: AudioInfo; image?: ... }>;
 function fingerprintFile(file: string): Promise<string>;
-function importAsset(file: string, o?: { origin?: Asset['origin']; name?: string }): Promise<Asset>;   // probes only, never copies
+function importAsset(file: string, o?: { origin?: Asset['origin']; name?: string; signal?: AbortSignal }): Promise<Asset>;   // probes only, never copies
 function buildDerived(asset: Asset, projectDir: string, o: { signal; onProgress }): Promise<Asset['derived']>; // proxy, audio.wav, waveform, thumbs
 function frameAt(file: string, sec: number, o: { width?: number }): Promise<Buffer>;                    // PNG, exact frame, rotation applied
 function openFrameReader(file: string, o: { width: number; height: number; fps?: Rational }): FrameReader; // sequential RGBA with random seek
@@ -112,7 +112,11 @@ function resolveFile(ref: FileRef, projectDir: string): string;
 function detectScenes(...): Promise<{ t: number; score: number }[]>;
 function analyzePicture(asset, projectDir, o): Promise<PictureAnalysis>;   // scenes, motion energy, faces, subject track, visible text, brightness
 ```
-The derived proxy is constant frame rate, short GOP, H.264, longest side ≤ 1280, with timestamps equal to source seconds.
+`ffmpeg` and `ffprobe` open plain media only. Playlists (DASH, HLS, ffconcat) are refused, because they make ffmpeg read other files or wait for ever. An input with an explicit `-f` is taken as CUT's own.
+Start every browser with `browserOptions()`: it turns Chromium's sandbox on and leaves API keys out of its environment.
+
+The derived proxy is constant frame rate, short GOP, H.264, longest side ≤ 1280, with timestamps equal to source seconds. A picture gets an upright `image.png` instead when the browser and the exporter would not show it the same way: formats one of them cannot open, and PNG or WebP with an orientation note.
+On a Mac, decoding starts in hardware. Any error text from ffmpeg counts as a failure, because a hardware decoder that is lost partway leaves pictures out and still ends with status 0; CUT then decodes in software from that point.
 
 ### @cut/speech
 ```ts

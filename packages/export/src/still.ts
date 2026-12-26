@@ -35,7 +35,7 @@ export class StillRenderer {
   }
   async #open(): Promise<FrameHost> {
     const { project: p, projectDir, sequenceId, fast } = this.#o, scales = decodeScales(p, sequenceId, this.#scale), sources: Record<string, SourceFile> = {};
-    for (const [id, f] of Object.entries(await sourceHashes(p, projectDir, collectDeps(p, sequenceId).assets, fast ?? false))) {
+    for (const [id, f] of Object.entries(await sourceHashes(p, projectDir, collectDeps(p, sequenceId).assets, fast ?? false, true))) {
       const v = p.assets[id].video, k = scales[id] ?? 1;
       sources[id] = { path: f.path, width: v ? Math.max(2, Math.round(v.width * k)) : 0, height: v ? Math.max(2, Math.round(v.height * k)) : 0 };
     }

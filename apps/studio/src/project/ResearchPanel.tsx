@@ -14,15 +14,15 @@ import { WhatIsSent } from './WhatIsSent.tsx';
 const MODE: Record<ResearchSnapshot['mode'], { label: string; note: string; tone: 'ok' | 'warn' | '' }> = {
   live: { label: 'Fresh', note: 'Looked up online for this project.', tone: 'ok' },
   mixed: { label: 'Partly fresh', note: 'Some sources answered; the rest are older copies or notes.', tone: 'warn' },
-  cached: { label: 'Older reports', note: '', tone: 'warn' },
+  cached: { label: 'Older reports', note: 'Nothing current could be read.', tone: 'warn' },
   manual: { label: 'Your notes', note: 'Based only on what you added.', tone: '' },
   evergreen: { label: 'No trend data', note: 'Based on lasting storytelling principles, not on anything current.', tone: '' },
 };
 /** Nothing found and nobody answering are different news: one is about the topic, the other about the connection. */
 export function modeNote(s: Pick<ResearchSnapshot, 'mode' | 'sources'>): string {
   if (s.mode !== 'cached') return MODE[s.mode].note;
-  const tried = s.sources.filter((x) => ['ok', 'empty', 'blocked', 'error'].includes(x.status)), answered = tried.filter((x) => x.status === 'ok' || x.status === 'empty');
-  const what = !tried.length || !answered.length ? 'No source could be reached' : answered.length === tried.length ? 'The sources answered, but had nothing recent on this topic' : 'Some sources could not be reached, and the others had nothing recent on this topic';
+  const tried = s.sources.filter((x) => ['ok', 'empty', 'blocked', 'error'].includes(x.status) || (x.status === 'cached' && x.retrievedAt)), answered = tried.filter((x) => x.status === 'ok' || x.status === 'empty');
+  const what = !tried.length || !answered.length ? 'No source could be read' : answered.length === tried.length ? 'The sources answered, but had nothing recent on this topic' : 'Some sources could not be read, and the others had nothing recent on this topic';
   return `${what}. Only older reports are shown, and they do not describe today.`;
 }
 const SOURCE = { ok: 'Read', cached: 'Saved copy', empty: 'Nothing found', blocked: 'Not reachable', error: 'Failed', 'needs-key': 'Needs a key', manual: 'Added by you', skipped: 'Skipped' } as const;
@@ -130,7 +130,7 @@ function Snapshot({ s, note }: { s: ResearchSnapshot; note: string }) {
 }
 
 function SourceRow({ x }: { x: ResearchSnapshot['sources'][number] }) {
-  return <li className={x.status}><span>{web(x.url) ? <Out href={x.url}>{x.name}</Out> : x.name}</span><em>{x.status === 'manual' && !x.retrievedAt ? '' : SOURCE[x.status]}</em><p>{[x.note.replace(/\.$/, ''), x.covers && `Covers ${x.covers}`, x.retrievedAt && `Read ${day(x.retrievedAt)}`].filter(Boolean).join('. ')}.</p></li>;
+  return <li className={x.status}><span>{web(x.url) ? <Out href={x.url}>{x.name}</Out> : x.name}</span><em>{x.retrievedAt || !['manual', 'cached'].includes(x.status) ? SOURCE[x.status] : x.status === 'cached' ? 'Not opened' : ''}</em><p>{[x.note.replace(/\.$/, ''), x.covers && `Covers ${x.covers}`, x.retrievedAt && `Read ${day(x.retrievedAt)}`].filter(Boolean).join('. ')}.</p></li>;
 }
 
 function TrendRow({ t, s }: { t: Trend; s: ResearchSnapshot }) {

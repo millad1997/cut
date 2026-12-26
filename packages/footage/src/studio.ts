@@ -3,10 +3,10 @@ import type { Archetype, Destination, Evidence, Platform, StoryIdea, Studio, Stu
 import { hashString } from '@cut/core';
 import { dedupeIdeas, factsFrom, guardLine, writeLines } from '@cut/director';
 import { direct, quote } from './direct.ts';
-import { whyQuestion } from './direct-arc.ts';
+import { named, whyQuestion } from './direct-arc.ts';
 import { imperative } from './direct-talk.ts';
 import { clock, materialOf, plain, upper } from './material.ts';
-import { findStories, punch, type Found, type Story } from './stories.ts';
+import { findStories, punch, raises, type Found, type Story } from './stories.ts';
 
 const WANTED = 6;
 
@@ -83,12 +83,12 @@ export function ideasFrom(s: Story, evidence: Record<string, Evidence>): StoryId
     const what = hums ? 'hum' : 'noise', tested = test && plain(test.lines[0].text.replace(/^(?:okay|so|alright),? /i, ''));
     if (heard) out.push(base('compare', {
       archetype: 'comparison', title: tested ? upper(tested) : 'Before and after, at the same level', hook: `Hear the ${what}. Then hear it gone.`, firstFrame: 'The sound people want, before any explanation', viewer: 'Anyone who can hear the difference and wonders what caused it',
-      payoff: `The same passage plays without the ${what}`, shareLine: 'Listen to this with headphones.', whyWatch: 'The difference can be judged by ear in seconds', beats: s.beats.filter((b) => b.kind !== 'say' || ['turn', 'setup', 'reaction'].includes(b.role)).map(beat), variationOf: main.id,
+      payoff: tested ? `${upper(tested)}, without the ${what}` : `The same passage, without the ${what}`, shareLine: 'Listen to this with headphones.', whyWatch: 'The difference can be judged by ear in seconds', beats: s.beats.filter((b) => b.kind !== 'say' || ['turn', 'setup', 'reaction'].includes(b.role)).map(beat), variationOf: main.id,
     }));
     const denied = ruled?.lines.find((l) => l.not);
     if (right && wrong.length >= 2) out.push(base('steps', {
-      archetype: 'demonstration', title: denied ? plain(denied.text) : `What it was: ${right.text}`, hook: q ?? quote(problem?.lines[0].text ?? s.premise), firstFrame: 'One complete sentence about what it was not', viewer: 'Someone with the same fault who wants to know where to look first',
-      payoff: `It was ${right.text}`.replace(/\bthis\b/, 'the'), shareLine: 'Try these in this order.', whyWatch: 'It answers one question by ruling things out', variationOf: main.id,
+      archetype: 'demonstration', title: q ?? (denied ? plain(denied.text) : `What it was: ${named(right.text).toLowerCase()}`), hook: q ?? quote(problem?.lines[0].text ?? s.premise), firstFrame: 'One complete sentence about what it was not', viewer: 'Someone with the same fault who wants to know where to look first',
+      payoff: `It was ${named(right.text).replace(/^T/, 't')}`, shareLine: `${wrong.map((x) => `${named(x.text)}?`).join(' ')} ${wrong.length === 2 ? 'Neither.' : 'None of those.'}`, whyWatch: 'It answers one question by ruling things out', variationOf: main.id,
     }));
     const relief = reaction?.lines[reaction.lines.length - 1].text ?? '';
     if (reaction && heard) out.push(base('reaction', {
@@ -110,7 +110,9 @@ export function ideasFrom(s: Story, evidence: Record<string, Evidence>): StoryId
   }
   const asked = s.beats.find((b) => b.role === 'setup'), paid = s.beats.find((b) => b.evidenceId === s.payoffId)!, told = s.beats.filter((b) => b.role !== 'setup'), step = told.flatMap((b) => b.lines).find((l) => l.tags.has('instruction'));
   // What people send is the line itself; who it is for is whoever has asked the same question.
-  const strongest = told.flatMap((b) => b.lines).filter((l) => l.w1 - l.w0 >= 4 && l.text.length <= 80).sort((a, b) => punch(b) - punch(a))[0], sent = strongest ? quote(strongest.text) : '', asker = asked && /\?$/.test(s.premise) ? `Anyone who would ask ${quote(s.premise)}` : 'People who know this situation';
+  const good = told.filter((b) => !b.skip).flatMap((b) => b.lines).filter((l) => l.w1 - l.w0 >= 4 && l.text.length <= 80 && !raises(l) && !l.unsure.length).sort((a, b) => punch(b) - punch(a));
+  // An argument is named after the answer, never after the belief it takes apart. What people send adds something to the title and leaves the ending alone.
+  const title = s.archetype === 'disagreement' ? plain(good.find((l) => l.speaker !== asked?.lines[0].speaker)?.text ?? s.title) : s.title, open = s.archetype === 'disagreement' || s.archetype === 'tutorial' ? good : good.filter((l) => !paid.lines.includes(l) && !last.lines.includes(l)), other = (open.length ? open : good).find((l) => plain(l.text) !== title), sent = other ? quote(other.text) : '', asker = asked && /\?$/.test(s.premise) ? `Anyone who would ask ${quote(s.premise)}` : 'People who know this situation';
   const words: Partial<Record<Archetype, [viewer: string, share: string, why: string]>> = {
     disagreement: ['People who have heard this repeated and never checked', sent, 'Two people disagree and one gives a reason'], tutorial: ['Someone who is about to do this themselves', step ? `${imperative(step.text) ?? plain(step.text)}.` : sent, 'You can try it straight away'],
     anecdote: [asker, sent, 'You want to know what happened next, and so does the person asking'], 'question-answer': [asker, sent, 'One question gets a real answer'], moment: [asker, sent, 'It is a complete thought in under a minute'],
@@ -118,6 +120,6 @@ export function ideasFrom(s: Story, evidence: Record<string, Evidence>): StoryId
   const [viewer, shareLine, whyWatch] = words[s.archetype] ?? words.moment!, lines = told.flatMap((b) => b.lines);
   // "Give me one tip" is how the lesson was asked for; what people want to read is the lesson.
   const advice = s.archetype === 'tutorial' ? lines.filter((l) => l.tags.has('instruction')).flatMap((l) => imperative(l.text) ?? []).slice(0, 3) : [], hook = s.archetype === 'tutorial' && asked?.lines.some((l) => l.tags.has('ask')) ? `${plain(lines[0].text)}.` : s.premise.endsWith('?') ? s.premise : quote(s.premise);
-  return [base('talk', { hook, firstFrame: 'The person who tells it, mid-sentence', viewer, payoff: advice.length ? advice.join('. ') : plain(quoteOf(paid.evidenceId) ?? paid.lines.map((l) => l.text).join(' ')), shareLine, whyWatch, sourceNote: `${asked ? 'Question and answer' : 'One speaker'}, ${clock(first.t0)} to ${clock(last.t1)}` })];
+  return [base('talk', { title, hook, firstFrame: 'The person who tells it, mid-sentence', viewer, payoff: advice.length ? advice.join('. ') : plain(quoteOf(paid.evidenceId) ?? paid.lines.map((l) => l.text).join(' ')), shareLine, whyWatch, sourceNote: `${asked ? 'Question and answer' : 'One speaker'}, ${clock(first.t0)} to ${clock(last.t1)}` })];
 }
 export async function understand(ctx: StudioContext): Promise<Found> { return findStories(await materialOf(ctx)); }

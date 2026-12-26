@@ -55,7 +55,8 @@ npm test
 ## Needs checking on the Mac
 
 - `./cut` from a clean clone; `CUT.command` from Finder; Homebrew installing Node or ffmpeg; browser opening.
-- `./cut doctor` names `h264_videotoolbox`; an export made with it passes its checks and plays in QuickTime. HEIC photos import.
+- `./cut doctor` names `h264_videotoolbox`; an export made with it passes its checks and plays in QuickTime. HEIC photos import, and a portrait photo straight from an iPhone is upright in the preview and in the finished MP4.
+- During an export, `pmset -g assertions` lists `caffeinate`; once the last job has ended it no longer does.
 - Native Apple Silicon builds of sherpa-onnx, llama.cpp (Metal) and @napi-rs/canvas load.
 - `node packages/research/test/live-run.ts website all` (Wikipedia, Hacker News, Google News are blocked in the build container).
 - Listen to the ten beds, the taps and the narration voices. They were judged only by measurement.

@@ -1,8 +1,8 @@
 import { createReadStream } from 'node:fs';
 import { mkdir, open, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
-import { extname, join } from 'node:path';
+import { dirname, extname, join } from 'node:path';
 import type { Asset } from '@cut/core';
-import { fingerprintFile, resolveFile } from './asset.ts';
+import { fingerprintFile, REPLACED, resolveFile, wasReplaced } from './asset.ts';
 import { BT709_TAGS, toSdr } from './color.ts';
 import { encoderInfo, hardwareArgs } from './encoder.ts';
 import { abortError, isAbort, MediaError } from './errors.ts';
@@ -25,17 +25,19 @@ export interface Waveform { version: 1; perSecond: number; durationSec: number; 
 export interface ThumbIndex { version: 1; everySec: number; count: number; width: number; height: number }
 
 /**
- * Makes the working files for an asset in `derived/<assetId>/` and returns their project-relative paths.
+ * Makes the working files for an asset in `derived/<assetId>/` and returns their project-relative paths. If another recording is put
+ * behind the asset later, its files go to a folder of their own in there, so undoing that finds the first ones as they were.
  * Finished files are kept, so calling this again after an interruption continues where it stopped.
  * All of them count time from the first picture, exactly like clips do.
  */
 export async function buildDerived(asset: Asset, projectDir: string, o: DerivedOptions = {}): Promise<Asset['derived']> {
   const file = resolveFile(asset.file, projectDir);
-  const dir = join(projectDir, 'derived', asset.id), rel = (n: string) => `derived/${asset.id}/${n}`;
+  if (await wasReplaced(asset.file)) throw new MediaError(`Another file has been saved under the name of “${asset.name}” since it was added.`, REPLACED);
   const p = await probeCached(file);
   const want = (k: 'audio' | 'waveform' | 'proxy' | 'thumbs') => !o.only || o.only.includes(k);
-  await mkdir(dir, { recursive: true });
-  const out: Asset['derived'] = (await sameSource(dir, file, asset)) ? { ...asset.derived } : {};
+  const folder = await folderFor(projectDir, file, asset), dir = join(projectDir, folder), rel = (n: string) => `${folder}/${n}`;
+  // Only what was made from this very recording is taken over.
+  const out: Asset['derived'] = Object.fromEntries(Object.entries(asset.derived).filter(([k, f]) => k === 'analysis' || (f && dirname(f) === folder)));
   await removeLeftovers(dir);
 
   if (p.kind === 'image') {
@@ -76,14 +78,26 @@ export async function buildDerived(asset: Asset, projectDir: string, o: DerivedO
   return out;
 }
 
-/** Relinking can put a different recording behind the same asset. Everything made from the old one is then thrown away. */
-async function sameSource(dir: string, file: string, asset: Asset): Promise<boolean> {
-  const stamp = join(dir, 'source.json'), s = await stat(file), hash = asset.file.hash && asset.file.size === s.size ? asset.file.hash : await fingerprintFile(file);
-  const known = await readFile(stamp, 'utf8').then((t) => (JSON.parse(t) as { hash?: string }).hash, () => undefined);
-  if (known === hash) return true;
-  if (known !== undefined) for (const n of await readdir(dir)) await rm(join(dir, n), { recursive: true, force: true });
-  await writeFile(stamp, JSON.stringify({ hash }));
-  return known === undefined;
+/** What the footage studio wrote down about a recording. It has fixed names, so it changes places with the recording. */
+const NOTES = ['analysis.json', 'transcript.json'];
+/** The first recording of an asset has `derived/<assetId>` to itself; `source.json` in there says which one that is, and whose notes lie there now. */
+async function folderFor(projectDir: string, file: string, asset: Asset): Promise<string> {
+  const base = `derived/${asset.id}`, dir = join(projectDir, base), stamp = join(dir, 'source.json'), s = await stat(file);
+  const hash = asset.file.hash && asset.file.size === s.size ? asset.file.hash : await fingerprintFile(file), own = (h: string) => join(dir, h.slice(0, 12));
+  await mkdir(dir, { recursive: true });
+  const known = await readFile(stamp, 'utf8').then((t) => JSON.parse(t) as { hash?: string; notes?: string }, () => ({ hash: undefined, notes: undefined }));
+  const first = known.hash ?? hash, notes = known.notes ?? first;
+  if (notes !== hash) {
+    await mkdir(own(notes), { recursive: true });
+    for (const n of NOTES) {
+      await rename(join(dir, n), join(own(notes), n)).catch(() => undefined);
+      await rename(join(own(hash), n), join(dir, n)).catch(() => undefined);
+    }
+  }
+  if (known.hash === undefined || notes !== hash) await writeFile(stamp, JSON.stringify({ hash: first, notes: hash }));
+  if (hash === first) return base;
+  await mkdir(own(hash), { recursive: true });
+  return `${base}/${hash.slice(0, 12)}`;
 }
 
 const clamp = (x: number) => Math.min(1, Math.max(0, Number.isFinite(x) ? x : 0));

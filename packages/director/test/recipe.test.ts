@@ -68,6 +68,16 @@ describe('recipeFor', () => {
     const r = recipeFor('shorts', idea(), { project: p, narrator: null, research: null });
     expect(r.voice).toBe('captions'); expect(r.warnings.join()).toMatch(/no voice is installed/);
   });
+  it('never says that silent footage is narrated, because nothing records a narrator for it', () => {
+    const p = project(); p.evidence.s = evidence('s', 'Two tries begin the same way.', { studio: 'footage', kind: 'visual' });
+    const quiet = idea({ studio: 'footage', archetype: 'attempt-outcome', evidence: ['s'] });
+    for (const d of DEST) { const r = recipeFor(d, quiet, { project: p, narrator, research: null }); expect(r.voice, d).toBe('captions'); expect(directionOf(r).sound, d).not.toMatch(/narrat|spoken/i); }
+    p.brief = { ...p.brief, voice: 'narration' };
+    const asked = recipeFor('shorts', quiet, { project: p, narrator, research: null });
+    expect(asked.voice).toBe('captions'); expect(directionOf(asked).sound).not.toMatch(/Narration\. Set in your brief/); expect(asked.warnings.join()).toMatch(/only narrates websites/);
+    p.brief = { ...p.brief, voice: 'voiceover' };
+    expect(recipeFor('shorts', quiet, { project: p, narrator, research: null }).warnings.join()).toMatch(/uses on-screen captions until you record it/);
+  });
   it('uses the recording when there is one', () => {
     const p = project(); p.evidence.s = evidence('s', 'She says it was the cable.', { studio: 'footage', kind: 'speech', basis: 'quoted' });
     const r = recipeFor('shorts', idea({ archetype: 'anecdote', evidence: ['s'] }), { project: p, narrator, research: null });

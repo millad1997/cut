@@ -1,15 +1,15 @@
-import { activateOpening, Brief, BrandKit, Word, type PatchRequest, type Project, type Sentence, type Transcript } from '@cut/core';
+import { activateOpening, Brief, BrandKit, Word, type PatchRequest, type Project, type ProjectPayload, type Sentence, type Transcript } from '@cut/core';
 import { z } from 'zod';
 import { read, type App, type Params } from '../app.ts';
 import { chosenFields } from '../brief.ts';
 import { notFound, UserError } from '../errors.ts';
 import { exists } from '../files.ts';
-import { checkOffline } from '../pipelines/relink.ts';
+import { checkFiles } from '../pipelines/relink.ts';
 import type { Summaries } from '../summaries.ts';
 
 const Name = z.string().trim().min(1, 'A name is needed.').max(200);
 const ImmerPatch = z.object({ op: z.enum(['add', 'replace', 'remove']), path: z.array(z.union([z.string(), z.number().int()])).max(64), value: z.unknown().optional() });
-const PatchBody = z.object({ baseRev: z.number().int(), label: z.string().max(200).default('Edit'), patches: z.array(ImmerPatch).min(1).max(20_000), inverse: z.array(ImmerPatch).default([]), origin: z.enum(['user', 'chat', 'insights']).default('user') });
+const PatchBody = z.object({ id: z.string().regex(/^[\w-]{1,80}$/).optional(), baseRev: z.number().int(), label: z.string().max(200).default('Edit'), patches: z.array(ImmerPatch).min(1).max(20_000), inverse: z.array(ImmerPatch).default([]), origin: z.enum(['user', 'chat', 'insights']).default('user') });
 const ProjectChange = z.object({ name: Name.optional(), brief: z.record(z.string(), z.unknown()).optional(), brand: z.record(z.string(), z.unknown()).optional() }).strict();
 
 export function projectRoutes(app: App, summaries: Summaries): void {
@@ -27,7 +27,7 @@ export function projectRoutes(app: App, summaries: Summaries): void {
     // Disks come and go while CUT is running, so this is looked at again whenever the project is loaded.
     if (Date.now() - (checked.get(id) ?? 0) > 10_000) {
       checked.set(id, Date.now());
-      void checkOffline(app, id).catch((e) => app.log('Checking for missing files failed.', e));
+      void checkFiles(app, id).catch((e) => app.log('Checking for missing files failed.', e));
     }
     if (opening) void app.cache.tidy(store.dir(id)).catch((e) => app.log('Tidying the cache failed.', e));
     return payload;
@@ -57,9 +57,16 @@ export function projectRoutes(app: App, summaries: Summaries): void {
   http.get('/api/trash', () => store.listTrash());
   http.post<Params<'entry'>>('/api/trash/:entry/restore', (req) => store.restoreFromTrash(req.params.entry));
 
-  http.post<Params<'id'>>('/api/projects/:id/patch', async (req) => ({ rev: await store.patch(req.params.id, read(PatchBody, req.body) as PatchRequest) }));
-  http.post<Params<'id'>>('/api/projects/:id/undo', (req) => store.step(req.params.id, 'undo'));
-  http.post<Params<'id'>>('/api/projects/:id/redo', (req) => store.step(req.params.id, 'redo'));
+  http.post<Params<'id'>>('/api/projects/:id/patch', (req) => store.patch(req.params.id, read(PatchBody, req.body) as PatchRequest));
+  /** Steps through history. A step can put another recording behind an asset, whose working files may not exist any more. */
+  const back = async (id: string, go: () => Promise<ProjectPayload>): Promise<ProjectPayload> => {
+    const { project: before } = await store.read(id), now = await go();
+    const other = Object.values(now.project.assets).filter((a) => a.file.scope === 'original' && before.assets[a.id] && before.assets[a.id].file.hash !== a.file.hash).map((a) => a.id);
+    if (other.length) { checked.delete(id); app.jobs.add({ task: 'proxy', kind: 'proxy', projectId: id, title: `Preparing ${other.length === 1 ? now.project.assets[other[0]].name : `${other.length} files`}`, input: { assetIds: other } }); }
+    return now;
+  };
+  http.post<Params<'id'>>('/api/projects/:id/undo', (req) => back(req.params.id, () => store.step(req.params.id, 'undo')));
+  http.post<Params<'id'>>('/api/projects/:id/redo', (req) => back(req.params.id, () => store.step(req.params.id, 'redo')));
 
   http.get<Params<'id'>>('/api/projects/:id/versions', (req) => store.versions(req.params.id));
   http.post<Params<'id'>>('/api/projects/:id/versions', (req) => store.addVersion(req.params.id, read(z.object({ label: Name }), req.body).label, false));

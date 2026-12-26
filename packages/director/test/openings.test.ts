@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { activateOpening, flattenAudio, flattenCaptions, type Cut, type Project, type StudioContext } from '@cut/core';
 import { CutBuilder } from '../src/builder.ts';
-import { checkCut } from '../src/check.ts';
+import { checkCut, editNotes } from '../src/check.ts';
 import { assembleOpenings, type OpeningSpec } from '../src/openings.ts';
 import { finishCut } from '../src/plan.ts';
 import { recipeFor } from '../src/recipe.ts';
@@ -66,6 +66,17 @@ describe('checkCut', () => {
     expect(after((q) => { for (const c of clips(q)) if (c.kind === 'caption') { c.y = 1700; } })).toMatch(/TikTok caption area/);
     expect(after((q) => { for (const c of clips(q)) if (c.kind === 'caption') c.text = 'Everyone saves 3 hours'; })).toMatch(/not in the source|claims more/);
     expect(after((q) => { q.evidence.e2 = evidence('e2', '0 weekends work for all six friends.', { roles: ['payoff'] }); })).toMatch(/did not|does not match/);
+  });
+  it('follows the edit: a fixed note goes, a new one comes, a settled one stays settled, and a studio’s own note is kept', async () => {
+    const x = await plan(), q = merged(x), main = q.sequences[x.cut.sequenceId];
+    main.master.lufs = -9; main.master.truePeak = 0; // what was wrong when the cut was made
+    const checks = checkCut(q, x.cut), [loud, peak] = checks, cut: Cut = { ...x.cut, checks, warnings: ['Listen to this word once.', loud] }; // the studio settled the peak on purpose
+    expect(peak).toMatch(/peak limit/);
+    expect(editNotes(q, cut)).toEqual(['Listen to this word once.', loud]);
+    main.master.lufs = -14;
+    expect(editNotes(q, cut)).toEqual(['Listen to this word once.']);
+    main.master.normalize = false;
+    expect(editNotes(q, cut)).toEqual(['Listen to this word once.', expect.stringMatching(/levelling is off/)]);
   });
   it('flags text that sits on a picture with nothing behind it', async () => {
     const b = new CutBuilder({ project: { ...p, assets: { vid: asset('vid') } }, look: 'creator', destination: 'tiktok', name: 'x', scope: 'x1' });

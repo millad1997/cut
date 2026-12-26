@@ -127,6 +127,8 @@ export const Asset = z.object({
   }).default({}),
   transcriptId: z.string().optional(),
   offline: z.boolean().default(false),
+  /** Another file has been saved under this name since. Nothing final is made until a person says which one it should be. */
+  changed: z.boolean().optional(),
   rights: Rights,
   tags: z.array(z.string()).default([]),
   /** True for generated fixtures so no UI or export can present them as real-world material. */

@@ -39,7 +39,13 @@ export interface ExportRecord {
 }
 
 export interface MakeRequest { platforms: Platform[]; ideaIds?: string[]; count?: number; quality: Quality; matrix?: boolean; brief?: Partial<Brief> }
-export interface PatchRequest { baseRev: number; label: string; patches: Patch[]; inverse: Patch[]; origin?: 'user' | 'chat' | 'insights' }
+export interface PatchRequest {
+  /** Names this edit. When it is sent again because the answer got lost, the server knows it and does not apply it twice. */
+  id?: string;
+  baseRev: number; label: string; patches: Patch[]; inverse: Patch[]; origin?: 'user' | 'chat' | 'insights';
+}
+/** `known`: the edit was already in the project, which may have moved on since, so the page has to load it. */
+export interface PatchResult { rev: number; known?: true }
 export interface ChatChange { id: string; /** Position in the request, for proposing again with only some of the changes. */ step?: number; summary: string; detail?: string; sequenceId: string; range?: [number, number]; patches: Patch[]; inverse: Patch[] }
 export interface ChatProposal { id: string; request: string; understood: string; changes: ChatChange[]; skipped: { what: string; why: string; step?: number }[]; engine: string }
 

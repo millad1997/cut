@@ -35,6 +35,8 @@ export interface TalkOptions {
 }
 
 const FADE = 0.034;
+/** Height kept free above pictures that run side by side, for a headline of two lines. */
+export const RACE_HEAD = 170;
 export const STILL = { type: 'none' as const, frames: 0, stagger: 0, by: 'block' as const };
 
 export class Cutter {
@@ -171,15 +173,15 @@ export class Cutter {
    * it is done and then stays on its own last picture. Names stand outside the pictures, where nothing passes behind them.
    */
   race(tries: { assetId: string; start: number; stop: number; name: string }[], o: { from: number; dur: number; at: number; area: Box; evidenceId?: string }): void {
-    const { b } = this, l = b.layout, k = l.k, wide = b.width > b.height, [sx, sy, sw, sh] = l.safe, n = tries.length, head = 62 * k, gap = 18 * k, roomy = this.recipe.look.framing.layout !== 'bleed';
+    const { b } = this, l = b.layout, k = l.k, wide = b.width > b.height, [sx, sy, sw, sh] = l.safe, n = tries.length, head = 74 * k, gap = 16 * k, roomy = this.recipe.look.framing.layout !== 'bleed';
     // A headline stands above in the first seconds; the pictures leave it room and never move.
-    const top = wide ? sy + 40 * k : sy + 214 * k, full: Rect = wide ? [sx, top, sw, sh - 40 * k] : [roomy ? 30 * k : 0, top, b.width - (roomy ? 60 * k : 0), sy + sh + 30 * k - top];
+    const top = wide ? sy + 40 * k : sy + (RACE_HEAD + 60) * k, full: Rect = wide ? [sx, top, sw, sh - 40 * k] : [roomy ? 30 * k : 0, top, b.width - (roomy ? 60 * k : 0), sy + sh + 30 * k - top];
     const w = wide ? (full[2] - gap * (n - 1)) / n : full[2], cell = wide ? full[3] - head : (full[3] - (n - 1) * gap) / n - head;
     tries.forEach((t, i) => {
       const src = this.src(t.assetId), len = this.reel(t.assetId).asset.video!.durationSec, shape = Math.max(w / cell, Math.min(src.width / src.height, (o.area[2] * src.width) / (o.area[3] * src.height))), h = Math.round(w / shape), x = Math.round(full[0] + (wide ? i * (w + gap) : 0)), y = Math.round(full[1] + (wide ? 0 : i * (cell + head + gap)) + head + (cell - h) / 2), box: Rect = [x, y, Math.round(w), h];
       const from = Math.min(len - 0.05, t.start + o.from), to = Math.min(len, from + o.dur), zoom = Math.min(1, Math.max((o.area[2] * 1.04) / cropSize(src, w / h)[0], (o.area[3] * 1.04) / cropSize(src, w / h)[1])), crop = cropAt([o.area[0] + o.area[2] / 2, o.area[1] + o.area[3] / 2], cropSize(src, w / h, zoom));
       this.shown.push(b.videoClip(t.assetId, { at: o.at, from, to, hold: Math.max(0, o.dur - (to - from)), box, role: i ? 'detail' : 'picture', transition: null, sound: 'none', crop, beat: t.name, evidenceId: o.evidenceId, name: t.name, radius: roomy ? 18 : 0 }).picture);
-      const ink = this.recipe.look.palette, style: Partial<TextStyle> = { family: this.recipe.look.type.caption.family, weight: 700, size: 44, color: roomy ? ink.ink : ink.onPicture, align: 'left', box: undefined }, spot = { x: x + 14 * k + (roomy ? 0 : sx * 0.6), y: y - 12 * k, anchor: [0, 1] as [number, number], align: 'left' as const, maxWidth: w * 0.8, maxHeight: head * 1.2, maxLines: 1 };
+      const ink = this.recipe.look.palette, style: Partial<TextStyle> = { family: this.recipe.look.type.caption.family, weight: 700, size: 54, color: roomy ? ink.ink : ink.onPicture, align: 'left', box: undefined }, spot = { x: Math.max(sx, x) + 8 * k, y: y - 12 * k, anchor: [0, 1] as [number, number], align: 'left' as const, maxWidth: w * 0.8, maxHeight: head * 1.2, maxLines: 1 };
       // Its name says so from the moment it has stopped, and never before.
       const halt = o.at + t.stop - t.start - o.from, ends = o.at + o.dur, still = i < n - 1 && halt < ends - 0.5;
       if (!still || halt > o.at + 0.3) b.label(t.name, { at: o.at, to: still ? halt : ends, animIn: STILL, animOut: STILL, style, spot });
@@ -374,7 +376,7 @@ export class Cutter {
       if (seam || (framed && !this.onPicture && !full && (beside || look.captions.spot === 'headline'))) continue;
       // Words set for the plain ground need a panel once they sit on the picture.
       if (full && framed) for (const c of own) c.style = { ...base, ...c.style, ...this.pictureCaption(look).style, size: Math.round(base.size * 1.12), align: 'center' };
-      const from = b.sec(own[0].start), to = b.sec(Math.max(...own.map((c) => c.start + c.duration))), sizes = own.map((c) => { const st = { ...base, ...c.style }, m = measureText(c.text, st, b.width); return { h: m.height / 2 + (st.box?.padY ?? 8 * k), w: m.width / 2 + (st.box?.padX ?? 8 * k) }; }), h = Math.max(...sizes.map((x) => x.h)), w = Math.max(...sizes.map((x) => x.w));
+      const from = b.sec(own[0].start), to = b.sec(Math.max(...own.map((c) => c.start + c.duration))), sizes = own.map((c) => { const st = { ...base, ...c.style }, m = measureText(c.text, st, l.caption.maxWidth); return { h: m.height / 2 + (st.box?.padY ?? 8 * k), w: m.width / 2 + (st.box?.padX ?? 8 * k) }; }), h = Math.max(...sizes.map((x) => x.h)), w = Math.max(...sizes.map((x) => x.w));
       const usual = own[0].y ?? l.caption.y, area = full || !framed ? [l.safe[1], l.safe[1] + l.safe[3]] : [l.picture[1] + 20 * k, Math.min(l.picture[1] + l.picture[3], l.safe[1] + l.safe[3])];
       const busy: { r: Rect; weight: number }[] = [...b.written.filter((a) => a.from < to && a.to > from).map((a) => ({ r: [0, a.y0 - 12 * k, b.width, a.y1 - a.y0 + 24 * k] as Rect, weight: 6 })), ...this.faces(from, to).map(([x, y, w, h]) => ({ r: [x, y, w, h * 1.16] as Rect, weight: 2 / Math.max(1, (to - from) * 4) })), ...this.thingsOn(from, to)];
       const cost = (y: number) => busy.reduce((n, { r, weight }) => { const x = Math.min(b.width / 2 + w, r[0] + r[2]) - Math.max(b.width / 2 - w, r[0]), v = Math.min(y + h, r[1] + r[3]) - Math.max(y - h, r[1]); return n + (x > 0 && v > 0 ? (weight * x * v) / Math.min(4 * w * h, r[2] * r[3]) : 0); }, 0) + (Math.abs(y - usual) / b.height) * 0.12 + (Math.abs(y - before) / b.height) * 0.06;
@@ -382,7 +384,14 @@ export class Cutter {
       if (low > 0.02) for (let y = area[0] + h + 20 * k; y <= area[1] - h; y += 24 * k) { const c = cost(y); if (c < low - 0.03) { low = c; best = Math.round(y); } }
       // The height is written down even when it is the usual one, so that nothing moves these subtitles again.
       before = best;
-      for (const c of own) { c.y = best; if (best !== usual) c.text = this.fitted(c.text, { ...base, ...c.style }, best); }
+      for (const c of own) {
+        c.y = best;
+        if (best === usual) continue;
+        // Broken for its new height it may have another line; it still stays inside the area.
+        const st = { ...base, ...c.style }; c.text = this.fitted(c.text, st, best);
+        const half = measureText(c.text, st, l.caption.maxWidth).height / 2 + (st.box?.padY ?? 0) + (st.stroke?.width ?? 0) + 6 * k;
+        c.y = Math.round(Math.min(area[1] - half, Math.max(area[0] + half, best)));
+      }
     }
   }
   /** Where the things this story is about are on the canvas during a stretch, sampled along the camera's path. */
@@ -419,7 +428,8 @@ export class Cutter {
   wrapped(text: string, look: Look = this.recipe.look): string { const { style, y } = this.pictureCaption(look); return this.fitted(text, { ...scaleStyle(look.type.caption, this.b.layout.k), ...style }, y); }
   private fitted(text: string, style: TextStyle, y: number): string {
     const { b } = this, half = style.size * 1.6, edge = 48 * b.layout.k, right = rightLimit(b.destination, b.width, b.height, y - half, y + half, edge);
-    return breakText(text.replace(/\s+/g, ' '), style, 2 * Math.min(right - b.width / 2, b.width / 2 - edge) - 2 * (style.box?.padX ?? 0) - 8);
+    // The track itself never sets a line wider than it does at its usual height.
+    return breakText(text.replace(/\s+/g, ' '), style, Math.min(b.layout.caption.maxWidth, 2 * Math.min(right - b.width / 2, b.width / 2 - edge)) - 2 * (style.box?.padX ?? 0) - 8);
   }
   /** Where two stacked pictures meet: the one place that covers neither. */
   get seam(): number { const [, y, , h] = this.box; return Math.round(y + h * 0.48); }

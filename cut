@@ -26,19 +26,27 @@ TEXT
 good_node() {
   [ -n "$1" ] && [ -x "$1" ] && "$1" -e 'const [a,b]=process.versions.node.split(".").map(Number);process.exit(a>=24||(a===23&&b>=6)||(a===22&&b>=18)?0:1)' 2>/dev/null
 }
+# On an Apple Silicon Mac an Intel Node also runs, but it and all its packages are then translated and slow. It is taken only when there is no other.
+native_node() {
+  [ "$(uname)" != Darwin ] || [ "$(sysctl -n hw.optional.arm64 2>/dev/null || true)" != 1 ] || [ "$("$1" -p process.arch)" = arm64 ]
+}
 find_node() {
-  local n
-  for n in "${CUT_NODE:-}" "$(command -v node || true)" \
+  local n spare=""
+  if good_node "${CUT_NODE:-}"; then echo "$CUT_NODE"; return 0; fi
+  for n in "$(command -v node || true)" \
     /opt/homebrew/bin/node /opt/homebrew/opt/node@2[2-9]/bin/node /usr/local/bin/node /usr/local/opt/node@2[2-9]/bin/node \
     "$HOME"/.nvm/versions/node/*/bin/node "$HOME"/.local/share/fnm/node-versions/*/installation/bin/node \
     "$HOME/Library/Application Support"/fnm/node-versions/*/installation/bin/node "$HOME"/.local/share/mise/installs/node/*/bin/node "$HOME/.volta/bin/node"; do
-    if good_node "$n"; then echo "$n"; return 0; fi
+    if good_node "$n"; then
+      if native_node "$n"; then echo "$n"; return 0; fi
+      [ -n "$spare" ] || spare="$n"
+    fi
   done
-  return 1
+  [ -n "$spare" ] && echo "$spare"
 }
 get_node() {
   local brew=""
-  for b in "$(command -v brew || true)" /opt/homebrew/bin/brew /usr/local/bin/brew; do [ -n "$b" ] && [ -x "$b" ] && brew="$b" && break; done
+  for b in /opt/homebrew/bin/brew "$(command -v brew || true)" /usr/local/bin/brew; do [ -n "$b" ] && [ -x "$b" ] && brew="$b" && break; done
   echo "CUT needs Node 22.18 or newer, and none was found on this computer." >&2
   if [ "$(uname)" = Darwin ] && [ -n "$brew" ]; then
     if [ -t 0 ]; then
@@ -46,7 +54,8 @@ get_node() {
       read -r answer
       case "$answer" in [Nn]*) return 1 ;; esac
     else
-      echo "Installing it with Homebrew: brew install node@24" >&2
+      printf 'Run this, then ./cut again:\n  brew install node@24\n' >&2
+      return 1
     fi
     "$brew" install node@24 >&2 || return 1
     return 0

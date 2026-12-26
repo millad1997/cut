@@ -49,12 +49,13 @@ const SAVE_EVERY_MS = 1000;
 const KEEP_FINISHED = 300;
 const now = () => new Date().toISOString();
 
-export interface JobQueueOptions { db: DatabaseSync; events: EventHub; tasks: Record<string, TaskSpec>; limits: Record<Lane, number>; log(message: string, error?: unknown): void }
+export interface JobQueueOptions { db: DatabaseSync; events: EventHub; tasks: Record<string, TaskSpec>; limits: Record<Lane, number>; log(message: string, error?: unknown): void; /** Called when work begins, and again when the last running job has ended. */ onWorking?(working: boolean): void }
 
 export class JobQueue {
   readonly #o: JobQueueOptions;
   /** Every job that is not finished, plus the ones finished since the server started. */
   readonly #live = new Map<string, Live>();
+  #working = false;
   #closing = false;
   /** The database is gone. A task that ignored its signal must not crash on its way out. */
   #closed = false;
@@ -162,7 +163,11 @@ export class JobQueue {
   }
 
   #pump(): void {
-    if (this.#closing) return;
+    if (!this.#closing) this.#startWaiting();
+    const working = [...this.#live.values()].some((l) => l.stop);
+    if (working !== this.#working) { this.#working = working; this.#o.onWorking?.(working); }
+  }
+  #startWaiting(): void {
     const busy: Record<Lane, number> = { render: 0, analysis: 0, light: 0 };
     for (const l of this.#live.values()) if (l.stop) busy[this.#o.tasks[l.task].lane]++;
     for (const l of this.#live.values()) {

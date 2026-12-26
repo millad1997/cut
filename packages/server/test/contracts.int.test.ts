@@ -10,9 +10,10 @@ const NEEDED: Record<ServiceName, string[]> = {
   research: ['runResearch', 'importResearch', 'confirmScreenshot', 'applyToIdeas'],
   exporter: ['exportKit', 'renderStill', 'mixHash', 'cachedMix', 'encoderInfo'],
   media: ['tools', 'ffmpeg', 'importAsset', 'buildDerived', 'fingerprintFile', 'frameAt'],
-  speech: ['MODELS', 'modelStatus', 'ensureModel', 'importTranscript', 'transcribe', 'createNarrator', 'createWriter'],
+  speech: ['MODELS', 'modelStatus', 'ensureModel', 'importTranscript', 'transcribe', 'createNarrator', 'createWriter', 'writerOptions'],
   assist: ['propose', 'quietSpans'],
   insights: ['InsightsStore', 'previewImport', 'parseRetention', 'findDrops', 'proposeAlternate', 'planOutcome', 'settleOutcome', 'noteFrom', 'assertMayApply', 'creativeVersion', 'KIND_LABEL'],
+  director: ['editNotes'],
   renderer: ['FONTS', 'RENDERER_VERSION'],
 };
 for (const [name, parts] of Object.entries(NEEDED)) test(`${name} has what the server calls`, async () => {

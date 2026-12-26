@@ -18,6 +18,12 @@ describe('probe', () => {
     expect(p.video!.durationSec).toBeCloseTo(6, 1);
   });
   it('reports display size for rotated video', async () => expect((await probe(await rotated())).video).toMatchObject({ width: 270, height: 480 }));
+  it('recognises generated test recordings by their mark, and nothing else', async () => {
+    const made = join(OUT, 'marked.mp4');
+    await ffmpeg(['-y', '-i', await silent(), '-c', 'copy', '-metadata', 'comment=cut:test-asset', made]);
+    expect((await importAsset(made)).testAsset).toBe(true);
+    expect((await importAsset(await silent())).testAsset).toBe(false);
+  });
   it('spots true variable frame rate and not container rounding', async () => {
     expect((await probe(await vfr())).video!.vfr).toBe(true);
     expect((await probe(await lateAudio())).video!.vfr).toBe(false);

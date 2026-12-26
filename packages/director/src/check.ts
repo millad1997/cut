@@ -64,11 +64,15 @@ export function checkCut(p: Project, cut: Cut): string[] {
         if (c) say(`${where}${quote} at ${at(clip.start)} ${c}`);
       }
       if (rect && hidesSubject(p, seq, rect, frame)) say(`${where}${quote} at ${at(clip.start)} covers the part of the page being pointed at.`);
+      const thing = rect && hidesThing(p, seq, rect, frame);
+      if (thing) say(`${where}${quote} at ${at(clip.start)} covers ${thing}.`);
       const spoken = clip.kind === 'caption' && clip.words.length > 0;
       // A step's numeral counts the steps, not something in the source.
       if (facts && !spoken && !/^\d{1,2}$/.test(clip.text.trim())) { const g = guardLine(clip.text, facts); if (!g.ok) say(`${where}${quote}: ${g.problems[0]}`); }
     }
   }
+  repeats(p, main, say);
+  for (const seq of sequencesOf(p, cut)) { const where = seq === main ? '' : `Opening “${main.openings?.variants.find((v) => v.sequenceId === seq.id)?.label ?? seq.name}”: `; answered(p, seq, (s) => say(where + s), at); hollow(p, seq, cut, (s) => say(where + s), at); }
   if (fast.length) { const worst = fast.sort((a, b) => b.cps - a.cps)[0]; say(`${fast.length === 1 ? 'One subtitle is' : `${fast.length} subtitles are`} faster than ${MAX_CPS} characters a second. The fastest is “${brief(worst.text)}” at ${worst.cps.toFixed(0)}.`); }
   const speaks = main.tracks.some((t) => t.kind === 'audio' && t.clips.some((c) => c.kind === 'audio' && c.bus === 'voice')), captioned = sequencesOf(p, cut).some((s) => s.tracks.some((t) => t.kind === 'caption' && !t.hidden && t.clips.length));
   if (speaks && !captioned) say('Someone speaks, but there are no subtitles, so this makes no sense with the sound off.');
@@ -168,6 +172,61 @@ function hidesSubject(p: Project, seq: Sequence, text: Rect, frame: number): boo
       return w > 0 && t > 0 && w * t > 0.2 * r[2] * r[3];
     });
   });
+}
+
+/** Recorded things a story turns on carry their place in the picture. Words over them hide what is being talked about. */
+function hidesThing(p: Project, seq: Sequence, text: Rect, frame: number): string | null {
+  const things = Object.values(p.evidence).filter((e) => e.data.subject === true && Array.isArray(e.data.box) && e.source.assetId);
+  if (!things.length) return null;
+  for (const c of seq.tracks.filter((t) => t.kind === 'visual' && !t.hidden).flatMap((t) => t.clips)) {
+    if (c.kind !== 'video' || !c.enabled || frame < c.start || frame >= clipEnd(c)) continue;
+    const [cx, cy, cw, ch] = cropNow(c.crop, frame - c.start), x0 = (c.transform.x as number) - c.box[0] / 2, y0 = (c.transform.y as number) - c.box[1] / 2;
+    for (const e of things) {
+      if (e.source.assetId !== c.assetId) continue;
+      const [bx, by, bw, bh] = e.data.box as Rect, r: Rect = [x0 + ((bx - cx) / cw) * c.box[0], y0 + ((by - cy) / ch) * c.box[1], (bw / cw) * c.box[0], (bh / ch) * c.box[1]];
+      const w = Math.min(r[0] + r[2], text[0] + text[2], x0 + c.box[0]) - Math.max(r[0], text[0], x0), h = Math.min(r[1] + r[3], text[1] + text[3], y0 + c.box[1]) - Math.max(r[1], text[1], y0);
+      if (w > 0 && h > 0 && w * h > 0.25 * Math.min(r[2] * r[3], text[2] * text[3])) return 'the thing the story is about';
+    }
+  }
+  return null;
+}
+const cropNow = (crop: Extract<Clip, { kind: 'video' }>['crop'], f: number): Rect => {
+  if (!crop) return [0, 0, 1, 1];
+  if (Array.isArray(crop)) return crop as Rect;
+  const keys = (crop as { keys: { f: number; v: Rect }[] }).keys, i = Math.max(0, keys.findLastIndex((k) => k.f <= f)), a = keys[i], b = keys[i + 1], t = b ? (f - a.f) / (b.f - a.f) : 0;
+  return a.v.map((v, j) => v + ((b ?? a).v[j] - v) * t) as Rect;
+};
+/** The opening on the timeline and the body saying the same thing: fine for a phrase, a mistake for a sentence. Sounds may be compared twice. */
+function repeats(p: Project, main: Sequence, say: (s: string) => void): void {
+  const slot = main.openings && main.tracks.flatMap((t) => t.clips).find((c) => c.id === main.openings!.clipId), open = slot?.kind === 'sequence' ? p.sequences[slot.sequenceId] : undefined, fps = fpsNumber(main.fps);
+  if (!open) return;
+  const heard = (s: Sequence) => s.tracks.filter((t) => t.kind === 'audio' && !t.muted).flatMap((t) => t.clips).flatMap((c) => (c.kind === 'audio' && (c.bus === 'voice' || c.bus === 'source') && c.name !== 'Room tone' && !['sound', 'comparison', 'action'].includes(p.evidence[c.evidenceId ?? '']?.kind) ? [{ id: c.assetId, a: c.sourceIn, z: c.sourceIn + (c.duration / fps) * c.speed }] : []));
+  const body = heard(main), sec = heard(open).reduce((n, x) => n + body.reduce((m, y) => m + (y.id === x.id ? Math.max(0, Math.min(x.z, y.z) - Math.max(x.a, y.a)) : 0), 0), 0);
+  if (sec > 1.5) say(`The opening plays ${sec.toFixed(1)} s that the rest plays again. Another opening would not repeat itself.`);
+}
+/** A question that is answered while it is still on screen leaves nothing to wait for. */
+function answered(p: Project, seq: Sequence, say: (s: string) => void, at: (f: number) => string): void {
+  if (seq.role !== 'opening') return;
+  const clips = seq.tracks.flatMap((t) => t.clips);
+  for (const q of clips) if (q.kind === 'text' && q.role === 'hook' && /\?["”’)]?$/.test(q.text.trim())) {
+    const told = clips.find((c) => c.id !== q.id && c.evidenceId && p.evidence[c.evidenceId]?.data.answers === true && Math.min(clipEnd(c), clipEnd(q)) - Math.max(c.start, q.start) > fpsNumber(seq.fps) * 0.3);
+    if (told) say(`“${brief(q.text)}” is answered at ${at(told.start)}, while it is still being asked.`);
+  }
+}
+/** More than a third of what the app leaves free showing nothing but ground, for longer than a second. */
+function hollow(p: Project, seq: Sequence, cut: Cut, say: (s: string) => void, at: (f: number) => string): void {
+  if (!isPlatform(cut.destination) || seq.height <= seq.width) return;
+  const { safe } = PLATFORMS[cut.destination], ky = seq.height / 1920, top = safe.top * ky, bottom = seq.height - safe.bottom * ky, step = Math.round(fpsNumber(seq.fps) / 4), rows = 24;
+  let since = -1;
+  const visual = seq.tracks.filter((t) => t.kind !== 'audio' && !t.hidden).flatMap((t) => t.clips).filter((c) => c.enabled && (PICTURES.has(c.kind) || c.kind === 'text' || c.kind === 'caption' || c.kind === 'texture' && c.name === 'Matching surround'));
+  for (let f = 0; f < seq.duration; f += step) {
+    const full = new Array<boolean>(rows).fill(false);
+    for (const c of visual) if (c.start <= f && clipEnd(c) > f) { const r = c.kind === 'sequence' ? [0, 0, seq.width, seq.height] : clipBounds(p, seq.id, c.id, f, measuringHost()); if (r) for (let i = 0; i < rows; i++) { const y = top + ((i + 0.5) * (bottom - top)) / rows; if (y >= r[1] && y <= r[1] + r[3]) full[i] = true; } }
+    let run = 0, most = 0;
+    for (const x of full) { run = x ? 0 : run + 1; most = Math.max(most, run); }
+    if (most / rows > 0.36) { if (since < 0) since = f; } else since = -1;
+    if (since >= 0 && f - since >= fpsNumber(seq.fps) * 1.2) { say(`More than a third of the screen is empty from ${at(since)}.`); return; }
+  }
 }
 
 /** Null when the words stand out from whatever is behind them, as far as that can be told without drawing the picture. */

@@ -12,7 +12,7 @@ import type { Line } from './lines.ts';
 import { clock, materialOf, plain, reels, upper, type Reel } from './material.ts';
 import { findStories, type Story } from './stories.ts';
 import { PAUSE, type WayIn } from './ways-in.ts';
-import { directArc } from './direct-arc.ts';
+import { directArc, whyQuestion } from './direct-arc.ts';
 import { directTries } from './direct-silent.ts';
 import { directTalk } from './direct-talk.ts';
 
@@ -55,9 +55,13 @@ export async function direct(ctx: StudioContext, idea: StoryIdea, options: Direc
   for (const r of reel.values()) for (const l of r.lines) if (l.off && (l.off.kind === 'abandoned' || l.off.kind === 'take') && story.assetIds.includes(l.assetId)) c.removed.push({ assetId: l.assetId, from: l.t0, to: l.t1, why: l.off.why, text: l.text });
   c.recordRemoved();
   const payoff = b.promise?.paidAtFrame ?? 0;
-  const plan = await finishCut(known, { idea, recipe, builder: b, openings, evidence: missing.filter((e) => idea.evidence.includes(e.id) || story.beats.some((x) => x.evidenceId === e.id)), covers: [{ at: 0.4, label: 'Opening' }, { at: b.sec(payoff) + 0.5, label: 'Payoff' }], warnings: d.warnings });
+  // The caption adds something to the video. Only for a before and after is the ending itself worth writing down.
+  const plan = await finishCut(known, { idea: idea.archetype === 'comparison' && story.shape === 'arc' ? idea : { ...idea, payoff: '' }, recipe, builder: b, openings, evidence: missing.filter((e) => idea.evidence.includes(e.id) || story.beats.some((x) => x.evidenceId === e.id)), covers: [{ at: 0.4, label: 'Opening' }, { at: b.sec(payoff) + 0.5, label: 'Payoff' }], warnings: d.warnings });
   // The plain ground was chosen on purpose and is explained above.
   if (c.bare) plan.cut.warnings = plan.cut.warnings.filter((w) => !/The screen is empty|Only the background is showing/.test(w));
+  // What somebody with the same fault would type. The recording itself supplies the thing and what it does.
+  const ask = story.shape === 'arc' ? whyQuestion(story.premise) : null, typed = ask && /^Why was (?:this|that|the|my|our) (.+?) (\p{L}+ing)\?$/u.exec(ask);
+  if (typed && !plan.cut.post.searchPhrases.length) plan.cut.post.searchPhrases = [{ phrase: `why is my ${typed[1]} ${typed[2]}`, why: 'The question somebody with this fault would type, in the words of the recording. How often it is searched is not known.' }];
   plan.cut.direction = { ...plan.cut.direction, ...described(d, plan) };
   return plan;
 }
@@ -180,14 +184,14 @@ function headlines(c: Cutter, d: Directing, all: Line[], laid: Placed[], end: nu
   });
 }
 /** Text for the first seconds. A line that goes beyond the evidence is not shown. */
-export function hookOn(c: Cutter, d: Directing, text: string, to: number, o: { emphasis?: string; at?: number; over?: Framing; /** No entrance: it follows another headline. */ still?: boolean; /** It is being said right now. */ said?: boolean } = {}): void {
+export function hookOn(c: Cutter, d: Directing, text: string, to: number, o: { emphasis?: string; at?: number; over?: Framing; /** No entrance: it follows another headline. */ still?: boolean; /** It is being said right now. */ said?: boolean; /** Most height it may take, at 1080 wide. */ room?: number } = {}): void {
   const g = guardLine(text, d.facts);
   if (!g.ok) { d.warnings.push(`The opening text “${text}” was left out: ${g.problems[0]}`); return; }
   // Over two stacked pictures the words sit on the seam, where they cover neither face nor thing.
-  const l = c.b.layout, [px, py, pw, ph] = l.picture, seam = ((o.over?.type === 'stack' && !o.over.beside) || c.stacked(o.at ?? 0, to)) && l.hook.y >= py && l.hook.x >= px, y = Math.round(py + ph * 0.48), room = 2 * Math.min(rightLimit(c.b.destination, c.b.width, c.b.height, y - 130 * l.k, y + 130 * l.k, 60 * l.k) - c.b.width / 2, pw * 0.42);
+  const l = c.b.layout, [px, py, pw, ph] = l.picture, seam = ((o.over?.type === 'stack' && !o.over.beside) || c.stacked(o.at ?? 0, to)) && l.hook.y >= py && l.hook.y < py + ph * 0.9 && l.hook.x >= px, y = Math.round(py + ph * 0.48), room = 2 * Math.min(rightLimit(c.b.destination, c.b.width, c.b.height, y - 130 * l.k, y + 130 * l.k, 60 * l.k) - c.b.width / 2, pw * 0.42);
   const off = seam ? {} : offFaces(c, text, o.at ?? 0, to, !!o.said);
   // It leaves with the cut: fading it out first would only take reading time away.
-  const clip = c.b.hook(text, { at: o.at ?? 0, to, ...off, ...(o.still && { animIn: STILL }), animOut: STILL, ...(seam && { spot: { x: px + pw / 2, y, anchor: [0.5, 0.5], align: 'center', maxWidth: Math.round(room), maxHeight: Math.round(ph * 0.15), maxLines: 3 }, style: { align: 'center' as const, size: 84 }, minSize: 60 }), ...(o.emphasis && text.includes(o.emphasis) && { emphasis: o.emphasis }) });
+  const clip = c.b.hook(text, { at: o.at ?? 0, to, ...off, ...(o.still && { animIn: STILL }), ...(o.room && { spot: { maxHeight: o.room * c.b.layout.k }, minSize: 56 }), animOut: STILL, ...(seam && { spot: { x: px + pw / 2, y, anchor: [0.5, 0.5], align: 'center', maxWidth: Math.round(room), maxHeight: Math.round(ph * 0.15), maxLines: 3 }, style: { align: 'center' as const, size: 84 }, minSize: 60 }), ...(o.emphasis && text.includes(o.emphasis) && { emphasis: o.emphasis }) });
   if (o.said) clip.name = SAID + clip.name;
 }
 /** Moves a headline off the faces under it: a little smaller where it is, or else below the chin and above the subtitles. */

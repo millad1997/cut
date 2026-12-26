@@ -3,7 +3,7 @@ export * from './tools.ts';
 export { browserOptions } from './browser.ts';
 export { ffmpeg, ffprobe, runFfmpeg, ffmpegHas, filterPath, waitFor, explain, type FfmpegOptions, type RunOptions } from './ffmpeg.ts';
 export { probe, probeCached, analyseRate, type ProbeResult, type ImageInfo } from './probe.ts';
-export { fingerprintFile, importAsset, inProject, resolveFile, type ImportOptions } from './asset.ts';
+export { fingerprintFile, importAsset, inProject, REPLACED, resolveFile, wasReplaced, type ImportOptions } from './asset.ts';
 export { buildDerived, waveformOf, wavLayout, PROXY_LONGEST, type DerivedOptions, type Waveform, type ThumbIndex } from './derived.ts';
 export { frameAt, openFrameReader, type DecodedFrame, type FrameReader, type FrameReaderOptions } from './frames.ts';
 export { encoderInfo, hardwareArgs, requireEncoder, type EncoderInfo } from './encoder.ts';

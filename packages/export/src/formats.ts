@@ -35,8 +35,8 @@ export async function chooseFormat(s: RenderSettings, fps: Rational): Promise<Fo
         audio: ['-c:a', 'aac', '-aac_coder', 'fast', '-b:a', AAC[s.quality], '-ar', '48000', '-ac', '2'] };
       const hw = s.encoder === 'software' ? { hardware: null, reason: '' } : await encoderInfo();
       if (s.encoder === 'hardware' && !hw.hardware) throw new MediaError(`Hardware encoding was requested but is not available. ${hw.reason}`, { hint: 'Choose Automatic or Software.' });
-      // At the highest quality the software encoder is visibly better per megabyte, so Automatic prefers it there.
-      if (hw.hardware && (s.encoder === 'hardware' || s.quality !== 'max')) {
+      // At the highest quality the software encoder is visibly better per megabyte, so Automatic prefers it there when this ffmpeg has it.
+      if (hw.hardware && (s.encoder === 'hardware' || s.quality !== 'max' || !(await ffmpegHas('encoders')).has('libx264'))) {
         return { ...base, encoder: hw.hardware, reorders: false, chunkArgs: [...hardwareArgs(VIDEOTOOLBOX[s.quality]), '-g', gop, ...TO_YUV(null, 'yuv420p')] };
       }
       await requireEncoder('libx264', 'H.264 video');

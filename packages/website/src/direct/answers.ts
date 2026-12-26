@@ -159,12 +159,14 @@ export async function directAnswers(j: Job): Promise<Laid> {
     paid(j, land + 0.05);
     j.covers.push({ at: land + 0.4, label: 'The answer' });
     at = to;
-    // One camera has to get to the answer before the last line; a cut gets there with it.
-    if (take) verdict(main, used[0], voice.text(id), 1.2);
+
   } else {
     rounds.forEach((r, i) => { inputs(r, used[i]); verdict(r, used[i], i ? voice.text(r.asks.at(-1)!.id) : scope, loop ? 1.5 : i === rounds.length - 1 ? 1.6 : 1.3); });
   }
 
+  // One camera is still on the answer while the last line is read: there is no cut for it to end on.
+  const line = at;
+  if (take && !loop) { const r = rounds.at(-1)!, rest = { src: r.rest, at: at + closingSec(j) }, was = shots.at(-1)!; if (was.kind === 'answer') { was.to = at = rest.at; was.pins.push(rest); } else { shots.push({ kind: 'answer', from: at, to: rest.at, pins: [{ src: r.rest - 0.02, at }, rest], framing: close(j, r, first), text: '', beat: 'Last line' }); at = rest.at; } }
   const turnAt = shots.findLast((x) => x.kind === 'answer') ?? shots.at(-1)!, changed = told === 'change' && !take;
   if (take) {
     const keys: ViewKey[] = [{ t: 0, view: first.view }], move = Math.min(0.6, j.recipe.look.motion.camera), ease = j.recipe.look.motion.ease, pins: Pin[] = [];
@@ -179,7 +181,7 @@ export async function directAnswers(j: Job): Promise<Laid> {
     b.beat(g.beat, g.from);
     if (g.text) {
       const words = take ? { ...g.framing, words: first.words } : g.framing;
-      if (g.numbered) numbered(j, b, g.numbered, g.text, g.from, g.to, words); else headline(j, b, g.text, words, { at: g.from, to: g.to, on: i > 0 && shots[i - 1].text === g.text, ...(g.kind === 'answer' && f.bleed && !f.wide && g.framing.box ? { v: 1 as const } : {}) });
+      if (g.numbered) numbered(j, b, g.numbered, g.text, g.from, g.to, words); else headline(j, b, g.text, words, { at: g.from, to: take && !loop ? Math.min(g.to, line) : g.to, on: i > 0 && shots[i - 1].text === g.text, ...(g.kind === 'answer' && f.bleed && !f.wide && g.framing.box ? { v: 1 as const } : {}) });
     }
     if (g.pause) for (let t = g.pause.from; t < g.pause.to - 0.05; t += j.beat) b.sfx('tick', { at: t, gain: 4 });
     if (g.pause) j.quiet.push(g.pause);
@@ -198,12 +200,12 @@ export async function directAnswers(j: Job): Promise<Laid> {
   }
 
   // A loop runs straight back to its first picture. Everything else ends on the answer and one line.
-  const end = b.now, wash = take ? 0.4 : 0, back = () => { shoot(j, b, cam, first, { at: b.now, spans: rewind([main.rest, start], wash), finger: false, beat: 'Back to the start' }); b.sfx('whoosh', { at: b.now - wash * 0.5, dur: 0.5, gain: -7 }); };
+  const end = take && !loop ? line : b.now, wash = loop || (take && told !== 'change') ? 0.4 : 0, back = () => { shoot(j, b, cam, first, { at: b.now, spans: rewind([main.rest, start], wash), finger: false, beat: 'Back to the start' }); b.sfx('whoosh', { at: b.now - wash * 0.5, dur: 0.5, gain: -7 }); };
   if (loop) { back(); b.endOnBar(0.4); }
   else {
     // The verdict stays where it is, still coming closer, while one line says what to take from it.
     const r = rounds.at(-1)!, need = closingSec(j), stay = changed ? close(j, r) : turnAt.framing, [x, y, w] = stay.view, low = f.bleed && !f.wide && !!stay.box, fin: Framing = take ? { ...stay, words: first.words } : stay, slow = changed ? 0 : SLOW, proof = !take && /\bper\b/.test(voice.text('button'));
-    shoot(j, b, cam, fin, { at: end, spans: held(r.rest, end, end + need), ...(take || fin.under ? {} : { keys: [{ t: 0, view: [x, y, w * (1 - slow)], ease: 'linear' }, { t: need, view: [x, y, w * (1 - slow - SLOW)] }] }), finger: false, beat: 'Last line', evidenceId: evidenceOf(j.idea, 'payoff'), highlights: proof ? main.amounts.map((rect, i) => ({ rect, style: 'box' as const, color: pointerColour(cam.ground, j.recipe.look), from: 0.3 + i * 0.4, pad: 3 })) : [] });
+    if (!take) shoot(j, b, cam, fin, { at: end, spans: held(r.rest, end, end + need), ...(fin.under ? {} : { keys: [{ t: 0, view: [x, y, w * (1 - slow)], ease: 'linear' }, { t: need, view: [x, y, w * (1 - slow - SLOW)] }] }), finger: false, beat: 'Last line', evidenceId: evidenceOf(j.idea, 'payoff'), highlights: proof ? main.amounts.map((rect, i) => ({ rect, style: 'box' as const, color: pointerColour(cam.ground, j.recipe.look), from: 0.3 + i * 0.4, pad: 3 })) : [] });
     b.beat('Last line', end);
     voice.say(b, 'button', end + 0.12);
     if (wash) back();
@@ -213,12 +215,12 @@ export async function directAnswers(j: Job): Promise<Laid> {
   }
   const order = leading(j, ids, { result: ['answer', 'claim'], reveal: ['flip', 'answer'], question: ['ask'], challenge: ['guess'], recognition: ['ask'] });
   return {
-    handoff, openings: order.map((id) => opening(j, states, main, first, start, id, lineId(id, ids.indexOf(id)))),
+    handoff, openings: order.map((id) => opening(j, states, main, first, start, id, lineId(id, ids.indexOf(id)), wash > 0)),
     shots: told === 'change' ? `${take ? 'One camera' : 'Two shots'}: the one thing that changes together with the answer it changes, then the answer close up.` : told === 'reveal' ? `${take ? 'One camera' : 'One shot'} on everything but the last value, held while the viewer guesses, then the answer.` : take ? 'One camera that walks from the fields to the answer and back.' : 'One shot for each thing that goes in, then the answer with the numbers behind it.',
     sound: told === 'reveal' ? 'The music stops for three beats of ticking while the viewer guesses.' : 'Real keystrokes and taps, with the music down just before the answer.',
     text: 'What goes in is spelled out next to the field. The verdict is left to the page itself.',
-    loops: take,
-    ending: take ? 'The page runs back to its first picture, so a replay starts clean.' : `“${voice.text('button')}” over the last answer, with the name under it.`,
+    loops: loop || (take && told !== 'change'),
+    ending: wash ? 'The page runs back to its first picture, so a replay starts clean.' : `“${voice.text('button')}” over the last answer, with the name under it.`,
   };
 }
 const moreCam = (j: Job, m: Shown) => Cam.of(j.ctx.projectDir, m.film, answerMoments(m));
@@ -240,7 +242,7 @@ const HYPOTHESIS: Record<OpeningId, [string, string]> = {
   flip: ['Two answers', 'Two different answers in the same place should stop more people than one question on its own.'],
   claim: ['A claim with a catch', 'An answer that is about to be wrong should hold people until they see what changes it.'],
 };
-function opening(j: Job, states: Round[], main: Round, first: Framing, start: number, id: OpeningId, said: string): OpeningSpec {
+function opening(j: Job, states: Round[], main: Round, first: Framing, start: number, id: OpeningId, said: string, /** The cut ends on this picture, so it may not begin on another. */ wash: boolean): OpeningSpec {
   const c = j.cam.capture, [label, hypothesis] = HYPOTHESIS[id], { f, cam } = j, text = j.voice.text(said), color = pointerColour(first.matte, j.recipe.look), taps = start > stepTime(c, main.trial.last.id).t0 - 0.1 || start > 0.3;
   const home = (b: CutBuilder, from: number, to: number, keys?: ViewKey[], highlights?: HighlightSpec[]) => shoot(j, b, cam, first, { at: from, spans: taps ? arriving(c, start, from, to) : held(start, from, to), keys, highlights, ...(first.under ? { underSpans: held(start, from, to) } : {}), beat: label });
   /** Below the same area for words as the picture the body starts with, so the line can stay where it is. */
@@ -264,7 +266,7 @@ function opening(j: Job, states: Round[], main: Round, first: Framing, start: nu
         headline(j, b, text, first, { at: 0, to: sec });
       } else {
         const marks = main.asks.length > 1 ? main.asks : [];
-        home(b, 0, sec, first.under ? undefined : f.arrive(first, sec, start), marks.map((a, i) => ({ rect: a.area, style: 'box' as const, color, from: 0.25 + i * 0.75, to: Math.min(sec - 0.2, 1.05 + i * 0.75), pad: 5 })));
+        home(b, 0, sec, first.under || wash ? undefined : f.arrive(first, sec, start), marks.map((a, i) => ({ rect: a.area, style: 'box' as const, color, from: 0.25 + i * 0.75, to: Math.min(sec - 0.2, 1.05 + i * 0.75), pad: 5 })));
         headline(j, b, text, first, { at: 0, to: sec });
       }
       j.voice.say(b, said, 0.05);

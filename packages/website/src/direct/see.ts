@@ -96,5 +96,8 @@ export function slicedBy(seen: Pick<Seen, 'things'>, [vx, vy, vw, vh]: Rect, sid
   }
   return out;
 }
-/** Whether a cut is one that a viewer would take for a mistake. */
-export const looksWrong = ({ thing, lost }: Slice): boolean => (thing.kind === 'type' ? lost > 0.04 && lost < 0.97 : lost > 0.05 && lost < 0.26);
+/** Whether a cut is one that a viewer would take for a mistake: a letter's edge that still shows, or a shape that just misses the frame. */
+export const looksWrong = ({ thing: { rect: [, , w, h], kind }, lost, side }: Slice): boolean => {
+  const left = (1 - lost) * (side === 'left' || side === 'right' ? w : h);
+  return kind === 'type' ? lost > 0.04 && left > 2.5 : Math.min(w, h) > 4 && lost > 0.05 && lost < 0.26;
+};

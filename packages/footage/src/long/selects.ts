@@ -24,22 +24,26 @@ export function touches(l: Line, topic: string): string | null {
 
 const PRONOUN = /^(?:(?:and|but|so|then),? )?(?:he|she|they|it|that|this|those|these|him|her|them)\b/, BACK = /\b(?:as i said|like i said|earlier|before that|again|the same one|you (?:said|mentioned|told me))\b/;
 interface Candidate { key: string; reel: Reel; story: Story; lines: Line[] }
+const linesOf = (s: Story) => s.beats.flatMap((b) => b.lines).sort((a, b) => a.t0 - b.t0);
 
 /** `story` ids and times come from the finder, so the cut that is made later rests on the same evidence. */
 export function findSelects(m: Material, request: SelectRequest, made: { assetId: string; t0: number; t1: number; cutId: string }[] = [], now = new Date().toISOString()): SelectList {
   const [lo, hi] = request.targetSec, wanted = new Set(request.assetIds), aside: LeftOut[] = [], pool: Candidate[] = [];
   const all = reels(m).filter((r) => !wanted.size || wanted.has(r.asset.id)), found = findStories({ ...m, assets: Object.fromEntries(all.map((r) => [r.asset.id, r.asset])) });
   for (const a of found.aside) aside.push({ ...a, kind: a.why.startsWith('The speaker') ? 'asked' : 'excluded' });
+  const used = new Set<string>();
   for (const r of all) {
-    const own = found.stories.filter((s) => s.assetIds[0] === r.asset.id && s.shape !== 'tries');
-    for (const s of own) {
-      const lines = s.beats.flatMap((b) => b.lines).sort((a, b) => a.t0 - b.t0);
-      if (!lines.length) continue;
+    const own = found.stories.filter((s) => s.assetIds[0] === r.asset.id && s.shape !== 'tries'), rare = rarity(r.lines.filter((l) => !l.off));
+    const span = (s: Story) => s.beats[s.beats.length - 1].t1 - s.beats[0].t0;
+    for (const s of [...own].sort((a, b) => Number(!!a.weak) - Number(!!b.weak) || span(b) - span(a))) {
+      let lines = linesOf(s);
+      if (!lines.length || used.has(s.key)) continue;
+      if (!s.weak) lines = around(lines, own.filter((x) => x !== s && (x.weak || span(x) < lo * 0.62)), rare, hi, used);
       const topic = request.exclude.flatMap((t) => { const l = lines.find((x) => touches(x, t)); return l ? [{ t, l }] : []; })[0], blocked = request.avoid.find((v) => v.assetId === r.asset.id && v.t0 < lines[lines.length - 1].t1 && v.t1 > lines[0].t0);
       if (topic || blocked) { aside.push({ assetId: r.asset.id, t0: lines[0].t0, t1: lines[lines.length - 1].t1, quote: (topic?.l ?? lines[0]).text, why: topic ? `You asked to stay away from “${topic.t}”.` : 'You marked this part as not to be used.', kind: 'excluded' }); continue; }
       if (s.weak) { aside.push({ assetId: r.asset.id, t0: lines[0].t0, t1: lines[lines.length - 1].t1, quote: lines[0].text, why: s.weak, kind: 'thin' }); continue; }
       const len = lines[lines.length - 1].t1 - lines[0].t0;
-      if (len <= hi * 1.3) pool.push({ key: s.key, reel: r, story: s, lines }); else pool.push(...windows(r, s, lines, lo, hi));
+      if (len <= hi * 1.3) pool.push({ key: lines.length === linesOf(s).length ? s.key : `${s.key}+`, reel: r, story: s, lines }); else pool.push(...windows(r, s, lines, lo, hi));
       if (len < lo * 0.8) { const more = joined(r, s, lines, own, lo, hi); if (more) pool.push(more); }
     }
   }
@@ -54,6 +58,25 @@ export function findSelects(m: Material, request: SelectRequest, made: { assetId
   return { request, foundAt: now, items, bench: next, aside: aside.sort((a, b) => a.t0 - b.t0), strong, note: explain(request, strong, next, aside, all, items) };
 }
 
+/** "Who carries a piano up a mountain?" needs the exchange before it, in which the piano was found. Short exchanges next to a story that are about the same rare thing belong to it. */
+function around(lines: Line[], near: Story[], idf: (w: string) => number, hi: number, used: Set<string>): Line[] {
+  const small = near.filter((x) => !x.weak?.startsWith('This is the welcome')).map((x) => ({ x, l: linesOf(x) })).filter(({ x, l }) => l.length && !used.has(x.key) && !housekeeping(l[0]));
+  const tied = (a: Line[], b: Line[]) => { const w = new Set(a.flatMap((l) => [...l.stems])); return [...new Set(b.flatMap((l) => [...l.stems]))].some((x) => w.has(x) && idf(x) > 1.6); }, long = (l: Line[]) => l[l.length - 1].t1 - l[0].t0, touch = (a: Line[], b: Line[]) => { const gap = b[0].t0 - a[a.length - 1].t1; return gap >= -0.1 && gap < 3; };
+  // "You are joking" has no subject of its own; what surprised somebody was said just before.
+  const leansBack = (l: Line[]) => l[0].tags.has('reaction') || PRONOUN.test(norm(l[0].text)) || l[0].stems.size <= 1;
+  let out = lines;
+  for (let step = 0; step < 3; step++) {
+    const before = small.find(({ x, l }) => !used.has(x.key) && touch(l, out));
+    if (!before || !(tied(before.l, out) || leansBack(out)) || long([...before.l, ...out]) > hi * 1.15) break;
+    out = [...before.l, ...out]; used.add(before.x.key);
+  }
+  for (let step = 0; step < 2; step++) {
+    const after = small.find(({ x, l }) => !used.has(x.key) && touch(out, l));
+    if (!after || !(tied(out, after.l) || /^so\b/.test(norm(after.l[0].text))) || long([...out, ...after.l]) > hi * 1.15) break;
+    out = [...out, ...after.l]; used.add(after.x.key);
+  }
+  return out;
+}
 /** A passage that runs longer than wanted: the best whole stretch of sentences inside it that opens and closes a thought. */
 function windows(r: Reel, s: Story, lines: Line[], lo: number, hi: number): Candidate[] {
   const v = lines.map(punch), payoff = s.beats.find((b) => b.evidenceId === s.payoffId)?.lines.at(-1), options: { a: number; z: number; v: number }[] = [];
@@ -107,7 +130,10 @@ function describe(c: Candidate, [lo, hi]: [number, number], idf: (w: string) => 
   for (const x of made) if (x.assetId === r.asset.id && Math.min(x.t1, t1) - Math.max(x.t0, t0) > (t1 - t0) * 0.4) { cautions.push('You already made a cut from this passage.'); break; }
   const fit = len < lo ? Math.max(0, 1 - ((lo - len) / lo) * 1.6) : len > hi ? Math.max(0, 1 - ((len - hi) / hi) * 1.1) : 1;
   if (len < lo * 0.85) cautions.push(`It runs ${Math.round(len)} seconds, shorter than the ${lo} you asked for.`); else if (len > hi * 1.15) cautions.push(`It runs ${Math.round(len)} seconds. CUT leaves out what matters least when it makes the cut.`);
-  const strength = Math.max(0, Math.min(1, 0.44 * Math.min(1, s.strength * 1.12) + 0.16 * Math.min(1, opens) + 0.16 * closing + 0.16 * fit + 0.08 * Math.max(0, 1 - unsure.length * 0.12 - bad.length * 0.4) + (reaction ? 0.03 : 0)));
+  // Most complete exchanges score alike on every single point, so the scale is spread to tell them apart.
+  const raw = 0.44 * s.strength + 0.16 * Math.min(1, opens) + 0.16 * closing + 0.16 * fit + 0.08 * Math.max(0, 1 - unsure.length * 0.12 - bad.length * 0.4) + (reaction ? 0.03 : 0), off = len < lo * 0.85 || leans || !ends;
+  // What misses the length that was asked for, or hangs on something outside it, is never called strong.
+  const strength = Math.max(0.05, Math.min(off ? STRONG - 0.04 : 1, (raw - 0.5) / 0.44));
   const title = asks && asks.w1 - asks.w0 >= 4 && asks.text.length <= 80 ? asks.text.replace(/^(?:So|And|Okay|But),? (\p{L})/u, (_, x: string) => x.toUpperCase()) : plain(strongest.text.length <= 80 ? strongest.text : s.title);
   return { id: `sel_${hashString(c.key).slice(0, 8)}`, key: c.key, assetId: r.asset.id, t0: r3(t0), t1: r3(t1), found: [r3(t0), r3(t1)], title, opens: first.text, pays: pays.text, why, cautions, strength: Math.round(strength * 100) / 100, status: 'proposed', about: topWords(lines, idf, 8), cutIds: [] };
 }

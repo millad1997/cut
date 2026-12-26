@@ -1,7 +1,7 @@
 /** Turns observations and measured signals into trends: grouped by idea, copies removed, each part judged separately. */
 import type { Observation, Trend } from '@cut/core';
 import { hashString } from '@cut/core';
-import { EXAMPLE_FORMAT } from './examples.ts';
+import { EXAMPLE_FORMAT, NOT_FOUND } from './examples.ts';
 import { formatById, formatOf, type Facts, type Format } from './formats.ts';
 import { cleanText, count, DAY_MS, listOf, stems } from './text.ts';
 import type { Signal } from './types.ts';
@@ -47,12 +47,14 @@ export function formatTrends(all: Observation[], facts: Facts | null, now: Date)
     const format = kindOf(o), key = `${format?.id ?? `other-${hashString(stems(o.title).sort().join(' ')).slice(0, 8)}`}${o.sponsorship === 'paid' ? '-paid' : ''}`;
     const g = groups.get(key) ?? { format, list: [] }; g.list.push(o); groups.set(key, g);
   }
-  const trends = [...groups].map(([key, { format, list }]): Trend => {
+  const trends = [...groups].map(([key, { format, list: every }]): Trend => {
+    // Something nobody could find again supports nothing. By itself it is still listed, and turned down for that.
+    const found = every.filter((o) => !o.limitations.includes(NOT_FOUND)), list = found.length ? found : every;
     // One creator or one publisher counts once, however often they posted.
     const voices = new Set(list.map((o) => o.creator ?? hostOf(o.url) ?? o.sourceId)), creators = new Set(list.flatMap((o) => o.creator ?? [])), paid = key.endsWith('-paid');
     const last = newest(list), age = last ? (now.getTime() - last) / DAY_MS : null, freshness = age === null ? 0.7 : age <= 14 ? 1 : age <= 45 ? 0.7 : 0.4;
     const share = list.flatMap((o) => o.metrics.filter((m) => m.unit === '%' && /share/i.test(m.name)).map((m) => `${m.value}% of openings in the sample of ${hostOf(o.url) ?? 'one source'}`))[0];
-    const [fit, fitWhy] = !format ? [0.2, 'CUT does not know this format well enough to say how your material would carry it. Open the source and judge for yourself.'] : facts?.analysed ? format.fit(facts) : [Math.min(0.5, format.fit({ analysed: false, website: !!facts?.website, footage: !!facts?.footage, action: true, attempt: true, comparison: 4, payoff: true, reaction: true, speech: true, detail: true, situation: true, price: true })[0]), 'Your source had not been analysed yet, so this is provisional.'] as [number, string];
+    const [fit, fitWhy] = !found.length ? [0, NOT_FOUND] : !format ? [0.2, 'CUT does not know this format well enough to say how your material would carry it. Open the source and judge for yourself.'] : facts?.analysed ? format.fit(facts) : [Math.min(0.5, format.fit({ analysed: false, website: !!facts?.website, footage: !!facts?.footage, action: true, attempt: true, comparison: 4, payoff: true, reaction: true, speech: true, detail: true, situation: true, price: true })[0]), 'Your source had not been analysed yet, so this is provisional.'] as [number, string];
     return {
       id: `trend_${key}`, name: `${format?.name ?? cleanText(list[0].title, 80)}${paid ? ' (paid posts)' : ''}`, idea: format?.idea ?? list[0].idea, platforms: [...new Set(list.map((o) => o.platform as string))], observationIds: list.map((o) => o.id), windows: [], direction: 'unknown',
       popularity: `${paid ? 'paid placements only, ' : ''}described by ${count(voices.size, 'independent source')}${share ? `, ${share}` : ''}`, growth: null, creators: creators.size || null,

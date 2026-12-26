@@ -1,5 +1,5 @@
 import type { Job, Platform, Project, Quality } from '@cut/core';
-import { addFromBench, clashes, linesIn, longform, nextBest, nudgeSelect, resetSelect, setEdge, setStatus, STRONG, strengthWord, swapSelect, type Select, type SelectList } from '@cut/footage/long/model.ts';
+import { addFromBench, addOwn, clashes, linesIn, longform, nextBest, nudgeSelect, resetSelect, setEdge, setStatus, STRONG, strengthWord, swapSelect, type Select, type SelectList } from '@cut/footage/long/model.ts';
 import { Check, ChevronDown, Keyboard, ListRestart, Play, RefreshCw, Replace, X } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { clock, clockTenths, plural } from '../lib/format.ts';
@@ -41,7 +41,7 @@ export function Selects({ project, assetId, jobs }: { project: Project; assetId:
           {current && current.assetId === assetId && <Detail project={project} s={current} list={list!} edge={edge} />}
           {!list && <p className="quiet lf-tip">Play the recording, or ask for selects on the left. CUT has already listened to all {clock(lengthOf(asset))}, so the answer comes at once.</p>}
         </section>
-        <Words transcript={t} selects={here} current={current?.assetId === assetId ? current : null} aside={list?.aside.filter((a) => a.assetId === assetId)} onEdge={current ? edge : undefined} />
+        <Words transcript={t} selects={here} current={current?.assetId === assetId ? current : null} aside={list?.aside.filter((a) => a.assetId === assetId)} onEdge={current ? edge : undefined} onPick={(q) => { let id = ''; if (change('Choose a passage', (d) => { id = addOwn(d, assetId, q.t0, q.t1).id; }) && id) useLong.getState().set({ current: id }); }} />
       </div>
       <Batch project={project} list={list} jobs={jobs} />
     </div>
@@ -130,7 +130,7 @@ function Aside({ list }: { list: SelectList }) {
   return (
     <details className="lf-more">
       <summary>Left out, {list.aside.length}</summary>
-      <ul>{own.map((a) => <li key={`${a.assetId}${a.t0}`}><button type="button" onClick={() => { useLong.getState().set({ assetId: a.assetId }); player.play(a.t0, a.t1); }} title="Play it"><Play size={12} /><span><strong>“{a.quote.length > 110 ? `${a.quote.slice(0, 108)}…` : a.quote}”</strong><small className="mono">{clock(a.t0)} to {clock(a.t1)}</small><small>{a.why}</small></span></button></li>)}</ul>
+      <ul>{own.map((a) => <li key={`${a.assetId}${a.t0}`}><button type="button" onClick={() => { useLong.getState().set({ assetId: a.assetId }); player.play(a.t0, a.t1); }} title="Play it"><Play size={12} /><span><strong>“{a.quote.length > 110 ? `${a.quote.slice(0, 108)}…` : a.quote}”</strong><small className="mono">{clock(a.t0)} to {clock(a.t1)}</small><small>{a.why}</small></span></button><Button size="sm" title="Take this passage after all" onClick={() => { let id = ''; if (change('Use a passage that was left out', (d) => { id = addOwn(d, a.assetId, a.t0, a.t1, a.why).id; }) && id) useLong.getState().set({ current: id, assetId: a.assetId }); }}>Use it</Button></li>)}</ul>
       {thin > 0 && <p className="quiet">{plural(thin, 'more exchange')} {thin === 1 ? 'is' : 'are'} a greeting, a date, or too short to stand alone.</p>}
     </details>
   );

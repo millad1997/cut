@@ -3,9 +3,9 @@
  * goes on top; the person runs underneath from the first word to the last.
  */
 import type { CutPlan, DirectOptions, Evidence, StoryIdea, StudioContext } from '@cut/core';
-import { CutBuilder, cutScope, factsFrom, finishCut, recipeFor, type OpeningSpec, type Recipe } from '@cut/director';
+import { CutBuilder, cutScope, factsFrom, finishCut, readingSec, recipeFor, type OpeningSpec, type Recipe } from '@cut/director';
 import { bondsOf, evidenceOfSpeech, matchesOf } from './bond.ts';
-import { byline, music, name, sign, SIGN_SEC, subtitleFile, verdicts } from './labels.ts';
+import { byline, closing, music, name, SIGN_SEC, subtitleFile, verdicts } from './labels.ts';
 import { outOfStep, pressesIn } from './measure.ts';
 import { openingsFor } from './openings.ts';
 import { evenly, Film, onWords, type Act } from './page.ts';
@@ -13,7 +13,7 @@ import { answerWord, BEAT, bodyOf, coverFor, standing, switchesOf, warningsOf, t
 import { pages, shade, type Job } from './shots.ts';
 import { bare, type Speech } from './speech.ts';
 import { stageFor, type Kind } from './stage.ts';
-import { ideaId, ideasOf, shapeOf, SHAPES, type Shape } from './stories.ts';
+import { ideaId, ideasOf, outcomeOf, shapeOf, SHAPES, type Shape } from './stories.ts';
 import { Talk, type Heard, type Shot } from './talk.ts';
 
 export async function direct(ctx: StudioContext, idea: StoryIdea, o: DirectOptions): Promise<CutPlan> {
@@ -98,19 +98,18 @@ function lay(j: Job, b: CutBuilder, items: Item[], from: number): Body {
   if (sw[0]?.at > from + 0.01 || !sw.length) sw.unshift({ at: from, kind: kindOf('face'), scene: kindOf('face') === 'page' ? 'start' : null, item: 0 });
   const onPage = sw.at(-1)!.kind !== 'face', last = items.at(-1)!, punch = last.role === 'punch' ? heard.at(-1)! : null, silent = punch ? punch.from : Infinity;
   // The name is said once, by whoever is talking, or it is the last thing on screen. Without either there is nothing to look up.
-  const kept = shotsOf(sw, talk.now), known = byline(j, b, kept, silent) >= 1 || named(items, bond.site), ends = heard.at(-1)!.said, rest = landed && unsaid ? landed.at + film.last.shown - film.last.t0 + 2.3 : 0;
-  const until = b.sec(b.frame(Math.max(onPage ? ends + 0.6 : talk.now, rest, known ? 0 : ends + 0.12 + SIGN_SEC))), shots = shotsOf(sw, until);
+  const kept = shotsOf(sw, talk.now), known = byline(j, b, kept, silent) >= 1 || named(items, bond.site), ends = heard.at(-1)!.said, shown = landed ? landed.at + film.last.shown - film.last.t0 : from, own = landed && unsaid ? outcomeOf(bond).short : null, read = own ? readingSec(own) * 0.86 + 0.25 : 0, told = Math.max(shown + 0.35, ends + 0.12);
+  const until = b.sec(b.frame(Math.max(onPage ? ends + 0.6 : talk.now, own ? told + read + (known ? 0.5 : SIGN_SEC) : 0, known ? 0 : ends + 0.12 + SIGN_SEC))), shots = shotsOf(sw, until);
   talk.person(shots, until, closeUps(items, heard, shots));
   for (const x of shots) if (x.kind === 'face') shade(j, b, x.from, x.to);
   const clips = pages(j, b, sw, acts, from, until, cover.joined, 'detail');
   if (j.shape === 'test') verdicts(j, b, clips, heard, items, acts);
   const subtitles = talk.subtitles(shots), quiet = subtitles.at(-1);
-  if (!known) {
-    // The last subtitle leaves with its last word, and the name takes its place.
-    const at = Math.max(ends + 0.12, until - 2.2), f = b.frame(at);
-    if (quiet && quiet.start + quiet.duration > f) quiet.duration = Math.max(1, f - quiet.start);
-    sign(j, b, at, until, shots.at(-1)!.kind);
-  }
+  // The last subtitle leaves with its last word, and what the page answered or the name takes its place.
+  const at = own ? told : Math.max(ends + 0.12, until - 2.2), kind = shots.at(-1)!.kind;
+  if ((own || !known) && quiet && quiet.start + quiet.duration > b.frame(at)) quiet.duration = Math.max(1, b.frame(at) - quiet.start);
+  if (own) closing(j, b, own, at, known ? until : at + read, kind);
+  if (!known) closing(j, b, bond.site, own ? at + read : at, until, kind);
   music(j, b, from, until, punch);
   b.endAt(until);
   const answered = sw.find((x) => x.scene === 'answer'), paid = answered ? answered.at + 0.1 : landed ? landed.at + film.last.shown - film.last.t0 + 0.1 : heard.find((h, i) => items[i].role === 'proof')?.first ?? from, before = heard.at(-2), pause = punch ? punch.first - (before?.said ?? from) : 0;

@@ -44,6 +44,8 @@ export interface Select {
   about: string[];
   /** Cuts already made from it. */
   cutIds: string[];
+  /** Chosen by hand, so it is used as it is, even when somebody asked to leave it out. */
+  own?: boolean;
 }
 export interface LeftOut { assetId: string; t0: number; t1: number; quote: string; why: string; kind: 'asked' | 'excluded' | 'thin' }
 export interface SelectList {
@@ -102,8 +104,8 @@ export function editLongform(d: Project): Longform {
 // ───────────────────────────── selects ─────────────────────────────
 
 const shared = (a: { t0: number; t1: number }, b: { t0: number; t1: number }) => Math.min(a.t1, b.t1) - Math.max(a.t0, b.t0);
-export const STRONG = 0.62;
-export const strengthWord = (s: number): string => (s >= 0.78 ? 'Very strong' : s >= STRONG ? 'Strong' : s >= 0.5 ? 'Fair' : 'Weak');
+export const STRONG = 0.68;
+export const strengthWord = (s: number): string => (s >= 0.86 ? 'Very strong' : s >= STRONG ? 'Strong' : s >= 0.45 ? 'Fair' : 'Weak');
 
 /** Other selects that use the same seconds, and other selects about the same thing. */
 export function clashes(list: Select[], s: Select): { with: Select; seconds: number; same: boolean }[] {
@@ -138,6 +140,18 @@ export function swapSelect(d: Project, id: string): Select {
 }
 /** Adds a passage from the bench without taking another one away. */
 export function addFromBench(d: Project, id: string): void { const l = editLongform(d).selects, i = l?.bench.findIndex((x) => x.id === id) ?? -1; if (!l || i < 0) return; const [s] = l.bench.splice(i, 1); l.items.push({ ...s, status: 'proposed' }); syncFlags(d); }
+
+/** A passage somebody picked in the transcript, or took back from what was left out. It counts as approved. */
+export function addOwn(d: Project, assetId: string, t0: number, t1: number, caution?: string): Select {
+  const l = editLongform(d), a = d.assets[assetId], t = a?.transcriptId ? d.transcripts[a.transcriptId] : undefined;
+  if (!t?.words.length) throw new Error('This recording has no transcript to choose from.');
+  const [first, last] = wordRange(t.words, t0, t1), lines = linesIn(t, t.words[first].t0, t.words[last].t1), from = round(inBefore(t.words, first)), to = round(outAfter(t.words, last, a.audio?.durationSec)), id = newId('sel');
+  const s: Select = { id, key: `own:${Math.round(from * 10)}:${Math.round(to * 10)}`, assetId, t0: from, t1: to, found: [from, to], title: (lines[0]?.text ?? t.words[first].text).replace(/[.!]$/, ''), opens: lines[0]?.text ?? '', pays: lines.at(-1)?.text ?? '', why: ['You chose this passage yourself.'], cautions: caution ? [caution] : [], strength: 0.6, status: 'approved', about: [], cutIds: [], own: true };
+  l.selects ??= { request: { count: 5, targetSec: [25, 60], exclude: [], avoid: [], assetIds: [] }, foundAt: new Date().toISOString(), items: [], bench: [], aside: [], strong: 0, note: [] };
+  l.selects.items.push(s);
+  syncFlags(d);
+  return s;
+}
 
 /** Room kept before the first and after the last word, seconds. */
 const HEAD = 0.12, TAIL = 0.22;
@@ -195,18 +209,16 @@ export const masterFor = (p: Project, assetId: string): { sequence: Sequence; in
 };
 const soundOf = (seq: Sequence, m: MasterInfo): AudioClip[] => (seq.tracks.find((t) => t.id === m.soundTrack)?.clips ?? []).filter((c): c is AudioClip => c.kind === 'audio' && c.assetId === m.assetId);
 
+/** Reads the sound of a master once, for asking many times where a second went. */
+export function clockOf(seq: Sequence, m: MasterInfo) {
+  const { num, den } = seq.fps, rate = num / den, end = seq.duration, l = soundOf(seq, m).map((c) => ({ start: c.start, duration: c.duration, sourceIn: c.sourceIn, speed: c.speed }));
+  const frame = (sec: number): number | null => { for (const c of l) { const f = ((sec - c.sourceIn) / c.speed) * rate; if (f >= -0.5 && f < c.duration - 0.01) return c.start + Math.max(0, Math.round(f)); } return null; };
+  return { frame, near: (sec: number): number => { const at = frame(sec); if (at !== null) return at; let best = end, first = Infinity; for (const c of l) if (c.sourceIn >= sec && c.sourceIn < first) { first = c.sourceIn; best = c.start; } return best; } };
+}
 /** The master's frame that plays a source second, or null while that second is taken out. */
-export function frameOf(seq: Sequence, m: MasterInfo, sec: number): number | null {
-  for (const c of soundOf(seq, m)) { const f = ((sec - c.sourceIn) / c.speed) * (seq.fps.num / seq.fps.den); if (f >= -0.5 && f < c.duration - 0.01) return c.start + Math.max(0, Math.round(f)); }
-  return null;
-}
+export const frameOf = (seq: Sequence, m: MasterInfo, sec: number): number | null => clockOf(seq, m).frame(sec);
 /** The same, or the first moment after it that is still in the master. */
-export function frameNear(seq: Sequence, m: MasterInfo, sec: number): number {
-  const at = frameOf(seq, m, sec);
-  if (at !== null) return at;
-  const later = soundOf(seq, m).filter((c) => c.sourceIn >= sec).sort((a, b) => a.sourceIn - b.sourceIn)[0];
-  return later ? later.start : seq.duration;
-}
+export const frameNear = (seq: Sequence, m: MasterInfo, sec: number): number => clockOf(seq, m).near(sec);
 export function secondAt(seq: Sequence, m: MasterInfo, frame: number): number | null { const c = soundOf(seq, m).find((x) => frame >= x.start && frame < clipEnd(x)); return c ? c.sourceIn + framesToSec(frame - c.start, seq.fps) * c.speed : null; }
 
 /** Writes chapters and selects onto the masters as marks, and the chapter list into the master's description. */
@@ -215,21 +227,21 @@ export function syncFlags(d: Project): void {
   for (const [id, m] of Object.entries(l.masters)) {
     const seq = d.sequences[id];
     if (!seq) { delete l.masters[id]; continue; }
-    const kept = seq.markers.filter((x) => !x.data?.chapter && !x.data?.select), marks: Sequence['markers'] = [];
-    for (const c of m.chapters) { const f = frameNear(seq, m, c.t); if (f < seq.duration) marks.push({ id: `mk_${c.id}`, frame: f, label: c.title, kind: 'note', data: { chapter: true, t: c.t } }); }
+    const at = clockOf(seq, m), kept = seq.markers.filter((x) => !x.data?.chapter && !x.data?.select), marks: Sequence['markers'] = [];
+    for (const c of m.chapters) { const f = at.near(c.t); if (f < seq.duration) marks.push({ id: `mk_${c.id}`, frame: f, label: c.title, kind: 'note', data: { chapter: true, t: c.t } }); }
     const group = m.groupId ? l.groups[m.groupId] : undefined;
     for (const s of l.selects?.items ?? []) {
       if (s.status === 'rejected') continue;
       const [t0, t1] = onClock(m, group, s) ?? [];
       if (t0 === undefined || t1 === undefined) continue;
-      marks.push({ id: `mk_${s.id}`, frame: Math.min(seq.duration - 1, frameNear(seq, m, t0)), label: `${s.status === 'approved' ? 'Approved' : 'Select'}: ${s.title}`, kind: 'beat', data: { select: s.id, status: s.status, to: Math.min(seq.duration, frameNear(seq, m, t1)) } });
+      marks.push({ id: `mk_${s.id}`, frame: Math.min(seq.duration - 1, at.near(t0)), label: `${s.status === 'approved' ? 'Approved' : 'Select'}: ${s.title}`, kind: 'beat', data: { select: s.id, status: s.status, to: Math.min(seq.duration, at.near(t1)) } });
     }
     const next = [...kept, ...marks.sort((a, b) => a.frame - b.frame)];
     if (JSON.stringify(next) !== JSON.stringify(seq.markers)) seq.markers = next;
     const cut = d.cuts.find((c) => c.sequenceId === id), text = chapterText(seq, m);
     if (cut && cut.post.caption !== text) cut.post.caption = text;
     // Excerpts point back at the frames that hold their source now, wherever the master has moved them.
-    for (const s of Object.values(d.sequences)) if (s.parent?.sequenceId === id && s.id !== id) { const span = sourceSpan(s), on = span && onClock(m, group, span); if (on) { const from = frameNear(seq, m, on[0]), to = Math.max(from + 1, frameNear(seq, m, on[1])); if (from !== s.parent.from || to !== s.parent.to) s.parent = { sequenceId: id, from, to }; } }
+    for (const s of Object.values(d.sequences)) if (s.parent?.sequenceId === id && s.id !== id) { const span = sourceSpan(s), on = span && onClock(m, group, span); if (on) { const from = at.near(on[0]), to = Math.max(from + 1, at.near(on[1])); if (from !== s.parent.from || to !== s.parent.to) s.parent = { sequenceId: id, from, to }; } }
   }
 }
 /** A stretch of one recording in the seconds of the master's sound. Null when it is another recording altogether. */
@@ -246,8 +258,8 @@ export function sourceSpan(seq: Sequence): { assetId: string; t0: number; t1: nu
 const stamp = (s: number) => { const t = Math.floor(s + 1e-6), h = Math.floor(t / 3600), p = (n: number) => String(n).padStart(2, '0'); return h ? `${h}:${p(Math.floor(t / 60) % 60)}:${p(t % 60)}` : `${Math.floor(t / 60)}:${p(t % 60)}`; };
 /** Where each chapter begins in the master as it is now. The first always starts at zero, which video sites ask for. */
 export function chapterTimes(seq: Sequence, m: MasterInfo): { sec: number; title: string }[] {
-  const out: { sec: number; title: string }[] = [];
-  for (const c of m.chapters) { const f = frameNear(seq, m, c.t), sec = out.length ? framesToSec(f, seq.fps) : 0; if (f >= seq.duration) continue; const last = out.at(-1); if (last && sec - last.sec < 10) continue; out.push({ sec, title: c.title }); }
+  const out: { sec: number; title: string }[] = [], at = clockOf(seq, m);
+  for (const c of m.chapters) { const f = at.near(c.t), sec = out.length ? framesToSec(f, seq.fps) : 0; if (f >= seq.duration) continue; const last = out.at(-1); if (last && sec - last.sec < 10) continue; out.push({ sec, title: c.title }); }
   return out;
 }
 export const chapterText = (seq: Sequence, m: MasterInfo): string => chapterTimes(seq, m).map((c) => `${stamp(c.sec)} ${c.title}`).join('\n');
@@ -335,11 +347,21 @@ function captionWithout(c: CaptionClip, move: (f: number) => number, within: (f:
 const sentence = (s: string, like: string) => (/^\p{Lu}/u.test(like) ? s.charAt(0).toUpperCase() + s.slice(1) : s);
 
 /** Puts one removal back where it was, with its picture, its sound and its words. */
-export function putBack(d: Project, seqId: string, removalId: string): void {
-  const m = editLongform(d).masters[seqId], old = d.sequences[seqId], r = m?.removals.find((x) => x.id === removalId);
-  if (!m || !old || !r) throw new Error('That removal is no longer listed.');
-  if (!r.out) return;
-  const seq = plain(old), fps = seq.fps, n = secToFrames(r.to - r.from, fps), near = 0.5 / (fps.num / fps.den), sound = soundOf(seq, m);
+export const putBack = (d: Project, seqId: string, removalId: string): void => putAllBack(d, seqId, [removalId]);
+/** The same for many. From the end, so that every place still has the neighbours it had when it was taken out. */
+export function putAllBack(d: Project, seqId: string, ids: string[]): void {
+  const m = editLongform(d).masters[seqId], old = d.sequences[seqId];
+  if (!m || !old) throw new Error('That is not a master.');
+  const list = ids.map((id) => { const r = m.removals.find((x) => x.id === id); if (!r) throw new Error('That removal is no longer listed.'); return r; }).filter((r) => r.out).sort((a, b) => b.from - a.from);
+  if (!list.length) return;
+  const seq = plain(old);
+  for (const r of list) { open(seq, m, r); captionsBack(d, seq, m, r); }
+  d.sequences[seqId] = seq;
+  for (const r of list) r.out = false;
+  syncFlags(d);
+}
+function open(seq: Sequence, m: MasterInfo, r: Removal): void {
+  const fps = seq.fps, n = secToFrames(r.to - r.from, fps), near = 0.5 / (fps.num / fps.den), sound = soundOf(seq, m);
   const left = sound.find((c) => Math.abs(c.sourceIn + framesToSec(c.duration, fps) * c.speed - r.from) < near), right = sound.find((c) => Math.abs(c.sourceIn - r.to) < near);
   if (!left && !right) throw new Error('This place in the master was changed by hand, so CUT cannot tell where it belongs. Undo that change first, or trim the clip there.');
   if (left && right && clipEnd(left) !== right.start) throw new Error('Something else was put into this place in the master. Take it out first.');
@@ -351,21 +373,17 @@ export function putBack(d: Project, seqId: string, removalId: string): void {
     const a = t.clips.find((c) => clipEnd(c) === at && (c.kind === 'video' || c.kind === 'audio')) as VideoClip | AudioClip | undefined, z = t.clips.find((c) => c.start === at + n && (c.kind === 'video' || c.kind === 'audio')) as VideoClip | AudioClip | undefined;
     const runs = a && z && a.assetId === z.assetId && !a.timeMap && !z.timeMap && Math.abs(a.sourceIn + framesToSec(a.duration + n, fps) * a.speed - z.sourceIn) < near * 2;
     if (a) { a.duration += n; if (a.kind === 'audio') a.fadeOut = 0; } else if (z) { z.start -= n; z.duration += n; if (!z.timeMap) z.sourceIn -= framesToSec(n, fps) * z.speed; if (z.kind === 'audio') z.fadeIn = 0; }
-    if (a && z) { if (runs) { a.duration += z.duration; if (a.kind === 'audio' && z.kind === 'audio') a.fadeOut = z.fadeOut; t.clips = t.clips.filter((c) => c !== z); for (const o of seq.tracks) for (const c of o.clips) if (z.linkId && c.linkId === z.linkId) c.linkId = a.linkId; } }
+    if (runs) { a.duration += z.duration; if (a.kind === 'audio' && z.kind === 'audio') a.fadeOut = z.fadeOut; t.clips = t.clips.filter((c) => c !== z); if (z.linkId) for (const o of seq.tracks) for (const c of o.clips) if (c.linkId === z.linkId) c.linkId = a.linkId; }
   }
   seq.duration += n;
   for (const x of seq.markers) if (x.frame >= at) x.frame += n;
   for (const l of seq.locks) if (l.from >= at) { l.from += n; l.to += n; }
-  d.sequences[seqId] = seq;
-  r.out = false;
-  captionsBack(d, seq, m, r);
-  syncFlags(d);
 }
 /** Words that came back get their subtitles back: into the cue they were taken from, or as a cue of their own. */
 function captionsBack(d: Project, seq: Sequence, m: MasterInfo, r: Removal): void {
   const track = seq.tracks.find((t) => t.id === m.captionTrack), a = d.assets[m.assetId], words = (a?.transcriptId ? d.transcripts[a.transcriptId]?.words : undefined)?.filter((w) => (w.t0 + w.t1) / 2 >= r.from && (w.t0 + w.t1) / 2 < r.to);
   if (!track || !words?.length) return;
-  const own = words.map((w) => ({ text: w.text, f0: frameNear(seq, m, w.t0), f1: Math.max(frameNear(seq, m, w.t0) + 1, frameNear(seq, m, w.t1)) })), first = own[0].f0, last = own[own.length - 1].f1;
+  const at = clockOf(seq, m), own = words.map((w) => ({ text: w.text, f0: at.near(w.t0), f1: Math.max(at.near(w.t0) + 1, at.near(w.t1)) })), first = own[0].f0, last = own[own.length - 1].f1;
   const host = track.clips.find((c): c is CaptionClip => c.kind === 'caption' && c.start <= first && clipEnd(c) >= last && words.length <= 3);
   if (host) {
     host.words = [...host.words, ...own.map((w) => ({ text: w.text, f0: w.f0 - host.start, f1: w.f1 - host.start }))].sort((x, y) => x.f0 - y.f0);

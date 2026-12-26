@@ -36,7 +36,7 @@ export function onTimeline(seqId: string, recipe: (seq: Sequence, p: Project) =>
       const held = c.kind === 'synth' && lockAt(seq, t, c.start, clipEnd(c), 'music') ? { duration: c.duration, length: Number(c.params.length) || framesToSec(c.duration, seq.fps) } : undefined;
       if (o.ripple || held) (c as Tagged).__piece = { id: c.id, ...(held && { held }), ...(c.kind === 'synth' && { params: { ...c.params } }) };
     }
-    const notes = o.ripple ? holdNotes(seq, p) : null;
+    const notes = o.ripple ? holdNotes(seq, p) : null, cues = new Map(seq.tracks.flatMap((t) => (t.kind === 'caption' ? t.clips.map((c) => [c.id, c.duration] as const) : [])));
     if (o.ripple) withCutFrames(p, seq, () => recipe(seq, p)); else recipe(seq, p);
     notes?.();
     if (seq.openings && place) {
@@ -44,7 +44,7 @@ export function onTimeline(seqId: string, recipe: (seq: Sequence, p: Project) =>
       if (!c || c.start !== place[0] || c.duration !== place[1]) throw new Error(OPENING_FIXED);
     }
     joinPieces(seq);
-    if (o.ripple) dropRemovedWords(seq);
+    if (o.ripple) dropRemovedWords(seq, cues);
     stretchSounds(seq);
     if (fixed !== undefined) seq.duration = fixed; else if (fitted) refreshDuration(seq);
   };
@@ -100,12 +100,12 @@ function stretchSounds(seq: Sequence): void {
     if (end > Number(c.params.length) + 1e-6) c.params.length = end;
   }
 }
-/** When time is taken out of the middle of a subtitle, the words spoken in it go too. */
-function dropRemovedWords(seq: Sequence): void {
+/** When time is taken out of the middle of a subtitle, the words spoken in it go too. `was` holds the lengths from before the edit. */
+function dropRemovedWords(seq: Sequence, was: Map<string, number>): void {
   for (const t of seq.tracks) {
     if (t.kind !== 'caption') continue;
     for (const c of [...t.clips]) {
-      if (c.kind !== 'caption' || !c.words.length) continue;
+      if (c.kind !== 'caption' || !c.words.length || was.get(c.id) === c.duration) continue;
       const kept = c.words.filter((w) => w.f0 + w.f1 > 0 && (w.f0 + w.f1) / 2 < c.duration);
       if (kept.length === c.words.length) continue;
       if (!kept.length) { t.clips.splice(t.clips.indexOf(c), 1); continue; }

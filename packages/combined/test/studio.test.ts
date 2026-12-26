@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { openProject, sourceTimeAt, type AudioClip, type CaptureClip, type CutPlan, type DirectOptions, type StoryIdea, type StudioContext, type VideoClip } from '@cut/core';
+import { openProject, sourceTimeAt, type AudioClip, type CaptionClip, type CaptureClip, type CutPlan, type DirectOptions, type Sequence, type StoryIdea, type StudioContext, type TextClip, type VideoClip } from '@cut/core';
+import { captureRect } from '@cut/director';
+import { outOfStep, pressesIn } from '../src/measure.ts';
 import { onWords, slice } from '../src/page.ts';
 import { studio } from '../src/index.ts';
 import { shapeOf } from '../src/stories.ts';
@@ -15,12 +17,21 @@ async function cut(ctx: StudioContext, shape: string, o: Partial<DirectOptions> 
   openProject(JSON.parse(JSON.stringify(withPlans(ctx.project, [plan]))));
   return plan;
 }
+/** The invented recording and site, directed once per kind of cut and looked at by several tests. */
+const kept = new Map<string, Promise<{ ctx: StudioContext; p: CutPlan }>>();
+const made = (shape: string, o: DirectOptions): Promise<{ ctx: StudioContext; p: CutPlan }> => { const k = JSON.stringify([shape, o]); let v = kept.get(k); if (!v) kept.set(k, (v = invented().then(async (ctx) => ({ ctx, p: await cut(ctx, shape, o) })))); return v; };
 const track = (p: CutPlan, name: string, seq = 0) => p.sequences[seq].tracks.find((t) => t.name === name)?.clips ?? [];
 const voices = (p: CutPlan, seq = 0) => p.sequences[seq].tracks.filter((t) => t.kind === 'audio').flatMap((t) => t.clips).filter((c): c is AudioClip => c.kind === 'audio' && c.bus === 'voice').sort((a, b) => a.start - b.start);
 const film = (p: CutPlan) => p.sequences[0].tracks.flatMap((t) => t.clips).filter((c): c is CaptureClip => c.kind === 'capture');
 /** Cut second at which a source second of the recording is heard in the body. */
 const heardAt = (p: CutPlan, sec: number) => { const c = voices(p).find((v) => sec >= v.sourceIn && sec < v.sourceIn + v.duration / FPS); return c ? c.start / FPS + sec - c.sourceIn : null; };
 const wordAt = (ctx: StudioContext, text: string, nth = 0) => ctx.project.transcripts.tr_rec.words.filter((w) => w.text === text)[nth];
+
+const ALL = [['punch', { destination: 'tiktok' }], ['answer', { destination: 'reels' }], ['show', { destination: 'shorts' }], ['product', { destination: 'reels' }], ['react', { destination: 'tiktok' }], ['answer', { destination: 'web', size: { width: 1920, height: 1080 } }], ['punch', { destination: 'other', size: { width: 1080, height: 1080 } }]] as [string, DirectOptions][];
+const texts = (s: Sequence) => s.tracks.flatMap((t) => t.clips).filter((c): c is TextClip => c.kind === 'text');
+/** Subtitles that are drawn on the picture. */
+const burned = (s: Sequence) => s.tracks.filter((t) => t.burnIn).flatMap((t) => t.clips).filter((c): c is CaptionClip => c.kind === 'caption');
+const together = (a: { start: number; duration: number }, b: { start: number; duration: number }) => a.start < b.start + b.duration && b.start < a.start + a.duration;
 
 describe('ideas', () => {
   it('rest on both sources, and three different ones are picked', async () => {
@@ -30,11 +41,17 @@ describe('ideas', () => {
     const picks = studio.pick(ctx, ideas);
     expect(picks.map((x) => x.destination)).toEqual(['tiktok', 'reels', 'shorts']); expect(new Set(picks.map((x) => x.ideaId)).size).toBe(3);
   });
+  it('open on something that makes sense by itself', async () => {
+    const ctx = await invented(), ideas = await studio.propose(ctx);
+    expect(idea(ideas, 'show').hook).toBe('Four volunteers, one shift. “It went on for nine days.”'); expect(idea(ideas, 'punch').hook).toBe('Every group has an Ollie.');
+    for (const i of good(ideas)) expect(i.hook, i.title).not.toMatch(/^“?(?:It|They|That)\b/);
+  });
   it('do not claim a success the page does not show', async () => {
     const ctx = await invented({ site: NONE }), ideas = await studio.propose(ctx);
     expect(good(ideas).length).toBeGreaterThan(2);
     for (const i of good(ideas)) { expect(i.payoff).toMatch(/^None of the five shifts/); expect([i.title, i.hook, i.shareLine, ...i.beats.map((b) => b.line)].join(' ')).not.toMatch(/one shift (?:left|works)/i); }
     expect(idea(ideas, 'react')).toMatchObject({ status: 'rejected' }); expect(idea(ideas, 'react').rejectedReason).toMatch(/now shows none left/);
+    expect(idea(ideas, 'punch')).toMatchObject({ status: 'rejected' }); expect(idea(ideas, 'punch').rejectedReason).toMatch(/no longer shows/);
   });
   it('are refused, with the reason, when the two sources have nothing to do with each other', async () => {
     const ctx = await invented({ talk: [['a', 'I threw away half my bread that year.'], ['a', 'Then one nurse knocked on the window.'], ['a', 'I never opened late again.']] }), ideas = await studio.propose(ctx);
@@ -44,15 +61,66 @@ describe('ideas', () => {
 
 describe('the cut', () => {
   it('lands the deciding tap on the word that names it, and has the result up when it is said', async () => {
-    const ctx = await invented(), p = await cut(ctx, 'punch'), shots = film(p), tap = ctx.project.captures.cap.events.find((e) => e.stepId === 'tap-3' && e.type === 'tap')!, change = ctx.project.captures.cap.events.find((e) => e.stepId === 'tap-3' && e.type === 'change')!;
+    const { ctx, p } = await made('punch', { destination: 'tiktok' }), shots = film(p), tap = ctx.project.captures.cap.events.find((e) => e.stepId === 'tap-3' && e.type === 'tap')!, change = ctx.project.captures.cap.events.find((e) => e.stepId === 'tap-3' && e.type === 'change')!;
     const played = (sec: number) => { for (const c of shots) for (let f = 0; f < c.duration; f++) if (sourceTimeAt({ sourceIn: 0, speed: 1, timeMap: c.timeMap }, f, { num: FPS, den: 1 }) >= sec - 1e-3) return (c.start + f) / FPS; return null; };
     const name = heardAt(p, wordAt(ctx, 'Ollie.').t0)!, one = heardAt(p, wordAt(ctx, 'One.').t0)!;
     expect(played(tap.t)! - name).toBeGreaterThanOrEqual(0); expect(played(tap.t)! - name).toBeLessThan(0.3);
     expect(played(change.t)!).toBeLessThan(one);
   });
+  it('presses once, when it is heard, and the page answers at once', async () => {
+    for (const [shape, o] of ALL) {
+      const { ctx, p } = await made(shape, o), found = p.sequences.flatMap((s) => pressesIn(s, ctx.project.captures)), name = `${shape} ${o.destination}`;
+      expect(found.length, name).toBeGreaterThan(0); expect(outOfStep(found), name).toEqual([]);
+      for (const x of found) { expect(x.heard, `${name} ${x.name}`).not.toBeNull(); expect(Math.abs(x.heard! - x.seen), `${name} ${x.name}`).toBeLessThanOrEqual(2); expect(x.answered! - x.seen, `${name} ${x.name}`).toBeLessThanOrEqual(5); }
+      expect(new Set(found.map((x) => x.stepId)).size, name).toBe(pressesIn(p.sequences[0], ctx.project.captures).length);
+    }
+  });
+  it('would notice a press that is seen before its time', async () => {
+    // The film held on the very second of the press: the finger goes down when the wait begins, the page answers when it ends.
+    const { ctx, p } = await made('punch', { destination: 'tiktok' }), s = structuredClone(p.sequences[0]), tap = ctx.project.captures.cap.events.find((e) => e.stepId === 'tap-3')!, clip = s.tracks.flatMap((t) => t.clips).find((c): c is CaptureClip => c.kind === 'capture')!;
+    const at = clip.timeMap.find((k) => Math.abs(k.s - tap.t) < 1e-3)!.f;
+    clip.timeMap = [{ f: 0, s: tap.t - 0.5 }, { f: at - 40, s: tap.t }, { f: at, s: tap.t }, { f: clip.duration, s: tap.t + 1.4 }];
+    expect(outOfStep(pressesIn(s, ctx.project.captures)).join()).toMatch(/seen 1\.\d s before it is heard/);
+  });
+  it('shows the outcome whole, with page on both sides of it, and next to somebody or something', async () => {
+    for (const [shape, o] of ALL) {
+      const { p } = await made(shape, o), s = p.sequences[0], f = p.cut.promise!.paidAtFrame + 14, clip = s.tracks.flatMap((t) => t.clips).find((c): c is CaptureClip => c.kind === 'capture' && c.start <= f && c.start + c.duration > f)!, name = `${shape} ${o.destination}`;
+      const [x, y, w, h] = captureRect(clip, { rect: [14, 600, 374, 110] }, undefined, f - clip.start, FPS)!, left = (clip.transform.x as number) - clip.box[0] / 2, top = (clip.transform.y as number) - clip.box[1] / 2;
+      expect(x - left, name).toBeGreaterThan(8); expect(left + clip.box[0] - x - w, name).toBeGreaterThan(8); expect(Math.abs((x - left) - (left + clip.box[0] - x - w)), name).toBeLessThan(6);
+      expect(y, name).toBeGreaterThanOrEqual(top); expect(y + h, name).toBeLessThanOrEqual(top + clip.box[1]);
+      expect(s.tracks.find((t) => t.name === 'Person')!.clips.some((c) => c.name === 'Beside the page' && c.start <= f && c.start + c.duration > f), name).toBe(true);
+    }
+  });
+  it('puts one line at a time on the first seconds, and says what it quotes', async () => {
+    for (const [shape, o] of ALL) {
+      const { p } = await made(shape, o);
+      for (const s of p.sequences.slice(1)) {
+        const quoted = texts(s).filter((t) => /“/.test(t.text));
+        for (const t of texts(s).filter((c) => c.role === 'hook')) expect(burned(s).some((c) => together(c, t)), `${shape} ${s.name}`).toBe(false);
+        if (quoted.length) expect(s.tracks.flatMap((t) => t.clips).some((c) => c.kind === 'audio' && c.bus === 'voice'), `${shape} ${s.name}`).toBe(true);
+        for (const t of quoted.filter((c) => /“It went on/.test(c.text))) expect(texts(s).map((c) => c.text.replace(/\n/g, ' ')), `${shape} ${s.name} ${t.text}`).toContain('Four volunteers, one shift.');
+        // Somebody is there from the very first frame, not only from the first word.
+        expect(s.tracks.flatMap((t) => (t.kind === 'visual' ? t.clips : [])).some((c) => c.start === 0 && (c.kind === 'video' || c.kind === 'capture')), `${shape} ${s.name}`).toBe(true);
+      }
+    }
+  });
+  it('shows words of the user\'s own in the first opening, and nothing against them', async () => {
+    const ctx = await invented(), ideas = await studio.propose(ctx), mine = { ...idea(ideas, 'punch'), hook: 'Who is always last?' }, p = await studio.direct(ctx, mine, { destination: 'tiktok' }), o = p.sequences[0].openings!, first = p.sequences.find((s) => s.id === o.variants[0].sequenceId)!;
+    expect(texts(first).map((t) => t.text.replace(/\n/g, ' '))).toEqual(['Who is always last?']); expect(burned(first)).toEqual([]);
+  });
+  it('keeps the silence before the last line, whatever was left out before it', async () => {
+    for (const [shape, destination, talk] of [['punch', 'tiktok', TALK], ['answer', 'reels', TALK], ['answer', 'reels', TALK.map(([s, t, g]) => [s, /everybody/.test(t) ? 'We sent it to everybody and then to a few more people because nobody could remember who had already seen the first one.' : t, g])]] as [string, 'tiktok', typeof TALK][]) {
+      const ctx = await invented({ talk }), p = await cut(ctx, shape, { destination }), line = heardAt(p, wordAt(ctx, 'Ollie', 0).t0 + 0.05)! - 0.05, v = voices(p), own = ctx.project.transcripts.tr_rec.words, said = Math.max(...v.flatMap((c) => own.filter((w) => w.t0 >= c.sourceIn && w.t1 <= c.sourceIn + c.duration / FPS + 0.02).map((w) => c.start / FPS + w.t1 - c.sourceIn)).filter((t) => t < line));
+      expect(line - said, `${shape} ${talk[7][1]}`).toBeGreaterThan(0.7);
+      expect(p.cut.direction.ending).toContain(`after ${(line - said).toFixed(1)} seconds of silence`);
+    }
+  });
+  it('names the product for at least a second, in every kind of cut', async () => {
+    for (const [shape, o] of ALL) { const { p } = await made(shape, o); expect(texts(p.sequences[0]).some((t) => /Rota/.test(t.text) && t.duration >= FPS), `${shape} ${o.destination}`).toBe(true); expect(p.cut.warnings.join(' ')).not.toMatch(/never seen or heard/); }
+  });
   it('keeps the person on one unbroken track under the page, linked to the voice', async () => {
     for (const [shape, destination] of [['punch', 'tiktok'], ['answer', 'reels'], ['show', 'shorts'], ['product', 'reels']] as const) {
-      const p = await cut(await invented(), shape, { destination }), person = track(p, 'Person').filter((c): c is VideoClip => c.kind === 'video'), page = track(p, 'Page'), sound = voices(p), main = p.sequences[0];
+      const { p } = await made(shape, { destination }), person = track(p, 'Person').filter((c): c is VideoClip => c.kind === 'video'), page = track(p, 'Page'), sound = voices(p), main = p.sequences[0];
       let end = main.openings!.handoff;
       for (const c of person) { expect(c.start, `${shape} ${c.name}`).toBe(end); end = c.start + c.duration; expect(sound.some((s) => s.linkId === c.linkId)).toBe(true); }
       expect(end).toBe(main.duration); expect(page.length).toBeGreaterThan(0);
@@ -62,11 +130,11 @@ describe('the cut', () => {
     }
   });
   it('never plays two voices at once or the same words twice', async () => {
-    const p = await cut(await invented(), 'answer', { destination: 'reels' }), v = voices(p);
+    const { p } = await made('answer', { destination: 'reels' }), v = voices(p);
     v.forEach((c, i) => { if (i) expect(v[i - 1].start + v[i - 1].duration - c.start).toBeLessThanOrEqual(3); for (const x of v.slice(i + 1)) expect(Math.min(c.sourceIn + c.duration / FPS, x.sourceIn + x.duration / FPS) - Math.max(c.sourceIn, x.sourceIn)).toBeLessThan(0.2); });
   });
   it('gives every opening the same length, and three ways in', async () => {
-    const p = await cut(await invented(), 'punch'), o = p.sequences[0].openings!;
+    const { p } = await made('punch', { destination: 'tiktok' }), o = p.sequences[0].openings!;
     expect(o.variants.map((v) => v.label).sort()).toEqual(['The line first', 'The person first', 'The result first']);
     for (const s of p.sequences.slice(1)) expect(s.duration).toBe(o.handoff);
   });
@@ -84,8 +152,8 @@ describe('the cut', () => {
     }
   });
   it('leaves out what the page contradicts and says so', async () => {
-    const ctx = await invented({ site: NONE }), p = await cut(ctx, 'punch'), said = p.sequences.flatMap((s) => s.tracks.filter((t) => t.kind === 'caption').flatMap((t) => t.clips.map((c) => (c.kind === 'caption' ? c.text : '')))).join(' ');
-    expect(said).not.toMatch(/left for/i); expect(p.cut.warnings.join(' ')).toMatch(/now shows none left/); expect(heardAt(p, wordAt(ctx, 'One.').t0 + 0.1)).toBeNull();
+    const ctx = await invented({ site: NONE }), p = await cut(ctx, 'show'), said = p.sequences.flatMap((s) => s.tracks.filter((t) => t.kind === 'caption').flatMap((t) => t.clips.map((c) => (c.kind === 'caption' ? c.text : '')))).join(' ');
+    expect(said).not.toMatch(/left for/i); expect(p.cut.warnings.join(' ')).toMatch(/now shows none left/); expect(heardAt(p, wordAt(ctx, 'One.').t0 + 0.1)).toBeNull(); expect(heardAt(p, wordAt(ctx, 'Ollie', 0).t0 + 0.1)).toBeNull(); expect(p.cut.warnings.join(' ')).toMatch(/“Ollie still has not said yes.” .* was left out/);
   });
   it('differs between platforms, sizes and lengths, and keeps its words clear of the app', async () => {
     const ctx = await invented(), made = await Promise.all((['tiktok', 'reels', 'shorts'] as const).map((destination) => cut(ctx, 'answer', { destination })));
