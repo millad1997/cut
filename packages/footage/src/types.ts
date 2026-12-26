@@ -5,7 +5,7 @@ import type { Doubt } from './rehear.ts';
 
 export interface SoundEvent { label: string; t0: number; t1: number; score: number }
 /** One person followed through the picture by their face. */
-export interface Person { id: string; path: { t: number; box: Box }[]; /** Part of the recording in which the face was found, 0..1. */ seen: number; speaker?: string }
+export interface Person { id: string; path: { t: number; box: Box }[]; /** Part of the recording in which the face was found, 0..1. */ seen: number; /** The voice that belongs to this face; with several, the one heard longest. */ speaker?: string; /** Set when the same place in the picture has another voice in every part of the recording, such as a new guest in the same chair. */ voices?: { from: number; to: number; speaker?: string }[] }
 /** Something done with the hands or a tool: movement in one place, often with sounds of its own. */
 export interface Action { t0: number; t1: number; box: Box; hits: number[]; energy: number }
 export interface Closeup { of: string; t0: number; t1: number; score: number; why: string }

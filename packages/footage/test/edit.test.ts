@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Vec4 } from '@cut/core';
 import { quietest, trim } from '../src/assemble.ts';
-import { commonLength, fit, type Opener, type Scene } from '../src/direct.ts';
+import { commonLength, fit, inTime, type Opener, type Scene } from '../src/direct.ts';
 import { whyQuestion } from '../src/direct-arc.ts';
 import { imperative } from '../src/direct-talk.ts';
 import { humOf, loudSpans } from '../src/listen.ts';
@@ -81,5 +81,15 @@ describe('laying out a story', () => {
     expect(whyQuestion('This tap has been dripping since March.')).toBe('Why was this tap dripping?');
     expect(whyQuestion('I bought a new washer.')).toBeNull();
     expect(imperative('Then wipe it, slowly, before you test the edge.')).toBe('Wipe it');
+  });
+});
+
+describe('a common length for the ways in', () => {
+  const way = (label: string, min: number, max: number): Opener => ({ kind: 'line', label, hypothesis: '', min, max, build: () => {} });
+  it('leaves out a line that cannot be said before the handoff, instead of losing the whole cut', () => {
+    const ways = [way('noise', 1.6, 2.66), way('result', 1.6, 3), way('line', 2.76, 3.1)], at = commonLength(ways, 2.8);
+    expect(at).toBeLessThan(2.76);
+    expect(inTime(ways, at).map((w) => w.label)).toEqual(['noise', 'result']);
+    expect(inTime([way('line', 3, 4)], 2.8)).toHaveLength(1);
   });
 });

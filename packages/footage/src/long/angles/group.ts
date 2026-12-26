@@ -67,7 +67,7 @@ function shown(a: FootageAnalysis | undefined, t: Transcript | null, clock: { ra
   if (!a?.people.length || !t) return { shows: {} };
   const turns = new Map<string, Span[]>();
   for (const s of t.sentences) { const f = s.t0 * clock.rate + clock.offset, z = s.t1 * clock.rate + clock.offset; if (s.speaker && f > 0 && z < a.durationSec && z - f > 0.6) turns.set(s.speaker, [...(turns.get(s.speaker) ?? []), [f, z]]); }
-  const people = matchVoices(a.people.filter((x) => x.seen > 0.25).map(({ speaker: _, ...x }) => x), turns, a.vision), shows: Record<string, number> = {};
+  const people = matchVoices(a.people.filter((x) => x.seen > 0.25).map(({ speaker: _, voices: __, ...x }) => x), turns, a.vision), shows: Record<string, number> = {};
   for (const x of people) if (x.speaker) shows[x.speaker] = Math.max(shows[x.speaker] ?? 0, Math.round(faceAt(x, a.durationSec / 2)[3] * 100) / 100);
   return { shows };
 }

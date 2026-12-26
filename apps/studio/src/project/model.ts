@@ -124,15 +124,15 @@ export function progressOf(cut: Cut, jobs: Job[]): { label: string; value: numbe
     const ids = (j.kind === 'make' || j.kind === 'film') && Array.isArray(j.result?.cutIds) ? (j.result.cutIds as string[]) : [];
     const at = ids.indexOf(cut.id);
     if (at < 0) continue;
-    const s = j.kind === 'film' ? j.stages.find((x) => x.id === 'render') : makeStage(j.stages, cut.id, at);
+    const s = j.kind === 'film' ? j.stages.find((x) => x.id === 'render') : makeStage(j.stages, cut, at);
     if (!s || s.state === 'done' || s.state === 'failed' || s.state === 'skipped') continue;
     return { label: j.state === 'paused' ? 'Paused' : s.state === 'running' ? 'Making the video' : 'Next in line', value: s.state === 'running' ? (s.progress ?? null) : 0 };
   }
   return null;
 }
-/** A make job lists one render stage per idea it tried; those that could not be directed have no cut. After a restart the stages carry the cut's id. */
-function makeStage(stages: JobStage[], cutId: string, at: number): JobStage | undefined {
-  return stages.find((s) => s.id === `render:${cutId}`) ?? stages.filter((s) => /^render\d+$/.test(s.id) && s.detail !== 'It could not be directed')[at];
+/** A make job names its render stages after the platform and the idea, other jobs after the cut or by number; pieces that could not be directed have no cut. */
+function makeStage(stages: JobStage[], cut: Cut, at: number): JobStage | undefined {
+  return stages.find((s) => s.id === `render:${cut.id}` || s.id === `render:${cut.destination}:${cut.ideaId}`) ?? stages.filter((s) => /^render\d+$/.test(s.id) && s.detail !== 'It could not be directed')[at];
 }
 
 export const cutSeconds = (s: Sequence): number => framesToSec(s.duration, s.fps);

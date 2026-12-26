@@ -183,7 +183,7 @@ export async function readStates(sp: SitePage, controls: SiteControl[]): Promise
 }
 
 /** Same-site pages a visitor would look at next: navigation first, no accounts, carts, files or anchors, and nothing that may act when it is opened. See mayOpen. */
-export function pagesWorthVisiting(p: PageModel, site: URL, max = 4): string[] {
+export function pagesWorthVisiting(p: PageModel, site: URL, max = 4, demo = false): string[] {
   const here = new URL(p.url), seen = new Set([here.origin + here.pathname]), out: string[] = [];
   for (const l of [...p.links].sort((a, b) => Number(b.nav) - Number(a.nav))) {
     let u: URL;
@@ -191,7 +191,7 @@ export function pagesWorthVisiting(p: PageModel, site: URL, max = 4): string[] {
     const key = u.origin + u.pathname;
     if (seen.has(key) || !sameSite(u, site) || !/^https?:$/.test(u.protocol)) continue;
     if (/\.(pdf|zip|dmg|exe|pkg|png|jpe?g|gif|svg|mp4|mp3|csv|xml|json|rss)$/i.test(u.pathname) || /\/(log-?in|log-?out|sign-?(in|up|out)|cart|checkout|account|auth|admin|privacy|terms|legal|cookies?|imprint)(\/|$|\.)/i.test(u.pathname)) continue;
-    if (!mayOpen({ ...l, url: u }, site)) continue;
+    if (!mayOpen({ ...l, url: u }, site, demo)) continue;
     seen.add(key);
     out.push(key + u.search);
     if (out.length >= max) break;

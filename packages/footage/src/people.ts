@@ -48,9 +48,37 @@ export function realVoices(turns: Map<string, Span[]>): Map<string, Span[]> {
   return new Map(kept.length ? kept : turns);
 }
 
-/** Matches voices to people. `turns` are the stretches each speaker talks. Leaves a person without a voice when the picture does not tell. */
-export function matchVoices(people: Person[], heard: Map<string, Span[]>, scan: VisionScan | null): Person[] {
+/** Whose voice belongs to this face at a moment. */
+export const voiceOf = (p: Pick<Person, 'speaker' | 'voices'>, t: number): string | undefined => (p.voices ? p.voices.find((v) => t >= v.from && t < v.to)?.speaker : p.speaker);
+
+/** Parts of a recording are matched on their own when each is at least this long, in seconds. */
+const PART = 45;
+/**
+ * Matches voices to people. `heard` are the stretches each speaker talks. Leaves a person without a voice when the picture does not
+ * tell. `cuts` are the points at which the shot changes: an episode puts a new guest in the same chair, so there every part is
+ * matched for itself.
+ */
+export function matchVoices(people: Person[], heard: Map<string, Span[]>, scan: VisionScan | null, cuts: { t: number }[] = []): Person[] {
   if (!scan || !people.length || !heard.size) return people;
+  const whole = matched(people, heard, scan), at = [0, ...cuts.map((c) => c.t), scan.durationSec], parts = at.slice(1).map((to, i) => ({ from: at[i], to })).filter((p) => p.to > p.from);
+  if (parts.length < 2 || parts.some((p) => p.to - p.from < PART)) return whole;
+  const own = parts.map(({ from, to }) => {
+    const here = new Map([...heard].flatMap(([v, spans]): [string, Span[]][] => { const s = spans.filter(([a, z]) => (a + z) / 2 >= from && (a + z) / 2 < to); return s.length ? [[v, s]] : []; }));
+    return matched(people.filter((p) => p.path.some((k) => k.t >= from && k.t < to)).map(({ speaker: _, ...p }) => p), here, scan);
+  });
+  return whole.map((p) => {
+    const voices: NonNullable<Person['voices']> = [];
+    for (const [i, { from, to }] of parts.entries()) { const speaker = own[i].find((x) => x.id === p.id)?.speaker, last = voices.at(-1); if (last && last.speaker === speaker) last.to = to; else voices.push({ from, to, ...(speaker && { speaker }) }); }
+    // The last part is open at its end, because a last word can lie on it.
+    voices[voices.length - 1].to = Infinity;
+    if (new Set(voices.map((v) => v.speaker)).size === 1) return voices[0].speaker ? { ...p, speaker: voices[0].speaker } : p;
+    const sec = new Map<string, number>(); for (const v of voices) if (v.speaker) sec.set(v.speaker, (sec.get(v.speaker) ?? 0) + (heard.get(v.speaker) ?? []).reduce((n, [a, z]) => n + (a >= v.from && a < v.to ? z - a : 0), 0));
+    const { speaker: _, ...rest } = p, most = [...sec].sort((a, b) => b[1] - a[1])[0]?.[0];
+    return { ...rest, ...(most && { speaker: most }), voices: voices.map((v) => ({ ...v, to: Math.min(v.to, 1e6) })) };
+  });
+}
+function matched(people: Person[], heard: Map<string, Span[]>, scan: VisionScan): Person[] {
+  if (!people.length || !heard.size) return people;
   const turns = realVoices(heard), voices = [...turns.keys()];
   if (voices.length === 1 && people.length === 1) return [{ ...people[0], speaker: voices[0] }];
   // For every voice: how much more does each mouth move while that voice is heard than while the others are?

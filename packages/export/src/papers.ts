@@ -40,17 +40,20 @@ export function sourceLog(full: Project, seqId: string, o: { cut?: Cut; research
   const uses = new Map<string, Use[]>(), shots = new Map<string, { from: number; to: number }[]>(), claims = new Map<string, { from: number; beat: string }>();
   const synths = new Set<string>();
   const add = <T>(m: Map<string, T[]>, k: string, v: T) => m.set(k, [...(m.get(k) ?? []), v]);
-  walk(p, seqId, (c, _t, s, offset, from, to) => {
+  const look: Parameters<typeof walk>[2] = (c, _t, s, offset, from, to) => {
     if (c.kind === 'video' || c.kind === 'audio') add(uses, c.assetId, { from, to, s0: sourceTimeAt(c, from - offset - c.start, s.fps), s1: sourceTimeAt(c, to - offset - c.start, s.fps) });
     else if (c.kind === 'image') add(uses, c.assetId, { from, to, s0: 0, s1: 0 });
     if (c.kind === 'capture') add(shots, c.captureId, { from, to });
     if (c.kind === 'scene3d') for (const pl of c.planes) {
       if (pl.source.type === 'capture' || pl.source.type === 'layer') add(shots, pl.source.captureId, { from, to });
       if (pl.source.type === 'asset') add(uses, pl.source.assetId, { from, to, s0: pl.source.sourceIn, s1: pl.source.sourceIn + framesToSec(to - from, s.fps) });
+      // A surface in a 3D scene may play a whole sequence of its own.
+      if (pl.source.type === 'sequence') walk(p, pl.source.sequenceId, look, offset + c.start, from, to, 1);
     }
     if (c.kind === 'synth') synths.add(c.generator);
     if (c.evidenceId && !claims.has(c.evidenceId)) claims.set(c.evidenceId, { from, beat: c.beat ?? '' });
-  });
+  };
+  walk(p, seqId, look);
   const out = [`# Source log: ${o.cut?.name ?? seq.name}`, '', `Project “${p.name}”. Times are minutes:seconds.`, ''];
   if (uses.size) {
     out.push('## Files', '');
@@ -70,7 +73,7 @@ export function sourceLog(full: Project, seqId: string, o: { cut?: Cut; research
       const rest = c.finalUrl !== full.captures[id].finalUrl ? '. The rest of the address is left out here, because it can be a private key' : '';
       out.push(`### ${c.name}`, '', `- Page: ${c.finalUrl}${c.pageTitle ? ` (“${c.pageTitle}”)` : ''}${rest}`, `- Filmed: ${c.capturedAt.replace('T', ' ').slice(0, 16)} UTC at ${c.viewport.width}×${c.viewport.height}${c.viewport.mobile ? ', phone layout' : ''}`);
       if (c.status !== 'ok') out.push(`- Status: ${c.status}${c.issues.length ? `. ${c.issues.join(' ')}` : ''}`);
-      out.push(...list.map((u) => `- Shown at ${t(u.from)}–${t(u.to)}`), '');
+      out.push(...new Set(list.map((u) => `- Shown at ${t(u.from)}–${t(u.to)}`)), '');
     }
   }
   if (synths.size) out.push('## Sound made by CUT', '', `${[...synths].sort().join(', ')}. Generated on this computer, so no third-party rights apply.`, '');
@@ -79,8 +82,8 @@ export function sourceLog(full: Project, seqId: string, o: { cut?: Cut; research
     for (const [id, at] of [...claims].sort((a, b) => a[1].from - b[1].from)) {
       const e = p.evidence[id];
       if (!e) continue;
-      const basis = { observed: 'CUT saw or heard this', quoted: 'someone says this', attributed: 'the site says this; CUT could not demonstrate it' }[e.basis];
-      out.push(`- ${t(at.from)}${at.beat ? ` (${at.beat})` : ''}: ${e.claim} — ${basis}${e.source.quote ? `: “${e.source.quote}”` : ''}`);
+      const basis = { observed: 'CUT saw or heard this', quoted: 'Someone says this', attributed: 'The site says this; CUT could not demonstrate it' }[e.basis];
+      out.push(`- ${t(at.from)}${at.beat ? ` (${at.beat})` : ''}: ${e.claim}${/[.!?…]$/.test(e.claim) ? '' : '.'} ${basis}${e.source.quote ? `: “${e.source.quote}”` : '.'}`);
     }
     out.push('');
   }

@@ -96,9 +96,10 @@ describe('a page that means to get around the guard', () => {
 
 /** A server that changes something when an address is merely read, which no rule about writes can see. */
 describe('a site that acts on a visit', () => {
+  const asks = (s: { log: string[] }, path: string): number => s.log.filter((l) => l.split(' ')[2] === path).length;
   const frame = (body: string) => `<!doctype html><meta name=viewport content="width=device-width"><title>Garage</title>${body}`;
 
-  it('is only followed where its navigation leads, and no further once the start page changed', async () => {
+  it('is not followed anywhere until somebody marks it, and then only where its navigation leads', async () => {
     let gate = 'closed'; const customers = ['Ada', 'Bo', 'Cy'];
     const s = await keep(listen((_q, r, path) => {
       if (path === '/tor') gate = gate === 'open' ? 'closed' : 'open';
@@ -106,7 +107,11 @@ describe('a site that acts on a visit', () => {
       return r.writeHead(200, html).end(frame(`<header><nav><ul><li><a href="/about">About</a></li><li><a href="/tor">Garage</a></li><li><a href="/contact-us-here">Finding us</a></li></ul></nav></header><main><h1>Garage</h1><p>The gate of the house, from any phone in the network at home.</p><p>The gate is ${gate}.</p>
 <ul>${customers.map((c, i) => `<li>${c} <a href="/k/${i + 1}/abgelegt">Haken dran</a></li>`).join('')}</ul><p><a href="/anything">More</a></p><p><a href="/more"><button>Look</button></a></p></main>`));
     })), projectDir = await dir('visits');
-    const a = await analyzeSite({ url: s.url, projectDir }), opened = () => s.log.map((l) => l.split(' ')[2]).filter((p) => p !== '/' && p !== '/favicon.ico');
+    const opened = () => s.log.map((l) => l.split(' ')[2]).filter((p) => p !== '/' && p !== '/favicon.ico');
+    const quiet = await analyzeSite({ url: s.url, projectDir: await dir('unvisited') });
+    expect([opened(), gate, customers.length]).toEqual([[], 'closed', 3]);
+    expect(quiet.notes).toEqual(['CUT did not open /about, /tor and /contact-us-here by itself, because a link on a local site can also start something. Add their addresses if they belong in the videos.']);
+    const a = await analyzeSite({ url: s.url, projectDir, mayChange: true });
     expect([...new Set(opened())]).toEqual(['/about', '/tor']);
     expect([gate, customers.length]).toEqual(['open', 3]);
     expect(a.notes).toEqual([`After CUT opened /tor, the start page no longer said “The gate is closed”. Opening that address seems to change something on localhost:${s.port}, so CUT did not open it again and followed no other link.`, 'CUT also opened /about and /tor by itself to read them.']);
@@ -121,26 +126,48 @@ describe('a site that acts on a visit', () => {
     expect(opened()).not.toContain('/gate/open');
   });
 
+  it('is asked for nothing new when CUT presses something, however harmless its name', async () => {
+    let n = 0;
+    const s = await keep(listen((_q, r, path) => (path === '/' ? r.writeHead(200, html).end(frame('<h1>Robot</h1><p>Drives where the arrows point, as long as one is held down.</p><button id=l>Show a left turn</button><button id=w>Show a short drive</button><p id=o role=status>Standing still</p><script>for(const [b,g] of [[l,"left"],[w,"forward"]]){b.onmousedown=()=>fetch("/action?go="+g).then(()=>{o.textContent="Going "+g});b.onmouseup=()=>fetch("/action?go=stop").then(()=>{o.textContent="Standing still"})}</script>')) : (n++, r.writeHead(200).end('ok')))));
+    const a = await analyzeSite({ url: s.url, projectDir: await dir('robot') });
+    expect(n).toBe(0);
+    expect(a.model.exploration.demos).toEqual([]);
+    expect(a.notes.join('\n')).toMatch(/refused GET \/action; if localhost:\d+ is only a demo, mark it/);
+  });
+
+  it('ticks nothing off a list that is changed by reading', async () => {
+    const items = ['Milk', 'Bread', 'Apples'].map((name) => ({ name, done: false }));
+    const s = await keep(listen((_q, r, path) => {
+      const m = /^\/items\/(\d)\/check$/.exec(path);
+      if (m) { items[Number(m[1])].done = !items[Number(m[1])].done; return r.writeHead(200).end('ok'); }
+      return r.writeHead(200, html).end(frame(`<h1>Shopping</h1><p>What is missing in the kitchen this week.</p>${items.map((x, i) => `<label><input type=checkbox ${x.done ? 'checked' : ''} onchange="fetch('/items/${i}/check')"> ${x.name}</label><br>`).join('')}<form action="/"><input name=entry placeholder="Add something"><button>Put on the list</button></form>`));
+    }));
+    await analyzeSite({ url: s.url, projectDir: await dir('ticks') });
+    expect(items.some((x) => x.done)).toBe(false);
+    expect(s.log.filter((l) => /check|entry=/.test(l))).toEqual([]);
+  });
+
+  /** These pages ask the question by themselves as they open, so CUT may let them ask it again. What is left is noticing. */
   it('is not asked again when a press gave another answer', async () => {
     let n = 4;
-    const s = await keep(listen((_q, r, path) => (path === '/hm' ? r.writeHead(200).end(String(++n)) : r.writeHead(200, html).end(frame('<h1>Counter</h1><p>How many of us have been here so far this year.</p><button id=b>Add a visit</button><p id=o role=status>Not asked yet</p><script>b.onclick=()=>fetch("/hm").then(r=>r.text()).then(t=>{o.textContent=t+" visits"})</script>')))));
+    const s = await keep(listen((_q, r, path) => (path === '/hm' ? r.writeHead(200).end(String(++n)) : r.writeHead(200, html).end(frame('<h1>Counter</h1><p>How many of us have been here so far this year.</p><button id=b>Add a visit</button><p id=o role=status>Not asked yet</p><script>fetch("/hm");b.onclick=()=>fetch("/hm").then(r=>r.text()).then(t=>{o.textContent=t+" visits"})</script>')))));
     const a = await analyzeSite({ url: s.url, projectDir: await dir('counts') });
     expect(a.notes).toEqual([`“Add a visit” gave another answer when CUT used it again, so CUT stopped using it. It asks localhost:${s.port} for /hm, and that may change something there.`]);
-    expect(n, 'two presses and no more').toBe(6);
+    expect(asks(s, '/hm') - asks(s, '/'), 'two presses and no more').toBe(2);
     expect(a.model.exploration.demos).toEqual([]);
   });
 
   it('says so too when nothing else was left to try', async () => {
     let gate = 'closed';
-    const s = await keep(listen((_q, r, path) => { if (path === '/hm') { gate = 'open'; return r.writeHead(200).end('ok'); } return r.writeHead(200, html).end(frame(`<h1>Garage</h1><p>The gate is ${gate}.</p><button id=b>Compare</button><script>b.onclick=()=>fetch("/hm")</script>`)); }));
+    const s = await keep(listen((_q, r, path) => { if (path === '/hm') { if (asks(s, '/hm') > asks(s, '/')) gate = 'open'; return r.writeHead(200).end('ok'); } return r.writeHead(200, html).end(frame(`<h1>Garage</h1><p>The gate is ${gate}.</p><button id=b>Compare</button><script>fetch("/hm");b.onclick=()=>fetch("/hm")</script>`)); }));
     const a = await analyzeSite({ url: s.url, projectDir: await dir('last') });
     expect(a.notes).toEqual([`After CUT used “Compare”, the start page no longer said the same, so CUT stopped using it. It asks localhost:${s.port} for /hm, and that seems to change something there.`]);
-    expect(s.log.filter((l) => l.includes('/hm'))).toHaveLength(1);
+    expect(asks(s, '/hm') - asks(s, '/')).toBe(1);
   });
 
   it('is not asked again when the start page changed after a press', async () => {
     let sold = 0;
-    const s = await keep(listen((_q, r, path) => { if (path === '/look') { sold++; return r.writeHead(200).end('Blue it is'); } return r.writeHead(200, html).end(frame(`<h1>Paint shop</h1><p>${sold ? `${sold} tins sold` : 'Nothing sold today'}</p><button id=b>Pick a tin</button><button id=c>Compare two tins</button><p id=o role=status>Not picked yet</p><script>b.onclick=()=>fetch("/look").then(r=>r.text()).then(t=>{o.textContent=t});c.onclick=()=>{o.textContent="Both are blue"}</script>`)); }));
+    const s = await keep(listen((_q, r, path) => { if (path === '/look') { sold = Math.max(sold, asks(s, '/look') - asks(s, '/')); return r.writeHead(200).end('Blue it is'); } return r.writeHead(200, html).end(frame(`<h1>Paint shop</h1><p>${sold ? `${sold} tins sold` : 'Nothing sold today'}</p><button id=b>Pick a tin</button><button id=c>Compare two tins</button><p id=o role=status>Not picked yet</p><script>fetch("/look");b.onclick=()=>fetch("/look").then(r=>r.text()).then(t=>{o.textContent=t});c.onclick=()=>{o.textContent="Both are blue"}</script>`)); }));
     const a = await analyzeSite({ url: s.url, projectDir: await dir('sells') });
     expect(sold).toBe(1);
     expect(a.notes).toEqual([`After CUT used “Pick a tin”, the start page no longer said the same, so CUT stopped using it. It asks localhost:${s.port} for /look, and that seems to change something there.`]);
@@ -307,8 +334,9 @@ describe('the last look before every touch', () => {
     s.log.length = 0;
     await touch('<button id=go onclick="location.href=\'/users/3/delete\'">Next page</button>', { target: { ...go, name: 'Next page' } });
     expect(s.log.filter((l) => l.includes('delete'))).toEqual([]);
-    const links = [['Approve invoice 12', '/invoices/12/approve'], ['Restart worker', '/worker/restart'], ['Archive', '/users/3/archive'], ['Next', '/users/3/delete'], ['Log out', '/bye'], ['About', '/about']].map(([text, u]) => ({ text, url: s.url + u, nav: true, landmark: true }));
-    expect(pagesWorthVisiting({ url: `${s.url}/`, links } as Parameters<typeof pagesWorthVisiting>[0], new URL(s.url))).toEqual([`${s.url}/about`]);
+    const links = [['Approve invoice 12', '/invoices/12/approve'], ['Restart worker', '/worker/restart'], ['Archive', '/users/3/archive'], ['Next', '/users/3/delete'], ['Log out', '/bye'], ['About', '/about'], ['Prices', '/prices.html']].map(([text, u]) => ({ text, url: s.url + u, nav: true, landmark: true }));
+    expect(pagesWorthVisiting({ url: `${s.url}/`, links } as Parameters<typeof pagesWorthVisiting>[0], new URL(s.url))).toEqual([`${s.url}/prices.html`]);
+    expect(pagesWorthVisiting({ url: `${s.url}/`, links } as Parameters<typeof pagesWorthVisiting>[0], new URL(s.url), 4, true).sort()).toEqual([`${s.url}/about`, `${s.url}/prices.html`]);
   });
 });
 

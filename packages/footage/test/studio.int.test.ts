@@ -157,6 +157,16 @@ describe('a silent folder', () => {
     const run = clipsOf(p.sequences[0]).filter((c) => c.kind === 'video' && q.assets[c.assetId].name === 'DSC_0104').sort((x, y) => x.start - y.start);
     for (let i = 1; i < run.length; i++) { const x = run[i - 1], y = run[i]; if (x.kind === 'video' && y.kind === 'video') { expect(y.start).toBe(clipEnd(x)); expect(Math.abs(y.sourceIn - x.sourceIn - x.duration / 30)).toBeLessThan(0.05); } }
   });
+  it('puts the owner’s own words on screen and into the post, and still claims nothing more', async () => {
+    const { ctx } = await study('marbles'); ctx.project.brief.shows = 'A marble run on the kitchen wall. The marble should hit the bell.';
+    const good = (await studio.propose(ctx)).filter((i) => i.status !== 'rejected'), p = await studio.direct(ctx, good[0], { destination: 'tiktok' }), text = p.sequences.flatMap(clipsOf).map((c) => ('text' in c ? c.text.replace(/\s+/g, ' ') : ''));
+    expect(firstWords(p)[0]).toBe('Will the marble hit the bell?'); expect(text).toContain('Try 1. A marble run on the kitchen wall.'); expect(p.cut.post.caption).toMatch(/A marble run on the kitchen wall/); expect(new Set(firstWords(p)).size).toBe(3);
+    // Nobody measured that the bell was hit, so nobody says so.
+    expect([...text, p.cut.post.caption, p.cut.post.title].filter((x) => /bell/.test(x) && !/\?$/.test(x))).toEqual([]);
+    expect(p.cut.warnings.join(' ')).toMatch(/told in your words/); expect(p.cut.warnings.filter((w) => /left out|not in the source/.test(w))).toEqual([]);
+    ctx.project.brief.shows = '';
+    expect((await studio.propose(ctx)).filter((i) => i.status !== 'rejected')[0].hook).toBe('Two tries. One thing changed.');
+  });
   it('runs both tries side by side until the later one is done, without going back', async () => {
     const { ctx, good } = await study('marbles'), p = await studio.direct(ctx, good.find((i) => i.archetype === 'comparison')!, { destination: 'reels' }), name = (id: string) => ctx.project.assets[id].name;
     const shots = [p.sequences[1], p.sequences[0]].flatMap((q) => clipsOf(q).filter((c) => c.kind === 'video').sort((a, b) => a.start - b.start)), second = shots.filter((c) => name(c.assetId) === 'DSC_0104');

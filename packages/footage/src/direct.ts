@@ -141,6 +141,11 @@ export function commonLength(openers: Opener[], aim = 3): number {
   for (let s = 1.4; s <= 5.6; s += 1 / 30) { const v = openers.reduce((n, o) => n + (s >= o.min - 0.01 && s <= o.max + HOLD ? 1 : 0) - (s > o.max ? 0.05 + (s - o.max) * 0.5 : 0), 0) - Math.abs(s - aim) * (s < aim ? 0.3 : 0.12); if (v > score) { score = v; best = s; } }
   return Math.round(best * 30) / 30;
 }
+/**
+ * The ways in that fit before the handoff. A line that takes longer is no way in: cutting it short would change what was said, and
+ * insisting on it would cost the whole cut.
+ */
+export const inTime = (openers: Opener[], handoff: number): Opener[] => { const fits = openers.filter((o) => o.min <= handoff + 0.01); return fits.length ? fits : openers; };
 export const asSpecs = (c: Cutter, openers: Opener[]): OpeningSpec[] => openers.map((o) => ({ label: o.label, hypothesis: o.hypothesis, build: (b, s) => { const own = c.on(b); own.lead = c.lead; o.build(own, s); own.subtitles(); } }));
 
 /** The shortest and longest time real sentences can fill, with the silence that was recorded around them. */

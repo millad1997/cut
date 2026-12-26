@@ -287,6 +287,28 @@ it('steps a playing video with the page instead of giving up exact times', async
   } finally { edit = (_p, h) => h; await session.close(); }
 });
 
+it('lets a page that has its own player believe that the video plays, and stops when the page stops it', async () => {
+  const clip = execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'color=black:s=64x64:r=25:d=2', '-c:v', 'libvpx', '-g', '1', '-threads', '1', '-f', 'webm', 'pipe:1'], { maxBuffer: 1 << 26 });
+  edit = (_p, h) => h.replace('<main>', `<video id="v" muted playsinline width="200" height="200" src="data:video/webm;base64,${clip.toString('base64')}"></video><p id="log"></p><script>for (const t of ['play','pause','ended']) v.addEventListener(t, () => { log.textContent += t + ' '; });</script><main>`);
+  const session = await SiteSession.open({ url: new URL(`${srv.url}/converter/`) });
+  try {
+    const sp = await session.page(PHONE), says = () => sp.page.evaluate(() => { const v = document.querySelector<HTMLVideoElement>('#v')!; return { log: document.querySelector('#log')!.textContent!.trim(), paused: v.paused, at: Math.round(v.currentTime * 25) }; }), roll = async (n: number) => { for (let i = 0; i < n; i++) await sp.advance(40); };
+    await sp.open();
+    await sp.page.waitForFunction(() => document.querySelector<HTMLVideoElement>('#v')!.readyState >= 2);
+    await sp.page.evaluate(() => void document.querySelector<HTMLVideoElement>('#v')!.play());
+    await roll(11);
+    const midway = await says();
+    expect(midway).toMatchObject({ log: 'play', paused: false }); expect(midway.at).toBeGreaterThanOrEqual(9);
+    await sp.page.evaluate(() => document.querySelector<HTMLVideoElement>('#v')!.pause());
+    await roll(5);
+    const stopped = await says();
+    expect(stopped).toMatchObject({ log: 'play pause', paused: true }); expect(stopped.at).toBeLessThanOrEqual(midway.at + 1);
+    await sp.page.evaluate(() => void document.querySelector<HTMLVideoElement>('#v')!.play());
+    await roll(50);
+    expect(await says()).toMatchObject({ log: 'play pause play pause ended', paused: true });
+  } finally { edit = (_p, h) => h; await session.close(); }
+});
+
 it('marks layers that do not come back exactly', async () => {
   const projectDir = await dir('blend');
   edit = (_p, h) => h.replace('.out{', '.out{mix-blend-mode:difference;');

@@ -30,6 +30,18 @@ describe('written files', () => {
     p.assets.a.testAsset = true;
     expect(sourceLog(p, 'main', { cut })).toContain('### Clip a\n\n**Generated test material, not a real recording.**');
   });
+  it('lists pages and recordings that play on surfaces of a 3D scene', () => {
+    const page: Capture = { id: 'shot', name: 'The planner', url: 'http://localhost:9/', finalUrl: 'http://localhost:9/', pageTitle: 'Planner', capturedAt: '2026-01-02T10:00:00Z', viewport: { width: 390, height: 844, dpr: 1, mobile: true }, script: [], frames: [{ t: 0, file: 'captures/shot/0.png', hash: 'x' }], durationSec: 3, events: [], anchors: [], layers: [], fingerprint: { text: '', dom: '', style: '', resources: [] }, status: 'ok', issues: [] };
+    const p = make(), surface = p.sequences.inner, plane = (source: object) => ({ id: 'p', source, size: [100, 100], pos: [0, 0, 0], rot: [0, 0, 0], opacity: 1, radius: 0, device: 'none', castShadow: true, lit: true });
+    p.captures.shot = page;
+    surface.tracks = [{ ...structuredClone(p.sequences.main.tracks[0]), clips: [captured('shot', 0, 30, 100, 100), video('b', 30, 30, 100, 100, { sourceIn: 4 })] as never }];
+    p.sequences.main.tracks[0].clips = [{ ...video('a', 60, 60, 100, 100), kind: 'scene3d', planes: [plane({ type: 'sequence', sequenceId: 'inner' })], camera: { pos: [0, 0, 100], target: [0, 0, 0], fov: 30, roll: 0, aperture: 0 }, lights: [] } as never];
+    const log = sourceLog(p, 'main', { cut });
+    expect(log).toContain('## Website shots\n\n### The planner');
+    expect(log).toContain('- Shown at 0:02.00–0:03.00');
+    expect(log).toContain('/films/b.mov');
+    expect(log).toContain('Source 0:04.00–0:05.00 used at 0:03.00–0:04.00');
+  });
   it('lists every sound and never lets a spreadsheet run a name as a formula', () => {
     const csv = cueSheet(make(), 'main', 'tiktok').split('\r\n');
     expect(csv[0]).toBe('Start,End,Kind,Name,Source,Rights');

@@ -67,6 +67,7 @@ describe('progressOf', () => {
   });
   it('follows a resumed job, and is silent about cuts that are not being made', () => {
     expect(progressOf(cut, [job({ result: { cutIds: ['cut'] }, stages: [{ id: 'render:cut', label: '', state: 'waiting' }] })])).toEqual({ label: 'Next in line', value: 0 });
+    expect(progressOf(cut, [job({ result: { cutIds: ['cut'] }, stages: [{ id: 'direct:tiktok:x', label: '', state: 'done' }, { id: `render:${cut.destination}:${cut.ideaId}`, label: '', state: 'running', progress: 0.2 }] })])).toEqual({ label: 'Making the video', value: 0.2 });
     expect(progressOf(cut, [job({ result: { cutIds: ['other'] } })])).toBeNull();
     expect(progressOf(cut, [job({ kind: 'render', progress: null, input: { cutId: 'cut' } })])).toEqual({ label: 'Making the video', value: null });
   });

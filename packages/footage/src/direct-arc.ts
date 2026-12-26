@@ -1,7 +1,7 @@
 /** Directs something that is tried until it works: what was wrong, the wrong guesses, the real cause, the difference, the reaction. */
 import { guardLine, type OpeningSpec } from '@cut/director';
 import { grow, STILL, type Cutter, type Framing, type Placed } from './cutter.ts';
-import { asSpecs, budgetFor, commonLength, finishSound, fit, hookOn, mostFor, numberIn, overLength, quote, spoken, voiceLevel, wayOpener, type Directing, type Opener, type Scene } from './direct.ts';
+import { asSpecs, budgetFor, commonLength, finishSound, fit, hookOn, inTime, mostFor, numberIn, overLength, quote, spoken, voiceLevel, wayOpener, type Directing, type Opener, type Scene } from './direct.ts';
 import { BEAT } from './direct-talk.ts';
 import type { Line } from './lines.ts';
 import { plain, upper, type Reel } from './material.ts';
@@ -180,7 +180,7 @@ export function directArc(d: Directing): OpeningSpec[] {
   });
   c.subtitles();
   finishSound(d, r.asset.id);
-  return asSpecs(c, openers);
+  return asSpecs(c, inTime(openers, handoff));
 }
 const LAST_WORD = 'Ends on the last line as it was said, with the silence after it.';
 const sameThing = (a: string, b: string) => a.split(' ').at(-1) === b.split(' ').at(-1);

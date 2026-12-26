@@ -13,7 +13,7 @@ import { parseSiteUrl, type MayChange } from './policy.ts';
 import { allowed, didNothing, looksUnloaded, neededDuring, openedNote, refusals, stoppedBy, toBlame, withoutData, type Stopped } from './report.ts';
 import type { Snapshot } from './types.ts';
 import { pagesWorthVisiting, readStates, steadyWords, understand, visit, wordsGone, type CopyBlock, type SiteUnderstanding, type VisitedPage } from './understand.ts';
-import { slug } from './words.ts';
+import { listWords, slug } from './words.ts';
 
 export interface AnalyzeOptions {
   url: string; projectDir: string; signal?: AbortSignal; onProgress?: Progress;
@@ -96,7 +96,12 @@ async function run(session: SiteSession, o: AnalyzeOptions, say: Progress): Prom
 
   const pages: VisitedPage[] = [];
   let steady = read.steady;
-  for (const u of pagesWorthVisiting(site.page, session.site, 3).filter((x) => session.mayVisit(new URL(x)))) {
+  const worth = pagesWorthVisiting(site.page, session.site, 3, session.demo);
+  if (session.local && !session.demo) {
+    const more = pagesWorthVisiting(site.page, session.site, 3, true).filter((u) => !worth.includes(u)).map((u) => new URL(u).pathname.slice(0, 60));
+    if (more.length) session.note(`CUT did not open ${listWords(more)} by itself, because a link on a local site can also start something. Add ${more.length === 1 ? 'its address' : 'their addresses'} if ${more.length === 1 ? 'it belongs' : 'they belong'} in the videos.`);
+  }
+  for (const u of worth.filter((x) => session.mayVisit(new URL(x)))) {
     const at = new URL(u), pathname = (at.pathname + at.search).slice(0, 120);
     session.opened.push(pathname);
     let page: VisitedPage | null = null;

@@ -64,10 +64,22 @@ export class WavFile {
   mono(rate: number, from: number, n: number): Float32Array {
     const k = kernel(this.sampleRate, rate);
     const lo = Math.floor((from * k.down) / k.up) - k.wing, hi = Math.ceil(((from + n) * k.down) / k.up) + k.wing + 1;
+    if (this.channels === 2 && this.decode === DECODERS['1/16']) return convolve(this.mixed(lo, hi - lo), lo, k, from, n);
     const ch = this.read(lo, hi - lo), x = ch[0];
     for (let c = 1; c < ch.length; c++) for (let i = 0; i < x.length; i++) x[i] += ch[c][i];
     if (ch.length > 1) for (let i = 0; i < x.length; i++) x[i] /= ch.length;
     return convolve(x, lo, k, from, n);
+  }
+
+  /** Both channels of 16-bit stereo as one. The usual case, and an hour of it is read several times. */
+  private mixed(from: number, n: number): Float32Array {
+    const out = new Float32Array(n), a = Math.max(0, from), b = Math.min(this.length, from + n);
+    if (b <= a) return out;
+    const raw = new Uint8Array(new ArrayBuffer((b - a) * 4));
+    readSync(this.fd, raw, 0, raw.length, this.start + a * 4);
+    const s = new Int16Array(raw.buffer);
+    for (let i = a - from, o = 0; o < s.length; i++, o += 2) out[i] = (s[o] + s[o + 1]) / 65536;
+    return out;
   }
 
   close(): void { closeSync(this.fd); }
@@ -102,11 +114,13 @@ function kernel(from: number, to: number): Kernel {
   return k;
 }
 function convolve(x: Float32Array, base: number, k: Kernel, from: number, n: number): Float32Array {
-  const out = new Float32Array(n);
+  const out = new Float32Array(n), taps = k.phases[0].length;
   for (let i = 0; i < n; i++) {
     const at = (from + i) * k.down, whole = Math.floor(at / k.up), h = k.phases[at - whole * k.up], o = whole - k.wing - base;
     let s = 0;
-    for (let j = 0; j < h.length; j++) s += (x[o + j] ?? 0) * h[j];
+    // Away from the ends every sample is there, and not having to ask makes this much faster.
+    if (o >= 0 && o + taps <= x.length) for (let j = 0; j < taps; j++) s += x[o + j] * h[j];
+    else for (let j = 0; j < taps; j++) s += (x[o + j] ?? 0) * h[j];
     out[i] = s;
   }
   return out;

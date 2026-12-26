@@ -12,13 +12,16 @@
  * what a product does, and it is safe as far as rule 1 reaches: whatever the button sends is refused before it leaves the browser. No
  * list of words could make it safe, since a page may call its delete button anything, in any language.
  *
- * What rule 1 cannot see is a server that changes something when an address is merely read. There the words in acts.ts are all CUT
- * has, so three habits stand beside them: CUT opens by itself only links from a site's navigation, compares the start page after each
- * one, and stops repeating a press that led to a request and then gave another answer. The words also keep a failed deletion out
- * of a film, and they are what is left on a marked demo. That is why only a person may mark one, and is told that they can miss something.
+ * What rule 1 cannot see is a server that changes something when an address is merely read. Dashboards, routers and machines at home
+ * do that, and no list of words finds them all: "/action?go=left" drives a robot. So on a local or private site nobody marked, a
+ * press may ask the network for nothing new. Files pass, and so do addresses the page had read before CUT touched it and what CUT
+ * typed into a search field itself. CUT also opens no page there by itself, except plain .html files.
+ *
+ * The words in acts.ts are what is left on public sites, where CUT is signed in nowhere, and on a marked demo. They also keep a failed
+ * deletion out of a film. That is why only a person may mark a demo, and is told that they can miss something.
  */
 import { isLocalHost, isThisComputer, plainHost } from '@cut/core';
-import { actsIn, actsOf, ORDERS, ordersIn, type Reach } from './acts.ts';
+import { actsIn, actsOf, deletesIn, isFile, ORDERS, ordersIn, type Reach } from './acts.ts';
 import { SiteError } from './errors.ts';
 import { graphQlBody, isGraphQlPath, isGraphQlRead, operationsOf } from './graphql.ts';
 
@@ -88,6 +91,10 @@ export interface RequestInfo {
   headers?: Record<string, string>;
   /** CUT has pressed or typed something on this page since it was opened, so the request may be the answer to that. */
   afterPress?: boolean;
+  /** The page had already asked for this address by itself, before CUT touched anything. */
+  known?: boolean;
+  /** What CUT has typed into search fields of this page. */
+  typed?: ReadonlySet<string>;
 }
 /**
  * write: could change something. leaves: opens another site. action: an address that does something when it is opened.
@@ -153,8 +160,29 @@ const LOOKS = new Set(['stylesheet', 'font', 'image', 'media', 'texttrack', 'scr
 /** A GraphQL server also takes its document in the address, and some act on a mutation there. */
 const asksToChange = (url: URL): boolean => [...url.searchParams].some(([k, v]) => /\b(mutation|subscription)\b/i.test(v) && (k.toLowerCase() === 'query' && isGraphQlPath(url.pathname) ? operationsOf(v)?.every((o) => o.kind === 'query') !== true : operationsOf(v)?.some((o) => o.kind !== 'query') === true));
 
-/** Libraries and fonts everybody uses. These hosts hand out files under the names their makers gave them, "remove-markdown" among them, and do nothing else. */
-const SHELVES = /(^|\.)(unpkg\.com|jsdelivr\.net|esm\.(sh|run)|skypack\.dev|jspm\.(io|dev)|cdnjs\.cloudflare\.com|bootstrapcdn\.com|fonts\.(googleapis|gstatic)\.com|use\.typekit\.net)$/;
+/** Libraries, fonts and pictures everybody uses. These hosts hand out files under the names their makers gave them, "remove-markdown" and "upload/boat" among them, and do nothing else. */
+const SHELVES = /(^|\.)(unpkg\.com|jsdelivr\.net|esm\.(sh|run)|skypack\.dev|jspm\.(io|dev)|cdnjs\.cloudflare\.com|bootstrapcdn\.com|fonts\.(googleapis|gstatic)\.com|use\.typekit\.net|res\.cloudinary\.com|images\.unsplash\.com|imgix\.net|images\.ctfassets\.net|cdn\.sanity\.io)$/;
+
+/** One address, however often it is asked for: without its fragment and without the numbers that only keep an answer from being remembered. */
+export function sameAddress(url: string): string {
+  try {
+    const u = new URL(url);
+    for (const [k, v] of [...u.searchParams]) if (/^(\d{10,}|0?\.\d{5,})$/.test(v) || k === '_') u.searchParams.delete(k);
+    return u.origin + u.pathname + u.search;
+  } catch { return url; }
+}
+const SEARCH_FIELD = /^(q|query|s|search|search_?(term|text|query)|terms?|keywords?|kw|filter|find)$/i;
+/** A field that looks something up. */
+export const isSearchField = (f: Pick<ControlFacts, 'role' | 'type' | 'name' | 'inputName'>): boolean => f.role === 'searchbox' || f.type === 'search' || SEARCH_FIELD.test(f.inputName ?? '') || /^(search|find|filter|look up)\b/i.test(f.name);
+/** Looks up exactly what CUT typed, or the beginning of it while it was typing. */
+function looksUp(url: URL, typed: ReadonlySet<string> | undefined): boolean {
+  const said = [...url.searchParams].filter(([k]) => SEARCH_FIELD.test(k)).map(([, v]) => v.trim()).filter(Boolean);
+  return said.length === 1 && typed?.has(said[0]) === true;
+}
+/** Lies on the server ready to be handed out: a picture, a script, or a page that is a file itself. */
+const isPlainFile = (url: URL, type: string): boolean => (type === 'document' ? /\.html?$/i.test(url.pathname) && !url.search : isFile(url) && (/^(script|stylesheet|font)$/.test(type) || [...url.searchParams.keys()].every((k) => ABOUT_A_FILE.test(k))));
+/** What an address may add to a picture: which version, how large. Anything else may be an order that only looks like a picture. */
+const ABOUT_A_FILE = /^(v|ver|version|rev|hash|h|w|width|height|size|dpr|q|quality|fit|format|fm|auto|t|ts|_|cb|import|url|raw|inline)$/i;
 
 /** Decides about one request of a page. `demo` is true for a site the user marked as one CUT may change. */
 export function decideRequest(r: RequestInfo, supplied: URL, demo = false): RequestDecision {
@@ -178,7 +206,7 @@ export function decideRequest(r: RequestInfo, supplied: URL, demo = false): Requ
     if (own && !reads) {
       // A deletion never has to be recognised by its name when it says so itself.
       if (!/^(POST|PUT|PATCH)$/.test(method)) return no('write', `${method} requests are refused on a demo too`);
-      const act = actionInAddress(url, supplied, 'never') ?? [...(graphQlBody(r.postData) ?? []).flatMap((o) => o.fields), ...ordersIn(r.postData)].flatMap((said) => actsIn(said, 'never'))[0];
+      const act = actionInAddress(url, supplied, 'never') ?? deletesIn(url.pathname, r.postData) ?? [...(graphQlBody(r.postData) ?? []).flatMap((o) => o.fields), ...ordersIn(r.postData)].flatMap((said) => actsIn(said, 'never'))[0];
       return act ? no('action', `it says what CUT leaves alone on a demo too ("${act}")`) : { allow: true };
     }
     if (r.resourceType === 'ping') return no('write', 'tracking pings are not sent');
@@ -188,8 +216,9 @@ export function decideRequest(r: RequestInfo, supplied: URL, demo = false): Requ
 
   const first = r.resourceType === 'document' ? 'early' as const : 'sure' as const, act = SHELVES.test(url.hostname) ? null : actionInAddress(url, supplied, own ? 'never' : first);
   if (act) return no('action', `the address does something when it is opened ("${act}")`);
-  const wide = r.afterPress && !own && near ? actionInAddress(url, supplied, 'wide') : null;
+  const inside = local && isLocalHost(url.hostname), wide = r.afterPress && !own && (near || local) && !SHELVES.test(url.hostname) ? actionInAddress(url, supplied, 'wide') : null;
   if (wide) return no('write', `its address says that it changes something ("${wide}")`);
+  if (r.afterPress && inside && !demo && !r.known && !isPlainFile(url, r.resourceType) && !looksUp(url, r.typed)) return no('write', 'it answers something CUT pressed, and a server in your network may act on it');
   if (near) return { allow: true };
 
   if (!LOOKS.has(r.resourceType)) {
@@ -325,13 +354,14 @@ const actsOnRecord = (url: URL): boolean => { const p = url.pathname.split('/').
 /** Words that step through a queue, as "/queue/next" does. A button may say them, a link CUT opens by itself may not. */
 const STEPS = /\b(next|previous|prev|skip|start over|again|take (it |this )?(out|in|off))\b/i;
 /**
- * Whether CUT may open a link by itself while it reads a site. Words alone cannot settle that: "Haken dran" is on no list. So on this
- * computer and the private network only links of the site's own navigation count, and none that stands beside an entry or names one.
+ * Whether CUT may open a link by itself while it reads a site. Words alone cannot settle that: "Haken dran" is on no list, and "Build now"
+ * stands in a navigation. So on this computer and the private network only pages that are files count. On a marked demo the links of the
+ * site's own navigation do too, but none that stands beside an entry or names one.
  */
-export function mayOpen(l: LinkFacts, supplied: URL): boolean {
+export function mayOpen(l: LinkFacts, supplied: URL, demo = false): boolean {
   if (l.button || !mayFollow(l.url, l.text, supplied) || !/[\p{L}\p{N}]/u.test(l.text) || actsIn(l.text, 'wide').length || STEPS.test(l.text)) return false;
-  if (!isLocalHost(supplied.hostname)) return true;
-  return l.landmark === true && !l.record && !actsOnRecord(l.url) && ![...l.url.searchParams.keys()].some((k) => ORDERS.test(k));
+  if (!isLocalHost(supplied.hostname) || isPlainFile(l.url, 'document')) return true;
+  return demo && l.landmark === true && !l.record && !actsOnRecord(l.url) && ![...l.url.searchParams.keys()].some((k) => ORDERS.test(k));
 }
 /** Whether a page found through a link may be opened once more, going by its address alone: shots of it may be older than the rules above. */
 export const mayReopen = (url: URL, site: URL): boolean => !isLocalHost(site.hostname) || actionInAddress(url, site) === null;

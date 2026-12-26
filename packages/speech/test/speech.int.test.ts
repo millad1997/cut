@@ -1,5 +1,5 @@
 /** Runs the real models on speech made by the narrator itself, where every start and end is known. */
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -7,6 +7,7 @@ import type { NarrationResult } from '@cut/core';
 import { decodeWav, encodeWav } from '@cut/audio/wav.ts';
 import { alignTranscript, createNarrator, createWriter, denoise, detectSounds, detectSpeech, importTranscript, modelStatus, transcribe } from '../src/index.ts';
 import { resampleMono } from '../src/engine/wav-file.ts';
+import { recogniseSpan } from '../src/listen/transcribe.ts';
 import { modelDir } from '../src/models/registry.ts';
 
 const RATE = 48_000, core = ['vad-silero', 'asr-parakeet-v3', 'tts-kokoro-en', 'diar-pyannote', 'spk-titanet', 'tag-ced-mini', 'denoise-gtcrn'];
@@ -123,6 +124,12 @@ describe.skipIf(!ready)('speech models', () => {
     expect(level(before) - level(after)).toBeLessThan(4);
   });
 
+  it.skipIf(process.platform !== 'linux' || modelStatus('asr-parakeet-110m').state !== 'ready')('changing the recogniser gives the memory of the last one back', async () => {
+    const own = () => { for (const d of readdirSync('/proc')) if (/^\d+$/.test(d)) try { const s = readFileSync(`/proc/${d}/status`, 'utf8'); if (readFileSync(`/proc/${d}/cmdline`, 'utf8').includes('listen-child') && new RegExp(`PPid:\\s+${process.pid}\\b`).test(s)) return Number(/RssAnon:\s+(\d+)/.exec(s)![1]) / 1000; } catch { /* it has just gone */ } return 0; }, peak: number[] = [];
+    for (let i = 0; i < 5; i++) for (const m of ['asr-parakeet-v3', 'asr-parakeet-110m']) { expect((await recogniseSpan(file, truth[0].t0, truth[0].t1, m)).length).toBeGreaterThan(5); peak.push(own()); }
+    // One after the other they would add up to more than two gigabytes.
+    expect(peak[0]).toBeGreaterThan(100); expect(Math.max(...peak)).toBeLessThan(Math.max(peak[0], peak[2]) * 1.5);
+  }, 180_000);
   it('speech regions leave the pauses out, and work can be cancelled', async () => {
     const s = await detectSpeech(file);
     expect(s.length).toBeGreaterThanOrEqual(4); expect(Math.abs(s[0][0] - truth[0].t0)).toBeLessThan(0.15);

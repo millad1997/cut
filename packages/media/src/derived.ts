@@ -1,6 +1,7 @@
-import { createReadStream } from 'node:fs';
+import { createReadStream, createWriteStream } from 'node:fs';
 import { mkdir, open, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { dirname, extname, join } from 'node:path';
+import { pipeline } from 'node:stream/promises';
 import type { Asset } from '@cut/core';
 import { fingerprintFile, REPLACED, resolveFile, wasReplaced } from './asset.ts';
 import { BT709_TAGS, toSdr } from './color.ts';
@@ -18,6 +19,8 @@ export interface DerivedOptions {
   onProgress?(p: { stage: 'audio' | 'waveform' | 'proxy' | 'thumbs' | 'image'; label: string; progress: number }): void;
   /** Which files to make. Default: everything that applies to the asset. */
   only?: ('audio' | 'waveform' | 'proxy' | 'thumbs')[];
+  /** Seconds per section of the light copy. Recordings of five sections and more are written that way. Default 120. */
+  sectionSec?: number;
 }
 /** Peaks between -1 and 1 of the louder channel, `perSecond` pairs for each second, starting at source second 0. */
 export interface Waveform { version: 1; perSecond: number; durationSec: number; min: number[]; max: number[] }
@@ -27,7 +30,8 @@ export interface ThumbIndex { version: 1; everySec: number; count: number; width
 /**
  * Makes the working files for an asset in `derived/<assetId>/` and returns their project-relative paths. If another recording is put
  * behind the asset later, its files go to a folder of their own in there, so undoing that finds the first ones as they were.
- * Finished files are kept, so calling this again after an interruption continues where it stopped.
+ * Finished files are kept, so calling this again after an interruption continues where it stopped. The light copy of a long
+ * recording is written in sections, and goes on with the last whole one.
  * All of them count time from the first picture, exactly like clips do.
  */
 export async function buildDerived(asset: Asset, projectDir: string, o: DerivedOptions = {}): Promise<Asset['derived']> {
@@ -65,7 +69,9 @@ export async function buildDerived(asset: Asset, projectDir: string, o: DerivedO
   }
   if (p.video && want('proxy')) {
     const label = 'Making a light copy for editing';
-    await atomic(join(dir, 'proxy.mp4'), (tmp) => makeProxy(file, p, p.audio && wav, tmp, o.signal, (s) => o.onProgress?.({ stage: 'proxy', label, progress: clamp(s / p.video!.durationSec) })));
+    const report = (s: number) => o.onProgress?.({ stage: 'proxy', label, progress: clamp(s / p.video!.durationSec) }), sheet = join(dir, 'thumbs');
+    const section = o.sectionSec ?? SECTION;
+    await atomic(join(dir, 'proxy.mp4'), (tmp) => (p.video!.durationSec >= section * 5 ? makeLongProxy(file, p, p.audio && wav, tmp, want('thumbs') ? sheet : null, section, o.signal, report) : makeProxy(file, p, p.audio && wav, tmp, o.signal, report)));
     out.proxy = rel('proxy.mp4');
     o.onProgress?.({ stage: 'proxy', label, progress: 1 });
   }
@@ -127,36 +133,94 @@ async function extractAudio(file: string, p: Probed, out: string, signal: AbortS
   await ffmpeg(['-i', file, '-map', `0:${p.audioIndex}`, '-vn', '-af', filter, '-ac', '2', '-ar', String(AUDIO_RATE), '-c:a', 'pcm_s16le', '-f', 'wav', '-rf64', 'auto', out], { signal, onProgress });
 }
 
-async function makeProxy(file: string, p: Probed, wav: string | undefined, out: string, signal: AbortSignal | undefined, onProgress: (sec: number) => void): Promise<void> {
-  const v = p.video!, k = Math.min(1, PROXY_LONGEST / Math.max(v.width, v.height));
-  const even = (n: number) => Math.max(2, Math.round((n * k) / 2) * 2);
-  const fps = p.nominalFps ?? { num: 30, den: 1 };
+/** How the light copy is drawn and written. `from` is the frame it starts with, for going on in the middle of a recording. */
+function proxyPlan(p: Probed, from = 0) {
+  const v = p.video!, k = Math.min(1, PROXY_LONGEST / Math.max(v.width, v.height)), even = (n: number) => Math.max(2, Math.round((n * k) / 2) * 2);
+  const fps = p.nominalFps ?? { num: 30, den: 1 }, rate = `${fps.num}/${fps.den}`, at = (from * fps.den) / fps.num;
   // Each output slot shows the source frame that is on screen at that second. 2 ms of slack absorbs container clock rounding.
-  const timing = `settb=AVTB,setpts=PTS-STARTPTS-2000,fps=${fps.num}/${fps.den}:round=up:start_time=0`;
-  const filter = `${timing},${toSdr(v, { width: even(v.width), height: even(v.height) }, 'yuv420p', 'fast')}`;
-  const gop = Math.max(6, Math.round(fps.num / fps.den / 2));
-  const build = (codec: string[], decode: string[]) => runFfmpeg([
-    ...decode, '-i', file, ...(wav ? ['-i', wav] : []), '-map', `0:${p.videoIndex}`, ...(wav ? ['-map', '1:a', '-c:a', 'aac', '-b:a', '128k'] : []),
-    '-vf', filter, ...codec, '-g', String(gop), ...BT709_TAGS, '-t', (v.durationSec + 0.0005).toFixed(4), '-video_track_timescale', String(fps.num * (fps.num < 1000 ? 512 : 1)), '-movflags', '+faststart', '-f', 'mp4', out,
-  ], { signal, onProgress, logLevel: 'error' });
-  const software = ['-c:v', 'libx264', '-preset', 'veryfast', '-crf', '23', '-bf', '0', '-pix_fmt', 'yuv420p', ...(process.env.CUT_THREADS ? ['-threads', process.env.CUT_THREADS] : [])];
+  const timing = from ? `settb=AVTB,setpts=PTS-${v.startSec.toFixed(6)}/TB-2000,fps=${rate}:round=up:start_time=${at.toFixed(6)},setpts=N` : `settb=AVTB,setpts=PTS-STARTPTS-2000,fps=${rate}:round=up:start_time=0`;
+  return { fps, at, gop: Math.max(6, Math.round(fps.num / fps.den / 2)), filter: `${timing},${toSdr(v, { width: even(v.width), height: even(v.height) }, 'yuv420p', 'fast')}`,
+    // Going on starts at a key frame at least a second early, so that the frame which is on screen by then is among the first ones.
+    seek: from ? ['-copyts', '-noaccurate_seek', '-ss', Math.max(0, v.startSec - p.containerStartSec + at - 1).toFixed(6)] : [] };
+}
+const software = (preset: string): string[] => ['-c:v', 'libx264', '-preset', preset, '-crf', '23', '-bf', '0', '-pix_fmt', 'yuv420p', ...(process.env.CUT_THREADS ? ['-threads', process.env.CUT_THREADS] : [])];
+/**
+ * A hardware decoder that is lost partway leaves pictures out and still ends well. Its error text gives it away; the copy is then
+ * made again without it, and at last without any hardware.
+ */
+async function withHardware(preset: string, build: (codec: string[], decode: string[]) => Promise<{ stderr: string }>): Promise<void> {
   const { hardware } = await encoderInfo();
-  // A hardware decoder that is lost partway leaves pictures out and still ends well. Its error text gives it away; the copy is then made again without it.
   if (hardware) for (const decode of process.env.CUT_HWDEC === '0' ? [[]] : [['-hwaccel', 'videotoolbox'], []]) {
     try { if (!(await build(hardwareArgs(55), decode)).stderr.trim() || !decode.length) return; } catch (e) { if (isAbort(e)) throw e; }
   }
-  await build(software, []);
+  await build(software(preset), []);
 }
+
+async function makeProxy(file: string, p: Probed, wav: string | undefined, out: string, signal: AbortSignal | undefined, onProgress: (sec: number) => void): Promise<void> {
+  const { fps, gop, filter } = proxyPlan(p);
+  await withHardware('veryfast', (codec, decode) => runFfmpeg([
+    ...decode, '-i', file, ...(wav ? ['-i', wav] : []), '-map', `0:${p.videoIndex}`, ...(wav ? ['-map', '1:a', ...SOUND] : []),
+    '-vf', filter, ...codec, '-g', String(gop), ...BT709_TAGS, '-t', (p.video!.durationSec + 0.0005).toFixed(4), '-video_track_timescale', timescale(fps), '-movflags', '+faststart', '-f', 'mp4', out,
+  ], { signal, onProgress, logLevel: 'error' }));
+}
+const SOUND = ['-c:a', 'aac', '-b:a', '128k'], timescale = (fps: { num: number }) => String(fps.num * (fps.num < 1000 ? 512 : 1));
+
+const SECTION = 120;
+/**
+ * The same light copy for a long recording. One ffmpeg writes it as a row of short pieces that are joined without encoding them
+ * again, and draws the thumbnails along the way, because it has every picture in its hands anyway. After a pause or a crash it goes
+ * on behind the last whole piece.
+ */
+async function makeLongProxy(file: string, p: Probed, wav: string | undefined, out: string, sheet: string | null, section: number, signal: AbortSignal | undefined, onProgress: (sec: number) => void): Promise<void> {
+  const work = join(dirname(out), 'proxy.work'), v = p.video!, first = proxyPlan(p), { fps, gop } = first, each = Math.max(1, Math.round((section * fps.num) / fps.den / gop)) * gop, plan = JSON.stringify({ version: 1, filter: first.filter, each, seconds: v.durationSec }), sound = join(work, 'sound.m4a'), thumbs = join(work, 'thumbs');
+  const pieces = async () => (await readdir(work).catch(() => [])).filter((f) => /^\d+\.h264$/.test(f)).sort();
+  if (await readFile(join(work, 'plan.json'), 'utf8').catch(() => '') !== plan) await rm(work, { recursive: true, force: true });
+  await mkdir(work, { recursive: true });
+  await writeFile(join(work, 'plan.json'), plan);
+  // The last piece may have been cut off in the middle of a frame.
+  const last = (await pieces()).at(-1);
+  if (last) await rm(join(work, last));
+  // Sound and thumbnails are only there when a run went through from the beginning.
+  let whole = false;
+  await withHardware('superfast', async (codec, decode) => {
+    const have = await pieces(), from = have.length * each, { filter, seek, at } = proxyPlan(p, from), draws = !from && sheet !== null && !(await exists(sheet));
+    if (draws) await mkdir(thumbs, { recursive: true });
+    const cuts = Array.from({ length: Math.ceil((v.durationSec * fps.num) / fps.den / each) }, (_, i) => (i + 1) * each).join(','), until = (v.durationSec - at + 0.0005).toFixed(4);
+    const done = await runFfmpeg([
+      ...decode, ...seek, '-i', file, ...(wav && !from ? ['-i', wav] : []), '-filter_complex', draws ? `[0:${p.videoIndex}]${filter},split=2[copy][small];[small]${sheetFilter(v.durationSec)}[sheet]` : `[0:${p.videoIndex}]${filter}[copy]`,
+      '-map', '[copy]', ...codec, '-g', String(gop), '-force_key_frames', `expr:not(mod(n,${each}))`, ...BT709_TAGS, '-t', until, '-flags:v', '-global_header', '-fps_mode', 'passthrough', '-f', 'segment', '-segment_format', 'h264', '-segment_frames', cuts, '-segment_start_number', String(have.length), join(work, '%05d.h264'),
+      ...(draws ? ['-map', '[sheet]', ...SHEET, join(thumbs, '%04d.jpg')] : []), ...(wav && !from ? ['-map', '1:a', ...SOUND, '-t', until, '-f', 'mp4', sound] : []),
+    ], { signal, onProgress: (s) => onProgress(at + s), logLevel: 'error' }).catch(async (e) => { if (!isAbort(e)) await clear(); throw e; });
+    // What a lost decoder left behind cannot be told from good pieces, so all of them go.
+    if (decode.length && done.stderr.trim()) await clear(); else whole = !from;
+    return done;
+  });
+  async function clear() { for (const f of await pieces()) await rm(join(work, f)); await rm(thumbs, { recursive: true, force: true }); }
+  const film = join(work, 'film.h264');
+  await rm(film, { force: true });
+  for (const f of await pieces()) await pipeline(createReadStream(join(work, f)), createWriteStream(film, { flags: 'a' }), { signal });
+  await runFfmpeg(['-f', 'h264', '-framerate', `${fps.num}/${fps.den}`, '-i', film, ...(wav ? ['-i', whole ? sound : wav] : []), '-map', '0:v', ...(wav ? ['-map', '1:a', ...(whole ? ['-c:a', 'copy'] : SOUND)] : []), '-c:v', 'copy',
+    '-t', (v.durationSec + 0.0005).toFixed(4), '-video_track_timescale', timescale(fps), '-movflags', '+faststart', '-f', 'mp4', out], { signal, logLevel: 'error' });
+  if (whole && sheet && await exists(thumbs) && !(await exists(sheet))) { await indexThumbs(thumbs, v.durationSec); await rename(thumbs, sheet); }
+  await rm(work, { recursive: true, force: true });
+}
+
+/** Dense enough to scrub a short clip, but never more than about 600 files for a long recording. */
+const everySecOf = (durationSec: number): number => [0.5, 1, 2, 5, 10, 20, 30].find((s) => durationSec / s <= 600) ?? 60;
+const SMALL = "scale='if(gt(iw,ih),240,-2)':'if(gt(iw,ih),-2,240)',setparams=range=tv,scale=out_range=pc", SHEET = ['-start_number', '0', '-q:v', '4', '-f', 'image2', '-c:v', 'mjpeg'];
+/** Picks the pictures that are on screen at every step, out of the finished copy's own frames. */
+const sheetFilter = (durationSec: number): string => `fps=1/${everySecOf(durationSec)}:round=up:start_time=0,${SMALL}`;
 
 async function makeThumbs(proxy: string, durationSec: number, dir: string, signal: AbortSignal | undefined, onProgress: (sec: number) => void): Promise<void> {
   await mkdir(dir, { recursive: true });
-  // Dense enough to scrub a short clip, but never more than about 600 files for a long recording.
-  const everySec = [0.5, 1, 2, 5, 10, 20, 30].find((s) => durationSec / s <= 600) ?? 60;
-  await ffmpeg(['-skip_frame', 'nokey', '-i', proxy, '-an', '-vf', `fps=1/${everySec}:round=down:start_time=0,scale='if(gt(iw,ih),240,-2)':'if(gt(iw,ih),-2,240)',setparams=range=tv,scale=out_range=pc`, '-start_number', '0', '-q:v', '4', '-f', 'image2', '-c:v', 'mjpeg', join(dir, '%04d.jpg')], { signal, onProgress });
+  await ffmpeg(['-skip_frame', 'nokey', '-i', proxy, '-an', '-vf', `fps=1/${everySecOf(durationSec)}:round=down:start_time=0,${SMALL}`, ...SHEET, join(dir, '%04d.jpg')], { signal, onProgress });
+  await indexThumbs(dir, durationSec);
+}
+async function indexThumbs(dir: string, durationSec: number): Promise<void> {
   const files = (await readdir(dir)).filter((f) => f.endsWith('.jpg'));
   if (!files.length) throw new MediaError('No thumbnails could be made from this file.');
   const size = (await probeCached(join(dir, '0000.jpg'))).image!;
-  await writeFile(join(dir, 'index.json'), JSON.stringify({ version: 1, everySec, count: files.length, width: size.width, height: size.height } satisfies ThumbIndex));
+  await writeFile(join(dir, 'index.json'), JSON.stringify({ version: 1, everySec: everySecOf(durationSec), count: files.length, width: size.width, height: size.height } satisfies ThumbIndex));
 }
 
 /** Reads the WAV in pieces, so an hour of sound does not have to fit in memory. */

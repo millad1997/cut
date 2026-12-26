@@ -52,6 +52,9 @@ export const Placement = z.object({
   quad: z.tuple([Point, Point, Point, Point]).optional(),
 });
 export type Placement = z.infer<typeof Placement>;
+/** The first moment at which the film itself shows, at rest, what a `state` resume waits for. Whoever has done it already goes on from here instead of watching it again. */
+export const Done = z.object({ frame: z.number().int().nonnegative(), placement: Placement.nullable() });
+export type Done = z.infer<typeof Done>;
 
 export const CheckpointData = z.object({
   version: z.literal(LIVE_VERSION),
@@ -63,7 +66,7 @@ export const CheckpointData = z.object({
   placement: Placement.nullable(),
   /** Steps that bring a freshly opened page to the filmed state. */
   steps: z.array(ActionStep), marks: z.array(Mark),
-  instructions: z.string(), resume: Resume, fallback: z.enum(['guided', 'skip']), mine: z.boolean(), allowFraming: z.boolean(),
+  instructions: z.string(), resume: Resume, done: Done.optional(), fallback: z.enum(['guided', 'skip']), mine: z.boolean(), allowFraming: z.boolean(),
   /** Which of these a person decided. The rest is worked out again when the edit changes. */
   chosen: z.array(z.string()).default([]),
   /** What stands in the way of a clean swap, in sentences for the person making the film. */
@@ -117,7 +120,7 @@ export type LiveLink = z.infer<typeof LiveLink>;
 
 export const LiveCheckpoint = z.object({
   id: z.string(), frame: z.number().int().nonnegative(), label: z.string(), instructions: z.string(),
-  resume: Resume, placement: Placement.nullable(), window: Size, match: Match,
+  resume: Resume, done: Done.optional(), placement: Placement.nullable(), window: Size, match: Match,
   /** Present when a public demo was configured. */
   link: LiveLink.nullable(), whyNotLive: z.string().nullable(),
   guided: Guided.nullable(),

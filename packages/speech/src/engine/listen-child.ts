@@ -1,5 +1,6 @@
 /** Inference process for everything that listens: speech, words, speakers, sounds and noise. */
-import { existsSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setFlagsFromString } from 'node:v8';
 import { runInNewContext } from 'node:vm';
@@ -14,6 +15,20 @@ const sherpa = loadSherpa();
 const numThreads = Number(process.env.CUT_THREADS) || 1;
 const models = process.env.CUT_MODEL_DIRS ? JSON.parse(process.env.CUT_MODEL_DIRS) as Record<string, string> : {};
 const file = (id: string, name: string): string => join(models[id], name);
+
+/**
+ * Threads that wait for work normally spin, which keeps cores busy with nothing. Letting them sleep gives the same results for a
+ * quarter to a half less processor time, and on a busy computer also sooner. And as every passage has another length, a store of
+ * used memory only ever grows; without one, a recogniser that has heard an hour holds 0.2 GB of its own instead of 1.5.
+ * `lean` is a settings file that came with a model.
+ */
+function calm(lean?: string): string {
+  const own = lean && existsSync(lean) ? readFileSync(lean, 'utf8').trim() : '', dir = join(tmpdir(), 'cut-speech'), file = join(dir, own ? 'calm-lean.config' : 'calm.config'), text = `${own ? `${own}\n` : ''}SessionConfig.session.intra_op.allow_spinning=0\nEnableCpuMemArena=0\nEnableMemPattern=0\n`;
+  try {
+    if (!existsSync(file) || readFileSync(file, 'utf8') !== text) { mkdirSync(dir, { recursive: true }); writeFileSync(`${file}.${process.pid}`, text); renameSync(`${file}.${process.pid}`, file); }
+    return `cpu:${file}`;
+  } catch { return own ? `cpu:${lean}` : 'cpu'; }
+}
 
 const loaded = new Map<string, unknown>();
 setFlagsFromString('--expose_gc');
@@ -67,7 +82,7 @@ async function recognise(args: AsrArgs): Promise<AsrReply> {
       featConfig: { sampleRate: RATE, featureDim: 80 },
       modelConfig: {
         transducer: { encoder: join(dir, 'encoder.int8.onnx'), decoder: join(dir, 'decoder.int8.onnx'), joiner: join(dir, 'joiner.int8.onnx') },
-        tokens: join(dir, 'tokens.txt'), modelType: 'nemo_transducer', numThreads, provider: existsSync(lean) ? `cpu:${lean}` : 'cpu', debug: 0,
+        tokens: join(dir, 'tokens.txt'), modelType: 'nemo_transducer', numThreads, provider: calm(lean), debug: 0,
       },
     });
   });
@@ -97,7 +112,7 @@ function levels(x: Float32Array): number[] {
 
 function tag(args: TagArgs): TagReply {
   const tagger = model('tag', '', () => new sherpa.AudioTagging({
-    model: { ced: file('tag-ced-mini', 'model.int8.onnx'), numThreads, provider: 'cpu', debug: 0 }, labels: file('tag-ced-mini', 'class_labels_indices.csv'), topK: 527,
+    model: { ced: file('tag-ced-mini', 'model.int8.onnx'), numThreads, provider: calm(), debug: 0 }, labels: file('tag-ced-mini', 'class_labels_indices.csv'), topK: 527,
   }));
   const names: string[] = [], scores: number[][] = [];
   const x = audio(args), n = Math.round(args.window * RATE), step = Math.round(args.hop * RATE);
@@ -116,10 +131,10 @@ function tag(args: TagArgs): TagReply {
 async function diarize(args: SpanArgs): Promise<DiarizeReply> {
   // The recogniser is large and back within a second or two when it is needed again.
   await letGo('asr');
-  const embedding = { model: file('spk-titanet', 'nemo_en_titanet_small.onnx'), numThreads, provider: 'cpu', debug: false };
+  const embedding = { model: file('spk-titanet', 'nemo_en_titanet_small.onnx'), numThreads, provider: calm(), debug: false };
   const dia = model('diar', '', () => new sherpa.OfflineSpeakerDiarization({
     // The default shift of 0.1 looks at every moment ten times. Four times gives the same turns in a third of the time.
-    segmentation: { pyannote: { model: file('diar-pyannote', 'model.onnx'), windowShiftRatio: 0.25 }, numThreads, provider: 'cpu', debug: false },
+    segmentation: { pyannote: { model: file('diar-pyannote', 'model.onnx'), windowShiftRatio: 0.25 }, numThreads, provider: calm(), debug: false },
     embedding, clustering: { numClusters: -1, threshold: 0.55 }, minDurationOn: 0.2, minDurationOff: 0.4,
   }));
   const ext = model('voice', '', () => new sherpa.SpeakerEmbeddingExtractor(embedding));

@@ -128,6 +128,38 @@ export function ordersIn(postData: string | null | undefined): string[] {
   try { const o: unknown = JSON.parse(postData); list = (Array.isArray(o) ? o : [o]).flatMap((x) => (typeof x === 'object' && x !== null ? Object.entries(x) : [])); } catch { list = [...new URLSearchParams(postData)]; }
   return list.flatMap(([k, v]) => (ORDERS.test(k) && typeof v === 'string' ? [v] : []));
 }
+const JOINED = /^(?:delete|remove|destroy|erase|purge|wipe|truncate|clear|reset)(?=\p{Ll}{2,}$)(?!d$|r$|rs$|ing$)/u;
+const GONE = /^_?(?:is_?)?(?:deleted|removed|trashed|purged|destroyed)(?:_?at|_?on|_?date)?$|^_?delete$/i;
+const SQL = /\b(?:delete\s+from|drop\s+(?:table|database|schema|index|view|collection)|truncate\s+(?:table\s+)?\w)/i;
+const KIND = /^(_?type|kind|name|status|state)$/i;
+/**
+ * What says that something is thrown away, at any depth of a posted body or in words written together in the path: "/deleteuser",
+ * {"type":"REMOVE_ALL"}, {"deletedAt":"2026-01-01"}, "sql=DELETE FROM users". For demos, where every other write passes. It finds what is
+ * said in words, never what is not.
+ */
+export function deletesIn(path: string, postData: string | null | undefined): string | null {
+  const joined = decoded(path).split('/').map((p) => p.trim().toLowerCase()).find((p) => JOINED.test(p));
+  if (joined) return joined;
+  if (!postData || postData.length > 1_000_000) return null;
+  let body: unknown;
+  try { body = JSON.parse(postData); } catch { body = Object.fromEntries(new URLSearchParams(postData)); }
+  let left = 20_000;
+  const look = (x: unknown, key: string): string | null => {
+    if (left-- <= 0) return null;
+    if (typeof x === 'string') {
+      if (SQL.test(x)) return 'delete';
+      if (GONE.test(key) && x !== '' && !/^(false|0|no|null)$/i.test(x)) return key;
+      // The value of "type" names an order when it is short and starts with the word. "Delete the old boxes" is something to write down.
+      if ((ORDERS.test(key) || KIND.test(key)) && x.length <= 60 && (key.toLowerCase() !== 'name' || !/\s/.test(x.trim()))) { const t = tidy(x).trim(); return actsIn(x, 'deletes')[0] ?? (JOINED.test(t) ? t : null); }
+      return null;
+    }
+    if (typeof x === 'boolean' || typeof x === 'number') return x && GONE.test(key) ? key : null;
+    if (Array.isArray(x)) { for (const y of x) { const r = look(y, key); if (r) return r; } return null; }
+    if (x && typeof x === 'object') for (const [k, v] of Object.entries(x)) { const r = look(v, k); if (r) return r; }
+    return null;
+  };
+  return look(body, '');
+}
 /** Everything in an address that says something happens when it is opened. */
 export function actsOf(url: URL, reach: Reach): string[] {
   const out: string[] = [], file = isFile(url);

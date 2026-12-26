@@ -7,7 +7,7 @@
 import type { ActionStep, CaptureEvent, Target } from '@cut/core';
 import type { SitePage } from './browser.ts';
 import { ShotError } from './errors.ts';
-import { classifyControl, harmlessKey, keyDoes, mayFollow, neverTouch, sameName, turnsNoticeDown } from './policy.ts';
+import { classifyControl, harmlessKey, isSearchField, keyDoes, mayFollow, neverTouch, sameName, turnsNoticeDown } from './policy.ts';
 import type { Box } from './types.ts';
 
 /** How page time passes during a step: exploration skips ahead, filming takes pictures. */
@@ -152,10 +152,12 @@ async function typeText(sp: SitePage, drive: Drive, sel: string, box: Box, step:
   }
   if (d.value) { await typeKey(sp, step, () => sp.keyboard.press('ControlOrMeta+A')); drive.touch(); await drive.pass(KEY_MS); }
   if (!value && d.value) { await typeKey(sp, step, () => sp.keyboard.press('Backspace')); drive.touch(); }
+  const looksUp = isSearchField((await sp.lib('facts', sel))[0] ?? { role: '', name: '' });
   let soFar = '';
   for (const ch of value) {
-    await typeKey(sp, step, () => sp.keyboard.type(ch));
     soFar += ch;
+    if (looksUp) sp.typed.add(soFar.trim());
+    await typeKey(sp, step, () => sp.keyboard.type(ch));
     drive.touch();
     drive.event({ type: 'type', rect: box, text: soFar, label: step.label });
     await drive.pass(KEY_MS);

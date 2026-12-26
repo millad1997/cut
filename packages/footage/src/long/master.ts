@@ -9,7 +9,7 @@ import {
 import { union, type Box } from '@cut/media';
 import { trim } from '../assemble.ts';
 import { clock, type Reel } from '../material.ts';
-import { faceAt, unseen } from '../people.ts';
+import { faceAt, unseen, voiceOf } from '../people.ts';
 import type { Story } from '../stories.ts';
 import { masterCut, syncFlags, takeOut, editLongform, putAllBack, type Chapter, type MasterInfo, type Removal, type RemovalKind, type Softening } from './model.ts';
 
@@ -93,7 +93,7 @@ export function planCleanup(r: Reel, level: 'light' | 'tight', stories: Story[] 
 }
 
 /** How much closer the picture goes at a join: enough to look meant, little enough to go unnoticed. */
-const CLOSER = [0.84, 0.88], ONE = [0.8, 0.72, 0.64];
+const CLOSER = [0.84, 0.88], ALONE = [0.8, 0.72, 0.64];
 const headOf = ([x, y, w, h]: Box): Box => { const X = Math.max(0, x - w * 0.3), Y = Math.max(0, y - h * 0.45); return [X, Y, Math.min(1, x + w * 1.3) - X, Math.min(1, y + h * 1.3) - Y]; };
 /** A crop of size `z` that leaves the middle of `what` where it is on the screen and holds all of it, or null when it is too large. */
 function closerOn(what: Box, z: number, centre = false): Vec4 | null {
@@ -111,8 +111,8 @@ function softening(r: Reel, x: { from: number; to: number }, next: number): Soft
   if (!heads.length) return { near: closerOn([0.3, 0.3, 0.4, 0.4], CLOSER[0])!, until: r3(until) };
   // Everybody stays in the picture when they fit. Otherwise it goes to whoever talks next, as long as nobody else is cut in half by its edge.
   for (const z of CLOSER) { const c = closerOn(union(heads.map((h) => h.head)), z); if (c) return { near: c, until: r3(until) }; }
-  const voice = r.transcript?.words.find((w) => w.t1 > x.to)?.speaker, one = heads.find((h) => h.p.speaker !== undefined && h.p.speaker === voice);
-  if (one) for (const z of ONE) { const c = closerOn(one.head, z, true); if (c && heads.every((h) => h === one || inside(h.head, c) || apart(h.head, c))) return { near: c, until: r3(until) }; }
+  const voice = r.transcript?.words.find((w) => w.t1 > x.to)?.speaker, one = voice === undefined ? undefined : heads.find((h) => voiceOf(h.p, x.to) === voice);
+  if (one) for (const z of ALONE) { const c = closerOn(one.head, z, true); if (c && heads.every((h) => h === one || inside(h.head, c) || apart(h.head, c))) return { near: c, until: r3(until) }; }
   return { until: r3(until) };
 }
 const inside = (b: Box, c: Vec4) => b[0] >= c[0] && b[0] + b[2] <= c[0] + c[2], apart = (b: Box, c: Vec4) => b[0] + b[2] <= c[0] || b[0] >= c[0] + c[2];
@@ -138,10 +138,17 @@ export function applyCleanup(d: Project, seqId: string, level: MasterInfo['level
   putAllBack(d, seqId, m.removals.filter((r) => r.out).map((r) => r.id));
   m.level = level;
   m.removals = level === 'none' ? [] : plan.map((r) => ({ ...r }));
-  if (level === 'none') { syncFlags(d); return { removed: 0, seconds: 0, kept: [] }; }
+  if (level === 'none') { describe(d, seqId, m); syncFlags(d); return { removed: 0, seconds: 0, kept: [] }; }
   const own = (r: Removal) => refused.some(([a, z]) => Math.min(z, r.to) - Math.max(a, r.from) > 0.6 * Math.min(z - a, r.to - r.from));
-  const list = m.removals.filter((r) => !own(r)), missed = takeOut(d, seqId, list), kept = missed.map((removal) => ({ removal, why: `The master was changed by hand at ${clock(removal.from)}.` }));
+  const list = m.removals.filter((r) => !own(r)), missed = takeOut(d, seqId, list); describe(d, seqId, m);
+  const kept = missed.map((removal) => ({ removal, why: `The master was changed by hand at ${clock(removal.from)}.` }));
   return { removed: list.length - missed.length, seconds: m.removals.filter((r) => r.out).reduce((n, r) => n + r.to - r.from, 0), kept };
+}
+/** The card says what the picture does. Words somebody wrote there themselves are left alone. */
+const ONE = 'One picture all the way through.', JOINS = ' Where something was taken out, it changes between the whole width and a slightly closer view.', NEARER = ' A nearer view from another clip covers a join.';
+function describe(d: Project, seqId: string, m: MasterInfo): void {
+  const cut = d.cuts.find((c) => c.sequenceId === seqId), pics = d.sequences[seqId].tracks.find((t) => t.id === m.pictureTrack)?.clips ?? [];
+  if (cut?.direction.shots.startsWith(ONE)) cut.direction.shots = ONE + (pics.some((c) => c.kind === 'video' && c.crop) ? JOINS : '') + (m.coverTrack ? NEARER : '');
 }
 export const removedSeconds = (m: MasterInfo): number => m.removals.reduce((n, r) => n + (r.out ? r.to - r.from : 0), 0);
 export { framesToSec, secToFrames };

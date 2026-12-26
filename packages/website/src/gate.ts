@@ -54,7 +54,8 @@ export class Gate {
   }
   /** Without guests the browser belongs to whoever opened it, and its traffic is not CUT's business. */
   async leave(guest: Guest): Promise<void> {
-    if (this.guests.delete(guest) && this.guests.size === 0) await this.cdp.send('Fetch.disable').catch(() => {});
+    // A browser that is already gone never answers, and nobody may wait for it: this is the way out of every session.
+    if (this.guests.delete(guest) && this.guests.size === 0) await Promise.race([this.cdp.send('Fetch.disable').catch(() => {}), new Promise<void>((r) => { setTimeout(r, 2000).unref(); })]);
   }
 
   private async pass(e: Paused): Promise<void> {

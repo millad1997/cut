@@ -72,7 +72,7 @@ async function analyzeOne(a: Asset, project: Project, dir: string, signal: Abort
     const wav = join(dir, a.derived.audio!);
     let speech: Span[] | null = null;
     /** Where people talk. Needed by two stages and looked for once. */
-    const spoken = async () => (speech ??= await soft(() => detectSpeech(wav, { signal, pieces, onProgress: (p) => say('speech', 'finding speech', p) }), (e) => note(`Speech was placed from the transcript only: ${message(e)}`), signal));
+    const spoken = async () => (speech ??= await soft(() => detectSpeech(wav, { signal, pieces, onProgress: (p) => { if (share.get('speech')! < 1) say('speech', 'finding speech', p); } }), (e) => note(`Speech was placed from the transcript only: ${message(e)}`), signal));
     if (!transcript) {
       say('speech', 'listening to what is said');
       try {
@@ -144,7 +144,7 @@ async function analyzeOne(a: Asset, project: Project, dir: string, signal: Abort
       if (r.skipped) note(r.skipped); else await finish('text');
     }
     over('text');
-    x.people = matchVoices(followFaces(x.faces), turnsOf(transcript), x.vision);
+    x.people = matchVoices(followFaces(x.faces), turnsOf(transcript), x.vision, x.scenes);
     x.actions = findActions(x);
   }
   x.unusable = unusable(x);

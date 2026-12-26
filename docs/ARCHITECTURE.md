@@ -53,7 +53,8 @@ projects/<id>/
   media/               narration, voiceover, uploads
   captures/<id>/       state PNGs, layers
   derived/<assetId>/   proxy.mp4, audio.wav, audio-clean.wav, waveform.json, thumbs/, analysis.json;
-                       a recording put behind the asset later has its own folder in here, named after its fingerprint
+                       a recording put behind the asset later has its own folder in here, named after its fingerprint;
+                       unfinished.jsonl and proxy.work/ hold finished pieces of long work until it is done
   cache/               render chunks, preview mixes, frames (safe to delete)
   exports/<cut>/       finished files and sidecars
 ```
@@ -118,6 +119,7 @@ Wait for every helper process with `waitFor()`: it ends them with CUT, also when
 Start every browser with `browserOptions()`: it turns Chromium's sandbox on and leaves API keys out of its environment.
 
 The derived proxy is constant frame rate, short GOP, H.264, longest side ≤ 1280, with timestamps equal to source seconds. A picture gets an upright `image.png` instead when the browser and the exporter would not show it the same way: formats one of them cannot open, and PNG or WebP with an orientation note.
+Light copies of recordings over ten minutes are written in sections of two minutes and joined without encoding again; an interrupted import goes on behind the last whole section. `watchPicture` measures movement and shot changes in one decode, in parts of ten minutes.
 On a Mac, decoding starts in hardware. Any error text from ffmpeg counts as a failure, because a hardware decoder that is lost partway leaves pictures out and still ends with status 0; CUT then decodes in software from that point.
 
 ### @cut/speech
@@ -131,7 +133,7 @@ function denoise(wavIn: string, wavOut: string, o: { strength: number }): Promis
 function createNarrator(o?): Promise<Narrator | null>;   // Kokoro everywhere; macOS `say` as a fallback
 function createWriter(o?: { provider?: 'local' | 'ollama' | 'anthropic' | 'none' }): Promise<Writer | null>;
 ```
-All inference runs in a child process so a native crash or a long decode never takes the server down.
+All inference runs in a child process so a native crash or a long decode never takes the server down. It holds one recogniser at a time and gives the old one's memory back before it loads another. Long calls take `pieces`, a small store for finished parts, and skip what is in there. `beside: true` uses a second process; only `roomForTwo()` in `@cut/footage` decides that there is room for one (8 cores, 7 GB to spare, or `CUT_PARALLEL=1`).
 
 ### @cut/export
 ```ts
@@ -171,7 +173,10 @@ function recapture(o: { project; projectDir; captureIds?; mayChange?; ... }): Pr
 function analyzeFootage(o: { assets: Asset[]; project; projectDir; signal; onProgress }): Promise<{ transcripts: Transcript[]; evidence: Evidence[]; analyses: Record<string, FootageAnalysis> }>;
 ```
 
-Sites are only read: `policy.ts` decides about every request, and `gate.ts`, `guard.ts` and `frames.ts` hold the same rules at the network, inside the page and on open sockets. A person can mark a site on this computer or the private network as a demo CUT may change; `mayChange` carries that permission as a function that is asked before every request, and deletions are refused all the same.
+A study of footage can be stopped anywhere: every stage is saved when it is done, long ones piece by piece in `unfinished.jsonl`, and a transcript on disk is used even when the project does not know about it yet. A second listen to unclear words may take 8% of the recording's length (90 s to 7 min); what is left over stands in `meta.skipped` and is taken up by “Listen again”. Recordings over five minutes are looked at for faces by shot, speaker turn and movement, not at a fixed rate.
+`brief.shows` is what the owner says silent clips show. It becomes one `quoted` evidence, and only the words themselves or the question in them are used.
+
+Sites are only read: `policy.ts` decides about every request. On a local or private site nobody marked, a request that follows a press passes only when it is a plain file, repeats what the page had asked for by itself, or looks up what CUT typed; no list of words has to recognise it. The rules are applied by `browser.ts`, and `gate.ts`, `guard.ts` and `frames.ts` hold the same ones at the network, inside the page and on open sockets. A person can mark a site on this computer or the private network as a demo CUT may change; `mayChange` carries that permission as a function that is asked before every request, and deletions are refused all the same.
 The permission is kept in `cut.sqlite` by project and origin (`DemoSites`), never in the project, so undo, versions, copies and folders from elsewhere cannot bring it back. `isLocalHost` in `@cut/core` is the one place that decides what counts as this computer or the private network.
 
 ### HTTP API

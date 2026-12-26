@@ -92,7 +92,7 @@ export function refusals(blocked: Blocked[]): string | null {
   return parts.length ? `CUT refused ${listWords(parts)}.` : null;
 }
 /** What went through to a demo the user marked. */
-export function allowed(session: Pick<SiteSession, 'site' | 'written' | 'sent'>): string | null {
-  const what = [...(session.written ? [count(session.written, 'request')] : []), ...(session.sent ? [count(session.sent, 'message')] : [])];
+export function allowed(session: Pick<SiteSession, 'site' | 'written' | 'sent'> & { asksOnDemo?: number }): string | null {
+  const what = [...(session.written + (session.asksOnDemo ?? 0) ? [count(session.written + (session.asksOnDemo ?? 0), 'request')] : []), ...(session.sent ? [count(session.sent, 'message')] : [])];
   return what.length ? `You marked ${session.site.host} as a demo CUT may change, so ${listWords(what)} that could change something went through to it.` : null;
 }

@@ -90,6 +90,15 @@ describe('getting to a moment', () => {
     expect(later).toMatchObject({ instructions: 'Pick two.', resume: { when: 'state', text: '1 chosen' }, steps: [] });
     expect(choicesOf(undefined)).toEqual({});
   });
+  it('knows where the film itself shows what the viewer is asked to do, once the page rests', () => {
+    const p = project([film([clip()])]), d = describeCheckpoint(p, 'seq_a', 60);
+    expect(d.done).toEqual({ frame: 93, placement: d.placement }); // “Done” appears at 2.6 s and has settled at 3.1 s
+    // The camera has moved on by then, and the page has to land where that frame shows it.
+    const view = { keys: [{ f: 60, v: [200, 400, 400] as [number, number, number], ease: 'linear' as const }, { f: 93, v: [200, 450, 200] as [number, number, number] }] };
+    expect(describeCheckpoint(project([film([clip({ view })])]), 'seq_a', 60).done!.placement!.view).toEqual([100, 300, 200, 300]);
+    expect(describeCheckpoint(project([film([clip({ duration: 80 })])]), 'seq_a', 60).done).toBeUndefined(); // the film leaves the page first
+    expect(describeCheckpoint(p, 'seq_a', 60, { resume: { when: 'button' } }).done).toBeUndefined();
+  });
   it('says why there is nothing to hand over', () => {
     const p = project([film([clip({ duration: 40 })])]);
     expect(() => describeCheckpoint(p, 'seq_a', 80)).toThrow(/No filmed page is on screen/);

@@ -4,7 +4,7 @@
  */
 import { ease, type Ease, type Vec4 } from '@cut/core';
 import { activity, movers, pathOf, union, type Box } from '@cut/media';
-import { faceAt, unseen } from './people.ts';
+import { faceAt, unseen, voiceOf } from './people.ts';
 import type { FootageAnalysis, Person } from './types.ts';
 
 export type Subject =
@@ -30,8 +30,8 @@ export const cropAt = ([cx, cy]: [number, number], [w, h]: [number, number], at:
 
 export function personFor(a: FootageAnalysis, s: Extract<Subject, { type: 'person' }>, t: number): Person | null {
   const seen = a.people.filter((p) => unseen(p, t) < 3);
-  if (s.not) return seen.find((p) => p.speaker && p.speaker !== s.not) ?? seen.find((p) => p.speaker !== s.not) ?? null;
-  return (s.speaker && seen.find((p) => p.speaker === s.speaker)) || (seen.length === 1 || !s.speaker ? seen[0] ?? null : seen.find((p) => !p.speaker) ?? null);
+  if (s.not) return seen.find((p) => voiceOf(p, t) && voiceOf(p, t) !== s.not) ?? seen.find((p) => voiceOf(p, t) !== s.not) ?? null;
+  return (s.speaker && seen.find((p) => voiceOf(p, t) === s.speaker)) || (seen.length === 1 || !s.speaker ? seen[0] ?? null : seen.find((p) => !voiceOf(p, t)) ?? null);
 }
 
 interface Goal { t: number; at: [number, number]; box: Box }

@@ -42,6 +42,19 @@ export function stepsUntil(c: Capture, t: number, prelude: { target: Target; lab
   return { steps, busy };
 }
 
+/** The film's own next moment at which the page shows what the viewer is asked to bring about, and has come to rest. Null when the film leaves the page before that. */
+function doneAt(p: Project, seqId: string, frame: number, c: Capture, t: number, want: { selector: string; text?: string }): { frame: number; placement: Placement | null } | null {
+  const plain = (s: string) => s.replace(/\s+/g, ''), track = c.anchors.find((a) => a.target.selector === want.selector)?.text, says = track?.find((x) => x.t > t + EPS && want.text !== undefined && plain(x.text).includes(plain(want.text)));
+  if (!says) return null;
+  const rest = Math.max(says.t, c.events.find((e) => e.type === 'settle' && e.t >= says.t - EPS)?.t ?? says.t), seq = p.sequences[seqId], last = Math.min(seq.duration, frame + Math.round(fpsNumber(seq.fps) * 10));
+  for (let f = frame + 1; f < last; f++) {
+    const page = pagesAt(p, seqId, f).find((x) => x.captureId === c.id);
+    if (!page) return null;
+    if (page.time >= rest - EPS) return { frame: f, placement: page.placement };
+  }
+  return null;
+}
+
 const valueAt = <T extends { t: number }>(list: T[], t: number): T | undefined => list.findLast((x) => x.t <= t + EPS) ?? list[0];
 const overlaps = (r: Rect, w: number, h: number) => r[0] < w && r[1] < h && r[0] + r[2] > 0 && r[1] + r[3] > 0;
 
@@ -94,12 +107,12 @@ export function describeCheckpoint(p: Project, seqId: string, frame: number, o: 
   }).slice(0, 14);
   const next = nextAction(c, t), goal = next?.expect ?? next?.waitFor;
   const resume: Resume = o.resume ?? (goal?.selector && goal.text ? { when: 'state', selector: goal.selector, text: goal.text } : { when: 'button' });
-  const v = pick.placement?.view;
+  const v = pick.placement?.view, inWindow = (x: Placement): Placement => ({ ...x, view: [x.view[0], round(x.view[1] - win.scroll), x.view[2], x.view[3]] }), done = resume.when === 'state' ? doneAt(p, seqId, frame, c, t, resume) : null;
   return {
     version: LIVE_VERSION, clipId: pick.clip.id, captureId: c.id, captureTime: round(t),
     url: o.url ?? c.finalUrl ?? c.url, window: { width: win.width, height: win.height }, mobile: c.viewport.mobile,
-    placement: pick.placement && v ? { ...pick.placement, view: [v[0], round(v[1] - win.scroll), v[2], v[3]] } : null,
-    steps, marks, instructions: o.instructions?.trim() || invitation(next), resume, fallback: o.fallback ?? 'guided', mine: o.mine ?? false, allowFraming: o.allowFraming ?? false, chosen: Object.keys(CheckpointChoices.shape).filter((k) => o[k as keyof CheckpointChoices] !== undefined), notes,
+    placement: pick.placement && v ? inWindow(pick.placement) : null,
+    steps, marks, instructions: o.instructions?.trim() || invitation(next), resume, ...(done && { done: { frame: done.frame, placement: done.placement && inWindow(done.placement) } }), fallback: o.fallback ?? 'guided', mine: o.mine ?? false, allowFraming: o.allowFraming ?? false, chosen: Object.keys(CheckpointChoices.shape).filter((k) => o[k as keyof CheckpointChoices] !== undefined), notes,
   };
 }
 

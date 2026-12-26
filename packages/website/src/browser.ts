@@ -20,7 +20,7 @@ import { watchSockets } from './frames.ts';
 import { Gate, type Guest } from './gate.ts';
 import { guardFor, guardScript, isDevSocket, readReport, socketMayOpen } from './guard.ts';
 import { guardPage, installPageLib, type PageLib } from './inpage.ts';
-import { accessProblem, decideRequest, isDemo, isLocalHost, realMethod, robotsAllows, sameOwner, sameSite, wouldChange, type BlockKind, type MayChange } from './policy.ts';
+import { accessProblem, decideRequest, isDemo, isLocalHost, realMethod, robotsAllows, sameAddress, sameOwner, sameSite, wouldChange, type BlockKind, type MayChange } from './policy.ts';
 import type { PageModel, Snapshot } from './types.ts';
 
 export interface View { width: number; height: number; dpr: number; mobile: boolean }
@@ -68,6 +68,10 @@ export class SiteSession {
   sent = 0;
   /** Paths that pages of this session read from their server after CUT had pressed something. */
   readonly asked = new Set<string>();
+  /** Addresses CUT knows nothing about that a marked demo asked its server for after a press. */
+  asksOnDemo = 0;
+  /** What pages asked for before CUT touched them. Asking for it again starts nothing that a visit would not. */
+  private readonly byItself = new Set<string>();
   /** Pages CUT opened by itself to read them. */
   readonly opened: string[] = [];
   /** Set when a page got something past CUT. Whatever is going on then ends with it. */
@@ -99,13 +103,22 @@ export class SiteSession {
     const pageOf = (frameId: string) => [...this.pages].find((p) => p.frames.has(frameId)), itself = (frameId: string) => [...this.pages].find((p) => p.frameId === frameId), guardNow = () => guardScript(guardFor(this.site, this.demo, this.token));
     this.guest = {
       token: this.token, get script() { return guardNow(); },
-      decide: (r, frameId) => decideRequest({ ...r, afterPress: pageOf(frameId)?.pressed ?? [...this.pages].some((p) => p.pressed) }, this.site, this.demo),
-      passed: (r) => { if (this.demo && wouldChange(r)) this.written++; },
+      decide: (r, frameId) => {
+        const at = pageOf(frameId), afterPress = at?.pressed ?? [...this.pages].some((p) => p.pressed), typed = at?.typed ?? new Set([...this.pages].flatMap((p) => [...p.typed]));
+        return decideRequest({ ...r, afterPress, typed, known: this.known(r.url) }, this.site, this.demo);
+      },
+      passed: (r) => {
+        if (this.demo && wouldChange(r)) this.written++;
+        else if (![...this.pages].some((p) => p.pressed)) this.byItself.add(sameAddress(r.url));
+        // Nothing tells whether a server did something about this one. On a demo it was allowed to.
+        else if (this.demo && !this.known(r.url) && !isFile(new URL(r.url))) this.asksOnDemo++;
+      },
       refused: (r, why, frameId) => this.refuse(r.url, realMethod(r), why, pageOf(frameId) ?? [...this.pages].at(-1)),
       isPage: (frameId) => itself(frameId) !== undefined,
       crashed: (frameId, status) => { this.ended = status || this.ended; itself(frameId)?.died(); },
     };
   }
+  known(url: string): boolean { return this.byItself.has(sameAddress(url)); }
   /** The user marked this site as a demo CUT may change, so its own writes pass. Asked anew each time, because the permission can be taken back. */
   get demo(): boolean { return isDemo(this.site, this.mayChange); }
 
@@ -198,7 +211,7 @@ export class SiteSession {
     const popup = req.isNavigationRequest() && at?.page() !== sp.page;
     // Loading ahead saves a visitor time. CUT waits for pages anyway, so nothing is lost and nothing needs saying. See gate.ts.
     if (/prefetch|prerender/i.test(req.headers()['sec-purpose'] ?? '')) { await route.abort('blockedbyclient').catch(() => {}); return; }
-    const asks = { url: req.url(), method: req.method(), resourceType: req.resourceType(), isMainNavigation: main, postData: req.postData(), headers: req.headers(), afterPress: sp.pressed };
+    const asks = { url: req.url(), method: req.method(), resourceType: req.resourceType(), isMainNavigation: main, postData: req.postData(), headers: req.headers(), afterPress: sp.pressed, typed: sp.typed, known: this.known(req.url()) };
     const verdict = popup ? { allow: false as const, kind: 'other' as const, reason: 'it opens another window' } : decideRequest(asks, this.site, this.demo);
     try {
       if (!verdict.allow) {
@@ -278,6 +291,8 @@ export class SitePage {
   readonly frames: Set<string>;
   /** CUT has pressed or typed something since the page was opened. What the page asks for from then on may be the answer to it. */
   pressed = false;
+  /** What CUT typed into search fields, letter by letter, since the page was opened. */
+  readonly typed = new Set<string>();
   /** The page wanted to go somewhere and was not let. */
   heldBack = false;
   /** What the page asked its server after a press, with a fingerprint of each answer. */
@@ -367,6 +382,7 @@ export class SitePage {
     throwIfAborted(this.signal);
     this.doing = 'opening the page';
     this.pressed = this.heldBack = false;
+    this.typed.clear();
     this.asked.clear(); this.answers = [];
     if (this.paused) { await this.answer(this.page.clock.resume()); this.paused = false; }
     let res: Response | null = null;

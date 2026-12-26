@@ -97,7 +97,7 @@ export async function buildLive(o: BuildOptions): Promise<{ record: LiveRecord; 
       const guided = plan && await writeGuided({ capture: c, plan, window: d.window, scroll, projectDir, outDir: out, folder: `states/${i + 1}`, signal, onProgress: (n, total) => say('recording', 'Saving the guided recording', 0.65 + (0.3 * n) / total) });
       if (d.fallback === 'guided' && !guided) warnings.push(`${cp.label}: no action was filmed on this page, so there is no guided recording to fall back on.`);
       cps.push({
-        id: cp.id, frame: cp.frame, label: cp.label, instructions: d.instructions, resume: d.resume, placement: d.placement, window: d.window, match,
+        id: cp.id, frame: cp.frame, label: cp.label, instructions: d.instructions, resume: d.resume, ...(d.done && { done: d.done }), placement: d.placement, window: d.window, match,
         link: o.publicDemo ? publicLink(o.publicDemo, d) : null, whyNotLive: o.publicDemo ? null : 'This copy of the film was shared without a live demo.', guided,
       });
       notes.push({ id: cp.id, frame: cp.frame, label: cp.label, data: d, match, whyNotLive, guided: guided !== null });

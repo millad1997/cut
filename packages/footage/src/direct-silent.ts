@@ -7,7 +7,7 @@ import type { OpeningSpec } from '@cut/director';
 import { guardLine } from '@cut/director';
 import { pathOf, union, type Box } from '@cut/media';
 import { RACE_HEAD, type Cutter, type Framing } from './cutter.ts';
-import { asSpecs, budgetFor, commonLength, finishSound, fit, hookOn, mostFor, overLength, type Directing, type Opener, type Scene } from './direct.ts';
+import { asSpecs, budgetFor, commonLength, finishSound, fit, hookOn, inTime, mostFor, overLength, type Directing, type Opener, type Scene } from './direct.ts';
 import type { Beat } from './stories.ts';
 
 /** How long the picture stays after something stops or is hit, so that it can be taken in. */
@@ -41,7 +41,7 @@ export function directTries(d: Directing): OpeningSpec[] {
   // What it is, in the owner's words, stands once in the body, because the other openings do not say it.
   const what = s.yours?.what && s.yours.what !== title && s.yours.what.length <= 48 && guardLine(s.yours.what, d.facts).ok ? ` ${s.yours.what}` : '';
   /** Only the story knows whether a single thing was moved between the tries. The film says no more than that. */
-  const single = s.premise.includes('One thing changed.');
+  const single = (s.measured ?? s.premise).includes('One thing changed.');
   /** Both tries from the same start. `from` is how far into the run this part begins. */
   const race = (o: Cutter, from: number, dur: number, at: number) => o.race([{ assetId: prev.assetId, start: motionOf(prev).from + offset, stop: motionOf(prev).to, name: name(prev) }, { assetId: last.assetId, start: motionOf(last).from + offset, stop: motionOf(last).to, name: name(last) }], { from, dur, at, area: raceArea(), ...(from === 0 && { close: begins() }), evidenceId: last.evidenceId });
   /** Where both runs begin, for a first look from close by. */
@@ -123,7 +123,7 @@ export function directTries(d: Directing): OpeningSpec[] {
   d.warnings.push('These clips have no sound of their own. The music is made by CUT and nothing you hear was recorded.');
   d.warnings.push(s.yours ? whoseWords(s.yours.all) : 'CUT can see what moves, not what it is for. Say in the brief what this shows and what should happen, then change the words on screen to match.');
   finishSound(d, null);
-  return asSpecs(c, openers);
+  return asSpecs(c, inTime(openers, handoff));
 }
 /** The first words on screen: the owner's, when there are any and they hold up, or else what was measured. */
 const wordsFor = ({ story: s, facts }: Directing): string => (guardLine(s.premise, facts).ok ? s.premise : s.measured ?? s.premise);
@@ -165,5 +165,5 @@ function montage(d: Directing): OpeningSpec[] {
   d.warnings.push('These clips have no sound of their own. The music is made by CUT and nothing you hear was recorded.');
   if (s.yours) d.warnings.push(whoseWords(s.yours.all));
   finishSound(d, null);
-  return asSpecs(c, openers);
+  return asSpecs(c, inTime(openers, handoff));
 }

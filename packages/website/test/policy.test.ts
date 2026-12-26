@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { Blocked } from '../src/browser.ts';
 import { explainNavigationError } from '../src/errors.ts';
 import { guardFor, guardScript, readReport } from '../src/guard.ts';
-import { accessProblem, actionInAddress, classifyControl, decideRequest, harmlessKey, hintAgainst, isDemo, isGraphQlRead, isTracker, keyDoes, mayFollow, mayOpen, mayReopen, realMethod, readsAsInstruction, wouldChange, isLocalHost, parseSiteUrl, registrableDomain, robotsAllows, sameName, sameOwner, sameSite, turnsNoticeDown, type ControlFacts, type RequestInfo } from '../src/policy.ts';
+import { accessProblem, sameAddress, actionInAddress, classifyControl, decideRequest, harmlessKey, hintAgainst, isDemo, isGraphQlRead, isTracker, keyDoes, mayFollow, mayOpen, mayReopen, realMethod, readsAsInstruction, wouldChange, isLocalHost, parseSiteUrl, registrableDomain, robotsAllows, sameName, sameOwner, sameSite, turnsNoticeDown, type ControlFacts, type RequestInfo } from '../src/policy.ts';
 import { allowed, didNothing, looksUnloaded, openedNote, refusals, stoppedBy, toBlame, withoutData } from '../src/report.ts';
 
 const site = new URL('https://shop.example.com/tool');
@@ -155,7 +155,13 @@ describe('requests', () => {
   });
   it('is stricter with what follows a press', () => {
     for (const p of ['/pixel/order?item=7', '/kunden/neu?name=x', '/items/add', '/tasks/3/complete', '/relay?state=on', '/api/saveDraft', '/tareas/3/hecho', '/licht/aus']) { expect(kind(`http://localhost:3000${p}`, {}, local), p).toBe('allowed'); expect(kind(`http://localhost:3000${p}`, { afterPress: true }, local), p).toBe('write'); }
-    for (const p of ['/api/search?q=add+on', '/api/products?order=asc&page=2', '/api/quotes/random', '/src/pages/AddItem.tsx?t=1', '/api/rates?from=EUR&to=GBP', '/locations?name=Bath']) expect(kind(`http://localhost:3000${p}`, { afterPress: true }, local), p).toBe('allowed');
+    // Reading more after a press is ordinary on the internet, and on a demo. In somebody's own network nothing tells it from an order.
+    for (const p of ['/api/search?q=add+on', '/api/products?order=asc&page=2', '/api/quotes/random', '/api/rates?from=EUR&to=GBP', '/locations?name=Bath']) {
+      expect(kind(`https://shop.example.com${p}`, { afterPress: true }), p).toBe('allowed');
+      expect(kind(`http://localhost:3000${p}`, { afterPress: true }, local, true), p).toBe('allowed');
+      expect(kind(`http://localhost:3000${p}`, { afterPress: true }, local), p).toBe('write');
+    }
+    expect(kind('http://localhost:3000/src/pages/AddItem.tsx?t=1', { afterPress: true, resourceType: 'script' }, local)).toBe('allowed');
   });
   it('follows links by their words and their address', () => {
     const go = (label: string, path = '/page') => mayFollow(new URL(path, site), label, site);
@@ -163,8 +169,13 @@ describe('requests', () => {
     for (const t of ['About us', 'Pricing', 'How it works', 'Features', 'Opening hours', 'Running shoes', 'Documentation']) expect(go(t), t).toBe(true);
     expect(go('Next', '/invoices/12/approve')).toBe(false);
   });
-  it('opens by itself only links that belong to the site’s own navigation', () => {
-    const open = (text: string, path: string, o = {}, from = local) => mayOpen({ url: new URL(path, from), text, landmark: true, ...o }, from);
+  it('opens no link of a local site by itself, unless it is a file', () => {
+    const open = (text: string, path: string) => mayOpen({ url: new URL(path, local), text, landmark: true }, local);
+    for (const [t, p] of [['About', '/about'], ['Build Now', '/job/shop/build?delay=0sec'], ['Movie night', '/scene/3'], ['Feed the cat', '/feed'], ['About', '/about.html?run=1']]) expect(open(t, p), `${t} ${p}`).toBe(false);
+    expect(open('About', '/about.html')).toBe(true);
+  });
+  it('opens by itself only links that belong to the own navigation of a demo', () => {
+    const open = (text: string, path: string, o = {}, from = local) => mayOpen({ url: new URL(path, from), text, landmark: true, ...o }, from, true);
     expect(open('About', '/about')).toBe(true);
     expect(open('Customers', '/customers/3')).toBe(true);
     for (const o of [{ landmark: false }, { record: true }, { button: true }]) expect(open('About', '/about', o), JSON.stringify(o)).toBe(false);
@@ -351,4 +362,50 @@ describe('access', () => {
     expect(e?.code).toBe(code);
     expect(e?.message).toContain('x.com');
   });
+});
+
+describe('after a press on a local site nobody marked', () => {
+  const site = new URL('http://localhost:3000/'), get = (url: string, o: Partial<RequestInfo> = {}, demo = false, at = site) => decideRequest({ url, method: 'GET', resourceType: 'fetch', isMainNavigation: false, afterPress: true, ...o }, at, demo).allow;
+  it.each([
+    'http://localhost:3000/api?mode=history&name=remove_it&value=all', 'http://localhost:3000/json.htm?type=command&param=clearlightlog', 'http://localhost:3000/exec?query=select+1', 'http://localhost:3000/action?go=left',
+    'http://localhost:3000/cm?cmnd=dimmer%2080', 'http://localhost:3000/items/3/check', 'http://localhost:3000/?entry=Milk', 'http://localhost:3000/scene/evening', 'http://localhost:8080/anything', 'http://192.168.1.20/relay/0?turn=on',
+  ])('asks nothing new: %s', (url) => { for (const resourceType of ['fetch', 'image', 'script', 'document', 'eventsource']) expect(get(url, { resourceType }), resourceType).toBe(false); });
+  it('says it the way a write is said, so that the demo mark is offered', () => expect(decideRequest({ url: 'http://localhost:3000/items/3/check', method: 'GET', resourceType: 'fetch', isMainNavigation: false, afterPress: true }, site)).toMatchObject({ allow: false, kind: 'write' }));
+  it('lets files through', () => {
+    for (const [url, resourceType] of [['http://localhost:3000/assets/chart-3f2a.js', 'script'], ['http://localhost:3000/src/Page.tsx?t=1766782000000', 'script'], ['http://localhost:3000/img/boat.webp', 'image'], ['http://localhost:3000/about.html', 'document']] as const) expect(get(url, { resourceType }), url).toBe(true);
+    expect(get('http://192.168.1.20/on.png?relay=toggle', { resourceType: 'image' })).toBe(false);
+  });
+  it('lets the page ask again for what it had asked for by itself', () => {
+    expect(get('http://localhost:3000/api/state', { known: true })).toBe(true);
+    expect(sameAddress('http://localhost:3000/api/state?_=1766782000123#x')).toBe(sameAddress('http://localhost:3000/api/state?_=1766782999999'));
+    expect(sameAddress('http://localhost:3000/api/state?page=2')).not.toBe(sameAddress('http://localhost:3000/api/state?page=3'));
+  });
+  it('lets CUT look up what it typed itself, and nothing else', () => {
+    const typed = new Set(['b', 'bo', 'boat']);
+    expect(get('http://localhost:3000/api/search?q=boat', { typed })).toBe(true);
+    expect(get('http://localhost:3000/api/search?q=DELETE+FROM+x', { typed })).toBe(false);
+    expect(get('http://localhost:3000/?entry=boat', { typed })).toBe(false);
+    expect(get('http://localhost:3000/items/add?q=boat', { typed })).toBe(false);
+  });
+  it('is as it was before a press, on a marked demo, and on the internet', () => {
+    expect(get('http://localhost:3000/api/items', { afterPress: false })).toBe(true);
+    expect(get('http://localhost:3000/api/items?page=2', {}, true)).toBe(true);
+    expect(get('https://shop.example/api/items?page=2', {}, false, new URL('https://shop.example/'))).toBe(true);
+  });
+  it('switches nothing on the internet either, and still shows pictures from there', () => {
+    expect(get('https://hooks.example.com/relay/0?turn=on', { resourceType: 'image' })).toBe(false);
+    for (const url of ['https://images.unsplash.com/photo-15?auto=format&fit=crop&w=800', 'https://res.cloudinary.com/demo/image/upload/w_400,c_fill/boat', 'https://cdn.jsdelivr.net/npm/add-to-cart/+esm', 'https://picsum.photos/id/237/200/300']) expect(get(url, { resourceType: url.includes('jsdelivr') ? 'script' : 'image' }), url).toBe(true);
+  });
+  it('a marked demo does not switch things elsewhere in the house', () => expect(get('http://192.168.1.20/relay/0?turn=on', { resourceType: 'image' }, true)).toBe(false));
+});
+
+describe('deletions on a marked demo', () => {
+  const site = new URL('http://localhost:3000/'), post = (path: string, postData: string | null, method = 'POST') => decideRequest({ url: `http://localhost:3000${path}`, method, resourceType: 'fetch', isMainNavigation: false, postData, afterPress: true }, site, true).allow;
+  it.each([
+    ['/api/items', '{"type":"REMOVE_ALL"}'], ['/api/deleteuser', '{}'], ['/api/items/3', '{"deleted":true}'], ['/bulk', '{"operation":{"kind":"delete"},"ids":[1]}'], ['/batch', '{"requests":[{"method":"DELETE","url":"/items/3"}]}'],
+    ['/db/_bulk_docs', '{"docs":[{"_id":"a","_deleted":true}]}'], ['/query', 'sql=DELETE+FROM+users'], ['/api/items/3', '{"deletedAt":"2026-01-01T00:00:00Z"}'], ['/api/clearlog', ''],
+  ])('are found in %s %s', (path, body) => expect(post(path, body)).toBe(false));
+  it.each([
+    ['/api/items', '{"text":"Delete the old boxes"}'], ['/api/items/3', '{"done":true}'], ['/api/items', '{"name":"Clear glass jar","deleted":false}'], ['/api/items/3', '{"deletedAt":null,"title":"x"}'], ['/api/removed-items/search', '{"q":"x"}'], ['/api/settings', '{"type":"theme","value":"dark"}'],
+  ])('are not seen where there are none: %s %s', (path, body) => expect(post(path, body)).toBe(true));
 });

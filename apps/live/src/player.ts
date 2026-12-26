@@ -5,7 +5,7 @@
  *
  * `aligned` is the swap itself: the live page lies exactly over the film before anything moves.
  */
-import type { LiveCheckpoint, LiveManifest, LiveSession } from '@cut/livekit/manifest.ts';
+import type { LiveCheckpoint, LiveManifest, LiveSession, Placement } from '@cut/livekit/manifest.ts';
 import { Demo } from './demo.ts';
 import { alignedPose, contain, largePose, openPose, poseClip, poseTransform, shifted, wayBetween, type Box, type Pose } from './geometry.ts';
 import { Replay } from './replay.ts';
@@ -118,7 +118,7 @@ export class Player {
     if (this.state.phase === 'aligned') this.#gate.style.clipPath = this.#edges(false);
     if (this.state.phase === 'live') this.#settle(c); else this.#place(this.state.phase === 'opening' ? this.#open(c) : this.#aligned(c) ?? this.#open(c));
   }
-  #aligned(c: LiveCheckpoint): Pose | null { return c.placement && alignedPose(this.#film, this.manifest.video, c.placement, c.window); }
+  #aligned(c: LiveCheckpoint, at: Placement | null = c.placement): Pose | null { return at && alignedPose(this.#film, this.manifest.video, at, c.window); }
   /** The page as the viewer will use it. On a small screen a page made for a large one opens enlarged, at the spot that matters. */
   #view(c: LiveCheckpoint): { pose: Pose; scroll: [number, number] } {
     const pose = openPose(c.window, this.#area(this.#stage.clientWidth < 700 ? 6 : 14)), small = pose.scale < 0.6;
@@ -369,6 +369,14 @@ export class Player {
   missStep(): void { this.#set({ missed: this.state.missed + 1 }); }
 
   // ── and back ──
+  /** Where the film shows what it was waiting for, if the page shows it now. Somebody who chose something else sees the film do it. */
+  async #didIt(c: LiveCheckpoint): Promise<LiveCheckpoint['done'] | null> {
+    const r = this.#current;
+    if (!c.done || c.resume.when !== 'state' || !r) return null;
+    if (r.kind === 'guided') return r.replay.guided.steps.length === 1 && this.state.guidedStep === 1 ? c.done : null;
+    if (r.kind !== 'live') return null;
+    return r.demo.talk.ask('until', { selector: c.resume.selector, ...(c.resume.text && { text: c.resume.text }), stableMs: 0, timeoutMs: 150, label: '' }, 600).then(() => c.done, () => null);
+  }
   /** Leaves the live page, or stops waiting for it, and goes on with the film. */
   async resume(): Promise<void> {
     const c = this.state.checkpoint;
@@ -376,8 +384,13 @@ export class Player {
     if (this.state.phase === 'matching') { this.#visit++; this.#next?.ready.then(drop, () => {}); this.#next = null; this.#window.replaceChildren(); return this.#goOn(); }
     if (this.state.phase !== 'live') return;
     this.stay();
-    const visit = ++this.#visit, back = this.#aligned(c), from = shifted(this.#view(c).pose, this.#unscroll());
+    const visit = ++this.#visit, shown = await this.#didIt(c), from = shifted(this.#view(c).pose, this.#unscroll());
+    if (visit !== this.#visit) return;
     this.#set({ phase: 'returning', restarting: false, guidedStep: null });
+    // The film moves on behind the window, so that it is waiting in the state the viewer leaves the page in.
+    if (shown) await this.#showFrame(shown.frame);
+    if (visit !== this.#visit) return;
+    const back = this.#aligned(c, shown ? shown.placement : c.placement);
     if (back) await this.#move(from, back, 560, false); else this.#place(from);
     if (visit !== this.#visit) return;
     await this.#fade(1, 0, 220);

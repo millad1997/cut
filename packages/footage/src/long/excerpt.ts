@@ -9,6 +9,7 @@ import {
 import { direct } from '../direct.ts';
 import type { Line } from '../lines.ts';
 import { evidence, type Reel } from '../material.ts';
+import { voiceOf } from '../people.ts';
 import { frame, personFor } from '../reframe.ts';
 import { punch, type Beat, type Story } from '../stories.ts';
 import { ideasFrom } from '../studio.ts';
@@ -71,16 +72,16 @@ export function throughAngles(p: Project, r: Reading, assetId: string, sequences
   for (const seq of sequences) for (const t of seq.tracks) for (const c of t.clips) {
     if (c.kind !== 'video' || c.assetId !== assetId || c.timeMap || !sound) continue;
     const sec = framesToSec(c.duration, seq.fps) * c.speed, mid = c.sourceIn + sec / 2, now = (Array.isArray(c.crop) ? c.crop : c.crop && 'keys' in c.crop ? c.crop.keys[0].v : [0, 0, 1, 1]) as Vec4, at = now[0] + now[2] / 2;
-    const near = (x: (typeof own.analysis.people)[number]) => Math.abs(centre(x, mid) - at), who = own.analysis.people.filter((x) => x.speaker && near(x) < now[2] / 2).sort((x, y) => near(x) - near(y))[0], talks = talker(own, c.sourceIn, c.sourceIn + sec);
+    const near = (x: (typeof own.analysis.people)[number]) => Math.abs(centre(x, mid) - at), who = own.analysis.people.filter((x) => voiceOf(x, mid) && near(x) < now[2] / 2).sort((x, y) => near(x) - near(y))[0], talks = talker(own, c.sourceIn, c.sourceIn + sec);
     // Whoever talks and is not in this camera's picture at all is shown by a camera that has them.
-    const away = talks !== undefined && sound.shows[talks] === undefined, voice = away ? talks : who?.speaker;
+    const away = talks !== undefined && sound.shows[talks] === undefined, voice = away ? talks : who && voiceOf(who, mid);
     // Two people in one frame stay in the frame that was composed for both.
     if (!voice || (!away && own.analysis.people.filter((x) => near(x) < now[2] / 2 - 0.02).length > 1)) continue;
     const best = g.angles.filter((x) => x.assetId !== assetId && (away || !x.wide) && (x.shows[voice] ?? 0) > (sound.shows[voice] ?? 0) * 1.25).sort((x, y) => Number(x.wide) - Number(y.wide) || y.shows[voice] - x.shows[voice])[0], reel = best && r.reels.get(best.assetId), size = best && p.assets[best.assetId]?.video;
     if (!best || !reel || !size) continue;
     const from = pictureIn(p, best, toEvent(sound, c.sourceIn), c.duration, seq.fps), to = from + sec * best.rate;
     if (from < 0.05 || to > size.durationSec - 0.05) continue;
-    const shot = frame(reel.analysis, size, { type: 'person', ...(best.wide && { speaker: reel.analysis.people.find((x) => x.speaker === voice)?.speaker }) }, from, to, { aspect: c.box[0] / c.box[1], zoom: now[3] > 0.9 ? 1 : 0.88 });
+    const shot = frame(reel.analysis, size, { type: 'person', ...(best.wide && { speaker: reel.analysis.people.some((x) => voiceOf(x, from) === voice) ? voice : undefined }) }, from, to, { aspect: c.box[0] / c.box[1], zoom: now[3] > 0.9 ? 1 : 0.88 });
     Object.assign(c, { assetId: best.assetId, sourceIn: from, speed: c.speed * best.rate, angle: best.assetId, crop: keyed(shot.crop, seq, c.speed) });
     used.add(best.label);
   }
@@ -189,9 +190,9 @@ function reframeShots(seq: Sequence, p: Project, r: Reading, variation: number):
     if (!reel || !v || !reel.analysis.people.length) continue;
     const sec = framesToSec(c.duration, seq.fps) * c.speed, mid = c.sourceIn + sec / 2, aspect = c.box[0] / c.box[1], now = (Array.isArray(c.crop) ? c.crop : c.crop && 'keys' in c.crop ? c.crop.keys[0].v : null) as Vec4 | null, high = now ? now[3] : 1;
     // Whoever is in the middle of the frame now stays the subject.
-    const at = now ? now[0] + now[2] / 2 : 0.5, who = reel.analysis.people.filter((x) => personFor(reel.analysis, { type: 'person', speaker: x.speaker }, mid) === x).sort((a, b) => Math.abs(centre(a, mid) - at) - Math.abs(centre(b, mid) - at))[0];
+    const at = now ? now[0] + now[2] / 2 : 0.5, who = reel.analysis.people.filter((x) => personFor(reel.analysis, { type: 'person', speaker: voiceOf(x, mid) }, mid) === x).sort((a, b) => Math.abs(centre(a, mid) - at) - Math.abs(centre(b, mid) - at))[0];
     if (!who || (now && Math.abs(centre(who, mid) - at) > now[2] / 2)) continue;
-    const zoom = high > 0.9 ? 0.8 : n % 2 ? 1 : 0.92, shot = frame(reel.analysis, v, { type: 'person', speaker: who.speaker }, c.sourceIn, c.sourceIn + sec, { aspect, zoom });
+    const zoom = high > 0.9 ? 0.8 : n % 2 ? 1 : 0.92, shot = frame(reel.analysis, v, { type: 'person', speaker: voiceOf(who, mid) }, c.sourceIn, c.sourceIn + sec, { aspect, zoom });
     n++;
     c.crop = keyed(shot.crop, seq, c.speed);
   }

@@ -16,9 +16,9 @@ While CUT works, it keeps a Mac from falling asleep by itself. Closing the lid s
 2. CUT opens the page in a separate, empty browser, tries what it does, and films it. It never logs in, and it stays on the site you gave it.
 3. Press **Make my cuts**.
 
-**CUT only reads.** It refuses what a page tries to send, on your own computer as on the internet, and a note says when something did not work because of that. Some servers change something when an address is merely opened. CUT looks out for that and lists the pages it opened by itself, but it cannot recognise every one, so do not point it at something that runs for real.
+**CUT only reads.** It refuses what a page tries to send, on your own computer as on the internet, and a note says when something did not work because of that. Some servers change something when an address is merely opened, a router or a home panel for example. So on your computer and in your network CUT goes further: after it has pressed something, the page may load files and read again what it had read before, and nothing else. CUT also opens no other page there by itself; add the addresses you want in the videos. Opening the address you gave is all it does without asking.
 
-A site on your computer or private network can be marked as a demo CUT may change, from its menu or beside that note. Its buttons then save for real, all but deletions. CUT avoids buttons it recognises as delete, pay, send, publish or sign out, but it can miss some, so mark only sites whose data you can lose. The mark holds for this project on this computer. Undo, older versions and copies do not bring it back, and taking it back stops the work that uses it.
+A site on your computer or private network can be marked as a demo CUT may change, from its menu or beside that note. Its buttons then work and save for real. CUT refuses the deletions it can recognise. CUT avoids buttons it recognises as delete, pay, send, publish or sign out, but it can miss some, so mark only sites whose data you can lose. The mark holds for this project on this computer. Undo, older versions and copies do not bring it back, and taking it back stops the work that uses it.
 
 A public page still loads its texts, pictures and fonts from the addresses it needs, so CUT’s visit can show up in its statistics. Known trackers are left out.
 
@@ -29,6 +29,10 @@ If the page needs a login, CUT stops and says so.
 1. Drop files or a folder on **Drop in footage**, or press **Browse**. Browse uses files where they are. Dropping makes a copy, because a browser cannot tell CUT where a dropped file lives.
 2. CUT listens, watches and looks for complete stories. Clips without sound work too.
 3. Press **Make my cuts**.
+
+When nobody speaks in your clips, CUT asks one question: what are we looking at, and what should happen? You can leave it. If you answer, titles, words on screen and post text use your own words.
+
+An hour of footage takes a while. You can pause it, or quit CUT: it goes on where it stopped. When a long recording has more unclear passages than there is time for, CUT says how many are left. **Listen again** on the recording takes them up.
 
 Your originals are never changed.
 

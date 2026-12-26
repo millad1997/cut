@@ -17,7 +17,7 @@ function project(o: Partial<FootageAnalysis> = {}, people = [seat('p1', 'h', 0.2
   const m = talk(LINES, { analysis: { people, ...o } }), p = createProject('t', {}, 'prj_test'), a = m.assets.a, r = reels(m)[0];
   p.assets = { ...m.assets, near: asset('near', { audio: undefined, video: { ...a.video!, durationSec: 6 } }) }; p.transcripts = m.transcripts;
   a.video!.durationSec = a.audio!.durationSec = Math.ceil(r.lines.at(-1)!.t1 + 2); a.video!.fps = 25;
-  const id = insertMaster(p, planMaster(a, p.transcripts.tr_a, []), { shots: '', sound: '' });
+  const id = insertMaster(p, planMaster(a, p.transcripts.tr_a, []), { shots: 'One picture all the way through.', sound: '' });
   return { p: Project.parse(p) as Project, id, r };
 }
 const pics = (p: Project, id: string) => p.sequences[id].tracks.find((t) => t.id === longform(p).masters[id].pictureTrack)!.clips as VideoClip[];
@@ -34,6 +34,10 @@ test('after a tight cleanup every join inside a shot changes between wide and sl
   expect(cutByHand(p.sequences[id], longform(p).masters[id])).toBe(false);
   // Everything put back is the recording as it was: no framing stays behind.
   putAllBack(p, id, longform(p).masters[id].removals.map((x) => x.id)); expect(bare(p, id) === whole).toBe(true);
+});
+test('the card says so, and says it no longer when everything is back', () => {
+  const { p, id, r } = project(), says = () => p.cuts[0].direction.shots; applyCleanup(p, id, 'tight', planCleanup(r, 'tight')); expect(says()).toMatch(/slightly closer view/);
+  applyCleanup(p, id, 'none', []); expect(says()).toBe('One picture all the way through.');
 });
 test('a join that is put back takes its framing along, and the others change places', () => {
   const { p, id, r } = project(); applyCleanup(p, id, 'tight', planCleanup(r, 'tight'));

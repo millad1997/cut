@@ -30,7 +30,8 @@ async function layersOf(ctx: StudioContext, c: Capture): Promise<DomLayer[]> {
   if (!shot) return usable;
   let session: SiteSession | null = null;
   try {
-    session = await SiteSession.open({ url: new URL(shot.plan.url), clockTime: shot.plan.clockTime, mayChange: ctx.mayChange, signal: ctx.signal });
+    // Without the permission to change a demo: a film is made from what was already filmed, so it never presses anything for real again.
+    session = await SiteSession.open({ url: new URL(shot.plan.url), clockTime: shot.plan.clockTime, signal: ctx.signal });
     const fresh = (await extractLayers(session, { capture: c, plan: shot.plan, projectDir: ctx.projectDir, max: MAX })).filter((l) => l.verified.ok);
     if (fresh.length > usable.length) { await writeFile(file, JSON.stringify(fresh)); return fresh; }
   } catch (e) { if (ctx.signal.aborted) throw e; /* The site is not running any more; what was stored is still good. */ }

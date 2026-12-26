@@ -428,6 +428,28 @@ export function installPageLib(): void {
   };
 
   const held = new Set<HTMLVideoElement>(), free = new WeakSet<HTMLVideoElement>();
+  const media = w.HTMLMediaElement.prototype, reallyPaused = Object.getOwnPropertyDescriptor(media, 'paused')!.get!, reallyPause = media.pause;
+  const isPaused = (v: HTMLVideoElement): boolean => reallyPaused.call(v) as boolean, hush = (e: Event) => e.stopImmediatePropagation();
+  /**
+   * From here on the clock moves this video. To the page it goes on playing: a page that heard of the pause would show its player
+   * stopped, with a play button over a moving picture.
+   */
+  const hold = (v: HTMLVideoElement): void => {
+    if (!held.has(v)) {
+      held.add(v);
+      v.addEventListener('pause', hush, true);
+      Object.defineProperty(v, 'paused', { configurable: true, get: () => false });
+      v.pause = () => letGo(v);
+    }
+    reallyPause.call(v);
+  };
+  /** The video stands still for the page too. */
+  const letGo = (v: HTMLVideoElement, quiet = false): void => {
+    if (!held.delete(v)) return;
+    v.removeEventListener('pause', hush, true);
+    delete (v as { paused?: boolean }).paused; delete (v as { pause?: () => void }).pause;
+    if (!quiet) v.dispatchEvent(new Event('pause'));
+  };
   // Saved before the page clock took over: waiting for a decoder is real time.
   const realTimeout: (f: () => void, ms: number) => number = w.__cutTimers?.set ?? w.setTimeout.bind(w), realClear: (t: number) => void = w.__cutTimers?.clear ?? w.clearTimeout.bind(w);
 
@@ -649,7 +671,7 @@ export function installPageLib(): void {
         structured: structured.slice(0, 12), hasViewportMeta: Boolean(document.querySelector('meta[name=viewport]')), layoutWidth: innerWidth, scrollWidth: document.documentElement.scrollWidth,
         links, fonts: top(fonts, 5).map((f) => ({ family: f.k, share: f.share })), colors, roles, keys: keys.slice(0, 8), hover: hover.filter((h, i, l) => l.findIndex((x) => x.sel === h.sel) === i).slice(0, 12),
         media: {
-          videos: document.querySelectorAll('video').length, playing: [...document.querySelectorAll('video')].filter((v) => !v.paused).length, canvases: document.querySelectorAll('canvas').length,
+          videos: document.querySelectorAll('video').length, playing: [...document.querySelectorAll('video')].filter((v) => !isPaused(v)).length, canvases: document.querySelectorAll('canvas').length,
           animatedImages: [...document.images].filter((i) => /\.(gif|apng)(\?|$)/i.test(i.currentSrc)).length, iframes: frames.length,
           images: [...document.images].filter((i) => { const r = i.getBoundingClientRect(); return r.width >= 60 && r.height >= 60; }).length,
         },
@@ -670,7 +692,7 @@ export function installPageLib(): void {
         if (a.playbackRate >= 0 ? now >= end : now <= 0) { try { a.finish(); } catch { a.currentTime = end; } } else a.currentTime = now;
       }
       for (const s of document.querySelectorAll<SVGSVGElement>('svg')) if (s.querySelector('animate,animateTransform,animateMotion,set')) { s.pauseAnimations(); s.setCurrentTime(s.getCurrentTime() + ms / 1000); infinite++; }
-      for (const v of document.querySelectorAll('video')) if (!v.paused && !v.ended && !free.has(v) && v.readyState >= 2 && Number.isFinite(v.duration) && v.duration > 0) { held.add(v); v.pause(); }
+      for (const v of document.querySelectorAll('video')) if (!isPaused(v) && !v.ended && !free.has(v) && v.readyState >= 2 && Number.isFinite(v.duration) && v.duration > 0) hold(v);
       return { finite, infinite, videos: held.size };
     },
     async seekVideos(ms) {
@@ -686,10 +708,10 @@ export function installPageLib(): void {
         const placed = await new Promise<boolean>((done) => { const t = realTimeout(() => done(false), 1500); v.addEventListener('seeked', () => { realClear(t); done(Math.abs(v.currentTime - goal) < 0.05); }, { once: true }); v.currentTime = goal; });
         // A video outside the visible part shows no new picture, and does not need to.
         if (placed) await Promise.race([shown, new Promise<void>((done) => { realTimeout(done, 300); })]);
-        if (!placed) { held.delete(v); free.add(v); v.play().catch(() => {}); }
+        if (!placed) { letGo(v, true); free.add(v); v.play().catch(() => {}); } else if (v.ended) { letGo(v); v.dispatchEvent(new Event('ended')); }
       }));
     },
-    releaseVideos() { for (const v of held) { free.add(v); v.play().catch(() => {}); } held.clear(); },
+    releaseVideos() { for (const v of [...held]) { letGo(v, true); free.add(v); v.play().catch(() => {}); } },
 
     activity() {
       mutations += observer.takeRecords().length;
@@ -699,7 +721,7 @@ export function installPageLib(): void {
         if (a.playState !== 'running' || a.timeline !== document.timeline) continue;
         if (Number.isFinite(Number(a.effect?.getComputedTiming().endTime ?? 0))) finite++; else infinite++;
       }
-      return { mutations: n, finite, infinite, sx: scrollX, sy: scrollY, playing: [...document.querySelectorAll('video')].filter((v) => !v.paused).length };
+      return { mutations: n, finite, infinite, sx: scrollX, sy: scrollY, playing: [...document.querySelectorAll('video')].filter((v) => !isPaused(v)).length };
     },
 
     boxes(targets) {
