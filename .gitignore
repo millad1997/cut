@@ -1,0 +1,14 @@
+node_modules/
+dist/
+.cut-data/
+.cut-test/
+*.log
+.DS_Store
+.env
+.env.*
+coverage/
+test-results/
+playwright-report/
+*.tsbuildinfo
+/models/
+/tmp/

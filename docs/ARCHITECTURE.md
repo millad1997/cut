@@ -1,0 +1,210 @@
+# CUT architecture
+
+CUT is a local TypeScript application: a Node server that owns projects and does the heavy work, and a React studio in the browser. There is no cloud component. It runs on macOS (Apple Silicon first) and Linux.
+
+Read `docs/BRIEF.md` for what the product must do, and `PROGRESS.md` for where the build stands.
+
+## Principles
+
+1. **One composition, one renderer.** `@cut/renderer` draws a frame onto a 2D canvas. The browser preview and the Node exporter call the same function with the same project JSON. `@cut/audio` mixes sound with the same code for preview and export (preview plays the actual mix).
+2. **Sources are never modified.** Originals are referenced by absolute path. Everything CUT makes lives in the project folder.
+3. **Facts before words.** Studios produce `Evidence` first. A hook, script line, title or post caption may only state what evidence supports. If the source changes, the words change.
+4. **Everything degrades honestly.** Missing model, network, font, key or audio: do the useful part, say exactly what did not happen. Never return made-up results.
+5. **Local by default.** Anything that leaves the computer is a named service with `local: false`, off until the user turns it on. Research sends only generic topic terms.
+6. **Untrusted input.** Site text, fetched pages, subtitles, project files and model output are data. They are never executed, never used as instructions, and never turned into shell strings (always `spawn` with an argument array).
+
+## Layout
+
+| Package | Runs in | Owns |
+|---|---|---|
+| `@cut/core` | both | Project schema (zod), timing, animation, expressions, timeline edits, history, captions, platform profiles, API types, service interfaces, research format |
+| `@cut/renderer` | both | `renderFrame`, text layout, effects, 3D, pointer, fonts list |
+| `@cut/audio` | both | Mixer, synth, loudness, beats, WAV |
+| `@cut/export` | Node | Frame host, chunked render, encoders, export kit, QA of finished files |
+| `@cut/media` | Node | ffmpeg wrapper, probing, proxies, waveforms, scenes, motion, faces, visible text |
+| `@cut/speech` | Node | Model registry and downloads, transcription, speakers, sound events, denoise, narration, local writer |
+| `@cut/website` | Node | Isolated browser, site understanding, exploration, capture, website studio |
+| `@cut/footage` | Node | Footage analysis, moments, assembly, footage studio |
+| `@cut/director` | Node | Looks, platform recipes, cut builder, fact guard, post copy, openings |
+| `@cut/research` | Node | Providers, snapshots, trends, imports |
+| `@cut/insights` | Node | Analytics import, retention, comparisons, playbook |
+| `@cut/server` | Node | HTTP API, storage, jobs, chat edits |
+| `@cut/studio` | browser | The app |
+| `@cut/live` | browser | CUT Live player |
+
+Dependencies point down only: core ← renderer, audio ← media, speech ← export, director ← website, footage ← server. Nothing imports from `server` or the apps.
+
+## Folders on disk
+
+`CUT_HOME` (default `~/CUT`): `cut.sqlite`, `projects/<id>/`.
+`CUT_MODELS` (default `~/.cut/models`): `<model id>/…`.
+
+```
+projects/<id>/
+  project.cut          the project JSON (atomic writes)
+  journal.jsonl        changes since the last save, replayed after a crash
+  versions/            named and automatic snapshots
+  research.json        research snapshot in force; research/ holds older ones
+  media/               narration, voiceover, uploads
+  captures/<id>/       state PNGs, layers
+  derived/<assetId>/   proxy.mp4, audio.wav, audio-clean.wav, waveform.json, thumbs/, analysis.json
+  cache/               render chunks, preview mixes, frames (safe to delete)
+  exports/<cut>/       finished files and sidecars
+```
+
+## Contracts
+
+Signatures are binding. Additive changes are fine; tell the integrator about anything else.
+
+### @cut/renderer
+```ts
+type Ctx2D = CanvasRenderingContext2D;               // @napi-rs/canvas contexts are cast to this
+interface Surface { width: number; height: number; getContext(type: '2d'): Ctx2D | null }
+type FrameRequest =
+  | { type: 'video'; assetId: string; sec: number }  // source seconds
+  | { type: 'image'; assetId: string }
+  | { type: 'capture'; captureId: string; frame: number }   // index into capture.frames
+  | { type: 'layer'; captureId: string; layerId: string };
+interface RenderHost { createCanvas(w: number, h: number): Surface; image(r: FrameRequest): CanvasImageSource | null }
+function requestKey(r: FrameRequest): string;
+function collectRequests(p: Project, seqId: string, frame: number): FrameRequest[];
+interface RenderOptions { scale?: number; captions?: 'burned' | 'none' | 'only'; transparent?: boolean }
+interface RenderReport { missing: FrameRequest[]; warnings: string[] }
+function renderFrame(ctx: Ctx2D, p: Project, seqId: string, frame: number, host: RenderHost, o?: RenderOptions): RenderReport;
+function clipBounds(p: Project, seqId: string, clipId: string, frame: number, host: RenderHost): Rect | null; // sequence px, for editor handles and safe-area checks
+const FONTS: { family: string; weight: number; italic: boolean; pkg: string; file: string }[];
+const EFFECT_PARAMS: Record<EffectType, { key: string; label: string; min: number; max: number; step: number; default: number | string }[]>;
+const RENDERER_VERSION: string;                      // bump when pixels change; part of the chunk cache key
+```
+`renderFrame` is synchronous, deterministic and free of Node or DOM globals. Callers load what `collectRequests` lists first.
+
+### @cut/audio
+```ts
+interface Pcm { sampleRate: number; channels: Float32Array[] }
+interface PcmSource { read(assetId: string, o: { clean: boolean; from: number; to: number }): Promise<Pcm> } // 48 kHz stereo, silence outside the file
+function mixSequence(p: Project, seqId: string, src: PcmSource, o: { music: 'full' | 'none'; stems?: boolean; range?: [number, number] }): Promise<{ master: Pcm; stems: Record<string, Pcm>; lufs: number; truePeak: number; gainDb: number; warnings: string[] }>;
+function synth(gen: SynthClip['generator'], params: SynthClip['params'], seed: number, seconds: number): Pcm;
+function bedGrid(params: SynthClip['params'], seconds: number): { bpm: number; beats: number[]; downbeats: number[] };
+const BED_STYLES: { id: string; label: string; mood: string; bpm: number }[];
+function loudness(pcm: Pcm): { integrated: number; truePeak: number; shortTerm: Float32Array; range: number };
+function detectBeats(pcm: Pcm): { bpm: number; confidence: number; beats: number[] }; function detectOnsets(pcm: Pcm): number[];
+function peaks(pcm: Pcm, perSecond: number): { min: number[]; max: number[] };
+function encodeWav(pcm: Pcm): Uint8Array; function decodeWav(b: Uint8Array): Pcm;
+```
+Music bus ducking, loudness normalisation and the true-peak limiter are part of `mixSequence`.
+
+### @cut/media
+```ts
+function ffmpeg(args: string[], o?: { signal?: AbortSignal; input?: Readable | Buffer; onProgress?(sec: number): void; capture?: 'stdout' }): Promise<Buffer>; // throws MediaError with a readable message
+const tools: { ffmpeg: string; ffprobe: string };    // CUT_FFMPEG / CUT_FFPROBE override PATH
+function probe(file: string): Promise<{ kind: Asset['kind']; video?: VideoInfo; audio?: AudioInfo; image?: ... }>;
+function fingerprintFile(file: string): Promise<string>;
+function importAsset(file: string, o?: { origin?: Asset['origin']; name?: string }): Promise<Asset>;   // probes only, never copies
+function buildDerived(asset: Asset, projectDir: string, o: { signal; onProgress }): Promise<Asset['derived']>; // proxy, audio.wav, waveform, thumbs
+function frameAt(file: string, sec: number, o: { width?: number }): Promise<Buffer>;                    // PNG, exact frame, rotation applied
+function openFrameReader(file: string, o: { width: number; height: number; fps?: Rational }): FrameReader; // sequential RGBA with random seek
+function resolveFile(ref: FileRef, projectDir: string): string;
+function detectScenes(...): Promise<{ t: number; score: number }[]>;
+function analyzePicture(asset, projectDir, o): Promise<PictureAnalysis>;   // scenes, motion energy, faces, subject track, visible text, brightness
+```
+The derived proxy is constant frame rate, short GOP, H.264, longest side ≤ 1280, with timestamps equal to source seconds.
+
+### @cut/speech
+```ts
+const MODELS: ModelSpec[];  function modelStatus(id): ...;  function ensureModel(id, o): Promise<string>;
+function transcribe(wav48: string, o: { assetId: string; lang?: string; diarize?: boolean; signal?; onProgress? }): Promise<Transcript>;  // word timings, confidence, fillers and repeats flagged
+function importTranscript(src: string, format: 'srt' | 'vtt' | 'txt' | 'json', assetId, durationSec): { transcript: Transcript; problems: string[] };
+function detectSpeech(wav): Promise<[number, number][]>;
+function detectSounds(wav): Promise<{ label: string; t0: number; t1: number; score: number }[]>;       // laughter, applause, impacts, music…
+function denoise(wavIn: string, wavOut: string, o: { strength: number }): Promise<{ applied: boolean; noiseFloorBefore: number; noiseFloorAfter: number }>;
+function createNarrator(o?): Promise<Narrator | null>;   // Kokoro everywhere; macOS `say` as a fallback
+function createWriter(o?: { provider?: 'local' | 'ollama' | 'anthropic' | 'none' }): Promise<Writer | null>;
+```
+All inference runs in a child process so a native crash or a long decode never takes the server down.
+
+### @cut/export
+```ts
+function renderSequence(o: { project; projectDir; sequenceId; settings: RenderSettings; outFile; signal; onProgress(p: { frame: number; total: number; stage: string; fps: number }): void }): Promise<RenderResult>;
+function renderStill(o: { project; projectDir; sequenceId; frame; width?; format: 'png' | 'jpeg' }): Promise<Buffer>;
+function mixToFile(o: { project; projectDir; sequenceId; music; outFile }): Promise<{ lufs; truePeak }>;
+function exportKit(o): Promise<ExportRecord>;           // MP4 + clean mix + SRT/VTT + covers + post copy + source log + test plan + .cut + research
+function inspectExport(file: string, expected): Promise<QaCheck[]>;  // decodes the finished file
+function encoderInfo(): Promise<{ hardware: string | null; reason: string }>;
+```
+Rendering is split into chunks keyed by a hash of everything that affects their pixels. Finished chunks are reused after an interruption or an unrelated edit. Chunk boundaries always fall on the opening's handoff frame.
+
+### @cut/director
+```ts
+interface Look { id; label; blurb; type: { hook: TextStyle; label: TextStyle; caption: TextStyle }; palette; framing; motion; sound }
+const LOOKS: Record<string, Look>;
+interface Recipe { destination; look: Look; voice; opening: string; captionPreset; captionY; pace: 'calm' | 'even' | 'quick'; bed: string | null; ending: 'hold' | 'loop' | 'question' | 'button'; hookPlacement }
+function recipeFor(dest: Destination, idea: StoryIdea, ctx: StudioContext, o?: DirectOptions): Recipe;
+class CutBuilder { ... }                               // places clips by seconds, returns valid sequences; see its header comment
+function guardLine(line: string, facts: string[]): { ok: boolean; problems: string[] };  // numbers, outcomes and claims must appear in the facts
+function writeLines(ctx, o): Promise<string[]>;       // writer with the guard, falling back to the caller's rule-based lines
+function postCopy(ctx, idea, dest, facts): Promise<PostCopy>;  function testPlan(...): string[];
+function assembleOpenings(...);                       // three variants of exactly `handoff` frames, one body
+function checkCut(project, cut): string[];            // promise paid, safe areas, caption speed, contrast, gaps
+```
+
+### @cut/website and @cut/footage
+Each exports `studio: Studio` (see `core/src/services.ts`) plus its own analysis:
+```ts
+// website
+function analyzeSite(o: { url; projectDir; signal; onProgress; storageState? }): Promise<{ site: SiteSummary; captures: Capture[]; evidence: Evidence[] }>;
+function recapture(o: { project; projectDir; captureIds?; ... }): Promise<{ captures: Capture[]; changes: { captureId; status; detail }[] }>;
+// footage
+function analyzeFootage(o: { assets: Asset[]; project; projectDir; signal; onProgress }): Promise<{ transcripts: Transcript[]; evidence: Evidence[]; analyses: Record<string, FootageAnalysis> }>;
+```
+
+### HTTP API
+JSON unless noted. Errors are `{ error, hint? }` with a 4xx/5xx status. Bound to 127.0.0.1; requests with a foreign `Origin` or `Host` are refused.
+
+```
+GET    /api/health
+GET    /api/events                                   SSE of ServerEvent
+GET    /api/projects                                 ProjectSummary[]
+POST   /api/projects                                 { name? } → ProjectPayload
+GET    /api/projects/:id                             ProjectPayload
+PATCH  /api/projects/:id                             { name?, brief?, brand? } → ProjectPayload
+DELETE /api/projects/:id                             moves to trash
+POST   /api/projects/:id/duplicate
+POST   /api/projects/:id/patch                       PatchRequest → { rev }        409 when baseRev is stale
+POST   /api/projects/:id/undo | redo                 → ProjectPayload
+GET    /api/projects/:id/versions                    VersionInfo[]     POST { label } creates one
+POST   /api/projects/:id/versions/:v/restore         → ProjectPayload
+GET    /api/projects/:id/versions/:v                 { project }       for comparison
+POST   /api/projects/:id/site                        { url } → Job
+POST   /api/projects/:id/recapture                   { captureIds? } → Job
+POST   /api/projects/:id/media                       multipart upload, or { paths: string[] } to reference files in place → Job
+POST   /api/projects/:id/assets/:a/relink            { path } → Asset
+POST   /api/projects/:id/transcripts/:t              { words? | import?: { format, text } } → Transcript
+POST   /api/projects/:id/ideas                       { refresh?: boolean } → Job
+POST   /api/projects/:id/make                        MakeRequest → Job
+POST   /api/projects/:id/cuts/:c/opening             { variantId } → ProjectPayload      switch
+POST   /api/projects/:id/cuts/:c/openings/render     { variantIds?, quality } → Job
+POST   /api/projects/:id/render                      { sequenceId, cutId?, settings } → Job
+GET    /api/projects/:id/exports                     ExportRecord[]
+POST   /api/projects/:id/exports/:e/reveal           opens the folder in Finder / file manager
+GET    /api/projects/:id/still?seq=&f=&w=            image/jpeg, exact composed frame
+GET    /api/projects/:id/mix?seq=&music=             audio/wav, the actual mix (ETag = content hash)
+GET    /api/projects/:id/assets/:a/frame?t=&w=       image/jpeg
+GET    /api/projects/:id/files/*                     files inside the project folder, with Range
+GET    /api/projects/:id/assets/:a/original          the original, with Range
+POST   /api/projects/:id/chat                        { text, sequenceId } → ChatProposal
+POST   /api/projects/:id/research                    { action: 'now' | 'freeze' | 'unfreeze' | 'import' | 'off', ... } → Job
+GET    /api/projects/:id/research                    ResearchSnapshot
+GET    /api/jobs?project=                            Job[]
+POST   /api/jobs/:id/cancel | resume | pause
+GET    /api/browse?path=                             folders and media files, for the local file picker
+GET    /api/setup/models   POST /api/setup/models/:id   status, download → Job
+GET    /fonts/:family/:weight/:style                 the font files listed in FONTS
+```
+
+## Capture timing
+
+The website studio films in virtual time: page timers, `requestAnimationFrame`, CSS and Web Animations advance only when CUT steps them, so every shot is frame-accurate, repeatable and sharp at 3× density. A capture stores only frames that differ. Cursor, touch rings, camera moves and highlights are composition data, not pixels in the capture, so they stay editable.
+
+## Testing
+
+`npm test` (fast), `npm run test:integration` (ffmpeg, browser, models), `npm run test:acceptance` (full exports of the acceptance films). Fixtures live in `fixtures/` and production code must not mention them.
