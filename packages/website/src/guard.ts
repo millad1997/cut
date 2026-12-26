@@ -128,6 +128,13 @@ export function guardFor(site: URL, demo: boolean, token: string): GuardConfig {
 /** The guard as a script, for a window or in front of a worker's own code. */
 export const guardScript = (cfg: GuardConfig): string => `(${cfg.source})(${JSON.stringify(cfg)});`;
 
+/** What the guard decides about a socket, decided again outside the page. It has to be the same, or CUT would call its own answer a way around it. */
+export function socketMayOpen(cfg: GuardConfig, address: string): boolean {
+  const u = new URL(address), h = u.hostname.toLowerCase();
+  let said = u.pathname + u.search; try { said = decodeURIComponent(said); } catch { /* read as it is */ }
+  return (h === cfg.host || h === cfg.domain || h.endsWith(`.${cfg.domain}`) || (cfg.loopback && isThisComputer(h))) && !new RegExp(cfg.acts, 'u').test(said);
+}
+
 export interface SocketReport { what: 'connect' | 'message'; url: string; /** The dev server talking to its own page about new code. Nobody misses that. */ dev: boolean; /** There were more, which the page's guard no longer counted. */ more?: true }
 export function readReport(text: string, token: string): SocketReport | null {
   if (!text.startsWith(`${token} `)) return null;

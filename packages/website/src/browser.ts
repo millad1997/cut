@@ -18,7 +18,7 @@ import { isCrash, PageCrash, ShotError, SiteError, explainNavigationError, throw
 import { isFile } from './acts.ts';
 import { watchSockets } from './frames.ts';
 import { Gate, type Guest } from './gate.ts';
-import { guardFor, guardScript, isDevSocket, readReport } from './guard.ts';
+import { guardFor, guardScript, isDevSocket, readReport, socketMayOpen } from './guard.ts';
 import { guardPage, installPageLib, type PageLib } from './inpage.ts';
 import { accessProblem, decideRequest, isDemo, isLocalHost, realMethod, robotsAllows, sameOwner, sameSite, wouldChange, type BlockKind, type MayChange } from './policy.ts';
 import type { PageModel, Snapshot } from './types.ts';
@@ -32,6 +32,8 @@ export type StorageState = Exclude<Parameters<Browser['newContext']>[0], undefin
 export interface Blocked { url: string; method: string; reason: string; during: string; /** Missing in models written before CUT told them apart. */ kind?: BlockKind; /** The last of so many alike that the page's guard stopped counting. */ more?: true }
 
 const LOAD_TIMEOUT = 25_000;
+/** A computer without a free core or memory can lose track of a browser for good. Nothing about a page takes this long otherwise. */
+const BROWSER_TIMEOUT = 60_000;
 /** No single question to a page takes this long unless its scripts are stuck in a loop. */
 const ANSWER_TIMEOUT = 20_000;
 const CACHE_LIMIT = 96 * 1024 * 1024;
@@ -117,6 +119,11 @@ export class SiteSession {
   /** A new page in its own empty context. `seed` drives Math.random in the page. */
   async page(view: View, o: { seed?: number } = {}): Promise<SitePage> {
     throwIfAborted(this.signal);
+    const sp = await within(this.newPage(view, o), BROWSER_TIMEOUT);
+    if (!sp) throw new SiteError('browser', 'The browser stopped answering, so CUT gave up on this page.', 'Close other programs to free memory, then try again.');
+    return sp;
+  }
+  private async newPage(view: View, o: { seed?: number }): Promise<SitePage> {
     const version = this.browser.version();
     const platform = view.mobile ? 'Linux; Android 14; Pixel 8' : process.platform === 'darwin' ? 'Macintosh; Intel Mac OS X 10_15_7' : 'X11; Linux x86_64';
     const context = await this.browser.newContext({
@@ -138,7 +145,7 @@ export class SiteSession {
     cdp.on('Page.frameAttached', (e) => { sp.frames.add(e.frameId); });
     await cdp.send('Page.enable');
     await watchSockets(cdp, {
-      opened: (url) => { const d = decideRequest({ url, method: 'GET', resourceType: 'websocket', isMainNavigation: false }, this.site, this.demo); if (!d.allow) this.broken(sp, `opened a live connection to ${hostOf(url)} in a way CUT could not stop`); },
+      opened: (url) => { if (!socketMayOpen(guardFor(this.site, this.demo, this.token), url)) this.broken(sp, `opened a live connection to ${hostOf(url)} in a way CUT could not stop`); },
       sent: (url, protocol) => {
         if (!this.demo || originOf(url) !== this.site.origin) this.broken(sp, 'sent a message over a live connection in a way CUT could not stop');
         else if (!isDevSocket(new URL(url), protocol)) this.sent++;
@@ -352,7 +359,7 @@ export class SitePage {
 
   async close(): Promise<void> {
     this.session.forget(this);
-    await this.page.context().close().catch(() => {});
+    await within(this.page.context().close().catch(() => {}), BROWSER_TIMEOUT / 4);
   }
 
   /** Opens an address, waits for it to be ready, then stops time. */
@@ -499,9 +506,17 @@ export class SitePage {
   async screenshot(o: { full?: { width: number; height: number }; clip?: [number, number, number, number]; /** One pixel per CSS px: enough to compare, and much faster. */ rough?: boolean } = {}): Promise<Buffer> {
     const [x, y, width, height] = o.full ? [0, 0, o.full.width, o.full.height] : o.clip ?? [...await this.answer(this.page.evaluate(() => [scrollX, scrollY] as [number, number])), this.view.width, this.view.height];
     // Without an explicit scale the browser answers in CSS pixels, whatever the page's own density.
-    const r = await this.answer(this.cdp.send('Page.captureScreenshot', { format: 'png', optimizeForSpeed: true, clip: { x, y, width, height, scale: o.rough ? 1 : this.view.dpr }, captureBeyondViewport: o.full !== undefined || o.clip !== undefined }));
+    const take = () => this.answer(this.cdp.send('Page.captureScreenshot', { format: 'png', optimizeForSpeed: true, clip: { x, y, width, height, scale: o.rough ? 1 : this.view.dpr }, captureBeyondViewport: o.full !== undefined || o.clip !== undefined }));
+    // On a computer that is short of memory Chromium loses the part that draws, and starts it again a moment later.
+    const lost = (e: unknown) => { if (!/unable to capture screenshot/i.test(String(e))) throw e; return wait(800); };
+    const r = await take().catch((e) => lost(e).then(take)).catch((e) => lost(e).then(() => { throw new ShotError('failed', `The browser could not draw the page during "${this.doing}", most likely because this computer is short of memory.`); }));
     return Buffer.from(r.data, 'base64');
   }
 }
 
+/** The result of some work, or null when it takes too long. */
+async function within<T>(work: Promise<T>, ms: number): Promise<T | null> {
+  let timer: NodeJS.Timeout | undefined;
+  try { return await Promise.race([work, new Promise<null>((r) => { timer = setTimeout(() => r(null), ms); })]); } finally { clearTimeout(timer); work.catch(() => {}); }
+}
 export const wait = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));

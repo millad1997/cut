@@ -13,6 +13,9 @@ const DESK: [number, number] = [1280, 720], EDIT: [number, number] = [1440, 810]
 /** First frame of every part, on the bars of the bed. */
 export const PARTS = { halves: 0, meet: 2 * BAR, project: 5 * BAR, page: 6 * BAR, button: 10 * BAR, splice: 12 * BAR, hear: 15 * BAR, editor: 19 * BAR, end: 22 * BAR, over: 22 * BAR + 336 } as const;
 
+/** Frame of the editor scene on which its tracks are back in the screen. */
+export const SHUT = 134;
+
 export function horizontal(s: Stuff): { cut: Cut; sequences: Sequence[]; /** Frame at which a viewer can take over, just before the last friend is chosen. */ handover: number } {
   const t = new Table({
     name: 'The splice', scope: 'horz', width: W, height: H,
@@ -181,18 +184,20 @@ function cameraPart(poses: Pose[], from: number, length: number): ReturnType<typ
 
 /** The editor fills the picture, its tracks rise from the screen, and they lie down again on exactly the pixels they left. */
 function editor(t: Table, room: Space, s: Stuff): void {
-  const r = s.rushes, start = PARTS.editor, n = PARTS.end - start, full: Rect = [0, 0, ...EDIT], lanes = r.spots.lanes, open = 14, up = 62, down = 96, shut = 134;
+  const r = s.rushes, start = PARTS.editor, n = PARTS.end - start, full: Rect = [0, 0, ...EDIT], lanes = r.spots.lanes, open = 14, up = 62, down = 96, shut = SHUT;
   const map = [{ f: 0, s: r.times.scrub }, { f: shut, s: r.times.scrub + (r.times.scrubbed - r.times.scrub) * 0.7 }, { f: n, s: r.times.scrubbed }], still = [{ f: 0, s: r.times.scrub }, { f: n, s: r.times.scrubbed }];
   void still;
   const flat = room.page('editor', full, n, map, { name: 'The editor', castShadow: false, lit: false }), planes: Plane[] = [flat];
   // Rows of the timeline, from the top; the page itself says where the lanes begin and how tall they are.
+  // Three page pixels are four film pixels here. Pieces cut on that grid land on whole film pixels, so nothing changes when they close.
+  const whole = (q: Rect, room: number): Rect => { const x = Math.floor((q[0] - room) / 3) * 3, y = Math.floor((q[1] - room) / 3) * 3; return [x, y, Math.ceil((q[0] + q[2] + room) / 3) * 3 - x, Math.ceil((q[1] + q[3] + room) / 3) * 3 - y]; };
   const rows = (r.spots as Record<string, Rect>), names = Object.keys(rows).filter((k) => k.startsWith('row')).sort((a, b) => rows[a][1] - rows[b][1]);
-  const parts: { rect: Rect; high: number }[] = [...names.map((k, i) => ({ rect: rows[k], high: 70 + i * 58 })), { rect: r.spots.stage, high: 230 }];
+  const parts: { rect: Rect; high: number }[] = [...names.map((k, i) => ({ rect: whole(rows[k], 0), high: 70 + i * 58 })), { rect: whole(r.spots.stage, 2), high: 230 }];
   const [lift, fall] = [{ bezier: [0.5, 0, 0.1, 1] as [number, number, number, number] }, { bezier: [0.6, 0, 0.12, 1] as [number, number, number, number] }];
   for (const [i, p] of parts.entries()) {
     const c = onPage(EDIT, p.rect[0] + p.rect[2] / 2, p.rect[1] + p.rect[3] / 2), on = keys([0, 0, 'hold'], [open, 1, 'hold'], [shut, 0, 'hold']), wait = i * 2;
-    planes.push(room.solid(i === parts.length - 1 ? COLOR.well : '#161616', [p.rect[2], p.rect[3]], { pos: [c[0], c[1], 0.15], opacity: on as never }));
-    planes.push(room.page('editor', p.rect, n, map, { name: `Track ${i + 1}, lifted`, pos: travel([0, [c[0], c[1], 0.3], 'hold'], [open, [c[0], c[1], 0.3], lift], [up + wait, [c[0], c[1], p.high], 'linear'], [down - 6 + wait / 2, [c[0], c[1], p.high * 0.97], fall], [shut - 1, [c[0], c[1], 0.3], 'linear']), opacity: on as never, lit: true }));
+    planes.push(room.solid(i === parts.length - 1 ? COLOR.well : '#161616', [p.rect[2], p.rect[3]], { pos: [c[0], c[1], 0.01], opacity: on as never }));
+    planes.push(room.page('editor', p.rect, n, map, { name: `Track ${i + 1}, lifted`, pos: travel([0, [c[0], c[1], 0.02], 'hold'], [open, [c[0], c[1], 0.02], lift], [up + wait, [c[0], c[1], p.high], 'linear'], [down - 6 + wait / 2, [c[0], c[1], p.high * 0.97], fall], [shut - 3, [c[0], c[1], 0.02], 'linear']), opacity: on as never, lit: true }));
   }
   void lanes;
   const see = EDIT[0], flatPose = { at: [0, 0, 0] as Vec3, see, yaw: 0, pitch: 0, stop: true };
@@ -217,7 +222,7 @@ function ending(t: Table, room: Space, s: Stuff): void {
   const cam = holdAll([[-560, 200, 0], [560, -200, 0]], { yaw: 0, pitch: 0 }, ASPECT, 0.1), name = room.sign('CUT', n, { size: 150, at: [70, 0, 0], anchor: [0, 0.5], from: chord, enter: { type: 'fade', frames: 4, by: 'block', stagger: 0 } }), says = room.sign('A video studio on\nyour own computer.', n, { size: 46, at: [-70, 0, 0], anchor: [1, 0.5], from: chord, style: { align: 'right', weight: 700, lineHeight: 1.16 }, enter: { type: 'fade', frames: 4, by: 'block', stagger: 0 } });
   planes.push(name.plane, says.plane);
   room.scene('Scene', start, n, 'Finished, on both sides', planes, [{ f: 0, at: [190, 40, 0], see: 680, yaw: 15, pitch: 3, lens: 12, focus: [190, 40, 0] }, { f: 104, at: [180, 30, 0], see: 720, yaw: 5, pitch: 2, lens: 10, focus: [190, 40, 0], slow: 0.6 }, { f: 170, at: [0, -10, 0], see: 1790, yaw: 0, pitch: 3, lens: 0, focus: [0, 0, 0] }, { f: chord - 6, at: [0, 0, 0], see: 1700, yaw: 0, pitch: 1.5, lens: 0, focus: [0, 0, 0] }, { f: n, ...cam, see: cam.see * 1.06, lens: 0 }], { floorY: -h / 2 - 30, evidenceId: 'ev_files', beat: 'Finished' });
-  t.type('Type', 'Sample page and recording made for testing.', { start: start + chord, duration: n - chord, style: plain(27, { color: COLOR.soft, weight: 400 }), at: { x: 1002, y: 640, anchor: [0, 0.5] }, maxWidth: 860, maxLines: 1, enter: { type: 'fade', frames: 10, by: 'block', stagger: 0 }, role: 'credit' });
+  t.type('Type', 'Sample page and recording made for testing.', { start: start + chord, duration: n - chord, style: plain(27, { color: COLOR.soft, weight: 400 }), at: { x: 1056, y: 672, anchor: [0, 0.5] }, maxWidth: 860, maxLines: 1, enter: { type: 'fade', frames: 10, by: 'block', stagger: 0 }, role: 'credit' });
   t.sound('Voice', third.asset.id, { start, duration: Math.min(f(third.asset.video!.durationSec - from), 116), name: third.asset.name, from, bus: 'voice', fadeIn: 2, fadeOut: 10, evidenceId: 'ev_files' });
   for (const c of third.cues) if (c.t0 >= from - 0.05 && c.t0 < from + 3.8) t.cue('Subtitle file only', c.text, start + Math.max(0, f(c.t0 - from)), Math.max(8, f(c.t1 - c.t0)));
 }

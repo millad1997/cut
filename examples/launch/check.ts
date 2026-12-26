@@ -7,11 +7,11 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { createCanvas, loadImage } from '@napi-rs/canvas';
 import { decodeWav, loudness, type Pcm } from '@cut/audio';
-import { clipEnd, type AudioClip, type Project, type Sequence, type SynthClip, type VisualClip } from '@cut/core';
+import { clipEnd, type AudioClip, type Project, type Sequence, type SynthClip } from '@cut/core';
 import { inspectExport, renderStill } from '@cut/export';
 import { ffmpeg, frameAt } from '@cut/media';
 import { transcribe } from '@cut/speech';
-import { PARTS } from './film.ts';
+import { PARTS, SHUT } from './film.ts';
 import { say, WORK } from './server.ts';
 
 export interface Finding { what: string; ok: boolean; found: string }
@@ -25,6 +25,19 @@ async function apart(a: Buffer, b: Buffer): Promise<{ mean: number; most: number
   let sum = 0, most = 0;
   for (let i = 0; i < p.length; i += 4) for (let k = 0; k < 3; k++) { const d = Math.abs(p[i + k] - q[i + k]); sum += d; most = Math.max(most, d); }
   return { mean: sum / (w * h * 3), most };
+}
+
+/** How far one picture lies from another, in pixels: the shift that best explains the difference, the largest of eight fields. */
+async function offset(a: Buffer, b: Buffer): Promise<number> {
+  const [x, y] = await Promise.all([loadImage(a), loadImage(b)]), w = x.width, h = x.height, grey = (i: typeof x) => { const c = createCanvas(w, h).getContext('2d'); c.drawImage(i, 0, 0); const d = c.getImageData(0, 0, w, h).data, g = new Float32Array(w * h); for (let k = 0; k < g.length; k++) g[k] = (d[k * 4] + d[k * 4 + 1] + d[k * 4 + 2]) / 3; return g; }, A = grey(x), B = grey(y);
+  let worst = 0;
+  for (let fy = 0; fy < 2; fy++) for (let fx = 0; fx < 4; fx++) {
+    let xx = 0, yy = 0, xy = 0, xd = 0, yd = 0;
+    for (let v = Math.max(1, (fy * h) >> 1); v < Math.min(h - 1, ((fy + 1) * h) >> 1); v++) for (let u = Math.max(1, (fx * w) >> 2); u < Math.min(w - 1, ((fx + 1) * w) >> 2); u++) { const k = v * w + u, gx = (B[k + 1] - B[k - 1]) / 2, gy = (B[k + w] - B[k - w]) / 2, d = A[k] - B[k]; xx += gx * gx; yy += gy * gy; xy += gx * gy; xd += gx * d; yd += gy * d; }
+    const det = xx * yy - xy * xy;
+    if (det > 1) worst = Math.max(worst, Math.hypot((xd * yy - yd * xy) / det, (yd * xx - xd * xy) / det));
+  }
+  return worst;
 }
 
 /** Frames of a file on one sheet, `width` px each. */
@@ -63,10 +76,13 @@ export async function check(o: { id: 'vertical' | 'film'; file: string; project:
   add('What is said can be understood', o.words.every((w) => w.test(said.sentences.map((s) => s.text).join(' '))), text);
 
   if (o.id === 'film') {
-    // The editor, flat again: against the filmed screen itself, drawn by the same renderer without any 3D.
-    const at = PARTS.editor + 150, scene = clips.find((c): c is Extract<VisualClip, { kind: 'scene3d' }> => c.kind === 'scene3d' && c.start === PARTS.editor)!, page = o.project.sequences[(scene.planes[0].source as { sequenceId: string }).sequenceId], flat = await renderStill({ project: o.project, projectDir: o.projectDir, sequenceId: page.id, frame: at - PARTS.editor, width: 1920, format: 'png' }), film = await renderStill({ project: o.project, projectDir: o.projectDir, sequenceId: q.id, frame: at, format: 'png' }), d = await apart(flat, film);
-    await writeFile(join(PROOF, 'editor-screen.png'), flat); await writeFile(join(PROOF, 'editor-closed.png'), film);
-    add('The editor closes on its own pixels', d.mean < 0.6, `mean difference ${d.mean.toFixed(3)} of 255 between the closed scene and the filmed screen`);
+    // The tracks land on the pixels they left. The same scene is drawn without its loose parts: one frame before the end of the move
+    // the parts must lie where the screen has them, and on the next frame the two pictures must be the same.
+    const still = (p: Project, frame: number) => renderStill({ project: p, projectDir: o.projectDir, sequenceId: q.id, frame, format: 'png' }), bare = structuredClone(o.project), rest = PARTS.editor + SHUT;
+    for (const c of bare.sequences[q.id].tracks.flatMap((t) => t.clips)) if (c.kind === 'scene3d' && c.start === PARTS.editor) c.planes = c.planes.slice(0, 1);
+    const closed = await still(o.project, rest), d = await apart(closed, await still(bare, rest)), off = await offset(await still(o.project, rest - 1), await still(bare, rest - 1));
+    await writeFile(join(PROOF, 'editor-closed.png'), closed);
+    add('The tracks land on the pixels they left', d.most === 0 && off < 0.05, `within ${off.toFixed(3)} px on the last moving frame, then a largest difference of ${d.most} of 255`);
   }
   const n = o.id === 'vertical' ? 24 : 28, times = Array.from({ length: n }, (_, i) => Math.min(sec - 0.04, ((i + 0.5) * sec) / n));
   await sheet(file, times, o.id === 'vertical' ? 200 : 390, o.id === 'vertical' ? 8 : 4, join(PROOF, `${o.id}-sheet.png`));

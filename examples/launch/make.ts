@@ -23,10 +23,10 @@ import { vertical } from './vertical.ts';
 const FINAL = join(WORK, 'final'), SITE_PORT = Number(process.env.CUT_LAUNCH_SITE_PORT ?? 3000), films = process.argv.includes('--films');
 
 /** Exports one film with the export kit, in the server's own queue, and copies what belongs to it into `final/`. */
-async function finish(cut: Cut, project: Project, dir: string, c: CutRecord, name: string): Promise<ExportRecord> {
+async function finish(cut: Cut, project: Project, dir: string, c: CutRecord, name: string, captions: 'burned' | 'none'): Promise<ExportRecord> {
   say(`Rendering ${name}`);
   const known = new Set((await cut.exports(project.id)).map((e) => e.id));
-  await cut.done(project.id, (await cut.render(project.id, c.sequenceId, { quality: 'high' }, c.id)).id, 240);
+  await cut.done(project.id, (await cut.render(project.id, c.sequenceId, { quality: 'high', captions }, c.id)).id, 240);
   const r = (await cut.exports(project.id)).find((e) => !known.has(e.id))!;
   await copyFile(join(dir, r.file), join(FINAL, `${name}.mp4`));
   for (const s of r.sidecars) { const ext = /(\.en\.(?:srt|vtt)|-post\.txt|-sources\.md|-cues\.csv|-test-plan\.md|-cover-\d+\.png|-first-frame\.png|-no-music\.(?:mp4|wav)|\.cut)$/.exec(s.file)?.[1]; if (ext) await copyFile(join(dir, s.file), join(FINAL, `${name}${ext}`)); }
@@ -54,10 +54,12 @@ async function main(): Promise<void> {
     const project = await store(cut, stuff, [a, b]);
     for (const x of [a, b]) for (const note of checkCut(project, x.cut)) say(`${x.cut.name}: ${note}`);
 
-    const short = await finish(cut, project, stuff.dir, a.cut, 'cut-launch-vertical'), film = await finish(cut, project, stuff.dir, b.cut, 'cut-launch-film');
+    const short = await finish(cut, project, stuff.dir, a.cut, 'cut-launch-vertical', 'burned');
+    // Every spoken line of the film is already in the pictures of the finished videos. As a file of its own it also serves the live player.
+    const film = await finish(cut, project, stuff.dir, b.cut, 'cut-launch-film', 'none');
     const findings: Finding[] = [
-      ...await check({ id: 'vertical', file: join(stuff.dir, short.file), project, projectDir: stuff.dir, sequence: project.sequences[a.cut.sequenceId], expect: { width: 1080, height: 1920, from: 20, to: 30 }, words: [/so clean/i, /loose screw/i] }),
-      ...await check({ id: 'film', file: join(stuff.dir, film.file), project, projectDir: stuff.dir, sequence: project.sequences[b.cut.sequenceId], expect: { width: 1920, height: 1080, from: 40, to: 60 }, words: [/so clean/i, /loose screw/i] }),
+      ...await check({ id: 'vertical', file: join(stuff.dir, short.file), project, projectDir: stuff.dir, sequence: project.sequences[a.cut.sequenceId], expect: { width: 1080, height: 1920, from: 20, to: 30 }, words: [/listen/i, /does one work/i, /february/i, /so clean/i, /one loose screw/i] }),
+      ...await check({ id: 'film', file: join(stuff.dir, film.file), project, projectDir: stuff.dir, sequence: project.sequences[b.cut.sequenceId], expect: { width: 1920, height: 1080, from: 40, to: 60 }, words: [/so clean/i, /one loose screw/i] }),
     ];
     const live = await makeLive(cut, project.id, b.cut.sequenceId, undefined, b.handover, site.url), d = await drive(cut, live);
     findings.push(

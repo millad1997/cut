@@ -636,8 +636,8 @@ export function installPageLib(): void {
       /** Beside an entry: in a table, or in a row that says or does more than the link. A plain menu is a list too, and its rows hold one link each. */
       const amongRecords = (a: Element) => {
         if (a.closest('table,dl,[role=table],[role=grid],[role=treegrid],[role=listbox],[role=feed]')) return true;
-        const row = a.closest('li,[role=listitem],[role=row],article,section');
-        if (!row || (row.matches('section') && row.querySelector('nav'))) return false;
+        const row = a.closest('li,[role=listitem],[role=row],article');
+        if (!row) return false;
         const own = clean((row as HTMLElement).innerText ?? row.textContent), menu = row.querySelector(':scope ul, :scope ol, :scope [role=menu]');
         return !menu && clean(own.replace(clean(faceText(a)) || nameOf(a), '')) !== '';
       };
