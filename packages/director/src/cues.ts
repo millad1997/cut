@@ -1,7 +1,7 @@
-/** Groups spoken words into subtitles the way a person would break them: at thoughts, and never on a dangling "the". */
+/** Groups spoken words into subtitles the way a person would break them: at thoughts, and never on a dangling "the" or between a number and what it counts. */
 import type { CueOptions, TimedWord } from '@cut/core';
 
-const WEAK_END = /^(?:a|an|the|this|that|my|your|our|his|her|their|its|of|to|in|on|at|for|from|with|by|as|and|or|but|so|if|is|are|was|were|be|been|i|we|you|they|he|she|it|not|no|very|really|just|only|can|could|will|would|do|does|did|have|has|had|it's|i'm|we're|don't)$/i;
+const WEAK_END = /^(?:a|an|the|this|that|my|your|our|his|her|their|its|of|to|in|on|at|for|from|with|by|as|and|or|but|so|if|is|are|was|were|be|been|i|we|you|they|he|she|it|not|no|very|really|just|only|can|could|will|would|do|does|did|have|has|had|it's|i'm|we're|don't|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|\d+)$/i;
 /** Words that open a new phrase, so the eye may rest in front of them. */
 const PHRASE_START = /^(?:and|but|so|or|because|not|when|while|before|after|until|if|that|which|who|where|then|with|without)$/i;
 const bare = (w: string) => w.replace(/[’‘]/g, "'").replace(/[^\p{L}\p{N}']/gu, '');

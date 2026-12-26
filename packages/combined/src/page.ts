@@ -3,34 +3,38 @@
  * and only its rests are stretched or skipped. The film runs on one clock for the whole cut, so every shot of it agrees.
  */
 import type { Capture, CaptureClip, Rect, StudioContext, Vec3 } from '@cut/core';
-import { unionRect, viewFor, type CameraStop, type CutBuilder, type Recipe, type SourceSpan } from '@cut/director';
-import { captionAbove, headlineOf, inkLines, pageColour, typeIn, wholeRowAbove } from '@cut/website/direct/look.ts';
+import { moveSize, unionRect, type CameraStop, type CutBuilder, type Recipe, type SourceSpan } from '@cut/director';
+import { Cam, Framer, type Framing } from '@cut/website/direct/frame.ts';
+import { captionAbove, headlineOf, pageColour, typeIn, wholeRowAbove, inkLines } from '@cut/website/direct/look.ts';
 import { playPins, type Pin } from '@cut/website/direct/time.ts';
 import { mainSteps, restUntil, stepTime, trialsOf, type Shown } from '@cut/website/story/demo.ts';
+import { crop, type Crop } from './crop.ts';
 import type { Place } from './stage.ts';
 
-export interface Tap { id: string; name: string; t0: number; shown: number; rest: number; rect: Rect; /** Top of the control with the caption that names it. */ top: number; point: [number, number]; left?: number; action: string; /** What the page answers after this step. */ answer?: Answer }
+export interface Tap { id: string; name: string; t0: number; shown: number; /** The last moment at which nothing but this step has happened. */ rest: number; rect: Rect; /** Top of the control with the caption that names it. */ top: number; point: [number, number]; left?: number; action: string; /** What the page answers after this step. */ answer?: Answer }
 export interface Answer { area: Rect; /** The type in it that says it. */ type: Rect; /** Everything drawn in it and just under it, so that nothing is put on top. */ ink: Rect[] }
 /** One part of the film that belongs to one sentence: which taps, and when each of them lands in the cut. */
 export interface Act { from: number; taps: { tap: Tap; at: number }[]; /** The outcome has to be readable by then. */ by?: number }
 export type Scene = 'start' | 'follow' | 'last' | 'answer';
 
-/** More enlargement than this turns the page's type soft. */
-const SHARP = 1.7;
+type Fields = Pick<Film, 'c' | 'shown' | 'b' | 'cam' | 'framer' | 'taps' | 'start' | 'done' | 'board' | 'options' | 'answer' | 'headline' | 'ground'>;
 export class Film {
-  readonly c: Capture; readonly shown: Shown; readonly b: CutBuilder; readonly taps: Tap[];
+  readonly c: Capture; readonly shown: Shown; readonly b: CutBuilder; readonly cam: Cam; readonly framer: Framer; readonly taps: Tap[];
   /** Film seconds: untouched, and everything at rest. */
   readonly start: number; readonly done: number;
   readonly board: Rect; readonly options: Rect | null; readonly answer: Rect; readonly headline: Rect;
-  /** The page's colour at its foot, just above the board, and just above the answer. */
-  readonly ground: string | null; readonly sky: string | null; readonly over: string | null;
-  private constructor(o: Pick<Film, 'c' | 'shown' | 'b' | 'taps' | 'start' | 'done' | 'board' | 'options' | 'answer' | 'headline' | 'ground' | 'sky' | 'over'>) { this.sky = o.sky; this.over = o.over; this.c = o.c; this.shown = o.shown; this.b = o.b; this.taps = o.taps; this.start = o.start; this.done = o.done; this.board = o.board; this.options = o.options; this.answer = o.answer; this.headline = o.headline; this.ground = o.ground; }
+  /** The page's colour at its foot. */
+  readonly ground: string | null;
+  private constructor(o: Fields) { this.c = o.c; this.shown = o.shown; this.b = o.b; this.cam = o.cam; this.framer = o.framer; this.taps = o.taps; this.start = o.start; this.done = o.done; this.board = o.board; this.options = o.options; this.answer = o.answer; this.headline = o.headline; this.ground = o.ground; }
 
-  static async read(ctx: Pick<StudioContext, 'projectDir'>, b: CutBuilder, shown: Shown, c: Capture): Promise<Film> {
-    const at = (id: string, sec: number) => b.anchorRect(c.id, id, sec);
-    const taps = mainSteps(shown.facts).map((s): Tap => {
+  static async read(ctx: Pick<StudioContext, 'projectDir'>, b: CutBuilder, recipe: Recipe, shown: Shown, c: Capture): Promise<Film> {
+    const at = (id: string, sec: number) => b.anchorRect(c.id, id, sec), steps = mainSteps(shown.facts), next = (t: number) => Math.min(Infinity, ...c.events.filter((e) => e.point && e.t > t + 1e-3).map((e) => e.t));
+    const taps = steps.map((s): Tap => {
       const t = stepTime(c, s.id), e = c.events.find((x) => x.stepId === s.id && x.point), own = c.anchors.find((a) => a.id.startsWith('control-') && a.label === s.name), rect: Rect = e?.rect ?? (own ? at(own.id, t.t0) : null) ?? [0, 0, c.viewport.width, 40];
-      return { id: s.id, name: s.name, t0: t.t0, shown: t.shown, rest: restUntil(c, s.id), rect, top: rect[1], point: e?.point ?? [rect[0] + rect[2] / 2, rect[1] + rect[3] / 2], left: s.left, action: s.action };
+      // A page is sometimes only declared at rest in the very instant of the next press. Held there, the finger would press at
+      // the start of the wait and the page would answer at its end.
+      const rest = Math.max(t.shown, Math.min(restUntil(c, s.id), next(t.t0) - 0.05));
+      return { id: s.id, name: s.name, t0: t.t0, shown: t.shown, rest, rect, top: rect[1], point: e?.point ?? [rect[0] + rect[2] / 2, rect[1] + rect[3] / 2], left: s.left, action: s.action };
     });
     const done = taps.at(-1)?.rest ?? 0, options = at('options', done), stated = at('result', done), answers = c.anchors.filter((a) => /^answer(-\d+)?$/.test(a.id)).flatMap((a) => { const r = at(a.id, done); return r ? [r] : []; });
     const answer = stated ?? (answers.length ? unionRect(answers) : options ?? taps.at(-1)?.rect ?? [0, 0, c.viewport.width, c.viewport.height]);
@@ -50,54 +54,64 @@ export class Film {
       const top = Math.min(...taps.map((t) => t.top), (await soft(() => wholeRowAbove(dir, c, 0, board, 64))) ?? board[1]);
       board = [board[0], top, board[2], board[1] + board[3] - top];
     }
-    return new Film({ c, shown, b, taps, start: Math.max(0, (taps[0]?.t0 ?? 0) - 0.04), done, board, options, answer, headline, ground: await soft(() => pageColour(ctx.projectDir, c, 0, c.viewport.height - 6)), sky: await soft(() => pageColour(ctx.projectDir, c, 0, Math.max(2, board[1] - 12))), over: await soft(() => pageColour(ctx.projectDir, c, done, Math.max(2, answer[1] - 9))) });
+    const cam = await Cam.of(dir, c, taps.map((t) => t.rest));
+    return new Film({ c, shown, b, cam, framer: new Framer(b, recipe, cam), taps, start: Math.max(0, (taps[0]?.t0 ?? 0) - 0.04), done, board, options, answer, headline, ground: await soft(() => pageColour(ctx.projectDir, c, 0, c.viewport.height - 6)) });
   }
   get last(): Tap { return this.taps[this.taps.length - 1]; }
   /** Rest before the deciding step: everything else is chosen. */
   get ready(): number { return this.taps.at(-2)?.rest ?? this.start; }
+  /** Everything a choice and its answer take up on the page. */
+  get whole(): Rect { return unionRect([this.board, this.answer]); }
 
   // ── camera ──
 
-  private look(place: Place, r: Rect, pad: number): Vec3 {
-    const { box } = place, { viewport } = this.c;
-    return viewFor(r, [box[2], box[3]], { page: viewport, pad, stage: place.clear, minWidth: box[2] / viewport.dpr / SHARP });
+  private crops = new Map<string, Crop>();
+  private frame(place: Place, must: Rect, sec: number, also?: Rect): Crop {
+    const key = [place.box, place.clear, must, sec, also ?? []].flat().map((v) => Math.round(v * 10)).join();
+    let c = this.crops.get(key);
+    if (!c) this.crops.set(key, (c = crop(this.cam.at(sec), this.c.viewport.dpr, place, { must, also })));
+    return c;
   }
-  /** Page pixels that fit in the clear part of a place when the board is shown at full width. */
-  private room(place: Place): { x: number; w: number; h: number } {
-    const all = unionRect([this.board, this.answer]), pad = 7, w = Math.min(this.c.viewport.width, all[2] + pad * 2), scale = place.clear[2] / w;
-    return { x: Math.max(0, all[0] - pad), w, h: place.clear[3] / scale };
+  /** The choices and their answer in one still picture, when it can hold them at a size people can read. */
+  private all(place: Place): Crop | null { const c = this.frame(place, this.whole, this.ready); return c.whole && c.view[2] <= Math.max(this.c.viewport.width * 1.34, (this.whole[2] + 16) * 1.34) ? c : null; }
+  private control(t: Tap): Rect { return [t.rect[0], t.top, t.rect[2], t.rect[1] + t.rect[3] - t.top]; }
+  /** One control with the answer it changes, as large as both fit; the control alone where they stand too far apart. */
+  private around(place: Place, tap: Tap): Crop {
+    const own = this.control(tap), area = tap.answer?.area ?? this.answer, sec = tap.rest;
+    for (const must of [unionRect([own, area]), unionRect([own, tap.answer?.type ?? this.headline])]) { const c = this.frame(place, must, sec, this.whole); if (c.whole) return c; }
+    return this.frame(place, own, sec, this.board);
   }
-  /** The control being used, with as much of the answer as fits under or above it. Begins on a whole row where it can. */
-  private around(place: Place, tap: Tap): Rect {
-    const control: Rect = [tap.rect[0], tap.top, tap.rect[2], tap.rect[1] + tap.rect[3] - tap.top], { x, w, h } = this.room(place), pad = 7, below = this.answer[1] >= control[1], end = this.answer[1] + this.answer[3] + pad;
-    if (!below) return [x, Math.max(0, Math.min(this.answer[1] - pad, control[1] + control[3] + pad - h)), w, h];
-    // Everything fits: the board hangs from the top of the clear part, and only the blank end of the page is left over.
-    if (end - Math.min(this.board[1] - pad, this.answer[1] - pad) <= h) return [x, Math.max(0, Math.min(this.board[1], this.answer[1]) - pad), w, h];
-    // Where the frame has no words above it, the answer sits on the lower edge and what is under it stays out.
-    if (place.clear[1] && control[1] - pad >= end - h && end > h) return [x, end - h, w, h];
-    const least = Math.min(this.board[1], this.answer[1]) - pad, wanted = Math.max(least, Math.min(control[1] - pad, end - h)), rows = [this.board[1], ...this.taps.map((t) => t.top)].map((y) => y - pad + 1).filter((y) => y >= wanted - 2 && y <= control[1] - pad + 1), top = Math.max(0, rows.length ? Math.min(...rows) : wanted);
-    // Half an answer is worse than none: until it fits, the picture ends just above it.
-    if (top + h > this.answer[1] + 4 && top + h < this.headline[1] + this.headline[3] + 4 && this.answer[1] - 5 - h >= 0) return [x, this.answer[1] - 5 - h, w, h];
-    return [x, top, w, Math.min(h, end - top)];
+  private on(place: Place, tap: Tap): Crop {
+    const close = this.around(place, tap);
+    if (this.within(close, place, tap.answer?.area ?? this.answer)) return close;
+    // An answer that is taller than the picture is shown by the words that say it.
+    const { area, type } = tap.answer ?? { area: this.answer, type: this.headline }, c = this.frame(place, area, tap.rest, this.whole);
+    return c.whole ? c : this.frame(place, type, tap.rest, area);
   }
+  private within(c: Crop, place: Place, r: Rect): boolean { const px = place.box[2] / c.view[2], top = c.view[1] - place.box[3] / px / 2 + place.clear[1] / px; return r[1] >= top - 2 && r[1] + r[3] <= c.ends + 2; }
   /** Whether the answer can be read while this control is being used, or the picture has to go to it. */
-  shows(place: Place, tap: Tap): boolean { const [, y, , h] = this.around(place, tap), t = tap.answer?.type ?? this.headline; return t[1] >= y - 2 && t[1] + t[3] <= y + h + 2; }
-  view(scene: Scene, place: Place, tap = this.last): Vec3 {
-    const { x, w, h } = this.room(place), { box } = place;
-    if (scene === 'start') return this.look(place, [x, Math.max(0, this.board[1] - 9), w, h], 0);
-    if (scene === 'answer') {
-      const { area, type } = tap.answer ?? { area: this.answer, type: this.headline }, v = this.look(place, type, 24), high = (v[2] * box[3]) / box[2], top = area[1] - 16;
-      // An answer in its own panel: the picture begins just above it instead of slicing whatever stands there.
-      if (!place.clear[1] && v[1] - high / 2 < top && type[1] + type[3] + 24 < top + (place.clear[3] * v[2]) / box[2]) v[1] = Math.round((top + high / 2) * 100) / 100;
-      return v;
-    }
-    return this.look(place, this.around(place, tap), 0);
+  shows(place: Place, tap: Tap): boolean { return !!this.all(place) || this.within(this.around(place, tap), place, tap.answer?.type ?? this.headline); }
+  crop(scene: Scene, place: Place, tap = this.last): Crop {
+    const all = this.all(place);
+    if (scene === 'start' || scene === 'follow') return all ?? (scene === 'follow' ? this.around(place, tap) : this.frame(place, [this.board[0], this.board[1], this.board[2], Math.min(this.board[3], 90)], 0, this.whole));
+    // The deciding step is seen from nearer, unless that would only be a nudge.
+    const near = scene === 'last' ? this.around(place, tap) : this.on(place, tap);
+    return all && moveSize(all.view, near.view) < 0.2 ? all : near;
   }
+  view(scene: Scene, place: Place, tap = this.last): Vec3 { return this.crop(scene, place, tap).view; }
   /** The camera walks down with the finger. Steps too small to notice are not taken. */
   follow(place: Place, taps: { tap: Tap; at: number }[], from: number): CameraStop[] {
     const out: CameraStop[] = [];
     for (const { tap, at } of taps) { const view = this.view('follow', place, tap), last = out.at(-1); if (!last || Math.abs(view[1] - last.view[1]) > 26 || Math.abs(view[2] - last.view[2]) > 12) out.push({ view, at: out.length ? Math.max(0.2, at - from + 0.05) : 0, hold: 0.1 }); }
     return out.length ? out : [{ view: this.view('start', place), at: 0 }];
+  }
+  /** The page under (or beside) a headline: before anything is chosen, or with the outcome. */
+  titled(scene: Scene): Framing {
+    const sec = scene === 'answer' ? this.done : 0, all = this.whole, high = Math.min(all[3], this.framer.roomFor(all, sec));
+    if (high >= all[3] || scene !== 'answer' || this.answer[1] < this.board[1]) return this.framer.shared([all[0], all[1], all[2], high], { sec });
+    // Begins on a whole row instead of slicing one.
+    const end = all[1] + all[3], tops = this.taps.map((t) => t.top).filter((y) => y >= end - high && y < this.answer[1]), top = tops.length ? Math.min(...tops) : end - high;
+    return this.framer.shared([all[0], top, all[2], end - top], { sec });
   }
 
   // ── time ──

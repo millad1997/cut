@@ -33,14 +33,18 @@ export interface WaysOptions {
   listener: boolean;
   /** How good a sentence is as the first thing anybody hears. */
   worth(l: Line): number;
+  /** Sentences the story cannot do without. */
+  needed(l: Line): boolean;
 }
 
 const LEANS = /^(?:so|and|but|then|because|or|he|she|they|it|it's|its|that|that's|this|those|these|him|her|them|which|who)\b/, POINTS = /^(?:he|she|they|it|it's|that|that's|this|those|these|him|her|them)\b/;
-/** Whether a sentence only makes sense after another one. */
-export const leans = (l: Line): boolean => LEANS.test(norm(l.text)) && !/^(?:that is why|that's why)/.test(norm(l.text));
+/** Whether a sentence only makes sense after another one. A plain "and" in front does no harm; "and they" does. */
+export const leans = (l: Line): boolean => { const s = norm(l.text).replace(/^(?:and|but) /, ''); return LEANS.test(s) && !/^(?:that is why|that's why)/.test(s); };
 
 /** Silence that really follows or precedes a line and can be spent, without making anybody wait. */
 const room = (l: Line, side: 'gap' | 'after', most: number): number => Math.max(0, Math.min(most, l[side] - 0.14));
+/** Real silence that may stand between a line from later on and the start of the story, seconds. */
+export const PAUSE = { after: 0.45, before: 0.3 };
 const chosen = <T>(list: T[]): T[][] => list.reduce<T[][]>((all, x) => [...all, ...all.map((s) => [...s, x])], [[]]).filter((s) => s.length);
 
 export function waysIn(o: WaysOptions): Entry | null {
@@ -55,6 +59,8 @@ export function waysIn(o: WaysOptions): Entry | null {
     if (taught && asked.length && from <= asked.length) continue;
     const setups = chosen(lead).filter((s) => {
       const last = s[s.length - 1];
+      // Whatever the body no longer says has to be in here, unless the body says it again right away. A lesson may lose its reason.
+      if (lead.some((l) => !s.includes(l) && !asked.includes(l) && (taught ? l === firstAnswer : o.needed(l) && ![...l.stems].every((x) => next.stems.has(x))))) return false;
       if (taught && asked.length ? !s.includes(firstAnswer) : question ? !s.includes(premise) : asked.length ? !s.some((l) => asked.includes(l) && l.stems.size > 1) : !s.includes(lines[0])) return false;
       // What a sentence points back to has to be said just before it.
       if (s.some((l, i) => i > 0 && POINTS.test(norm(l.text)) && s[i - 1].index !== l.index - 1)) return false;
@@ -62,7 +68,7 @@ export function waysIn(o: WaysOptions): Entry | null {
       if (s[0] !== firstAnswer && POINTS.test(norm(s[0].text))) return false;
       return measure(s) <= 7;
     });
-    const later = lines.slice(from + 1), shy = new Set<Line>([...(comic ? [...lines.slice(-1), ...o.paid.lines] : []), ...(question && !taught ? [...o.paid.lines, firstAnswer] : [])]);
+    const later = lines.slice(from + 1), shy = new Set<Line>([...(taught ? [] : lines.slice(-1)), ...(comic ? o.paid.lines : []), ...(question && !taught ? [...o.paid.lines, firstAnswer] : [])]);
     const teases = later.filter((l) => !shy.has(l) && !l.unsure.length).flatMap((l) => parts(l, o.words).map((t) => ({ t, whole: l }))).filter(({ t, whole }) => !leans(t) && !raises(whole) && o.worth(t) > 0.2);
     const ways: WayIn[] = setups.flatMap((s) => {
       const last = s[s.length - 1], base = measure(s), tail = room(last, 'after', o.listener ? 0.9 : 0.4), first = s[0];
@@ -70,23 +76,23 @@ export function waysIn(o: WaysOptions): Entry | null {
         : first.tags.has('question') ? { kind: 'problem' as const, label: 'The question first', hypothesis: 'Hearing the question asked should help people decide quickly that this is for them.' }
           : o.archetype === 'disagreement' ? { kind: 'problem' as const, label: 'The claim first', hypothesis: 'Hearing the claim before anybody disagrees with it should make people stay for the reason.' }
             : { kind: 'problem' as const, label: 'The beginning first', hypothesis: 'Starting where the story starts should be easier to follow than starting on its best line.' };
-      const plain: WayIn = { tease: null, lines: s, ...about, min: base, max: base + tail, again: 0, value: o.worth(first) + (taught ? (first === firstAnswer ? 0.45 : 0) : s.includes(lines[0]) ? 0.12 : 0) + specific(first) - hurried(first, measure([first])) };
+      const plain: WayIn = { tease: null, lines: s, ...about, min: base, max: base + tail, again: 0, value: o.worth(first) + (taught ? (first === firstAnswer ? 0.8 : 0) : s.includes(lines[0]) ? 0.12 : 0) + specific(first) - hurried(first, measure([first])) };
       return [plain, ...teases.map(({ t, whole }): WayIn => {
         const sec = measure([t]), end = o.paid.lines.some((l) => l.index === whole.index) || whole === lines[lines.length - 1];
         return {
           tease: t, lines: s, kind: end ? 'result' : 'line', label: end ? 'The ending first' : t.speaker === last.speaker || !t.speaker ? 'The strongest line first' : 'The other voice first',
           hypothesis: end ? 'Opening on where it ends up should make people want to know how it got there.' : 'The most surprising sentence should earn more sends than the beginning does.',
-          min: sec + base, max: sec + base + tail + room(t, 'after', 0.25) + room(first, 'gap', 0.25), again: sec, value: o.worth(t) + specific(t) - Math.max(0, sec - 1.5) * 0.12 - hurried(t, sec),
+          min: sec + base, max: sec + base + tail + room(t, 'after', PAUSE.after) + room(first, 'gap', PAUSE.before), again: sec, value: o.worth(t) + specific(t) - Math.max(0, sec - 1.5) * 0.12 - hurried(t, sec),
         };
       })];
     });
     for (let sec = 1.8; sec <= 7; sec += 0.1) {
-      const fit = ways.filter((w) => w.min <= sec + 0.02 && w.max >= sec - 0.05).sort((a, b) => b.value - a.value), main = fit.find((w) => !w.tease);
+      const fit = ways.filter((w) => w.min <= sec + 0.02 && w.max >= sec - 0.001).sort((a, b) => b.value - a.value), main = fit.find((w) => !w.tease);
       if (!main) continue;
       const picked = [main], said = new Set([norm(firstWords(main))]);
-      for (const w of fit) if (picked.length < 3 && !said.has(norm(firstWords(w))) && !picked.some((p) => p.tease && w.tease && p.tease.index === w.tease.index)) { picked.push(w); said.add(norm(firstWords(w))); }
+      for (const w of fit) if (picked.length < 3 && !said.has(norm(firstWords(w))) && !picked.some((p) => p.tease && p.label === w.label && fit.some((x) => x.tease && x.label !== w.label && x.value > w.value - 0.25 && !said.has(norm(firstWords(x))))) && !picked.some((p) => p.tease && w.tease && p.tease.index === w.tease.index)) { picked.push(w); said.add(norm(firstWords(w))); }
       const score = main.value * 1.6 + picked.slice(1).reduce((n, w) => n + 0.55 + w.value, 0) - (sec > 3.9 ? (sec - 3.9) * 0.16 : sec < 2.6 ? (2.6 - sec) * 0.4 : 0) - (from - asked.length > 1 ? 0.1 * (from - asked.length - 1) : 0);
-      if (!best || score > best.score) best = { from, seconds: Math.round(sec * 30) / 30, ways: picked, score };
+      if (!best || score > best.score) best = { from, seconds: Math.floor(sec * 30 + 0.01) / 30, ways: picked, score };
     }
   }
   return best;

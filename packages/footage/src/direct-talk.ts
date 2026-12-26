@@ -27,7 +27,7 @@ export function directTalk(d: Directing): OpeningSpec[] {
   };
 
   // ── where the body starts, and the ways to get there ──
-  const entry = waysIn({ lines: told, asked: told.filter((l) => asked.includes(l)), premise, paid, archetype: s.archetype, measure: (l) => c.measure(l, HEAR), words: r.transcript?.words ?? [], listener: talkers > 1 && !!r.analysis.people.length, worth: punch });
+  const entry = waysIn({ lines: told, asked: told.filter((l) => asked.includes(l)), premise, paid, archetype: s.archetype, measure: (l) => c.measure(l, HEAR), words: r.transcript?.words ?? [], listener: talkers > 1 && !!r.analysis.people.length, worth: punch, needed: (l) => beats.some((x) => x.need === 1 && x.lines.includes(l)) });
   const lead = new Set(entry ? told.slice(0, entry.from) : []);
   const openers: Opener[] = (entry?.ways ?? []).map((w, n) => wayOpener(d, w, {
     ...(talkers > 1 && w.lines.at(-1)!.speaker && { listener: w.lines.at(-1)!.speaker }),

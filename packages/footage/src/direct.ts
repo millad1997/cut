@@ -9,7 +9,7 @@ import { Cutter, STILL, type Framing, type Placed } from './cutter.ts';
 import type { Line } from './lines.ts';
 import { clock, materialOf, plain, reels, upper, type Reel } from './material.ts';
 import { findStories, type Story } from './stories.ts';
-import type { WayIn } from './ways-in.ts';
+import { PAUSE, type WayIn } from './ways-in.ts';
 import { directArc } from './direct-arc.ts';
 import { directTries } from './direct-silent.ts';
 import { directTalk } from './direct-talk.ts';
@@ -151,7 +151,7 @@ export function wayOpener(d: Directing, w: WayIn, o: { framing?: (c: Cutter, l: 
     build: (c, s) => {
       const last = w.lines[w.lines.length - 1], first = w.lines[0];
       let extra = Math.max(0, s - w.min);
-      const take = (most: number) => { const n = Math.min(extra, most); extra -= n; return n; }, tail = take(spare(last, 'after', o.listener ? 0.9 : 0.4)), pause = w.tease ? take(spare(w.tease, 'after', 0.25)) : 0, breath = w.tease ? take(spare(first, 'gap', 0.25)) : 0;
+      const take = (most: number) => { const n = Math.min(extra, most); extra -= n; return n; }, tail = take(spare(last, 'after', o.listener ? 0.9 : 0.4)), pause = w.tease ? take(spare(w.tease, 'after', PAUSE.after)) : 0, breath = w.tease ? take(spare(first, 'gap', PAUSE.before)) : 0;
       const all = [...(w.tease ? [w.tease] : []), ...w.lines], big = all.filter((l, i) => headed(c, all, i)), laid: Placed[] = [], say = (lines: Line[], at: number, from: number, more: Partial<Parameters<Cutter['talk']>[1]>) => { const f = lines.map((l, i) => o.framing?.(c, l, from + i)); laid.push(c.talk(lines, { at, reactions: false, unsaid: big, ...(f.some(Boolean) && { framing: (p) => f[Math.max(0, lines.findLastIndex((l) => l.t0 <= p.from + 0.3))] ?? { type: 'one', subject: { type: 'person', speaker: p.speaker } } }), ...more })); };
       if (w.tease) say([w.tease], 0, 0, { head: HEAR.head, tail: HEAR.tail + pause });
       const at = laid.at(-1)?.to ?? 0, quiet = HEAR.tail + tail - 0.1;

@@ -3,8 +3,8 @@
  * one of them. Where the page is on top the person carries on underneath, so any cut can be moved or opened up later.
  */
 import type { AudioClip, CaptionClip, Transcript, VideoClip } from '@cut/core';
-import { breakText, measureText, rightLimit, scaleStyle, type CutBuilder, type Recipe } from '@cut/director';
-import { Cutter, frame as framed, levelVoices, personFor, roomTone, trim, type Piece, type Reel, type Removed } from '@cut/footage';
+import { breakText, measureText, scaleStyle, type CutBuilder, type Recipe } from '@cut/director';
+import { frame as framed, levelVoices, personFor, roomTone, trim, type Piece, type Reel, type Removed } from '@cut/footage';
 import { faceAt } from '@cut/footage/people.ts';
 import { cropSize } from '@cut/footage/reframe.ts';
 import type { Bond } from './bond.ts';
@@ -117,11 +117,10 @@ export class Talk {
   }
 
   /** Subtitles for everything said, broken wherever the arrangement changes, each in the place that arrangement leaves for words. */
-  subtitles(shots: Shot[], /** The shot with a headline in the place where words usually go. */ under?: Shot): CaptionClip[] {
+  subtitles(shots: Shot[]): CaptionClip[] {
     const { b, recipe, stage } = this, look = recipe.look, out: CaptionClip[] = [], base = scaleStyle(look.type.caption, b.layout.k), punchy = recipe.captionPreset === 'punchy';
     for (const s of shots) {
-      const own = this.words.filter((w) => !w.shown && (w.t0 + w.t1) / 2 >= s.from && (w.t0 + w.t1) / 2 < s.to), onPicture = s === under && !stage.bleed ? new Cutter(b, recipe, new Map(), 'light').pictureCaption(look) : null;
-      const place: Words = onPicture ? { y: onPicture.y, lines: 2, style: onPicture.style, wrap: 2 * Math.min(rightLimit(b.destination, b.width, b.height, onPicture.y - 90, onPicture.y + 90, 60) - b.width / 2, b.width / 2 - 60) } : s === under ? { lines: 2 } : stage.words[s.kind];
+      const own = this.words.filter((w) => !w.shown && (w.t0 + w.t1) / 2 >= s.from && (w.t0 + w.t1) / 2 < s.to), place: Words = stage.words[s.kind];
       if (!own.length) continue;
       const max = capacity(b, recipe, place), before = out.at(-1), start = b.frame(own[0].t0);
       if (before && before.start + before.duration > start) before.duration = Math.max(1, start - before.start);

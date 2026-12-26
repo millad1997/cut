@@ -52,7 +52,7 @@ export function checkCut(p: Project, cut: Cut): string[] {
       const sec = clip.duration / fps;
       if (clip.kind === 'caption') { const cps = clip.text.length / sec; if (cps > MAX_CPS) fast.push({ text: clip.text, cps }); } else {
         const need = readingSec(clip.text) * 0.85, shown = sec - ((clip.animIn?.frames ?? 0) / 2 + (clip.animOut?.frames ?? 0)) / fps;
-        if (shown < need && clip.text.length > 2 && longest.get(clip.text)! / fps < need + 0.25) say(`${where}${quote} at ${at(clip.start)} is readable for ${shown.toFixed(1)} s and needs about ${need.toFixed(1)} s.`);
+        if (shown < need && clip.text.length > 2 && longest.get(clip.text)! / fps < need + 0.25 && !saidThen(seq, clip)) say(`${where}${quote} at ${at(clip.start)} is readable for ${shown.toFixed(1)} s and needs about ${need.toFixed(1)} s.`);
       }
       const rect = clipBounds(p, seq.id, clip.id, frame, measuringHost());
       if (rect) {
@@ -71,6 +71,11 @@ export function checkCut(p: Project, cut: Cut): string[] {
   const speaks = main.tracks.some((t) => t.kind === 'audio' && t.clips.some((c) => c.kind === 'audio' && c.bus === 'voice')), captioned = sequencesOf(p, cut).some((s) => s.tracks.some((t) => t.kind === 'caption' && !t.hidden && t.clips.length));
   if (speaks && !captioned) say('Someone speaks, but there are no subtitles, so this makes no sense with the sound off.');
   return out;
+}
+/** A line that is on screen while it is being said keeps up with the voice; how long it stays is not the edit's choice. */
+function saidThen(seq: Sequence, clip: TextClip): boolean {
+  const plain = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim(), text = plain(clip.text);
+  return seq.tracks.some((t) => t.kind === 'audio' && t.clips.some((c) => c.kind === 'audio' && c.start < clipEnd(clip) && clipEnd(c) > clip.start && plain(c.name).length > 6 && text.startsWith(plain(c.name.replace(/…$/, '')).slice(0, 30))));
 }
 const brief = (s: string) => { const t = s.replace(/\s+/g, ' '); return t.length > 46 ? `${t.slice(0, 44).trimEnd()}…` : t; };
 
