@@ -265,3 +265,9 @@
   .make-button { width: 100%; } .stages:not(.compact) { grid-auto-flow: row; gap: 10px; } .all-steps ul { columns: 1; } .compare { grid-template-columns: repeat(var(--n), 72vw); overflow-x: auto; scroll-snap-type: x mandatory; } .compare > li { scroll-snap-align: center; }
   .readings li { grid-template-columns: 1fr; } .viewer.with-words { grid-template-columns: 1fr; } .viewer-words { max-height: 30vh; } .weak li { grid-template-columns: 1fr; gap: 0; }
 }
+
+.unclear { display: grid; gap: 8px; margin: 12px 0; padding: 10px 12px; border-radius: var(--radius); background: var(--warn-dim); }
+.unclear p { margin: 0; color: var(--warn); }
+.unclear form { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.unclear input { width: auto; min-width: 0; padding: 4px 8px; }
+.unclear .mono { margin-left: 6px; opacity: .7; }

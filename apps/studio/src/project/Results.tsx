@@ -12,6 +12,7 @@ import { cutSeconds, PLATFORM_NAME, type Result } from './model.ts';
 import { Openings } from './Openings.tsx';
 import type { PhoneHandle } from './Phone.tsx';
 import { Post } from './Post.tsx';
+import { Unclear } from './Unclear.tsx';
 import { Screen } from './Screen.tsx';
 
 export { copyText } from './Facts.tsx';
@@ -55,6 +56,7 @@ function CutColumn({ project, r, aspect, jobs, phone }: { project: Project; r: R
       <header className="cut-head"><h3>{PLATFORM_NAME[cut.destination]}{cut.derivedFrom && <span className="tag">Alternate</span>}</h3><span className="mono">{clock(seconds)}</span>{cut.derivedFrom ? <p><SplitName name={cut.name} tail={cut.name.slice(cut.name.lastIndexOf(' · '))} /></p> : <p className="clamp-1" title={cut.name}>{cut.name}</p>}</header>
       <Screen project={project} r={r} jobs={jobs} phone={phone} />
       {sequence.openings && sequence.openings.variants.length > 1 && <Openings project={project} r={r} onCompare={() => setComparing(true)} />}
+      <Unclear project={project} cut={cut} onPlay={(t) => { phone.current?.seek(t); phone.current?.play(); }} />
       <CutActions project={project} r={r} />
       <div className="cut-facts">
         {aspect === 'direction' && <Direction project={project} r={r} paid={paid} onPlay={(t) => { phone.current?.seek(t); phone.current?.play(); }} />}

@@ -186,7 +186,7 @@ export function decideRequest(r: RequestInfo, supplied: URL, demo = false): Requ
   }
   if (near) {
     const act = r.resourceType === 'document' ? actionInAddress(url, supplied) : demo || /^(stylesheet|script|font)$/.test(r.resourceType) ? null : actionInAddress(url, supplied, true);
-    return act ? no('action', `opening this address would ${act} something`) : { allow: true };
+    return act ? no('action', `the address does something when it is opened ("${act}")`) : { allow: true };
   }
   if (!LOOKS.has(r.resourceType)) return no('elsewhere', 'it is data from another host');
   if (!local) return { allow: true };
