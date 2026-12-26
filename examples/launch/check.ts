@@ -58,7 +58,7 @@ export async function sheet(file: string, times: number[], width: number, column
   await writeFile(out, c.toBuffer('image/png'));
 }
 
-export async function check(o: { id: 'vertical' | 'film'; file: string; project: Project; projectDir: string; sequence: Sequence; expect: { width: number; height: number; from: number; to: number }; words: RegExp[] }): Promise<Finding[]> {
+export async function check(o: { id: 'vertical' | 'film'; file: string; /** The same film without its music, from the same export. */ dry: string; project: Project; projectDir: string; sequence: Sequence; expect: { width: number; height: number; from: number; to: number }; words: RegExp[] }): Promise<Finding[]> {
   const { file, sequence: q } = o, sec = q.duration / 30, out: Finding[] = [], add = (what: string, ok: boolean, found: string) => { out.push({ what: `${o.id}: ${what}`, ok, found }); };
   await mkdir(PROOF, { recursive: true });
   say(`Checking ${o.id}`);
@@ -79,9 +79,9 @@ export async function check(o: { id: 'vertical' | 'film'; file: string; project:
   const h0 = hum(named(/^Before/)), h1 = hum(named(/^After/));
   add('The hum is in the one and not in the other', h0 - h1 > 15, `mains hum ${h0.toFixed(0)} dB before, ${h1.toFixed(0)} dB after`);
 
-  // Clicks and taps against the pictures they belong to: the loudest onset near each click must not wander from its frame.
-  const taps = clips.filter((c): c is SynthClip => c.kind === 'synth' && c.generator === 'click'), late: number[] = [];
-  for (const c of taps) { const at = c.start / 30, p = part(pcm, Math.max(0, at - 0.1), at + 0.15).channels[0], hp: number[] = []; for (let i = 1; i < p.length; i++) hp.push(Math.abs(p[i] - p[i - 1])); let best = 0; hp.forEach((v, i) => { if (v > hp[best]) best = i; }); late.push((best / 48000 - Math.min(0.1, at)) * 1000); }
+  // Clicks and taps against the pictures they belong to: the sharpest onset near each click must not wander from its frame. Heard without the music, whose beats would be found instead of the softer ones.
+  const quiet = await soundOf(o.dry), taps = clips.filter((c): c is SynthClip => c.kind === 'synth' && c.generator === 'click'), late: number[] = [];
+  for (const c of taps) { const at = c.start / 30, p = part(quiet, Math.max(0, at - 0.1), at + 0.15).channels[0], hp: number[] = []; for (let i = 1; i < p.length; i++) hp.push(Math.abs(p[i] - p[i - 1])); let best = 0; hp.forEach((v, i) => { if (v > hp[best]) best = i; }); late.push((best / 48000 - Math.min(0.1, at)) * 1000); }
   if (late.length) add('Clicks are heard on their frame', late.every((x) => x > -20 && x < 45), late.map((x) => `${x.toFixed(0)} ms`).join(', '));
 
   const wav = join(PROOF, `${o.id}.wav`);
