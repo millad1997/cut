@@ -22,6 +22,9 @@ export function directTries(d: Directing): OpeningSpec[] {
   const follow: Framing = { type: 'one', subject: { type: 'action' } };
   if (paid.box) c.things = [{ assetId: paid.assetId, box: paid.box }];
 
+  /** Follows what moves through a stretch of its recording, so that words can stay off it. */
+  const trail = (x: Beat, from: number, to: number) => { const v = reel.get(x.assetId)!.analysis.vision; return v ? pathOf(v, Math.floor(from * v.perSecond), Math.ceil(to * v.perSecond)).map(([px, py], i) => ({ assetId: x.assetId, box: [Math.max(0, px - 0.035), Math.max(0, py - 0.06), 0.07, 0.12] as Box, matters: 4, when: [from + i / v.perSecond, from + (i + 1) / v.perSecond] as [number, number] })) : []; };
+
   const words: { text: string; at: number; to: number; evidenceId?: string }[] = [];
   const line = (text: string, at: number, to: number, evidenceId?: string) => { if (guardLine(text, d.facts).ok && to - at > 0.5) words.push({ text, at, to, evidenceId }); };
   const beat = (t: number, least = b.now + 0.6): number => { let e = b.snap(t); while (e < least) { const n = b.snap(e + 0.5); if (n <= e) return Math.max(e, least); e = n; } return e; };
@@ -36,15 +39,23 @@ export function directTries(d: Directing): OpeningSpec[] {
   const openers: Opener[] = [], scenes: Scene[] = [], add = (x: Scene) => scenes.push(x);
   const stays = paid.need === 1 && s.strength >= 0.75, title = s.premise;
   /** Both tries from the same start. `from` is how far into the run this part begins. */
-  const race = (o: Cutter, from: number, dur: number, at: number) => o.race([{ assetId: prev.assetId, start: motionOf(prev).from + offset, stop: motionOf(prev).to, name: name(prev) }, { assetId: last.assetId, start: motionOf(last).from + offset, stop: motionOf(last).to, name: name(last) }], { from, dur, at, area: raceArea(), evidenceId: last.evidenceId });
+  const race = (o: Cutter, from: number, dur: number, at: number) => o.race([{ assetId: prev.assetId, start: motionOf(prev).from + offset, stop: motionOf(prev).to, name: name(prev) }, { assetId: last.assetId, start: motionOf(last).from + offset, stop: motionOf(last).to, name: name(last) }], { from, dur, at, area: raceArea(), ...(from === 0 && { close: begins() }), evidenceId: last.evidenceId });
+  /** Where both runs begin, for a first look from close by. */
+  const begins = (): [number, number] => { const v = reel.get(last.assetId)!.analysis.vision!, t = motionOf(last).from + offset, p = pathOf(v, Math.floor((t + 0.4) * v.perSecond), Math.ceil((t + 1.2) * v.perSecond)); return p.length ? [p.reduce((s, q) => s + q[0], 0) / p.length, p.reduce((s, q) => s + q[1], 0) / p.length] : [0.5, 0.5]; };
   const raceArea = (): Box => { const all = [prev, last].flatMap((x) => { const m = motionOf(x), v = reel.get(x.assetId)!.analysis.vision!; return pathOf(v, Math.floor((m.from + 1) * v.perSecond), Math.floor(m.to * v.perSecond)); }), wide = union([motionOf(prev).box, motionOf(last).box, ...(paid.box ? [paid.box] : [])]), y0 = Math.min(...all.map((q) => q[1]), wide[1] + 0.15), y1 = Math.max(...all.map((q) => q[1]), paid.box ? paid.box[1] + paid.box[3] : 0); return [wide[0], Math.max(0, y0 - 0.08), wide[2], Math.min(1, y1 + 0.03) - Math.max(0, y0 - 0.08)]; };
   // How much of the very start is left out, so that the hit falls on a strong beat of a race that begins with the film.
   const offset = side ? late(b.nextBar.bind(b), b.snap.bind(b), hit - motionOf(last).from) : 0;
 
   if (side) openers.push({ kind: 'problem', label: 'Both tries at once', hypothesis: 'Two runs from the same start should make people look for the difference and stay for the end.', min: 1.6, max: Math.max(1.8, stop - start - 1.4), build: (o, sec) => { race(o, 0, sec, 0); hookOn(o, d, change ? 'Same start. One thing changed.' : 'Same start.', sec, { room: RACE_HEAD }); } });
-  else openers.push({ kind: 'problem', label: 'The first try, from the start', hypothesis: 'Starting with the first try, with the goal already in the picture, should be easier to follow than starting with the ending.', min: 1.4, max: Math.max(1.6, motionOf(attempts[0]).to - motionOf(attempts[0]).from - 1.4), build: (o, sec) => { const x = attempts[0], t = motionOf(x).from + 0.1; o.shoot(x.assetId, t, sec, whole(x, t, motionOf(x).to), { at: 0, beat: name(x), evidenceId: x.evidenceId }); hookOn(o, d, title, sec); } });
-  openers.push({ kind: 'result', label: 'The last moment first', hypothesis: 'Showing where it ends up should raise watch time if people want to see how it got there.', min: 1.4, max: length(paid) - hit + 0.6, build: (o, sec) => { o.shoot(paid.assetId, Math.max(0, hit - 0.6), sec, near(paid.box), { at: 0, beat: 'The result', evidenceId: paid.evidenceId }); hookOn(o, d, stays ? (attempts.length === 2 ? 'Two tries to get here.' : `${attempts.length} tries to get here.`) : 'The last try.', sec); } });
-  if (change) openers.push({ kind: 'line', label: 'The one change first', hypothesis: 'Starting on hands at work should earn more saves, because it shows the part people can copy.', min: 1.4, max: change.t1 - change.t0, build: (o, sec) => { o.shoot(change.assetId, change.t0, sec, near(change.box), { at: 0, beat: 'The change', evidenceId: change.evidenceId }); hookOn(o, d, 'Only this changed.', sec); } });
+  else openers.push({ kind: 'problem', label: 'The first try, from the start', hypothesis: 'Starting with the first try, with the goal already in the picture, should be easier to follow than starting with the ending.', min: 1.4, max: Math.max(1.6, motionOf(attempts[0]).to - motionOf(attempts[0]).from - 1.4), build: (o, sec) => {
+    // Close on what moves for a moment, because it is small, and wide enough to see where it could get before two seconds are over.
+    const x = attempts[0], t = motionOf(x).from + 0.1, cut = b.snap(1.2), shot = { beat: name(x), evidenceId: x.evidenceId };
+    if (cut < 1.9 && sec - cut > 0.7) { o.shoot(x.assetId, t, cut, follow, { at: 0, ...shot }); o.shoot(x.assetId, t + cut, sec - cut, whole(x, t + cut, motionOf(x).to), { at: cut, ...shot }); } else o.shoot(x.assetId, t, sec, whole(x, t, motionOf(x).to), { at: 0, ...shot });
+    o.things = [...c.things, ...(paid.box ? [{ assetId: x.assetId, box: paid.box, matters: 2 }] : []), ...trail(x, t, t + sec)];
+    hookOn(o, d, title, sec, { alone: true });
+  } });
+  openers.push({ kind: 'result', label: 'The last moment first', hypothesis: 'Showing where it ends up should raise watch time if people want to see how it got there.', min: 1.4, max: length(paid) - hit + 0.6, build: (o, sec) => { o.shoot(paid.assetId, Math.max(0, hit - 0.6), sec, near(paid.box), { at: 0, beat: 'The result', evidenceId: paid.evidenceId }); hookOn(o, d, stays ? (attempts.length === 2 ? 'Two tries to get here.' : `${attempts.length} tries to get here.`) : 'The last try.', sec, { alone: true }); } });
+  if (change) openers.push({ kind: 'line', label: 'The one change first', hypothesis: 'Starting on hands at work should earn more saves, because it shows the part people can copy.', min: 1.4, max: change.t1 - change.t0, build: (o, sec) => { o.shoot(change.assetId, change.t0, sec, near(change.box), { at: 0, beat: 'The change', evidenceId: change.evidenceId }); o.things = [{ assetId: change.assetId, box: change.box ?? [0.2, 0.2, 0.6, 0.6] }]; hookOn(o, d, 'Only this changed.', sec, { alone: true }); } });
   openers.sort((x, y) => Number(y.kind === 'problem') - Number(x.kind === 'problem'));
   const handoff = Math.max(b.snap(commonLength(openers, 2.6)), 1.4);
   b.openingUntil(handoff);

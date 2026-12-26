@@ -96,7 +96,7 @@ function Row({ project, s, n, list, on, onOpen }: { project: Project; s: Select;
       <button type="button" className="lf-row-open" aria-current={on || undefined} onClick={onOpen}>
         <span className="lf-thumb"><Thumb project={project} assetId={s.assetId} sec={s.found[0] + 1.2} /><b className="mono">{n}</b></span>
         <span className="lf-row-text"><strong>{s.title}</strong><small className="mono">{clock(s.t0)} to {clock(s.t1)}, {length(s)}</small>
-          <small className={cx('lf-strength', s.strength < STRONG && 'weak')}><i style={{ '--v': s.strength } as React.CSSProperties} aria-hidden /><span>{strengthWord(s.strength)}{s.cutIds.length > 0 && `, ${plural(s.cutIds.length, 'cut')} made`}</span></small>
+          <small className={cx('lf-strength', s.strength < STRONG && 'fair')}><i style={{ '--v': s.strength } as React.CSSProperties} aria-hidden /><span>{strengthWord(s.strength)}{s.cutIds.length > 0 && `, ${plural(s.cutIds.length, 'cut')} made`}</span></small>
           {hits[0] && <small className="lf-clash">{hits[0].seconds > 0.5 ? `Shares ${Math.round(hits[0].seconds)} s with “${hits[0].with.title}”` : `Close to “${hits[0].with.title}”`}</small>}</span>
       </button>
       <span className="lf-row-do">

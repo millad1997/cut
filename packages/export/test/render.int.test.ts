@@ -1,4 +1,4 @@
-import { copyFileSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { copyFileSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { activateOpening, DEFAULT_RENDER, type Project, type RenderSettings } from '@cut/core';
@@ -8,7 +8,7 @@ import { inspectExport } from '../src/inspect.ts';
 import { chooseFormat } from '../src/formats.ts';
 import { renderSequence, renderWith, type RenderProgress } from '../src/render.ts';
 import { renderStill } from '../src/still.ts';
-import { caption, nested, project, shape, sound, synth, text, video } from './builders.ts';
+import { caption, captured, nested, project, shape, sound, synth, text, video } from './builders.ts';
 
 process.env.CUT_RENDER_WORKERS ??= '2';
 const dir = join(OUT, 'render-test');
@@ -50,6 +50,27 @@ describe('frame accuracy', () => {
     const r = await run(p, 'half.mp4', { fps: 15, scale: 0.5 });
     expect(r).toMatchObject({ width: 240, height: 136, fps: 15, frames: 30 });
     expect(await codes(r.file, 240, 136, 30, 15)).toEqual(Array.from({ length: 30 }, (_, i) => i * 2));
+  });
+  it('exports at 24 and 60 fps too, where most pictures fall between two frames of the timeline', async () => {
+    const a = await importAsset(await cfr());
+    // A website shot whose states change on their own, beside the recording. Each state has its own shade of grey.
+    const { createCanvas } = await import('@napi-rs/canvas'), shades = [40, 120, 200], times = [0, 0.4, 1.1];
+    mkdirSync(join(dir, 'captures'), { recursive: true });
+    shades.forEach((g, i) => { const c = createCanvas(100, 100), x = c.getContext('2d'); x.fillStyle = `rgb(${g}, ${g}, ${g})`; x.fillRect(0, 0, 100, 100); writeFileSync(join(dir, 'captures', `${i}.png`), c.toBuffer('image/png')); });
+    const p = project({ width: 480, height: 360, duration: 60, assets: [a], visual: [
+      [video(a.id, 0, 60, 480, 270, { transform: { x: 240, y: 135, scale: 1, rotation: 0, anchor: [0.5, 0.5], opacity: 1 } })],
+      [captured('shot', 0, 60, 480, 90, { view: [50, 50, 100], transform: { x: 240, y: 315, scale: 1, rotation: 0, anchor: [0.5, 0.5], opacity: 1 } })],
+    ] });
+    p.captures.shot = { id: 'shot', name: 'Shot', url: 'http://localhost/', finalUrl: 'http://localhost/', pageTitle: '', capturedAt: '2026-01-01T00:00:00Z', viewport: { width: 100, height: 100, dpr: 1, mobile: false }, script: [], frames: times.map((t, i) => ({ t, file: `captures/${i}.png`, hash: `shade${i}` })), durationSec: 2, events: [], anchors: [], layers: [], fingerprint: { text: '', dom: '', style: '', resources: [] }, status: 'ok', issues: [] };
+    for (const fps of [24, 60]) {
+      const r = await run(p, `at-${fps}.mp4`, { fps });
+      expect(r).toMatchObject({ fps, frames: fps * 2 });
+      const reader = openFrameReader(r.file, { width: 480, height: 360 }), seen: [number, number][] = [];
+      for (let n = 0; n < r.frames; n++) { const d = (await reader.frameAt((n + 0.25) / fps)).data; seen.push([readBarcode(d.subarray(0, 480 * 270 * 4), 480, 270), shades.findIndex((g) => Math.abs(g - d[(315 * 480 + 240) * 4]) < 12)]); }
+      reader.close();
+      // Every picture shows the timeline frame it falls in, never the one after it.
+      expect(seen).toEqual(Array.from({ length: r.frames }, (_, n) => { const f = Math.floor((n * 30) / fps + 1e-6); return [f, times.findLastIndex((t) => t <= f / 30 + 1e-4)]; }));
+    }
   });
 });
 

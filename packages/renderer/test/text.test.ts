@@ -1,9 +1,11 @@
 import { existsSync } from 'node:fs';
+import { createCanvas } from '@napi-rs/canvas';
 import { describe, expect, it } from 'vitest';
 import { captionClips, FPS_30, makeTrack, PLATFORMS, safeArea, type CaptionClip } from '@cut/core';
 import { clipBounds, defaultCaptionArea, FONTS } from '../src/index.ts';
 import { cacheFor } from '../src/cache.ts';
 import { wordTimes } from '../src/captions.ts';
+import { fontString } from '../src/fonts.ts';
 import { fontPath } from '../src/node.ts';
 import { layoutText, textWidth, type LayoutInput, type TextLayout } from '../src/text-layout.ts';
 import type { Env } from '../src/types.ts';
@@ -69,6 +71,28 @@ describe('layout', () => {
 });
 
 describe('text on screen', () => {
+  it('puts punctuation, numbers and names in Hebrew and Arabic lines where a browser puts them', () => {
+    // The canvas orders a whole line by the Unicode rules when it draws it in one go; CUT draws word by word.
+    const font = { family: 'DM Sans', weight: 800, size: 60 }, ink = (d: Uint8ClampedArray) => Array.from({ length: d.length / 4 }, (_, i) => d[i * 4] > 127);
+    for (const t of ['זה עובד!', 'הצטרפו עכשיו, בחינם.', '«(סוף)»', 'جرب الموقع الآن!', 'السعر 2.40, أرخص.', 'פתחו את Google Maps עכשיו.', 'גם iPhone 15 כאן.', 'מותג CUT, חדש!', 'Say שלום עולם today.', 'She said שלום.']) {
+      const p = project(), c = createCanvas(1080, 200), x = c.getContext('2d');
+      sequence(p, [[text('t', t, { maxWidth: 1000, style: style({ ...font, tracking: 0 }), transform: { x: 540, y: 100, scale: 1, rotation: 0, anchor: [0.5, 0.5], opacity: 1 } })]], { width: 1080, height: 200, background: '#000000' });
+      const { data } = draw(p, 30);
+      x.fillStyle = '#000'; x.fillRect(0, 0, 1080, 200);
+      x.fillStyle = '#fff'; x.font = fontString({ family: 'DM Sans', weight: 800, italic: false }, 60); x.textAlign = 'center'; x.direction = /^[A-Z]/.test(t) ? 'ltr' : 'rtl';
+      x.fillText(t, 540, 100 + layoutText(env(), { text: 'H', style: style({ ...font }), maxWidth: 900 }).cap / 2);
+      const a = ink(data), b = ink(x.getImageData(0, 0, 1080, 200).data);
+      let both = 0, either = 0;
+      a.forEach((v, i) => { if (v && b[i]) both++; if (v || b[i]) either++; });
+      expect(both / either, t).toBeGreaterThan(0.8);
+    }
+  });
+  it('places the coloured parts of a right-to-left word from its right edge', () => {
+    const [w] = lay({ text: 'עובד!', style: style({ size: 60 }), spans: [{ from: 0, to: 4, color: '#ff0000' }] }).lines[0].words;
+    expect(w.runs.map((r) => r.text)).toEqual(['עובד', '!']);
+    expect(w.runs[1].x).toBeCloseTo(0, 3);
+    expect(w.runs[0].x).toBeGreaterThan(w.runs[1].x);
+  });
   it('reports tight bounds in sequence pixels', () => {
     const p = project();
     sequence(p, [[text('t', 'Hi', { transform: { x: 90, y: 300, scale: 1, rotation: 0, anchor: [0, 0], opacity: 1 }, style: style({ align: 'left' }) })]]);

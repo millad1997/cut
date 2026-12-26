@@ -7,7 +7,7 @@ import { captureScale, drawPicture, fetchPicture, wholeFrame, type Picture } fro
 import { drawPointer, pointerAt, pointerHits, type Hit } from './pointer.ts';
 import { captureFrameAt } from './requests.ts';
 import { lightness, readableOn } from './colour.ts';
-import { textWidth } from './text-layout.ts';
+import { isRtl, textWidth } from './text-layout.ts';
 import type { Ctx2D, Env } from './types.ts';
 import { warn } from './types.ts';
 
@@ -180,6 +180,6 @@ function label(ctx: Ctx2D, env: Env, text: string, color: string, r: Rect, p: nu
   ctx.globalAlpha *= v;
   ctx.fillStyle = color;
   ctx.beginPath(); roundRectPath(ctx, x, y + (1 - v) * 14 * u, bw, bh, bh * 0.3); ctx.fill();
-  ctx.font = fontString(face, size); ctx.fillStyle = readableOn(color); ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic';
+  ctx.font = fontString(face, size); ctx.fillStyle = readableOn(color); ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic'; ctx.direction = isRtl(text) ? 'rtl' : 'ltr';
   ctx.fillText(text, x + bw / 2, y + (1 - v) * 14 * u + bh / 2 + size * 0.36);
 }

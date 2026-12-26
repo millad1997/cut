@@ -35,7 +35,9 @@ function Page({ project, jobs }: { project: Project; jobs: ReturnType<typeof use
   // The longest recording with speech is what somebody most likely came for.
   const id = assetId && project.assets[assetId] ? assetId : talk[0]?.id ?? all[0]?.id ?? null;
   useEffect(() => { if (id !== assetId) set({ assetId: id }); }, [id, assetId]);
-  const busy = jobs.filter((j) => ['shorts', 'again', 'angles', 'tale', 'translate'].includes(String(j.input.task))), reading = jobs.some((j) => j.kind === 'media' && !j.input.task && (j.state === 'running' || j.state === 'queued'));
+  // A run that failed is no news any more once the same thing worked.
+  const mine = jobs.filter((j) => ['shorts', 'again', 'angles', 'tale', 'translate'].includes(String(j.input.task))), about = (j: (typeof jobs)[number]) => JSON.stringify([j.input.task, j.input.cutId, j.input.sequenceId]);
+  const busy = mine.filter((j) => (j.state !== 'failed' && j.state !== 'cancelled') || !mine.some((k) => k.state === 'done' && about(k) === about(j) && k.createdAt > j.createdAt)), reading = jobs.some((j) => j.kind === 'media' && !j.input.task && (j.state === 'running' || j.state === 'queued'));
   return (
     <div className="lf">
       <header className="lf-top">

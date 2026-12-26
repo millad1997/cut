@@ -48,4 +48,22 @@ describe('collectRequests', () => {
       expect([...asked].filter((k) => !listed.has(k))).toEqual([]);
     }
   });
+
+  it('draws the moments between two frames, which another frame rate needs, with the pictures of the frame before', () => {
+    const p = project(), inner = testHost(), asked = new Set<string>();
+    const host = { createCanvas: inner.createCanvas, image: (r: FrameRequest) => { asked.add(requestKey(r)); return inner.image(r); } };
+    const move = { x: { keys: [{ f: 0, v: 200 }, { f: 40, v: 1600 }] }, y: 960, scale: 1, rotation: 0, anchor: [0.5, 0.5], opacity: 1 }, blurred = [{ id: 'm', type: 'motion-blur', params: { shutter: 360 } }];
+    sequence(p, [[clip('video', 'v', { assetId: 'clip', sourceIn: 0, box: [400, 400] })]], { id: 'inner', duration: 60 });
+    sequence(p, [
+      [clip('sequence', 'n', { sequenceId: 'inner', transform: move, effects: blurred })],
+      [shot('s', { box: [300, 600], timeMap: [{ f: 0, s: 0 }, { f: 60, s: 6 }] })],
+      [clip('scene3d', 'd', { box: [600, 600], camera: { pos: { keys: [{ f: 0, v: [0, 0, 900] }, { f: 40, v: [900, 0, 900] }] }, target: [0, 0, 0], motionBlur: { samples: 4, shutter: 1 } }, planes: [{ id: 'a', size: [300, 300], pos: [0, 0, 0], source: { type: 'sequence', sequenceId: 'inner' } }] })],
+    ]);
+    // 24, 60 and 23.976 frames a second out of 30.
+    for (const f of [0.5, 7.5, 8.75, 11.25, 20.99, 21.021, 47.5]) {
+      asked.clear();
+      expect(draw(p, f, { scale: 0.25 }, host).report.missing).toEqual([]);
+      expect([...asked].sort(), `frame ${f}`).toEqual(keys(collectRequests(p, 'main', Math.floor(f))));
+    }
+  });
 });

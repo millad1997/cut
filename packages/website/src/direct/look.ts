@@ -1,4 +1,4 @@
-/** Looks at the filmed pictures themselves: where the words of a result really are, and what colour the page is around a subject. */
+/** Looks at the filmed pictures themselves: where the words of a result really are, and where the page has a picture. `see.ts` has the rest. */
 import { createCanvas, loadImage, type Image } from '@napi-rs/canvas';
 import { join } from 'node:path';
 import type { Capture, Rect } from '@cut/core';
@@ -30,7 +30,6 @@ async function pixels(projectDir: string, c: Capture, sec: number, r: Rect): Pro
   ctx.drawImage(img, x, y, w, h, 0, 0, w, h);
   return { d: ctx.getImageData(0, 0, w, h).data, w, h, k };
 }
-const hex = (r: number, g: number, b: number) => `#${[r, g, b].map((v) => Math.round(v).toString(16).padStart(2, '0')).join('')}`;
 /** The commonest colour, and how much of the area has it. */
 function mode(d: Uint8ClampedArray): { rgb: [number, number, number]; share: number } {
   const n = new Map<number, number>();
@@ -78,20 +77,6 @@ export async function headlineOf(projectDir: string, c: Capture, sec: number, r:
 export async function typeIn(projectDir: string, c: Capture, sec: number, r: Rect): Promise<Rect | null> {
   const lines = (await inkLines(projectDir, c, sec, r)).filter(isType);
   return lines.length ? union(lines.map((l) => l.rect)) : null;
-}
-/** The highest place above an area where a crop begins on a whole line or row instead of slicing one. */
-export async function wholeRowAbove(projectDir: string, c: Capture, sec: number, r: Rect, reach: number): Promise<number> {
-  const top = Math.max(0, r[1] - reach), lines = await inkLines(projectDir, c, sec, [0, top, c.viewport.width, r[1] - top + 6]);
-  return Math.min(r[1], ...lines.filter((l) => l.rect[1] > top + 4.5).map((l) => l.rect[1]));
-}
-/** The page's own colour along the line where a crop will end, so the ground above the picture continues it. Null when it is nowhere one colour. */
-export async function pageColour(projectDir: string, c: Capture, sec: number, y: number): Promise<string | null> {
-  for (const at of [y, y + 5, y - 8, y - 20, y - 40, 2]) {
-    if (at < 1 || at > c.viewport.height - 3) continue;
-    const strip: Rect = [0, at, c.viewport.width, 2], m = await once('colour', projectDir, c, sec, strip, async () => mode((await pixels(projectDir, c, sec, strip)).d));
-    if (m.share > 0.7) return hex(...m.rgb);
-  }
-  return null;
 }
 /** Whether a line of type stands on its own just above an area: a field's caption, and not the lower half of something else. */
 export async function captionAbove(projectDir: string, c: Capture, sec: number, r: Rect, reach = 26): Promise<Rect | null> {

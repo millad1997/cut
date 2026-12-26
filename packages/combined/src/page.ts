@@ -5,7 +5,7 @@
 import type { Capture, CaptureClip, Rect, StudioContext, Vec3 } from '@cut/core';
 import { moveSize, unionRect, type CameraStop, type CutBuilder, type Recipe, type SourceSpan } from '@cut/director';
 import { Cam, Framer, type Framing } from '@cut/website/direct/frame.ts';
-import { captionAbove, headlineOf, pageColour, typeIn, wholeRowAbove, inkLines } from '@cut/website/direct/look.ts';
+import { captionAbove, headlineOf, inkLines, typeIn } from '@cut/website/direct/look.ts';
 import { playPins, type Pin } from '@cut/website/direct/time.ts';
 import { mainSteps, restUntil, stepTime, trialsOf, type Shown } from '@cut/website/story/demo.ts';
 import { crop, type Crop } from './crop.ts';
@@ -14,7 +14,7 @@ import type { Place } from './stage.ts';
 export interface Tap { id: string; name: string; t0: number; shown: number; /** The last moment at which nothing but this step has happened. */ rest: number; rect: Rect; /** Top of the control with the caption that names it. */ top: number; point: [number, number]; left?: number; action: string; /** What the page answers after this step. */ answer?: Answer }
 export interface Answer { area: Rect; /** The type in it that says it. */ type: Rect; /** Everything drawn in it and just under it, so that nothing is put on top. */ ink: Rect[] }
 /** One part of the film that belongs to one sentence: which taps, and when each of them lands in the cut. */
-export interface Act { from: number; taps: { tap: Tap; at: number }[]; /** The outcome has to be readable by then. */ by?: number }
+export interface Act { from: number; taps: { tap: Tap; at: number; /** End of the word it lands on. Nothing but the press itself is heard over a name. */ said?: number }[]; /** The outcome has to be readable by then. */ by?: number }
 export type Scene = 'start' | 'follow' | 'last' | 'answer';
 
 type Fields = Pick<Film, 'c' | 'shown' | 'b' | 'cam' | 'framer' | 'taps' | 'start' | 'done' | 'board' | 'options' | 'answer' | 'headline' | 'ground'>;
@@ -24,7 +24,7 @@ export class Film {
   readonly start: number; readonly done: number;
   readonly board: Rect; readonly options: Rect | null; readonly answer: Rect; readonly headline: Rect;
   /** The page's colour at its foot. */
-  readonly ground: string | null;
+  readonly ground: string;
   private constructor(o: Fields) { this.c = o.c; this.shown = o.shown; this.b = o.b; this.cam = o.cam; this.framer = o.framer; this.taps = o.taps; this.start = o.start; this.done = o.done; this.board = o.board; this.options = o.options; this.answer = o.answer; this.headline = o.headline; this.ground = o.ground; }
 
   static async read(ctx: Pick<StudioContext, 'projectDir'>, b: CutBuilder, recipe: Recipe, shown: Shown, c: Capture): Promise<Film> {
@@ -51,11 +51,12 @@ export class Film {
       // Fields are named by the line above them, and every answer along the way is as wide as its own words.
       for (const t of taps) t.top = Math.min(t.rect[1], (await soft(() => captionAbove(dir, c, 0, t.rect)))?.[1] ?? t.rect[1]);
       for (const { last } of trialsOf(shown.facts)) { const t = taps.find((x) => x.id === last.id), area = t && at('result', t.rest); if (t && area && !t.answer) t.answer = await read(t.rest, area); }
-      const top = Math.min(...taps.map((t) => t.top), (await soft(() => wholeRowAbove(dir, c, 0, board, 64))) ?? board[1]);
+      // The highest place above them at which a picture begins on a whole line.
+      const reach = Math.max(0, board[1] - 64), above = (await soft(() => inkLines(dir, c, 0, [0, reach, c.viewport.width, board[1] - reach + 6]))) ?? [], top = Math.min(board[1], ...taps.map((t) => t.top), ...above.map((l) => l.rect[1]).filter((y) => y > reach + 4.5));
       board = [board[0], top, board[2], board[1] + board[3] - top];
     }
     const cam = await Cam.of(dir, c, taps.map((t) => t.rest));
-    return new Film({ c, shown, b, cam, framer: new Framer(b, recipe, cam), taps, start: Math.max(0, (taps[0]?.t0 ?? 0) - 0.04), done, board, options, answer, headline, ground: await soft(() => pageColour(ctx.projectDir, c, 0, c.viewport.height - 6)) });
+    return new Film({ c, shown, b, cam, framer: new Framer(b, recipe, cam), taps, start: Math.max(0, (taps[0]?.t0 ?? 0) - 0.04), done, board, options, answer, headline, ground: cam.foot });
   }
   get last(): Tap { return this.taps[this.taps.length - 1]; }
   /** Rest before the deciding step: everything else is chosen. */
@@ -93,9 +94,11 @@ export class Film {
   }
   private on(place: Place, tap: Tap): Crop {
     const close = this.around(place, tap);
-    if (this.within(close, place, tap.answer?.area ?? this.answer)) return close;
+    const { area, type } = tap.answer ?? { area: this.answer, type: this.headline }, near = this.frame(place, area, tap.rest, this.whole, this.far(1.14));
+    // The control is done with: the picture may come closer to its answer, and never goes back from it.
+    if (this.within(close, place, area)) return near.whole && near.view[2] < close.view[2] * 0.93 ? near : close;
+    const c = near.whole ? near : this.frame(place, area, tap.rest, this.whole, this.far(1.36));
     // An answer that is taller than the picture is shown by the words that say it.
-    const { area, type } = tap.answer ?? { area: this.answer, type: this.headline }, c = this.frame(place, area, tap.rest, this.whole, this.far(1.36));
     return c.whole ? c : this.frame(place, type, tap.rest, area);
   }
   private within(c: Crop, place: Place, r: Rect): boolean { const px = place.box[2] / c.view[2], top = c.view[1] - place.box[3] / px / 2 + place.clear[1] / px; return r[1] >= top - 2 && r[1] + r[3] <= c.ends + 2; }

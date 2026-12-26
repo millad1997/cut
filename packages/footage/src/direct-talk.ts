@@ -31,8 +31,8 @@ export function directTalk(d: Directing): OpeningSpec[] {
   const lead = new Set(entry ? told.slice(0, entry.from) : []);
   const openers: Opener[] = (entry?.ways ?? []).map((w, n) => wayOpener(d, w, {
     ...(talkers > 1 && w.lines.at(-1)!.speaker && { listener: w.lines.at(-1)!.speaker }),
-    // Each way in looks different from its first picture on: both people, the speaker close, the speaker from further away.
-    framing: (_c, l, i) => (i ? undefined : w.written ? { type: 'one', subject: { type: 'person', not: l.speaker }, zoom: 0.8 } : talkers > 1 && (n === 0 ? l.speaker === host && dest !== 'tiktok' : n === 2) ? pair(l.t0) : { type: 'one', subject: one(l.speaker), zoom: n === 1 ? 0.74 : n === 2 ? 1 : undefined }),
+    // Each way in looks different from its first picture on. Two pictures share the frame only where the frame is tall enough for both to stay large.
+    framing: (_c, l, i) => (i ? undefined : w.written ? { type: 'one', subject: { type: 'person', not: l.speaker }, step: 0.8 } : talkers > 1 && recipe.look.framing.layout === 'bleed' && (n === 0 ? l.speaker === host && dest !== 'tiktok' : n === 2) ? pair(l.t0) : { type: 'one', subject: one(l.speaker), step: n === 1 ? 0.8 : 1 }),
   }));
   if (entry) {
     b.openingUntil(entry.seconds);

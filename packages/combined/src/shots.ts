@@ -40,8 +40,8 @@ export function pages(j: Job, b: CutBuilder, sw: Switch[], acts: Act[], from: nu
     const count = group.find((x) => x.scene === 'start' && film.options), spans: SourceSpan[] = slice(run, at - from, end - from);
     // Nothing drifts here: the picture was chosen edge by edge, and what moves is the page.
     const clip = b.captureClip(film.c.id, {
-      at, role, transition: null, sounds: false, spans, view: stops, matte: film.ground ?? undefined, name: NAME[group.at(-1)!.scene!], beat: NAME[group[0].scene!], evidenceId: main.id,
-      ...(pl.own ? {} : { box: pl.box, radius: 0 }), pointer: group.every((x) => x.scene === 'answer' || x.scene === 'start') ? { style: 'none' as const } : { color: pointerColour(film.ground ?? '#ffffff', recipe.look), size: film.c.viewport.mobile ? FINGER : 1 },
+      at, role, transition: null, sounds: false, spans, view: stops, matte: film.ground, name: NAME[group.at(-1)!.scene!], beat: NAME[group[0].scene!], evidenceId: main.id,
+      ...(pl.own ? {} : { box: pl.box, radius: 0 }), pointer: group.every((x) => x.scene === 'answer' || x.scene === 'start') ? { style: 'none' as const } : { color: pointerColour(film.ground, recipe.look), size: film.c.viewport.mobile ? FINGER : 1 },
       highlights: count ? [{ rect: film.options!, style: 'box', pad: 4, from: count.at - s.at + 0.1, to: count.to - s.at }] : [],
     });
     out.push(clip);
@@ -69,7 +69,7 @@ function sounds(j: Job, b: CutBuilder, clip: CaptureClip, taps: Act['taps'], at:
   const { film, bond, recipe } = j, last = taps.find((t) => t.tap === film.last && t.at >= at - 0.05 && t.at < end - 0.1);
   tapSounds(b, recipe, clip, film, taps);
   if (!last) return;
-  const none = outcomeOf(bond).none, t = last.at + film.last.shown - film.last.t0, accent = none ? b.sfx('error', { at: t, gain: -10 }) : b.accent('reveal', t);
+  const none = outcomeOf(bond).none, change = last.at + film.last.shown - film.last.t0, t = last.said !== undefined && last.said - change < 0.6 ? Math.max(change, last.said + 0.02) : change, accent = none ? b.sfx('error', { at: t, gain: -10 }) : b.accent('reveal', t);
   if (accent && !none && typeof accent.gain === 'number') accent.gain -= 8;
 }
 /** The first picture of a cut: the page with a clear area for words, already moving when it is seen. Returns that area. */

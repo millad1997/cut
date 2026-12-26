@@ -147,7 +147,7 @@ function actsOf(j: Job, items: Item[], heard: Heard[]): Pick<Body, 'words'> & { 
     if (step) {
       const taps = step.moment.steps.map((x) => tapFor(x.id)), at = t(step.cue).t0 + 0.04, first = Math.max(h.from, acts.at(-1)?.taps.at(-1)?.at ?? h.from) + 0.25, after = s.tokens.flatMap((w, k) => (k >= step.cue && h.at(k) ? [{ t0: t(k).t0 + 0.08, weight: SMALL.test(bare(w)) ? 0 : 1 }] : [])), times = taps.length > 1 ? onWords(after, taps.length, 0.35) ?? evenly(taps.length, Math.min(first, at), Math.max(h.said - 0.3, first + (taps.length - 1) * 0.3)) : [at], next = items[i + 1] && matchesOf(bond, items[i + 1].speech).find((m) => m.moment.kind === 'answer');
       if (taps.length === 1) words.set(taps[0].id, { word: s.tokens[step.cue].replace(/[^\p{L}\p{N}]+$/u, ''), at: t(step.cue).t0 });
-      acts.push({ from: h.from - 0.1, taps: taps.map((tap, k) => ({ tap, at: times[k] })), ...(next && heard[i + 1] ? { by: (heard[i + 1].at(answerWord(items[i + 1].speech, next.cue))?.t0 ?? heard[i + 1].first) - 0.05 } : {}) });
+      acts.push({ from: h.from - 0.1, taps: taps.map((tap, k) => ({ tap, at: times[k], ...(taps.length === 1 && { said: t(step.cue).t1 }) })), ...(next && heard[i + 1] ? { by: (heard[i + 1].at(answerWord(items[i + 1].speech, next.cue))?.t0 ?? heard[i + 1].first) - 0.05 } : {}) });
     } else if (answer && answer.moment.steps[0] && !acts.some((a) => a.taps.some((x) => x.tap.id === answer.moment.steps[0].id))) {
       // The deciding step was never announced. It still has to happen before its result is named.
       const tap = tapFor(answer.moment.steps[0].id), word = t(answerWord(s, answer.cue)).t0, before = acts.at(-1)?.taps.at(-1)?.at ?? h.from - 1;

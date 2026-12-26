@@ -32,8 +32,8 @@ function atoms(env: Env, lay: TextLayout, style: TextStyle, by: TextAnim['by']):
   lay.lines.forEach((line, li) => {
     for (const w of line.words) {
       const glyph = (text: string, r: (typeof w.runs)[number], x: number, width: number): Glyph =>
-        ({ text, face: r.face, size: lay.size, color: r.color ?? style.color, tracking: lay.tracking, x, y: line.baseline, width, motion: still() });
-      if (by !== 'char' || w.runs.some((r) => isJoinedScript(r.text))) {
+        ({ text, face: r.face, size: lay.size, color: r.color ?? style.color, tracking: lay.tracking, x, y: line.baseline, width, rtl: w.rtl, motion: still() });
+      if (by !== 'char' || w.rtl || w.runs.some((r) => isJoinedScript(r.text))) {
         out.push({ glyphs: w.runs.map((r) => glyph(r.text, r, w.x + r.x, r.width)), line: li, word: w.index, x: w.x, w: w.width, cy: line.cy });
         continue;
       }

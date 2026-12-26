@@ -8,7 +8,7 @@ import { readingSec, unionRect, type CutBuilder, type HighlightSpec, type Openin
 import { restUntil, stepTime } from '../story/demo.ts';
 import { called, narrowingOf, narrowingStories, resultLine, type Narrowing, type Shape } from '../story/shapes.ts';
 import { Many, aOr, allOf, many, oneOf, say } from '../story/say.ts';
-import { Framer, pointerColour, type Cam, type Framing } from './frame.ts';
+import { Framer, markColour, pointerColour, type Cam, type Framing } from './frame.ts';
 import { band, beats, closingSec, counted, counter, credit, evidenceOf, flourish, handoffAt, headline, leading, line, nextBeat, numbered, readable, shoot, signOff, tapSound, type Job, type Laid } from './job.ts';
 import { headlineOf, typeIn } from './look.ts';
 import { arriving, held, LEAD, playPins, rewind, tapBeats, type Pin } from './time.ts';
@@ -96,7 +96,7 @@ const LEGIBLE = 84;
 const speaks = (s: Scene, fr: Framing): boolean => s.tells && (s.type * s.f.b.width) / fr.view[2] >= LEGIBLE * s.f.b.layout.k;
 const across = (s: Scene, t: Tap) => t.point[0] / s.cam.capture.viewport.width;
 /** The control that is being changed, marked at the moment it changes: that is where to look, wherever in its row the finger lands. */
-const touched = (j: Job, s: Scene, t: Tap, at: number, zero: number): HighlightSpec[] => (t.label === t.rect ? [] : [{ rect: t.label, style: 'box', color: pointerColour(s.cam.ground, j.recipe.look), from: at - zero, to: at - zero + 0.42, pad: 1 }]);
+const touched = (j: Job, s: Scene, t: Tap, at: number, zero: number): HighlightSpec[] => (t.label === t.rect ? [] : [{ rect: t.label, style: 'box', color: markColour(s.cam.at(t.t0), t.label, j.recipe.look), from: at - zero, to: at - zero + 0.42, pad: 1 }]);
 
 // ───────────────────────────── lines ─────────────────────────────
 
@@ -242,7 +242,7 @@ function theAnswer(j: Job, s: Scene, fr: Framing, at: number, to: number, cut: '
 }
 /** A frame around each surviving option from the moment its name is said, or one after another in a silent cut. */
 function lit(j: Job, s: Scene, fr: Framing, id: string, saidAt: number, to: number): HighlightSpec[] {
-  const top = s.f.visible(fr)[1] + 3, names = j.shown!.facts.outcome.names, words = j.voice.words(id), color = pointerColour(s.cam.at(s.done).rows[Math.round(s.spots[0]?.[1] ?? 0)]?.color ?? s.cam.ground, j.recipe.look);
+  const top = s.f.visible(fr)[1] + 3, names = j.shown!.facts.outcome.names, words = j.voice.words(id), color = markColour(s.cam.at(s.done), s.spots[0] ?? s.answer, j.recipe.look);
   let from = 0;
   return s.spots.map(([x, y, w, h], i) => {
     const rect: Rect = [x, Math.max(y, top), w, y + h - Math.max(y, top)], [head, next] = (names[i] ?? '').split(/\s+/).map((t) => plain(t).slice(0, 3)), said = (t?: string) => (words && t ? words.findIndex((q, n) => n >= from && plain(q.text).startsWith(t)) : -1), k = said(head) >= 0 ? said(head) : said(next?.replace(/\D.*$/, ''));
@@ -423,8 +423,8 @@ function opening(j: Job, s: Scene, wide: Framing, start: Start, id: OpeningId, s
   const spans = (from: number, to: number) => (start.coming ? arriving(s.cam.capture, start.at, from, to) : held(start.at, from, to));
   /** Marks what a word names while it is said, or one thing after another in a silent cut. */
   const named = (marks: { word: RegExp; rect: Rect }[], sec: number): HighlightSpec[] => {
-    const words = j.voice.words(said), color = pointerColour(framing.matte, j.recipe.look);
-    return marks.map(({ word, rect }, i) => { const k = words?.findIndex((w) => word.test(w.text)) ?? -1, from = k >= 0 ? words![k].t0 : 0.2 + i * 0.75; return { rect, style: 'box' as const, color, pad: 3, from: Math.max(0.1, from), to: Math.min(sec, from + 0.85) }; });
+    const words = j.voice.words(said), now = s.cam.at(start.at);
+    return marks.map(({ word, rect }, i) => { const k = words?.findIndex((w) => word.test(w.text)) ?? -1, from = k >= 0 ? words![k].t0 : 0.2 + i * 0.75; return { rect, style: 'box' as const, color: markColour(now, rect, j.recipe.look), pad: 3, from: Math.max(0.1, from), to: Math.min(sec, from + 0.85) }; });
   };
   const noun = (w: string) => new RegExp(`^${w.split(' ').at(-1)}`, 'i'), people = unionRect(s.taps.map((t) => t.label)), things = s.offered;
   return {
@@ -434,7 +434,7 @@ function opening(j: Job, s: Scene, wide: Framing, start: Start, id: OpeningId, s
       if (id === 'answer' && !start.hold) {
         // Where words stand on the page's own ground, the outcome is framed below them; close up they would cover it.
         const target = s.f.bleed && !s.f.wide ? outcome(s) : onAnswer(s, s.f.page ? framing : undefined), back = backFor(s, late), cut = b.sec(b.frame(sec - back - lead));
-        shoot(j, b, s.cam, target, { at: 0, spans: held(s.done, 0, cut), keys: s.f.arrive(target, cut, s.done), finger: false, beat: 'The answer', highlights: s.tells ? [] : lit(j, s, target, said, 0.3, cut) });
+        shoot(j, b, s.cam, target, { at: 0, spans: held(s.done, 0, cut), keys: s.f.arrive(target, cut, s.done), finger: false, beat: 'The answer', highlights: s.spots.length && s.left ? lit(j, s, target, said, 0.3, cut) : [{ rect: s.answer, style: 'box', color: markColour(s.cam.at(s.done), s.answer, j.recipe.look), from: 0.3, to: cut, pad: 4 }] });
         const states = late ? [s.done, s.ready] : [s.done, ...s.taps.slice(0, -1).map((t) => t.rest).reverse(), s.start], counts = late ? [s.left, s.prev] : [s.left, ...s.taps.slice(0, -1).map((t) => t.left).reverse(), s.of], home = late ? framing : wide;
         shoot(j, b, s.cam, home, { at: cut, spans: rewind(states, sec - lead - cut), finger: false, beat: 'Back to the start' });
         if (lead) still(b.now, sec, [{ t: 0, view: framing.view }]);

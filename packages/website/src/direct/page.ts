@@ -10,7 +10,7 @@ import { headlineOn, shapeOf, siteName } from '../story/propose.ts';
 import { postNotes } from '../story/shapes.ts';
 import { bare } from '../story/say.ts';
 import { described, withSubtitles } from './direct.ts';
-import { Cam, Framer, pointerColour, type Framing } from './frame.ts';
+import { Cam, Framer, markColour, type Framing } from './frame.ts';
 import { reviewed } from './review.ts';
 import { breath, closingSec, flourish, ground, handoffAt, headline, lengthOf, nextBeat, numbered, readable, shoot, signOff, type Job } from './job.ts';
 import { inkLines, pictureOn, typeIn } from './look.ts';
@@ -80,7 +80,7 @@ export async function directPage(ctx: StudioContext, idea: StoryIdea, recipe: Re
   const paid = panels.find((x) => x.role === 'payoff') ?? panels[0], quote = panels.length > 1 ? paid.words[0] : paid.words.length > 1 ? paid.words.at(-1) : undefined, teaser = quote && readable(j, quote.text, true) < 2.3 ? quote.text : 'This is on their website.';
   const handoff = handoffAt(j, Math.max(1.8, hookWords ? readable(j, idea.hook, true) : 0, readable(j, teaser, true) + 0.5, voice.spoken ? voice.sec('hook') + 0.08 : readingSec(lead?.text ?? '') * 0.8));
   b.openingUntil(handoff);
-  const move = Math.min(0.7, recipe.look.motion.camera), line = pointerColour(cam.ground === '#ffffff' ? cam.ground : f.cam.at(0).rows[Math.round(drafts.at(-1)!.rect[1])]?.color ?? cam.ground, recipe.look), openFraming = lead?.framing ?? shared;
+  const move = Math.min(0.7, recipe.look.motion.camera), line = markColour(cam.at(0), drafts.at(-1)!.rect, recipe.look), openFraming = lead?.framing ?? shared;
   let at = handoff;
   // A question gets a moment to be answered in the head before the page answers it.
   if (asks) { const go = nextBeat(j, at + Math.max(readable(j, idea.hook) - 0.5, j.beat * 2)); shoot(j, b, cam, openFraming, { at, spans: held(0, at, go), keys: [{ t: 0, view: pushed(openFraming) }], finger: false, beat: 'A guess', evidenceId: lead?.evidenceId }); if (hookWords) headline(j, b, hookWords, openFraming, { at, to: go, on: true }); for (let t = at; t < go - 0.05; t += j.beat) b.sfx('tick', { at: t, gain: 4 }); at = go; }
@@ -124,7 +124,7 @@ export async function directPage(ctx: StudioContext, idea: StoryIdea, recipe: Re
   j.quiet.push({ from: Math.max(handoff, times[k].from - 0.7), to: times[k].from });
   breath(j);
 
-  const openings = openingsOf(j, { open: { rect: lead?.rect ?? first, own: hookWords, framing: openFraming, line: lead?.lines.at(-1) }, teaser, payoff: panels[k], home, shared, scene }), built: CutBuilder[] = [b];
+  const openings = openingsOf(j, { open: { rect: lead?.rect ?? first, own: hookWords, framing: openFraming, strokes: items ? drafts.map((x) => x.rect) : lead?.lines.slice(-1) ?? [] }, teaser, payoff: panels[k], home, shared, scene }), built: CutBuilder[] = [b];
   ground(j, b, b.now);
   b.room();
   const plan = await finishCut(ctx, { idea, recipe, builder: b, post: { productName: site, ...postNotes(null, headlineOn(p), shapeOf(idea) === 'howto' ? idea.title : undefined) }, covers: [{ at: 0, label: 'First frame' }, ...j.covers], openings: openings.map((x) => ({ ...x, build: (q: CutBuilder, sec: number) => { built.push(q); x.build(q, sec); ground(j, q, sec); } })) });
@@ -143,11 +143,11 @@ const slow = (fr: Framing): [number, number, number] => [fr.view[0], fr.view[1],
 function closer(r: Rect, n: number, of: number): Rect { const z = of > 2 && n > 1 ? 0.62 : 1; return [r[0] + (r[2] * (1 - z)) * 0.42, r[1], r[2] * z, r[3] * (z < 1 ? 0.8 : 1)]; }
 
 /** Three ways onto the page, all arriving at the same picture. */
-function openingsOf(j: Job, o: { open: { rect: Rect; own: string; framing: Framing; /** Last line of a headline that is read on the page: a stroke under it is the first thing to move. */ line?: Rect }; teaser: string; payoff: Panel; home?: Block; shared: Framing; scene(r: Rect): Rect }): OpeningSpec[] {
+function openingsOf(j: Job, o: { open: { rect: Rect; own: string; framing: Framing; /** Lines of the page that get a stroke while the first line is read: the end of the headline, or each step of a list. */ strokes: Rect[] }; teaser: string; payoff: Panel; home?: Block; shared: Framing; scene(r: Rect): Rect }): OpeningSpec[] {
   const { f, cam } = j, end = o.open.framing, push = (fr: Framing, sec: number): ViewKey[] => [{ t: 0, view: fr.view, ease: 'linear' }, { t: sec, view: pushed(fr) }];
   const from = (fr: Framing, own: string, spoken: boolean, mark?: Panel) => (b: CutBuilder, sec: number) => {
     const here = fr === end, cut = here ? sec : b.sec(b.frame(sec - 0.5));
-    shoot(j, b, cam, fr, { at: 0, spans: held(0, 0, cut), keys: here ? push(end, sec) : push(fr, cut), finger: false, beat: 'Opening', highlights: !own && spoken && o.open.line ? [{ rect: o.open.line, style: 'underline', color: pointerColour(fr.matte, j.recipe.look), from: Math.min(0.8, sec * 0.35), to: cut, pad: 1 }] : mark?.own ? [{ rect: mark.rect, style: 'underline', color: pointerColour(fr.matte, j.recipe.look), from: 0.3, to: cut, pad: 1 }] : [] });
+    shoot(j, b, cam, fr, { at: 0, spans: held(0, 0, cut), keys: here ? push(end, sec) : push(fr, cut), finger: false, beat: 'Opening', highlights: spoken && here ? o.open.strokes.map((rect, i) => ({ rect, style: 'underline' as const, color: markColour(cam.at(0), rect, j.recipe.look), from: 0.45 + i * 0.32, to: cut, pad: 1 })) : mark?.own ? [{ rect: mark.rect, style: 'underline' as const, color: markColour(cam.at(0), mark.rect, j.recipe.look), from: 0.3, to: cut, pad: 1 }] : [] });
     if (!here) shoot(j, b, cam, end, { at: cut, spans: held(0, cut, sec), keys: push(end, sec - cut), finger: false, beat: 'Opening' });
     if (own) headline(j, b, own, fr, { at: 0, to: here || JSON.stringify(fr.words) !== JSON.stringify(end.words) ? cut : sec });
     if (spoken) j.voice.say(b, 'hook', 0.05);

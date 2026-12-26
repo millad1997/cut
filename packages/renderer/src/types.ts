@@ -27,7 +27,7 @@ export interface Env {
   seq: Sequence;
   /** Sequence frame; fractional while sampling motion blur. */
   frame: number;
-  /** How far `frame` is from the whole frame being drawn. Pictures are always looked up at `frame - sub`. */
+  /** How far a moment of motion blur is from the moment being drawn. Pictures are always looked up at the whole frame of `frame - sub`. */
   sub: number;
   fps: number;
   host: RenderHost;
@@ -39,8 +39,8 @@ export interface Env {
   depth: number;
   /** What an adjustment clip reads from when it is drawn on a separate surface. */
   under?: Ctx2D;
-  /** Draws another sequence scaled to fit w×h at the current origin. Set by render.ts to avoid circular imports. */
-  nested(ctx: Ctx2D, sequenceId: string, frame: number, w: number, h: number): void;
+  /** Draws another sequence scaled to fit w×h at the current origin, for the moment and movement `env` says. Set by render.ts to avoid circular imports. */
+  nested(env: Env, ctx: Ctx2D, sequenceId: string, frame: number, w: number, h: number): void;
 }
 
 export function warn(env: { report: RenderReport }, message: string): void {

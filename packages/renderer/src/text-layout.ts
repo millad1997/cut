@@ -6,7 +6,7 @@ import { warn } from './types.ts';
 export interface Span { from: number; to: number; color?: string; weight?: number; italic?: boolean; family?: string }
 /** A stretch of text in one face and colour. `x` is relative to its word. */
 export interface Run { text: string; face: Face; color?: string; x: number; width: number }
-export interface LaidWord { runs: Run[]; /** Left edge inside the text box. */ x: number; width: number; index: number }
+export interface LaidWord { runs: Run[]; /** Left edge inside the text box. */ x: number; width: number; index: number; /** Drawn from right to left, which decides on which side its punctuation lands. */ rtl: boolean }
 export interface LaidLine { words: LaidWord[]; x: number; width: number; /** Vertical centre of the capitals. */ cy: number; baseline: number }
 export interface TextLayout {
   /** Box used for positioning: the wrap width by the height of all lines. */
@@ -28,11 +28,12 @@ const MEASURE_PX = 200;
 const graphemes = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
 export const splitGraphemes = (s: string): string[] => [...graphemes.segment(s)].map((g) => g.segment);
 
-/** Width at `size`, measured large so hinting and rounding never change where a line breaks. */
-export function textWidth(env: Env, face: Face, size: number, text: string, tracking = 0): number {
-  const w = env.cache.value(`w|${face.family}|${face.weight}|${face.italic}|${text}`, () => {
+/** Width at `size`, measured large so hinting and rounding never change where a line breaks. The direction counts, because it decides which letters stand next to each other. */
+export function textWidth(env: Env, face: Face, size: number, text: string, tracking = 0, rtl = false): number {
+  const w = env.cache.value(`w|${face.family}|${face.weight}|${face.italic}|${rtl ? 'rtl' : ''}|${text}`, () => {
     const c = env.cache.measure();
     c.font = fontString(face, MEASURE_PX);
+    c.direction = rtl ? 'rtl' : 'ltr';
     return c.measureText(text).width / MEASURE_PX;
   });
   // Letters of joined scripts touch; spacing them out would break the word.
@@ -48,6 +49,8 @@ export function capHeight(env: Env, face: Face): number {
 }
 
 const RTL = /[\u0590-\u08ff\ufb1d-\ufdff\ufe70-\ufefc]/;
+/** Whether text reads from right to left, going by its first letter. */
+export const isRtl = (s: string): boolean => RTL.test(/\p{L}/u.exec(s)?.[0] ?? '');
 /** Scripts whose letters join or reorder: animating them letter by letter would break the word. */
 export const isJoinedScript = (s: string): boolean => /[\u0590-\u08ff\u0900-\u0dff\u0e00-\u0eff\u1000-\u109f\u1780-\u17ff\ufb1d-\ufdff\ufe70-\ufefc]/.test(s);
 const CJK = /[\u2e80-\u303f\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uac00-\ud7af\uf900-\ufaff\uff00-\uff60]/;
@@ -55,7 +58,7 @@ const NO_LINE_START = /^[、。，．！？）」』】〕…:;,.!?)\]}'"”’]
 
 interface Token { runs: Run[]; width: number; /** Width of the space that follows, when it stays on the same line. */ space: number; text: string; newline: boolean }
 
-function tokenise(env: Env, o: LayoutInput, size: number, tracking: number): Token[] {
+function tokenise(env: Env, o: LayoutInput, size: number, tracking: number, rtl: boolean): Token[] {
   const { style, text } = o;
   const face = (sp?: Span) => resolveFace(env, sp?.family ?? style.family, sp?.weight ?? style.weight, sp?.italic ?? style.italic);
   const base = face();
@@ -71,8 +74,8 @@ function tokenise(env: Env, o: LayoutInput, size: number, tracking: number): Tok
       let j = i + 1;
       while (j < to && spanAt(j) === sp) j++;
       const raw = text.slice(i, j), shown = style.uppercase ? raw.toLocaleUpperCase() : raw, fc = face(sp);
-      let width = textWidth(env, fc, size, shown, tracking);
-      if (o.slotWeight) width = Math.max(width, textWidth(env, resolveFace(env, fc.family, o.slotWeight, fc.italic), size, shown, tracking));
+      let width = textWidth(env, fc, size, shown, tracking, rtl);
+      if (o.slotWeight) width = Math.max(width, textWidth(env, resolveFace(env, fc.family, o.slotWeight, fc.italic), size, shown, tracking, rtl));
       runs.push({ text: shown, face: fc, color: sp?.color, x, width });
       x += width;
       i = j;
@@ -140,11 +143,33 @@ function breakLines(tokens: Token[], maxWidth: number, centred: boolean): Token[
   return out;
 }
 
+/**
+ * The order in which the words of one line stand, going in the line's own direction, and which way each of them is drawn. Two or more
+ * words in a row of the other direction, such as an English name in a Hebrew sentence, keep their own order; a single one follows
+ * the line, so the full stop after it ends up at the end of the line.
+ */
+function inOrder(tokens: Token[], rtl: boolean): { token: Token; at: number; rtl: boolean }[] {
+  const dir: (boolean | null)[] = tokens.map((t) => (/\p{L}/u.test(t.text) ? isRtl(t.text) : null));
+  // A number belongs to the words before it; a dash or an ampersand only when words of the same direction follow as well.
+  tokens.forEach((t, i) => { dir[i] ??= /\p{N}/u.test(t.text) ? dir[i - 1] ?? rtl : null; });
+  tokens.forEach((_, i) => { dir[i] ??= dir[i - 1] === dir[i + 1] ? dir[i - 1] ?? rtl : rtl; });
+  const out: { token: Token; at: number; rtl: boolean }[] = [];
+  for (let a = 0, b = 0; a < tokens.length; a = b) {
+    while (b < tokens.length && dir[b] === dir[a]) b++;
+    const own = dir[a] !== rtl && b - a > 1, part = tokens.slice(a, b).map((token, i) => ({ token, at: a + i, rtl: own ? !rtl : rtl }));
+    out.push(...(own ? part.reverse() : part));
+  }
+  return out;
+}
+
 function paragraphs(tokens: Token[]): Token[][] {
   const out: Token[][] = [[]];
   for (const t of tokens) if (t.newline) out.push([]); else out[out.length - 1].push(t);
   return out;
 }
+
+/** The coloured parts of one word, placed from its right edge. */
+const backwards = (t: Token): Run[] => { const end = t.runs[t.runs.length - 1].x + t.runs[t.runs.length - 1].width; return t.runs.map((r) => ({ ...r, x: end - r.x - r.width })); };
 
 const SMALLEST_FIT = 0.55;
 
@@ -163,10 +188,10 @@ export function layoutText(env: Env, o: LayoutInput): TextLayout {
 
 function compute(env: Env, o: LayoutInput, face: Face): { layout: TextLayout; problem: string | null } {
   const { style, maxWidth } = o;
-  const centred = style.align === 'center';
+  const centred = style.align === 'center', rtl = isRtl(o.text);
   let k = 1, lines: Token[][] = [], widest = 0, problem: string | null = null;
   for (;;) {
-    const tokens = tokenise(env, o, style.size * k, trackingPx(style, style.size * k));
+    const tokens = tokenise(env, o, style.size * k, trackingPx(style, style.size * k), rtl);
     widest = Math.max(0, ...tokens.map((t) => t.width));
     lines = paragraphs(tokens).flatMap((p) => breakLines(p, maxWidth, centred));
     const tooWide = widest > maxWidth + 0.5, tooTall = o.maxLines !== undefined && lines.length > o.maxLines;
@@ -179,19 +204,19 @@ function compute(env: Env, o: LayoutInput, face: Face): { layout: TextLayout; pr
     k = Math.max(SMALLEST_FIT, tooWide ? Math.min(k * 0.97, (k * maxWidth) / widest) : k * 0.96);
   }
   const size = style.size * k, lh = size * style.lineHeight, cap = capHeight(env, face) * size;
-  const rtl = RTL.test(o.text) && RTL.test(/[\p{L}]/u.exec(o.text)?.[0] ?? '');
   let index = 0;
   const laid = lines.map((tokens, i): LaidLine => {
     const width = tokens.reduce((s, t, j) => s + t.width + (j < tokens.length - 1 ? t.space : 0), 0);
     const x = style.align === 'left' ? 0 : style.align === 'right' ? maxWidth - width : (maxWidth - width) / 2;
     const cy = (i + 0.5) * lh;
     let cur = rtl ? x + width : x;
-    const words = tokens.map((t): LaidWord => {
+    const words: LaidWord[] = [], first = index;
+    inOrder(tokens, rtl).forEach(({ token: t, at, rtl: back }, j) => {
       if (rtl) cur -= t.width;
-      const w: LaidWord = { runs: t.runs, x: cur, width: t.width, index: index++ };
-      cur += rtl ? -t.space : t.width + t.space;
-      return w;
+      words[at] = { runs: back ? backwards(t) : t.runs, x: cur, width: t.width, index: first + at, rtl: back };
+      cur += rtl ? -tokens[j].space : t.width + tokens[j].space;
     });
+    index += tokens.length;
     return { words, x, width, cy, baseline: cy + cap / 2 };
   });
   return { layout: { w: maxWidth, h: laid.length * lh, lines: laid, size, lineHeight: lh, cap, rtl, tracking: trackingPx(style, size) }, problem };

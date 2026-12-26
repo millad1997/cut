@@ -52,7 +52,7 @@ export class Cutter {
   /** Stretches in which the picture fills the canvas although the look frames it. */
   private fulls: { from: number; to: number }[] = [];
   /** What the story is about, where it is known in the source picture. Subtitles stay off it in every shot that shows it. */
-  things: { assetId: string; box: Box; /** 1 for what is talked about, less for what is only good to see. */ matters?: number }[] = [];
+  things: { assetId: string; box: Box; /** 1 for what is talked about, less for what is only good to see. */ matters?: number; /** Source seconds during which it is there; always when left out. */ when?: [number, number] }[] = [];
 
   constructor(b: CutBuilder, recipe: Recipe, reels: Map<string, Reel>, cleanup: Project['brief']['cleanup'], shared?: Cutter) {
     this.b = b; this.recipe = recipe; this.reels = reels; this.cleanup = cleanup; this.removed = shared?.removed ?? []; this.open = shared?.open ?? new Map();
@@ -177,15 +177,15 @@ export class Cutter {
    * Several recordings of the same thing at once, from the same start, as large as the canvas allows. Each keeps running until
    * it is done and then stays on its own last picture. Names stand outside the pictures, where nothing passes behind them.
    */
-  race(tries: { assetId: string; start: number; stop: number; name: string }[], o: { from: number; dur: number; at: number; area: Box; evidenceId?: string }): void {
+  race(tries: { assetId: string; start: number; stop: number; name: string }[], o: { from: number; dur: number; at: number; area: Box; /** Where it begins, 0..1. The pictures then start close to it and widen together until the whole way can be seen. */ close?: [number, number]; evidenceId?: string }): void {
     const { b } = this, l = b.layout, k = l.k, wide = b.width > b.height, [sx, sy, sw, sh] = l.safe, n = tries.length, head = 74 * k, gap = 16 * k, roomy = this.recipe.look.framing.layout !== 'bleed';
     // A headline stands above in the first seconds; the pictures leave it room and never move.
     const top = wide ? sy + 40 * k : sy + (RACE_HEAD + 60) * k, full: Rect = wide ? [sx, top, sw, sh - 40 * k] : [roomy ? 30 * k : 0, top, b.width - (roomy ? 60 * k : 0), sy + sh + 30 * k - top];
     const w = wide ? (full[2] - gap * (n - 1)) / n : full[2], cell = wide ? full[3] - head : (full[3] - (n - 1) * gap) / n - head;
     tries.forEach((t, i) => {
       const src = this.src(t.assetId), len = this.reel(t.assetId).asset.video!.durationSec, shape = Math.max(w / cell, Math.min(src.width / src.height, (o.area[2] * src.width) / (o.area[3] * src.height))), h = Math.round(w / shape), x = Math.round(full[0] + (wide ? i * (w + gap) : 0)), y = Math.round(full[1] + (wide ? 0 : i * (cell + head + gap)) + head + (cell - h) / 2), box: Rect = [x, y, Math.round(w), h];
-      const from = Math.min(len - 0.05, t.start + o.from), to = Math.min(len, from + o.dur), zoom = Math.min(1, Math.max((o.area[2] * 1.04) / cropSize(src, w / h)[0], (o.area[3] * 1.04) / cropSize(src, w / h)[1])), crop = cropAt([o.area[0] + o.area[2] / 2, o.area[1] + o.area[3] / 2], cropSize(src, w / h, zoom));
-      this.shown.push(b.videoClip(t.assetId, { at: o.at, from, to, hold: Math.max(0, o.dur - (to - from)), box, role: i ? 'detail' : 'picture', transition: null, sound: 'none', crop, beat: t.name, evidenceId: o.evidenceId, name: t.name, radius: roomy ? 18 : 0 }).picture);
+      const from = Math.min(len - 0.05, t.start + o.from), to = Math.min(len, from + o.dur), zoom = Math.min(1, Math.max((o.area[2] * 1.04) / cropSize(src, w / h)[0], (o.area[3] * 1.04) / cropSize(src, w / h)[1])), crop = cropAt([o.area[0] + o.area[2] / 2, o.area[1] + o.area[3] / 2], cropSize(src, w / h, zoom)), near = o.close && cropAt(o.close, cropSize(src, w / h, zoom * 0.46), [0.36, 0.42]), until = Math.min(1.75, o.dur * 0.7);
+      this.shown.push(b.videoClip(t.assetId, { at: o.at, from, to, hold: Math.max(0, o.dur - (to - from)), box, role: i ? 'detail' : 'picture', transition: null, sound: 'none', crop: near ? [{ t: 0, crop: near, ease: 'linear' }, { t: until * 0.4, crop: near.map((v, j) => v + (crop[j] - v) * 0.05) as Vec4, ease: 'inOutCubic' }, { t: until, crop }] : crop, beat: t.name, evidenceId: o.evidenceId, name: t.name, radius: roomy ? 18 : 0 }).picture);
       const ink = this.recipe.look.palette, style: Partial<TextStyle> = { family: this.recipe.look.type.caption.family, weight: 700, size: 54, color: roomy ? ink.ink : ink.onPicture, align: 'left', box: undefined }, spot = { x: Math.max(sx, x) + 8 * k, y: y - 12 * k, anchor: [0, 1] as [number, number], align: 'left' as const, maxWidth: w * 0.8, maxHeight: head * 1.2, maxLines: 1 };
       // Its name says so from the moment it has stopped, and never before.
       const halt = o.at + t.stop - t.start - o.from, ends = o.at + o.dur, still = i < n - 1 && halt < ends - 0.5;
@@ -416,6 +416,8 @@ export class Cutter {
       if (z <= a) continue;
       const step = Math.max(0.2, (z - a) / 6), n = Math.ceil((z - a) / step);
       for (const t of own) for (let i = 0; i < n; i++) {
+        const sec = c.sourceIn + (a + i * step - b.sec(c.start)) * c.speed;
+        if (t.when && (sec < t.when[0] || sec >= t.when[1])) continue;
         const r = onCanvas(t.box, c, b.frame(a + i * step) - c.start);
         if (!r) continue;
         const cut: Rect = [Math.max(r[0], x - half[0]), Math.max(r[1], y - half[1]), 0, 0]; cut[2] = Math.min(r[0] + r[2], x + half[0]) - cut[0]; cut[3] = Math.min(r[1] + r[3], y + half[1]) - cut[1];

@@ -85,8 +85,11 @@ export function fitPicture(iw: number, ih: number, bw: number, bh: number, fit: 
   return { src: [x, y, w, h], dst: [0, 0, bw, bh] };
 }
 
-/** The whole frame a clip-relative time belongs to, which is what `collectRequests` announced. */
-export const wholeFrame = (env: Env, f: number): number => Math.round(f - env.sub);
+/**
+ * The whole frame a clip-relative time belongs to, which is what `collectRequests` announced. Exporting at another frame rate also
+ * draws moments between two frames; those belong to the frame before. The tolerance is for rounding in `f - sub`.
+ */
+export const wholeFrame = (env: Env, f: number): number => Math.floor(f - env.sub + 1e-7);
 
 export function drawMedia(ctx: Ctx2D, env: Env, c: VideoClip | ImageClip, f: number, a: AnimContext): void {
   const still = c.kind === 'image' || env.p.assets[c.assetId]?.kind === 'image';

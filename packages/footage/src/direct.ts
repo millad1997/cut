@@ -163,7 +163,7 @@ export function wayOpener(d: Directing, w: WayIn, o: { framing?: (c: Cutter, l: 
       let extra = Math.max(0, s - w.min);
       const take = (most: number) => { const n = Math.min(extra, most); extra -= n; return n; }, tail = take(spare(last, 'after', o.listener ? 0.9 : 0.4)), pause = w.tease ? take(spare(w.tease, 'after', PAUSE.after)) : 0, breath = w.tease ? take(spare(first, 'gap', PAUSE.before)) : 0, apart = extra > 0.04 && w.loose > 0;
       if (w.written && c.recipe.look.framing.layout !== 'bleed') c.onPicture = true;
-      const all = [...(w.tease ? [w.tease] : []), ...w.lines], big = all.filter((l, i) => headed(c, all, i) && !(w.written && !i)), laid: Placed[] = [], say = (lines: Line[], at: number, from: number, more: Partial<Parameters<Cutter['talk']>[1]>) => { const f = lines.map((l, i) => o.framing?.(c, l, from + i)); laid.push(c.talk(lines, { at, reactions: false, unsaid: big, ...(f.some(Boolean) && { framing: (p) => f[Math.max(0, lines.findLastIndex((l) => l.t0 <= p.from + 0.3))] ?? { type: 'one', subject: { type: 'person', speaker: p.speaker } } }), ...more })); };
+      const all = [...(w.tease ? [w.tease] : []), ...w.lines], big = all.filter((l, i) => headed(c, all, i) && !(w.written && !i)), laid: Placed[] = [], say = (lines: Line[], at: number, from: number, more: Partial<Parameters<Cutter['talk']>[1]>) => { const f = lines.map((l, i) => o.framing?.(c, l, from + i)); laid.push(c.talk(lines, { at, reactions: false, unsaid: big, ...(f.some(Boolean) && { framing: (p) => f[Math.max(0, lines.findLastIndex((l) => l.t0 <= (p.words[0]?.t0 ?? p.from) + 0.02))] ?? { type: 'one', subject: { type: 'person', speaker: p.speaker } } }), ...more })); };
       if (w.tease) say([w.tease], 0, 0, { head: HEAR.head, tail: HEAR.tail + pause });
       const at = laid.at(-1)?.to ?? 0, quiet = HEAR.tail + tail - 0.1 - (apart ? tail : 0);
       // Whatever is still missing is the pause that was really made between two sentences; the silence at the end gives way to it.
@@ -188,12 +188,12 @@ function headlines(c: Cutter, d: Directing, all: Line[], laid: Placed[], end: nu
   });
 }
 /** Text for the first seconds. A line that goes beyond the evidence is not shown. */
-export function hookOn(c: Cutter, d: Directing, text: string, to: number, o: { emphasis?: string; at?: number; over?: Framing; /** No entrance: it follows another headline. */ still?: boolean; /** It is being said right now. */ said?: boolean; /** Most height it may take, at 1080 wide. */ room?: number } = {}): void {
+export function hookOn(c: Cutter, d: Directing, text: string, to: number, o: { emphasis?: string; at?: number; over?: Framing; /** No entrance: it follows another headline. */ still?: boolean; /** It is being said right now. */ said?: boolean; /** Most height it may take, at 1080 wide. */ room?: number; /** Nobody speaks, so there are no subtitles to leave room for. */ alone?: boolean } = {}): void {
   const g = guardLine(text, d.facts);
   if (!g.ok) { d.warnings.push(`The opening text “${text}” was left out: ${g.problems[0]}`); return; }
   // Over two stacked pictures the words sit on the seam, where they cover neither face nor thing.
   const l = c.b.layout, [px, py, pw, ph] = l.picture, seam = ((o.over?.type === 'stack' && !o.over.beside) || c.stacked(o.at ?? 0, to)) && l.hook.y >= py && l.hook.y < py + ph * 0.9 && l.hook.x >= px, y = Math.round(py + ph * 0.48), room = 2 * Math.min(rightLimit(c.b.destination, c.b.width, c.b.height, y - 130 * l.k, y + 130 * l.k, 60 * l.k) - c.b.width / 2, pw * 0.42);
-  const off = seam ? {} : clearSpot(c, text, o.at ?? 0, to, !!o.said);
+  const off = seam ? {} : clearSpot(c, text, o.at ?? 0, to, !!o.said || !!o.alone);
   // It leaves with the cut: fading it out first would only take reading time away.
   const clip = c.b.hook(text, { at: o.at ?? 0, to, ...off, ...(o.still && { animIn: STILL }), ...(o.said && !('minSize' in off) && { minSize: 56 }), ...(o.room && { spot: { maxHeight: o.room * c.b.layout.k }, minSize: 56 }), animOut: STILL, ...(seam && { spot: { x: px + pw / 2, y, anchor: [0.5, 0.5], align: 'center', maxWidth: Math.round(room), maxHeight: Math.round(ph * (text.length > 48 ? 0.21 : 0.15)), maxLines: text.length > 48 ? 4 : 3 }, style: { align: 'center' as const, size: 84 }, minSize: 56 }), ...(o.emphasis && text.includes(o.emphasis) && { emphasis: o.emphasis }) });
   if (o.said) clip.name = SAID + clip.name;
@@ -215,7 +215,8 @@ function clearSpot(c: Cutter, text: string, from: number, to: number, free: bool
   const usual = fitText(text, style, { maxWidth: h.maxWidth, maxHeight: h.maxHeight, maxLines: free ? 5 : h.maxLines, min: 56 * k }), y0 = h.anchor[1] === 0 ? h.y : h.y - usual.height, here = c.hides([h.align === 'center' ? h.x - usual.width / 2 : left, y0 - padY, usual.width, usual.height + 2 * padY], from, to);
   if (usual.ok && here < 0.04) return free ? { spot: { maxLines: 5 }, minSize: 56 } : {};
   const head = Math.min(...heads.map((x) => x[0])), chin = Math.max(...heads.map((x) => x[1]));
-  const options = [set(top, h.maxHeight), ...(heads.length ? [set(top, head - top - air - padY), set(chin + air + padY, Math.min(h.maxHeight, floor - chin - 2 * air - 2 * padY))] : [])].filter((x) => !!x).sort((x, y) => x.cost - y.cost);
+  const middle = heads.length ? [] : [0.42, 0.56, 0.7, 0.82].map((at) => set(safe[1] + safe[3] * at, Math.min(h.maxHeight, floor - safe[1] - safe[3] * at)));
+  const options = [set(top, h.maxHeight), ...middle, ...(heads.length ? [set(top, head - top - air - padY), set(chin + air + padY, Math.min(h.maxHeight, floor - chin - 2 * air - 2 * padY))] : [])].filter((x) => !!x).sort((x, y) => x.cost - y.cost);
   return options[0] && options[0].cost < here - 0.03 ? { spot: options[0].spot, minSize: 62 } : {};
 }
 export const quote = (s: string): string => `“${s.replace(/[“”"]/g, '').trim()}”`;

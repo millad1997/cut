@@ -97,8 +97,8 @@ export function drawCaption(ctx: Ctx2D, env: Env, track: Track, c: CaptionClip, 
       if (hl?.color && i === current) color = hl.color;
     }
     // The slot is as wide as the heaviest version, so a lighter word is centred in it.
-    const slack = mode === 'weight' ? (r.width - textWidth(env, face, lay.size, r.text, lay.tracking)) / 2 : 0;
-    return { text: r.text, face, size: lay.size, color, tracking: lay.tracking, x: w.x + r.x + slack, y: l.baseline, width: r.width, motion };
+    const slack = mode === 'weight' ? (r.width - textWidth(env, face, lay.size, r.text, lay.tracking, w.rtl)) / 2 : 0;
+    return { text: r.text, face, size: lay.size, color, tracking: lay.tracking, x: w.x + r.x + slack, y: l.baseline, width: r.width, rtl: w.rtl, motion };
   }));
   drawGlyphs(ctx, env, glyphs, style.box ? { stroke: style.stroke } : { stroke: style.stroke, shadow: style.shadow });
   ctx.restore();

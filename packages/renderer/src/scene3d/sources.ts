@@ -86,7 +86,7 @@ export function resolve(env: Env, pl: Plane, f: number, perUnit: number, local: 
     const make = (): Texture => {
       const surface = env.cache.scratch(W, H), c = context(surface);
       c.setTransform(W / w, 0, 0, H / h, 0, 0);
-      env.nested(c, s.sequenceId, frame, w, h);
+      env.nested({ ...env, sub: 0, moving: false }, c, s.sequenceId, frame, w, h);
       const t = makeTexture(c.getImageData(0, 0, W, H).data, W, H, false);
       env.cache.release(surface);
       return t;

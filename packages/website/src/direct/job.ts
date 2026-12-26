@@ -115,11 +115,6 @@ export function counter(j: Job, b: CutBuilder, values: { at: number; n: number }
 /** A numbered step where the headline goes, set like the running count. */
 export const numbered = (j: Job, b: CutBuilder, n: number, text: string, at: number, to: number, fr: Framing): void => counter(j, b, [{ at, n }], to, text.replace(/\.$/, ''), fr);
 
-/** The site's name in place of a headline, for moments when the page itself is all there is to read. */
-export function kicker(j: Job, b: CutBuilder, at: number, to: number, fr: Framing): void {
-  const st = { ...j.recipe.look.type.label, size: Math.max(52, j.recipe.look.type.label.size) };
-  b.text(j.site, { at, to, role: 'label', style: st, spot: { ...j.f.spot(fr.words, { lines: 1 }), align: st.align, ...(st.align === 'left' ? { x: Math.round(fr.words[0]), anchor: [0, 0] as [number, number] } : {}) }, animIn: at ? j.recipe.look.motion.labelIn : undefined });
-}
 /** The product's name, small, under the last line. */
 export function credit(j: Job, b: CutBuilder, at: number, to: number, fr: Framing): void {
   const k = b.layout.k, st = { ...j.recipe.look.type.label, size: Math.max(46, j.recipe.look.type.label.size), align: j.recipe.look.type.hook.align }, ax = st.align === 'center' ? 0.5 : 0, [x, y, w, h] = fr.words;

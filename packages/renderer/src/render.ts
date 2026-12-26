@@ -58,7 +58,7 @@ function drawContent(ctx: Ctx2D, env: Env, c: VisualClip, f: number, a: AnimCont
     case 'texture': drawTexture(ctx, env, c, f, a); break;
     case 'particles': drawParticles(ctx, env, c, f); break;
     case 'scene3d': drawScene3D(ctx, c, f, env); break;
-    case 'sequence': env.nested(ctx, c.sequenceId, c.sourceIn + f, c.box[0], c.box[1]); break;
+    case 'sequence': nested(env, ctx, c.sequenceId, c.sourceIn + f, c.box[0], c.box[1]); break;
     case 'adjustment': break;
   }
 }
@@ -316,7 +316,7 @@ function nested(env: Env, ctx: Ctx2D, id: string, frame: number, w: number, h: n
 }
 
 function makeEnv(p: Project, seq: Sequence, frame: number, host: RenderHost, o: RenderOptions, report: RenderReport, depth = 0): Env {
-  const env: Env = { p, seq, frame, sub: 0, fps: fpsNumber(seq.fps), host, cache: cacheFor(host), report, captions: o.captions ?? 'burned', moving: false, depth, nested: (ctx, id, f, w, h) => nested(env, ctx, id, f, w, h) };
+  const env: Env = { p, seq, frame, sub: 0, fps: fpsNumber(seq.fps), host, cache: cacheFor(host), report, captions: o.captions ?? 'burned', moving: false, depth, nested };
   return env;
 }
 

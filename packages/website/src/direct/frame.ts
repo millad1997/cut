@@ -209,9 +209,9 @@ export class Framer {
 
   /** One thing, as large as it stays sharp, in the middle of the clear part of the frame. */
   close(target: Rect | Rect[], o: { sec: number; pad?: number; least?: number; like?: Framing }): Framing {
-    const { b, k } = this, r = rectOf(target), seen = this.cam.at(o.sec), page = seen.width, pad = o.pad ?? 22;
-    if (this.page) return { ...this.shared(r, { sec: o.sec, pad, least: o.least, like: o.like ?? this.main }), close: true };
-    const box: Rect = this.wide && this.bleed ? [0, 0, b.width, b.height] : b.layout.picture, [, sy, , sh] = b.stage(), ws = this.widths(r, box[2], pad, o.least ?? 0, seen, r[1], r[1] + r[3]), want = ws[0];
+    const { b } = this, r = rectOf(target), seen = this.cam.at(o.sec), page = seen.width, pad = o.pad ?? 22;
+    if (this.page || this.wide) return { ...this.shared(r, { sec: o.sec, pad, least: o.least, like: this.wide ? undefined : o.like ?? this.main }), close: true };
+    const box: Rect = b.layout.picture, [, sy, , sh] = b.stage(), ws = this.widths(r, box[2], pad, o.least ?? 0, seen, r[1], r[1] + r[3]), want = ws[0];
     let best = Infinity, view: Vec3 = [page / 2, r[1] + r[3] / 2, page];
     for (const w of ws) for (const x of this.lefts(r, w, pad, page)) {
       const px = box[2] / w, middle = r[1] + r[3] / 2 - (sy + sh / 2) / px, end = seen.height - box[3] / px;
@@ -265,6 +265,8 @@ export class Framer {
   }
 }
 
+/** A mark people can see where it is drawn: on a dark panel of a pale page it has to be light. */
+export const markColour = (seen: Pick<Seen, 'rows'>, r: Rect, look: Recipe['look']): string => pointerColour(seen.rows[Math.min(seen.rows.length - 1, Math.max(0, Math.round(r[1] + r[3] / 2)))].color, look);
 /** A finger people can see: the first colour that stands out from the page it moves over. */
 export function pointerColour(page: string, look: Recipe['look']): string {
   const { accent, ink, panel } = look.palette;

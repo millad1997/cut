@@ -21,13 +21,13 @@ export interface Motion {
 export const still = (px = 0, py = 0): Motion => ({ opacity: 1, dx: 0, dy: 0, scale: 1, rotation: 0, blur: 0, px, py });
 const isStill = (m: Motion): boolean => m.dx === 0 && m.dy === 0 && m.scale === 1 && m.rotation === 0 && m.blur === 0;
 
-export interface Glyph { text: string; face: Face; size: number; color: string; tracking: number; /** Left edge and baseline. */ x: number; y: number; width: number; motion: Motion }
+export interface Glyph { text: string; face: Face; size: number; color: string; tracking: number; /** Left edge and baseline. */ x: number; y: number; width: number; /** Drawn from right to left. */ rtl: boolean; motion: Motion }
 export interface GlyphStyle { stroke?: TextStyle['stroke']; shadow?: TextStyle['shadow'] }
 
 /** Letters are placed one at a time when tracking is set, because Safari has no canvas letter spacing. */
 function paint(env: Env, c: Ctx2D, g: Glyph, stroke: boolean): void {
   const put = (s: string, x: number) => (stroke ? c.strokeText(s, x, 0) : c.fillText(s, x, 0));
-  if (!g.tracking || isJoinedScript(g.text)) { put(g.text, 0); return; }
+  if (!g.tracking || g.rtl || isJoinedScript(g.text)) { put(g.text, 0); return; }
   let before = '';
   splitGraphemes(g.text).forEach((ch, i) => {
     // Width of the whole prefix, so kerning pairs survive the tracking.
@@ -44,7 +44,7 @@ function raster(env: Env, g: Glyph, layer: Layer, st: GlyphStyle, k: number, fx:
   const color = layer === 'fill' ? g.color : layer === 'stroke' ? st.stroke!.color : st.shadow!.color;
   const strokeW = layer !== 'fill' && st.stroke ? st.stroke.width * 2 : 0;
   const sigma = (layer === 'shadow' ? st.shadow!.blur / 2 : 0) + blur;
-  const key = `g|${layer}|${g.face.family}|${g.face.weight}|${g.face.italic}|${g.size.toFixed(3)}|${g.tracking.toFixed(3)}|${color}|${strokeW}|${sigma.toFixed(2)}|${k.toFixed(4)}|${fx.toFixed(2)}|${fy.toFixed(2)}|${g.text}`;
+  const key = `g|${layer}|${g.face.family}|${g.face.weight}|${g.face.italic}|${g.size.toFixed(3)}|${g.tracking.toFixed(3)}|${color}|${strokeW}|${sigma.toFixed(2)}|${k.toFixed(4)}|${fx.toFixed(2)}|${fy.toFixed(2)}|${g.rtl ? 'rtl' : ''}|${g.text}`;
   return env.cache.bitmap(key, () => {
     // Blurring adds its own margin, so only sharp bitmaps need the full allowance for swashes and slanted edges.
     const pad = Math.ceil((g.size * (sigma > 0 ? 0.14 : 0.35) + strokeW / 2) * k) + 2;
@@ -55,6 +55,7 @@ function raster(env: Env, g: Glyph, layer: Layer, st: GlyphStyle, k: number, fx:
     c.font = fontString(g.face, g.size);
     c.textBaseline = 'alphabetic';
     c.textAlign = 'left';
+    c.direction = g.rtl ? 'rtl' : 'ltr';
     if ('fontKerning' in c) c.fontKerning = 'normal';
     // Unhinted outlines and fractional advances: the same shapes in the browser and in Node.
     if ('textRendering' in c) c.textRendering = 'geometricPrecision';
@@ -87,7 +88,7 @@ export function drawGlyphs(ctx: Ctx2D, env: Env, glyphs: Glyph[], st: GlyphStyle
   const x0 = Math.floor(Math.min(...at.map((p) => p[0]))) - pad, y0 = Math.floor(Math.min(...glyphs.map((g, i) => at[i][1] - h(g)))) - pad;
   const x1 = Math.ceil(Math.max(...glyphs.map((g, i) => at[i][0] + g.width * exact))) + pad, y1 = Math.ceil(Math.max(...glyphs.map((g, i) => at[i][1] + h(g) * 0.35))) + pad;
   const fx = base[4] - Math.floor(base[4]), fy = base[5] - Math.floor(base[5]);
-  const key = `text|${exact.toFixed(5)}|${fx.toFixed(3)}|${fy.toFixed(3)}|${JSON.stringify([st, glyphs.map((g) => [g.text, g.face, g.size, g.color, g.tracking, g.x, g.y])])}`;
+  const key = `text|${exact.toFixed(5)}|${fx.toFixed(3)}|${fy.toFixed(3)}|${JSON.stringify([st, glyphs.map((g) => [g.text, g.face, g.size, g.color, g.tracking, g.x, g.y, g.rtl])])}`;
   const b = env.cache.bitmap(key, () => {
     const s = env.cache.create(x1 - x0, y1 - y0), c = context(s), moved: Mat = [base[0], 0, 0, base[3], base[4] - x0, base[5] - y0];
     setMatrix(c, moved);
