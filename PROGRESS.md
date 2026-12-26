@@ -28,7 +28,7 @@ Target machine: Apple Silicon Mac, 48 GB. Build machine: Linux container, 4 CPU 
 ## Commands
 
 ```
-npm install
+npm install            # Node 22.18+ runs the TypeScript directly; keep syntax erasable (no enums, no parameter properties)
 npm run typecheck
 npm test
 ```

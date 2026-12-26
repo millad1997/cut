@@ -8,7 +8,8 @@ import { clipEnd, findClip, mustFindClip } from './flatten.ts';
 import { framesToSec, mapTime } from './time.ts';
 
 export class LockedError extends Error {
-  constructor(what: string, public readonly lockId?: string) { super(`${what} is locked. Unlock it first if you want this changed.`); this.name = 'LockedError'; }
+  readonly lockId?: string;
+  constructor(what: string, lockId?: string) { super(`${what} is locked. Unlock it first if you want this changed.`); this.name = 'LockedError'; this.lockId = lockId; }
 }
 export type LockScope = Lock['what'][number];
 
