@@ -6,7 +6,7 @@
  */
 import { Cut, keys, type Anim, type Sequence, type TextAnim, type TextClip, type TextStyle, type Vec2, type VideoClip, type VisualClip } from '@cut/core';
 import { COLOR, display, f, FPS, GLIDE, LAND, LATER, LEAVE, plain, QUIETER, seam, span, Table, type Look, type Seam } from './cutting.ts';
-import { about, NOTE, pauseIn, under, type Film, type Stuff } from './material.ts';
+import { about, lineStart, NOTE, pauseIn, under, type Film, type Stuff } from './material.ts';
 
 const W = 1080, H = 1920, BEAT = 15, full: Vec2 = [W, H];
 /** A finished video stands on the dark ground like a phone on a table, with room above it for words. */
@@ -92,9 +92,9 @@ export function vertical(s: Stuff): { cut: Cut; sequences: Sequence[] } {
 
   // ── 3. An address, a folder ──────────────────────────────────────────────────────────────────────────────────
   // The recording itself shrinks into the folder it lies in, and is carried to CUT while she starts again.
-  const events = r.takes.narrow.events, narrow = [200, 356, 400] as [number, number, number], px = W / 400, inputs = lift + 2, typing = lift + 13, typed = typing + f(T.narrowTyped - T.narrowTyping), carry = typed + 5, let0 = carry + f(T.narrowDropped - T.narrowCarry), project = let0 + 2;
-  const inputsEnd = project + 11;
-  t.capture('Interface', 'narrow', { start: inputs, duration: inputsEnd - inputs, name: 'An address and a folder go into CUT', in: { type: 'dissolve', frames: 8 }, box: full, view: narrow, map: [{ f: 0, s: T.narrowTyping - 0.12 }, { f: typing - inputs, s: T.narrowTyping }, { f: typed - inputs, s: T.narrowTyped }, { f: carry - inputs, s: T.narrowCarry }, { f: let0 - inputs, s: T.narrowDropped - 0.01 }, { f: project - inputs, s: T.narrowProject }, { f: inputsEnd - inputs, s: T.narrowProject + 9 / FPS }], evidenceId: 'ev_in', beat: 'Both go in' });
+  const events = r.takes.narrow.events, narrow = [200, 356, 400] as [number, number, number], px = W / 400, inputs = lift + 2, typing = lift + 13, typed = typing + f(T.narrowTyped - T.narrowTyping), carry = typed + 5, let0 = carry + f(T.narrowDropped - T.narrowCarry), project = let0 + 5;
+  const inputsEnd = project + 9;
+  t.capture('Interface', 'narrow', { start: inputs, duration: inputsEnd - inputs, name: 'An address and a folder go into CUT', in: { type: 'dissolve', frames: 8 }, box: full, view: narrow, map: [{ f: 0, s: T.narrowTyping - 0.12 }, { f: typing - inputs, s: T.narrowTyping }, { f: typed - inputs, s: T.narrowTyped }, { f: carry - inputs, s: T.narrowCarry }, { f: let0 - inputs, s: T.narrowDropped - 0.01 }, { f: project - inputs - 1, s: T.narrowDropped - 0.005 }, { f: project - inputs, s: T.narrowProject + 2 / FPS }, { f: inputsEnd - inputs, s: T.narrowProject + 9 / FPS }], evidenceId: 'ev_in', beat: 'Both go in' });
   for (const e of events.filter((x) => x.type === 'type')) t.fx('key', typing + f(e.t - T.narrowTyping), { gain: -8 });
   const d = r.spots.narrowDrop, goal: Vec2 = [(d[0] + d[2] * 0.4) * px, (d[1] + d[3] / 2) * px], wait: Vec2 = [W * 0.6, 1560], over: Vec2 = [goal[0] + 90, goal[1] + 40];
   const dur = let0 - lift + 5, k = (at: number) => at - lift, cardPath = <V>(a: V, w: V, o: V, z: V) => keys([0, a, GLIDE], [k(typing) + 4, w, 'linear'], [k(carry), w, LAND], [k(carry) + 16, o, 'linear'], [k(let0), o, LEAVE], [k(let0) + 5, z, 'linear']);
@@ -144,7 +144,7 @@ export function vertical(s: Stuff): { cut: Cut; sequences: Sequence[] } {
   // ── 7. The recording as a video. She did the repair; CUT did the finding ─────────────────────────────────────
   const at7 = take, part = (name: string) => reel.source.sequences[reel.made.cut.sequenceId].tracks.flatMap((x) => x.clips).filter((c) => c.kind === 'video' && c.name === name), before = part('Before')[0], after = part('After')[0], screw = reel.cues.find((c) => /loose screw/i.test(c.text))!, bLen = 54, sLen = 27, aLen = 57, line = at7 + bLen + sLen + aLen;
   play(reel, (before.start + 1) / FPS, at7, bLen, { name: 'Before', beat: 'She repaired it', evidenceId: 'ev_compare', card: true, bus: 'voice', gain: QUIETER });
-  play(reel, screw.t0 - 0.02, at7 + bLen, sLen, { name: 'One loose screw', beat: 'She repaired it', evidenceId: 'ev_compare', card: true, bus: 'voice', gain: QUIETER });
+  play(reel, lineStart(reel, screw.t0), at7 + bLen, sLen, { name: 'One loose screw', beat: 'She repaired it', evidenceId: 'ev_compare', card: true, bus: 'voice', gain: QUIETER });
   play(reel, (after.start + LATER) / FPS, at7 + bLen + sLen, aLen, { name: 'After, at the same volume', beat: 'CUT found it', evidenceId: 'ev_compare', card: true, bus: 'voice', gain: QUIETER });
   say(['She fixed\nthe speaker.'], at7, bLen + sLen, { enter: RISE }); say(['CUT found\nthe story.'], at7 + bLen + sLen, aLen, { enter: RISE }); fine(reel.file, at7, line - at7);
 

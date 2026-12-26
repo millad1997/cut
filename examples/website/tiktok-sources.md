@@ -24,8 +24,8 @@ Project “Commonday”. Times are minutes:seconds.
 
 ### Friends (phone)
 
-- Page: http://localhost:45551/ (“Commonday · Find the weekend everyone can make”)
-- Filmed: 2026-12-26 21:07 UTC at 402×874, phone layout
+- Page: http://localhost:39335/ (“Commonday · Find the weekend everyone can make”)
+- Filmed: 2026-12-26 23:26 UTC at 402×874, phone layout
 - Shown at 0:00.00–0:02.87
 - Shown at 0:02.87–0:07.13
 - Shown at 0:07.13–0:08.33
@@ -39,5 +39,5 @@ bed, pop, tap. Generated on this computer, so no third-party rights apply.
 
 ## What each moment rests on
 
-- 0:02.87 (The choices): Choosing all 6 friends leaves 1 of 8 weekends: Feb 6–7. — CUT saw or heard this: “1 weekend works for all 6 · Feb 6–7”
-- 0:07.13 (The last one): Adding Sam takes it from 2 weekends to 1. — CUT saw or heard this: “1 weekend works for all 6 · Feb 6–7”
+- 0:02.87 (The choices): Choosing all 6 friends leaves 1 of 8 weekends: Feb 6–7. CUT saw or heard this: “1 weekend works for all 6 · Feb 6–7”
+- 0:07.13 (The last one): Adding Sam takes it from 2 weekends to 1. CUT saw or heard this: “1 weekend works for all 6 · Feb 6–7”

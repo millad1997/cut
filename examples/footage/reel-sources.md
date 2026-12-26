@@ -9,7 +9,7 @@ Project “Speaker repair”. Times are minutes:seconds.
 **Generated test material, not a real recording.**
 
 - File: `media/uploads/IMG_2041.mp4` (inside the project)
-- Rights: Added by you from /home/user/cut/.cut-test/acceptance/examples/projects/prj_h1igmaoi/media/uploads/IMG_2041.mp4. Permission for Instagram Reels not recorded
+- Rights: Added by you from /home/user/cut/.cut-test/acceptance/examples/projects/prj_991e9qep/media/uploads/IMG_2041.mp4. Permission for Instagram Reels not recorded
 - Source 0:40.42–0:43.42 used at 0:00.00–0:03.00
 - Source 0:08.74–0:11.14 used at 0:03.00–0:05.40
 - Source 0:29.42–0:30.68 used at 0:05.40–0:06.67
@@ -29,16 +29,16 @@ Project “Speaker repair”. Times are minutes:seconds.
 **Generated test material, not a real recording.**
 
 - File: `media/uploads/IMG_2042.mp4` (inside the project)
-- Rights: Added by you from /home/user/cut/.cut-test/acceptance/examples/projects/prj_h1igmaoi/media/uploads/IMG_2042.mp4. Permission for Instagram Reels not recorded
+- Rights: Added by you from /home/user/cut/.cut-test/acceptance/examples/projects/prj_991e9qep/media/uploads/IMG_2042.mp4. Permission for Instagram Reels not recorded
 - Source 0:00.12–0:02.15 used at 0:06.67–0:08.70
 - Source 0:02.20–0:05.60 used at 0:09.70–0:12.10
 
 ## What each moment rests on
 
-- 0:00.00 (The result): The same passage plays again at the same level, and the electrical hum is gone. There is no hum under it. — CUT saw or heard this
-- 0:03.00 (Before): A steady electrical hum, on 60 Hz and its multiples, is heard under the sound. — CUT saw or heard this
-- 0:05.40 (The cause): The speaker says: “It's this ground wire. It isn't even touching. One loose screw.” — someone says this: “It's this ground wire. It isn't even touching. One loose screw.”
-- 0:06.67 (The cause): “IMG_2042” looks like a nearer view of the same work. This match is a guess. — CUT saw or heard this
-- 0:09.70 (The fix): Something is worked on in the right of the picture, with a run of clicks. — CUT saw or heard this
-- 0:12.10 (The test): The speaker says: “Okay, same song, same volume.” — someone says this: “Okay, same song, same volume.”
-- 0:17.83 (Reaction): The speaker reacts: “Oh, wow, that is so clean.” — someone says this: “Oh, wow, that is so clean.”
+- 0:00.00 (The result): The same passage plays again at the same level, and the electrical hum is gone. There is no hum under it. CUT saw or heard this.
+- 0:03.00 (Before): A steady electrical hum, on 60 Hz and its multiples, is heard under the sound. CUT saw or heard this.
+- 0:05.40 (The cause): The speaker says: “It's this ground wire. It isn't even touching. One loose screw.”. Someone says this: “It's this ground wire. It isn't even touching. One loose screw.”
+- 0:06.67 (The cause): “IMG_2042” looks like a nearer view of the same work. This match is a guess. CUT saw or heard this.
+- 0:09.70 (The fix): Something is worked on in the right of the picture, with a run of clicks. CUT saw or heard this.
+- 0:12.10 (The test): The speaker says: “Okay, same song, same volume.”. Someone says this: “Okay, same song, same volume.”
+- 0:17.83 (Reaction): The speaker reacts: “Oh, wow, that is so clean.”. Someone says this: “Oh, wow, that is so clean.”

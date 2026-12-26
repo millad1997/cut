@@ -9,7 +9,7 @@ Project “Commonday with its maker”. Times are minutes:seconds.
 **Generated test material, not a real recording.**
 
 - File: `media/uploads/IMG_3310.mp4` (inside the project)
-- Rights: Added by you from /home/user/cut/.cut-test/acceptance/examples/projects/prj_9cncunsy/media/uploads/IMG_3310.mp4. Permission for YouTube Shorts not recorded
+- Rights: Added by you from /home/user/cut/.cut-test/acceptance/examples/projects/prj_ybaqot1y/media/uploads/IMG_3310.mp4. Permission for YouTube Shorts not recorded
 - Source 0:06.34–0:08.64 used at 0:00.00–0:02.87
 - Source 0:06.34–0:08.67 used at 0:00.00–0:02.33
 - Source 0:09.05–0:14.72 used at 0:02.87–0:08.53
@@ -23,8 +23,8 @@ Project “Commonday with its maker”. Times are minutes:seconds.
 
 ### Friends (phone)
 
-- Page: http://localhost:44971/ (“Commonday · Find the weekend everyone can make”)
-- Filmed: 2026-12-26 21:41 UTC at 402×874, phone layout
+- Page: http://localhost:40585/ (“Commonday · Find the weekend everyone can make”)
+- Filmed: 2026-12-26 23:32 UTC at 402×874, phone layout
 - Shown at 0:00.00–0:02.87
 - Shown at 0:02.87–0:15.77
 

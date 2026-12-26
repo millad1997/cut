@@ -120,6 +120,12 @@ export function under(film: Film, frame: number, sourceSize: [number, number]): 
   return u;
 }
 
+/** The second at which to start with a line of a finished video: just before it is said, but never on the last pictures of the shot before. */
+export function lineStart(film: Film, sec: number): number {
+  const at = Math.round(sec * 30) - 1, shots = film.source.sequences[film.made.cut.sequenceId].tracks.filter((t) => t.kind === 'visual').flatMap((t) => t.clips).filter((c) => c.kind === 'video' || c.kind === 'capture');
+  return Math.max(at, ...shots.flatMap((c) => [c.start, c.start + c.duration]).filter((e) => Math.abs(e - at) <= 4)) / 30;
+}
+
 /** The middle of the quietest tenth of a second in this stretch of a file: a place where a sentence can end. */
 export function pauseIn(dir: string, asset: Asset, from: number, to: number): number {
   const pcm = decodeWav(readFileSync(join(dir, asset.derived.audio!))), x = pcm.channels[0], n = Math.round(pcm.sampleRate * 0.1);

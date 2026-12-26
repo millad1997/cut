@@ -41,6 +41,13 @@ async function offset(a: Buffer, b: Buffer): Promise<number> {
   return worst;
 }
 
+/** Frames that belong to neither neighbour: one picture of another shot, left over at a cut. In a fast move every frame differs, so only a lone one counts. */
+async function strays(file: string): Promise<number[]> {
+  const w = 96, h = 96, n = w * h, all = await ffmpeg(['-i', file, '-an', '-vf', `scale=${w}:${h},format=gray`, '-f', 'rawvideo', 'pipe:1'], { capture: 'stdout' }), step: number[] = [0];
+  for (let i = n; i < all.length; i += n) { let sum = 0; for (let k = 0; k < n; k++) sum += Math.abs(all[i + k] - all[i + k - n]); step.push(sum / n); }
+  return step.flatMap((d, i) => (i > 1 && i < step.length - 2 && d > 7 && step[i + 1] > 7 && step[i - 1] * 3 < d && step[i + 2] * 3 < step[i + 1] ? [i] : []));
+}
+
 /** Frames of a file on one sheet, `width` px each. */
 export async function sheet(file: string, times: number[], width: number, columns: number, out: string): Promise<void> {
   const pics = [];
@@ -57,6 +64,9 @@ export async function check(o: { id: 'vertical' | 'film'; file: string; project:
   say(`Checking ${o.id}`);
   for (const c of await inspectExport(file, { width: o.expect.width, height: o.expect.height, fps: 30, durationSec: sec, audio: true, audible: true, loudness: { lufs: -14, truePeak: -1 }, container: 'mp4' })) add(c.label, c.status !== 'fail', `${c.status}. ${c.detail}`);
   add('Length asked for', sec >= o.expect.from && sec <= o.expect.to, `${sec.toFixed(2)} s, ${o.expect.from} to ${o.expect.to} s was asked for`);
+
+  const lone = await strays(file);
+  add('No picture flashes by at a cut', !lone.length, lone.length ? `single frames at ${lone.map((i) => (i / 30).toFixed(2)).join(', ')} s` : 'no frame differs from both of its neighbours');
 
   const pcm = await soundOf(file), phone = await soundOf(file, 500), peak = loudness(pcm).truePeak, held = q.master.truePeak, clips = q.tracks.flatMap((t) => t.clips), named = (x: RegExp) => clips.find((c): c is AudioClip => c.kind === 'audio' && x.test(c.name))!;
   // Compressing the sound raises peaks, so the mix is held lower than what is asked of the file.

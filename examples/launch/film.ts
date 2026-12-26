@@ -6,7 +6,7 @@
 import { clipEnd, Cut, keys, mapTime, type Rect, type Sequence, type TextAnim, type TextClip, type TextStyle, type TimeMap, type Vec2, type Vec3 } from '@cut/core';
 import { poseAt } from '@cut/film/camera.ts';
 import { COLOR, display, f, FPS, GLIDE, LAND, LEAN, LEAVE, LATER, plain, QUIETER, span, Table } from './cutting.ts';
-import { about, NOTE, under, type Film, type Stuff } from './material.ts';
+import { about, lineStart, NOTE, under, type Film, type Stuff } from './material.ts';
 import { cornersOf, holdAll, onPage, ROOM, shoot, Space, travel, ASPECT, type Plane, type Pose } from './space.ts';
 
 const W = 1920, H = 1080, BAR = 60;
@@ -166,7 +166,7 @@ function stories(t: Table, room: Space, s: Stuff): void {
 
 function button(t: Table, room: Space, s: Stuff): void {
   const r = s.rushes, start = PARTS.button, n = PARTS.results - start, press = r.takes.studio.events.find((e) => e.type === 'tap' && Math.abs(e.t - r.times.press) < 0.2)!.t, hit = 27, area: Rect = [320, 48, 640, 300], mk = r.spots.make, at: Vec3 = [mk[0] + mk[2] / 2 - area[0] - area[2] / 2, area[1] + area[3] / 2 - mk[1] - mk[3] / 2, 0];
-  const part = room.page('studio', area, n, [{ f: 0, s: press - 0.5 }, { f: hit - 8, s: press - 0.3 }, { f: hit, s: press }, { f: hit + 4, s: press + 0.1 }, { f: n, s: press + 0.101 }], { name: 'The button', radius: 10, density: 3, pointer: { style: 'arrow', size: 0.8, travel: 14 } });
+  const part = room.page('studio', area, n, [{ f: 0, s: press - 0.38 }, { f: hit - 8, s: press - 0.3 }, { f: hit, s: press }, { f: hit + 4, s: press + 0.1 }, { f: n, s: press + 0.101 }], { name: 'The button', radius: 10, density: 3, pointer: { style: 'arrow', size: 0.8, travel: 14 } });
   room.scene('Scene', start, n, 'One button', [part], [{ f: 0, at: [at[0] + 40, at[1] - 26, 0], see: 460, yaw: -12, pitch: 8, lens: 10, focus: at }, { f: hit + 4, at: [at[0] + 6, at[1] - 6, 0], see: 350, yaw: -6, pitch: 5, lens: 10, focus: at, slow: 0.5 }, { f: n, at, see: 268, yaw: 0, pitch: 2, lens: 6, focus: at }], { floorY: -290, evidenceId: 'ev_choose', beat: 'One button' });
   t.fx('click', start + hit, { gain: 5 }); t.fx('riser', start + n - 26, { gain: -10, length: 26 });
 }
@@ -221,7 +221,7 @@ function splice(t: Table, room: Space, s: Stuff): void {
 /** The finished Reel on one phone. She did the repair, CUT did the finding, and the words beside it say so. */
 function hear(t: Table, room: Space, s: Stuff): void {
   const start = PARTS.hear, n = PARTS.editor - start, file = s.desk.film, all = file.source.sequences[file.made.cut.sequenceId].tracks.flatMap((c) => c.clips), at = (name: string) => all.find((c) => c.kind === 'video' && c.name === name)!, screw = file.cues.find((c) => /loose screw/i.test(c.text))!;
-  const a = 60, b0 = 28, c0 = 66, parts = [{ from: (at('Before').start + 1) / FPS, dur: a, name: 'Before' }, { from: screw.t0 - 0.02, dur: b0, name: 'One loose screw' }, { from: (at('After').start + LATER) / FPS, dur: c0, name: 'After, at the same volume' }, { from: (at('Reaction').start + 1) / FPS, dur: n - a - b0 - c0, name: 'The reaction' }];
+  const a = 60, b0 = 28, c0 = 66, parts = [{ from: (at('Before').start + 1) / FPS, dur: a, name: 'Before' }, { from: lineStart(file, screw.t0), dur: b0, name: 'One loose screw' }, { from: (at('After').start + LATER) / FPS, dur: c0, name: 'After, at the same volume' }, { from: (at('Reaction').start + 1) / FPS, dur: n - a - b0 - c0, name: 'The reaction' }];
   const h = 520, w = (h * 9) / 16, px = 210, poses: Pose[] = [{ f: 0, at: [10, 4, 0], see: 1090, yaw: -20, pitch: 4, lens: 8, focus: [px, 20, 0] }, { f: a, at: [10, 6, 0], see: 1030, yaw: -13, pitch: 3, lens: 6, focus: [px, 20, 0] }, { f: a + b0 + 34, at: [16, 10, 0], see: 980, yaw: -5, pitch: 2, lens: 4, focus: [px, 20, 0] }, { f: n, at: [20, 12, 0], see: 950, yaw: 2, pitch: 2, lens: 4, focus: [px, 20, 0] }];
   // One phone, playing; the same file is one clip per part, so the timeline shows where it was cut.
   let q = 0;

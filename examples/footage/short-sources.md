@@ -9,7 +9,7 @@ Project “Speaker repair”. Times are minutes:seconds.
 **Generated test material, not a real recording.**
 
 - File: `media/uploads/IMG_2041.mp4` (inside the project)
-- Rights: Added by you from /home/user/cut/.cut-test/acceptance/examples/projects/prj_h1igmaoi/media/uploads/IMG_2041.mp4. Permission for YouTube Shorts not recorded
+- Rights: Added by you from /home/user/cut/.cut-test/acceptance/examples/projects/prj_991e9qep/media/uploads/IMG_2041.mp4. Permission for YouTube Shorts not recorded
 - Source 0:08.74–0:11.74 used at 0:00.00–0:03.00
 - Source 0:12.15–0:14.69 used at 0:03.00–0:05.53
 - Source 0:16.81–0:18.48 used at 0:05.53–0:07.20
@@ -35,20 +35,20 @@ Project “Speaker repair”. Times are minutes:seconds.
 **Generated test material, not a real recording.**
 
 - File: `media/uploads/IMG_2042.mp4` (inside the project)
-- Rights: Added by you from /home/user/cut/.cut-test/acceptance/examples/projects/prj_h1igmaoi/media/uploads/IMG_2042.mp4. Permission for YouTube Shorts not recorded
+- Rights: Added by you from /home/user/cut/.cut-test/acceptance/examples/projects/prj_991e9qep/media/uploads/IMG_2042.mp4. Permission for YouTube Shorts not recorded
 - Source 0:00.12–0:02.15 used at 0:12.90–0:14.93
 - Source 0:02.20–0:05.60 used at 0:15.93–0:18.93
 
 ## What each moment rests on
 
-- 0:00.00 (The problem): A steady electrical hum, on 60 Hz and its multiples, is heard under the sound. — CUT saw or heard this
-- 0:03.00 (A try): The speaker says: “I was sure it was the cable, so I bought a new one.” — someone says this: “I was sure it was the cable, so I bought a new one.”
-- 0:05.53 (Still there): The speaker says: “New cable, same song.” — someone says this: “New cable, same song.”
-- 0:07.20 (A try): The speaker says: “So it must be the power supply.” — someone says this: “So it must be the power supply.”
-- 0:09.03 (Changed mind): The speaker says: “No, wait. It's not the power supply.” — someone says this: “No, wait. It's not the power supply.”
-- 0:11.63 (The cause): The speaker says: “It's this ground wire. It isn't even touching. One loose screw.” — someone says this: “It's this ground wire. It isn't even touching. One loose screw.”
-- 0:12.90 (The cause): “IMG_2042” looks like a nearer view of the same work. This match is a guess. — CUT saw or heard this
-- 0:15.93 (The fix): Something is worked on in the right of the picture, with a run of clicks. — CUT saw or heard this
-- 0:18.93 (Before): A steady electrical hum, on 60 Hz and its multiples, is heard under the sound. It sounds the same as before. — CUT saw or heard this
-- 0:20.23 (After): The same passage plays again at the same level, and the electrical hum is gone. There is no hum under it. — CUT saw or heard this
-- 0:23.23 (The answer): The speaker says: “I spent $40 on cables. It was one loose screw.” — someone says this: “I spent $40 on cables. It was one loose screw.”
+- 0:00.00 (The problem): A steady electrical hum, on 60 Hz and its multiples, is heard under the sound. CUT saw or heard this.
+- 0:03.00 (A try): The speaker says: “I was sure it was the cable, so I bought a new one.”. Someone says this: “I was sure it was the cable, so I bought a new one.”
+- 0:05.53 (Still there): The speaker says: “New cable, same song.”. Someone says this: “New cable, same song.”
+- 0:07.20 (A try): The speaker says: “So it must be the power supply.”. Someone says this: “So it must be the power supply.”
+- 0:09.03 (Changed mind): The speaker says: “No, wait. It's not the power supply.”. Someone says this: “No, wait. It's not the power supply.”
+- 0:11.63 (The cause): The speaker says: “It's this ground wire. It isn't even touching. One loose screw.”. Someone says this: “It's this ground wire. It isn't even touching. One loose screw.”
+- 0:12.90 (The cause): “IMG_2042” looks like a nearer view of the same work. This match is a guess. CUT saw or heard this.
+- 0:15.93 (The fix): Something is worked on in the right of the picture, with a run of clicks. CUT saw or heard this.
+- 0:18.93 (Before): A steady electrical hum, on 60 Hz and its multiples, is heard under the sound. It sounds the same as before. CUT saw or heard this.
+- 0:20.23 (After): The same passage plays again at the same level, and the electrical hum is gone. There is no hum under it. CUT saw or heard this.
+- 0:23.23 (The answer): The speaker says: “I spent $40 on cables. It was one loose screw.”. Someone says this: “I spent $40 on cables. It was one loose screw.”
