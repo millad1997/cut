@@ -486,10 +486,37 @@ export function installPageLib(): void {
   };
   const scopeOf = (el: Element) => { const s = el.closest('form,fieldset,section,article,[role=group],[role=region],main'); return s ? pathOf(s) : 'body'; };
   const typeOf = (e: Element) => (e.getAttribute('type') ?? (e.tagName === 'BUTTON' ? (e as HTMLButtonElement).type : e.tagName === 'INPUT' ? 'text' : '')).toLowerCase();
+  /** Names a control goes by without showing them: its own, those of the icon in it, and the function a click calls. */
+  const hintsOf = (e: Element): string => {
+    const own = ['id', 'class', 'title', 'name', 'value', 'data-testid', 'data-test', 'data-action', 'data-icon', 'data-method', 'formaction', 'aria-label', 'aria-describedby'].map((a) => e.getAttribute(a));
+    const inside = [...e.querySelectorAll('svg,use,i,span,img,title')].slice(0, 12).flatMap((x) => [x.getAttribute('class'), x.id, x.getAttribute('data-icon'), x.getAttribute('data-lucide'), x.getAttribute('aria-label'), x.getAttribute('title'), x.getAttribute('alt'), x.getAttribute('href') ?? x.getAttribute('xlink:href'), x.tagName === 'IMG' ? x.getAttribute('src')?.slice(0, 200).split('/').pop() : null, x.tagName.toLowerCase() === 'title' ? x.textContent : null]);
+    return clip([...own, ...inside, /^\s*(?:return\s+)?([\w$]+)\s*\(/.exec(e.getAttribute('onclick') ?? '')?.[1]].map(clean).filter(Boolean).join(' '), 600);
+  };
+  const ENTRY = 'li,tr,[role=row],[role=listitem]';
+  /**
+   * One of several alike buttons, one for each entry: the same name again beside another entry, or the only button of its kind in each. Chips
+   * that hold nothing but their own name are not entries, and neither are buttons that only open the part below them.
+   */
+  const perRecord = (e: Element): boolean => {
+    if (e.hasAttribute('aria-expanded') || e.tagName === 'SUMMARY') return false;
+    const plain = (t: string) => t.replace(/\d+/g, '0'), name = plain(nameOf(e)), kind = `${e.tagName.toLowerCase()}${[...e.classList].map((c) => `.${esc(c)}`).join('')}`;
+    for (let box = e.parentElement, up = 0; box && up < 8 && box !== document.body; box = box.parentElement, up++) {
+      const alone = clean(faceText(box)).replace(clean(faceText(e)), '').trim() === '';
+      if (alone) continue;
+      if (box.matches(ENTRY)) return true;
+      const others = [...(box.parentElement?.children ?? [])].filter((x) => x !== box && x.tagName === box!.tagName);
+      const same = others.map((o) => [...o.querySelectorAll(kind)]);
+      if (same.some((list) => list.some((x) => plain(nameOf(x)) === name))) return true;
+      // Other names, as in "Pay Ada" and "Pay Tom". Two tools side by side also have a button each, so it takes three.
+      if (box.querySelectorAll(kind).length === 1 && same.filter((list) => list.length === 1).length >= 2) return true;
+    }
+    return false;
+  };
   /** Everything the policy goes by. Planning reads it from the snapshot and every touch reads it again, so both have to see the same. */
   const factsOf = (e: Element) => ({
     role: roleOf(e), name: nameOf(e), tag: e.tagName.toLowerCase(), type: typeOf(e), disabled: (e as HTMLInputElement).disabled === true || e.getAttribute('aria-disabled') === 'true', pressed: tri(e.getAttribute('aria-pressed')),
     inputName: e.getAttribute('name') ?? '', autocomplete: e.getAttribute('autocomplete') ?? '', form: formFacts(e), href: e.tagName === 'A' ? (e as HTMLAnchorElement).href : '', download: e.hasAttribute('download'),
+    hints: hintsOf(e), perRecord: roleOf(e) === 'button' && e.getAttribute('aria-pressed') === null && perRecord(e),
   });
   const deepHit = (x: number, y: number): Element | null => {
     let hit = document.elementFromPoint(x, y);
@@ -604,7 +631,17 @@ export function installPageLib(): void {
       }
       for (const e of document.querySelectorAll('[aria-describedby]')) if (visible(e) && hover.length < 30) { const tip = document.getElementById(e.getAttribute('aria-describedby') ?? ''); if (tip && tip.getAttribute('role') === 'tooltip') hover.push({ sel: selectorsOf(e)[0], name: nameOf(e), reveals: clip(clean(tip.textContent), 80) }); }
       const links: PageModel['links'] = [];
-      for (const a of document.querySelectorAll<HTMLAnchorElement>('a[href]')) if (links.length < 200 && !a.hasAttribute('download')) links.push({ url: a.href, text: clip(nameOf(a), 80), nav: Boolean(a.closest('nav,header,[role=navigation]')) });
+      // A header inside an article or a section is the head of that part, not of the page.
+      const inLandmark = (a: Element) => { const l = a.closest('nav,[role=navigation],header,[role=banner],footer,[role=contentinfo]'); return l !== null && (!/^(HEADER|FOOTER)$/.test(l.tagName) || l.hasAttribute('role') || l.parentElement?.closest('article,section,aside,main,li,td,dialog,[role=dialog],[role=article],[role=listitem]') === null); };
+      /** Beside an entry: in a table, or in a row that says or does more than the link. A plain menu is a list too, and its rows hold one link each. */
+      const amongRecords = (a: Element) => {
+        if (a.closest('table,dl,[role=table],[role=grid],[role=treegrid],[role=listbox],[role=feed]')) return true;
+        const row = a.closest('li,[role=listitem],[role=row],article,section');
+        if (!row || (row.matches('section') && row.querySelector('nav'))) return false;
+        const own = clean((row as HTMLElement).innerText ?? row.textContent), menu = row.querySelector(':scope ul, :scope ol, :scope [role=menu]');
+        return !menu && clean(own.replace(clean(faceText(a)) || nameOf(a), '')) !== '';
+      };
+      for (const a of document.querySelectorAll<HTMLAnchorElement>('a[href]')) if (links.length < 200 && !a.hasAttribute('download')) links.push({ url: a.href, text: clip(nameOf(a), 80), nav: Boolean(a.closest('nav,header,[role=navigation]')), landmark: inLandmark(a), record: amongRecords(a), button: a.getAttribute('role') === 'button' || Boolean(a.querySelector('button,input,[role=button]')) || a.closest('button,[role=button]') !== null });
       const body = document.body?.innerText ?? '';
       const frames = [...document.querySelectorAll('iframe')];
       return {
@@ -614,6 +651,7 @@ export function installPageLib(): void {
         media: {
           videos: document.querySelectorAll('video').length, playing: [...document.querySelectorAll('video')].filter((v) => !v.paused).length, canvases: document.querySelectorAll('canvas').length,
           animatedImages: [...document.images].filter((i) => /\.(gif|apng)(\?|$)/i.test(i.currentSrc)).length, iframes: frames.length,
+          images: [...document.images].filter((i) => { const r = i.getBoundingClientRect(); return r.width >= 60 && r.height >= 60; }).length,
         },
         passwordFields: [...document.querySelectorAll('input[type=password]')].filter(visible).length, textLength: clean(body).length,
         challengeFrame: frames.some((f) => /challenges\.cloudflare|recaptcha|hcaptcha|captcha|turnstile|arkoselabs|datadome|perimeterx/i.test(f.src)) || Boolean(document.querySelector('#challenge-form,#cf-challenge-running,.g-recaptcha:only-child')),

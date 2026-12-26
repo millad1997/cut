@@ -38,6 +38,8 @@ export interface PageControl {
   options: { value: string; label: string }[];
   form: FormFacts | null;
   href: string; download: boolean; keys: string;
+  /** See ControlFacts in policy.ts. */
+  hints: string; perRecord: boolean;
   /** Class tokens, used only to tell a group of chips from unrelated buttons. */
   cls: string;
 }
@@ -78,14 +80,15 @@ export interface PageModel {
   url: string; title: string; lang: string; description: string; siteName: string; ogTitle: string; appName: string;
   structured: { type: string; name: string; description: string }[];
   hasViewportMeta: boolean; layoutWidth: number; scrollWidth: number;
-  links: { url: string; text: string; nav: boolean }[];
+  /** `nav`: in the navigation or header. `landmark`: that, or in the page's own footer. `record`: among entries of a list or table. `button`: wraps one or looks like one. */
+  links: { url: string; text: string; nav: boolean; landmark?: boolean; record?: boolean; button?: boolean }[];
   fonts: { family: string; share: number }[];
   colors: { color: string; share: number; use: 'background' | 'text' | 'accent' }[];
   roles: Record<string, number>;
   /** Keys the page itself documents, from <kbd>, aria-keyshortcuts or "press X". */
   keys: { key: string; hint: string }[];
   hover: { sel: string; name: string; reveals: string }[];
-  media: { videos: number; playing: number; canvases: number; animatedImages: number; iframes: number };
+  media: { videos: number; playing: number; canvases: number; animatedImages: number; iframes: number; /** Pictures big enough to be content. */ images?: number };
   passwordFields: number; textLength: number; challengeFrame: boolean;
 }
 

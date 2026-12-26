@@ -8,7 +8,9 @@ import type { Refusal, RequestDecision, RequestInfo } from './policy.ts';
 
 /** One session's side of the gate. */
 export interface Guest {
-  decide(r: RequestInfo): RequestDecision;
+  decide(r: RequestInfo, frameId: string): RequestDecision;
+  /** It is on its way to the network. */
+  passed(r: RequestInfo): void;
   refused(r: RequestInfo, why: Refusal, frameId: string): void;
   /** True for the frame that is the page itself, not something embedded in it. */
   isPage(frameId: string): boolean;
@@ -58,19 +60,19 @@ export class Gate {
   private async pass(e: Paused): Promise<void> {
     const { requestId } = e, id = { requestId };
     if (e.responseStatusCode !== undefined || e.responseErrorReason !== undefined) return this.answered(e);
-    const h = e.request.headers, header = (n: string) => Object.entries(h).find(([k]) => k.toLowerCase() === n)?.[1] ?? '';
+    const h = e.request.headers, headers = Object.fromEntries(Object.entries(h).map(([k, v]) => [k.toLowerCase(), v])), header = (n: string) => headers[n] ?? '';
     // Loading ahead would open things nobody asked for.
     if (/prefetch|prerender/i.test(header('sec-purpose') + header('purpose'))) { await this.cdp.send('Fetch.failRequest', { ...id, errorReason: 'BlockedByClient' }); return; }
     const own = [...this.guests].find((g) => e.request.url.includes(`/${g.token}.js`));
     if (own) { await this.cdp.send('Fetch.fulfillRequest', { ...id, responseCode: 200, responseHeaders: [{ name: 'content-type', value: 'text/javascript' }, { name: 'access-control-allow-origin', value: '*' }], body: Buffer.from(own.script).toString('base64') }); return; }
 
     const bytes = e.request.postDataEntries?.map((x) => x.bytes).filter((x): x is string => Boolean(x)) ?? [];
-    const r: RequestInfo = { url: e.request.url, method: e.request.method, resourceType: KINDS[e.resourceType] ?? 'script', isMainNavigation: false, postData: bytes.length ? Buffer.concat(bytes.map((b) => Buffer.from(b, 'base64'))).toString('utf8') : e.request.postData };
+    const r: RequestInfo = { url: e.request.url, method: e.request.method, resourceType: KINDS[e.resourceType] ?? 'script', isMainNavigation: false, headers, postData: bytes.length ? Buffer.concat(bytes.map((b) => Buffer.from(b, 'base64'))).toString('utf8') : e.request.postData };
     let why: Refusal | null = null, hide = false, refusing: Guest | null = null;
     for (const g of this.guests) {
       r.isMainNavigation = e.resourceType === 'Document' && g.isPage(e.frameId);
-      const d = g.decide(r);
-      if (d.allow) { why = null; hide = d.hideReferrer === true; break; }
+      const d = g.decide(r, e.frameId);
+      if (d.allow) { why = null; hide = d.hideReferrer === true; g.passed(r); break; }
       why = d; refusing = g;
     }
     if (why) {

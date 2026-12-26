@@ -73,7 +73,7 @@ async function permit(sp: SitePage, step: ActionStep, sel: string | null, o: Ste
     if (notice && turnsNoticeDown(f.name)) return { allow: true, kind: 'button' };
     // A tab or a row often holds its text in a link. That is part of the control, as long as the link only shows something.
     if (i > 0 && f.tag === 'a' && follows(f.href, f.name, sp.site)) return { allow: true, kind: 'link' };
-    const v = classifyControl({ ...f, disabled: false }, sp.site);
+    const v = classifyControl({ ...f, disabled: false }, sp.site, sp.demo);
     if (!v.allow) throw new ShotError('failed', `CUT did not use ${f.name ? `"${f.name.slice(0, 80)}"` : `the ${describeTarget(step.target)}`}, because ${v.reason}.`, step.id);
     return v;
   });
@@ -120,6 +120,7 @@ async function press(sp: SitePage, drive: Drive, sel: string, box: Box, step: Ac
   await checkUncovered(sp, sel, x, y, step);
   await sp.mouse.move(x, y);
   await permit(sp, step, sel, { ...o, x, y });
+  sp.pressed = true;
   drive.event({ type: 'tap', point: [x, y], rect: box, label: step.label || step.target?.name });
   await sp.mouse.down();
   drive.touch();
@@ -176,6 +177,7 @@ async function slide(sp: SitePage, drive: Drive, sel: string, box: Box, step: Ac
   await checkUncovered(sp, sel, x0, y, step);
   await sp.mouse.move(x0, y);
   await permit(sp, step, sel, { x: x0, y });
+  sp.pressed = true;
   drive.event({ type: 'slide', point: [x0, y], rect: box, label: step.label, text: d.value });
   await sp.mouse.down();
   drive.touch();
@@ -213,6 +215,7 @@ async function pressKey(sp: SitePage, drive: Drive, sel: string | null, step: Ac
     if (sends) throw no(sends);
   } else if (!harmlessKey(key)) throw no('it could confirm or remove something');
   drive.event({ type: 'key', text: step.value, label: step.label });
+  sp.pressed = true;
   await sp.keyboard.press(key);
   drive.touch();
 }
@@ -270,6 +273,7 @@ export async function performStep(sp: SitePage, targets: Targets, step: ActionSt
       const chosen = await sp.page.evaluate(([sel, v]) => { const e = (window as any).__cut.el(sel) as HTMLSelectElement | null; return [...(e?.options ?? [])].find((x) => x.value === v || x.text.trim() === v)?.text.trim() ?? ''; }, [s, step.value ?? ''] as const), does = neverTouch(chosen, 'choice');
       if (does) throw new ShotError('failed', `CUT did not choose "${chosen.slice(0, 80)}", because ${does}.`, step.id);
       await permit(sp, step, s);
+      sp.pressed = true;
       const got = await sp.page.evaluate(([sel, v]) => { const el = (window as any).__cut.el(sel) as HTMLSelectElement | null; if (!el) return false; const o = [...el.options].find((x) => x.value === v || x.text.trim() === v); if (!o) return false; Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')!.set!.call(el, o.value); el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true })); return true; }, [s, step.value ?? ''] as const);
       if (!got) throw new ShotError('missing-anchor', `The menu ${describeTarget(step.target)} no longer offers "${step.value}".`, step.id);
       drive.touch();
@@ -289,6 +293,7 @@ export async function performStep(sp: SitePage, targets: Targets, step: ActionSt
       await checkUncovered(sp, s, x, y, step);
       await sp.mouse.move(x, y);
       await permit(sp, step, s, { x, y });
+      sp.pressed = true;
       drive.event({ type: 'slide', point: [x, y], rect: box, label: step.label }); await sp.mouse.down(); drive.touch();
       const n = Math.round(660 / drive.frameMs);
       for (let i = 1; i <= n; i++) { await sp.mouse.move(x + dx * smooth(i / n), y + dy * smooth(i / n)); drive.touch(); await drive.pass(drive.frameMs); }

@@ -8,13 +8,13 @@ import { film, readShot, writeShot, type Film, type FilmedStep, type ShotPlan } 
 import { isCrash, ShotError, throwIfAborted } from './errors.ts';
 import { demoEvidence } from './evidence.ts';
 import { layersFromPage } from './layers.ts';
-import { parseSiteUrl, type MayChange } from './policy.ts';
-import { allowed, stoppedBy, neededDuring, type Stopped } from './report.ts';
+import { mayReopen, parseSiteUrl, type MayChange } from './policy.ts';
+import { allowed, stoppedBy, neededDuring, toBlame, type Stopped } from './report.ts';
 
 export type ShotChange = { captureId: string; status: Capture['status']; detail: string };
 export interface RecaptureOptions {
-  project: Pick<Project, 'captures' | 'evidence'>; projectDir: string; captureIds?: string[]; signal?: AbortSignal; onProgress?: Progress; storageState?: StorageState;
-  /** Origins the user marked as demos CUT may change (`project.settings.demoSites`). Every other site is only read. */
+  project: Pick<Project, 'captures' | 'evidence'> & Partial<Pick<Project, 'sites'>>; projectDir: string; captureIds?: string[]; signal?: AbortSignal; onProgress?: Progress; storageState?: StorageState;
+  /** What the user marked as demos CUT may change. Every other site is only read. See AnalyzeOptions. */
   mayChange?: MayChange;
 }
 export interface RecaptureResult {
@@ -108,11 +108,17 @@ export async function recapture(o: RecaptureOptions): Promise<RecaptureResult> {
   const stop = () => { browser.close().catch(() => {}); };
   o.signal?.addEventListener('abort', stop, { once: true });
   try {
-    const checked = new Set<string>();
+    const checked = new Set<string>(), through = new Map<string, { site: URL; written: number; sent: number }>();
     for (const [i, old] of list.entries()) {
       throwIfAborted(o.signal);
       o.onProgress?.({ stage: 'recapture', label: 'Filming again', progress: i / list.length, detail: old.name });
       const stored = await readShot(o.projectDir, old.id), plan = stored?.plan ?? planFrom(old), steps = stored?.steps ?? [];
+      const from = o.project.sites?.map((s) => new URL(s.url)).filter((s) => s.origin === new URL(plan.url).origin) ?? [], again = new URL(plan.url);
+      if (from.length && !from.some((s) => s.pathname + s.search === again.pathname + again.search) && !from.some((s) => mayReopen(again, s))) {
+        const detail = `CUT did not open ${again.pathname} again, because its address says that opening it does something. The earlier shot was kept.`;
+        out.captures.push({ ...old, status: 'failed', issues: [...old.issues, detail] }); out.changes.push({ captureId: old.id, status: 'failed', detail });
+        continue;
+      }
       const session = await SiteSession.open({ url: parseSiteUrl(plan.url), mayChange: o.mayChange, storageState: o.storageState, signal: o.signal, clockTime: plan.clockTime, browser });
       const facts = Object.values(o.project.evidence).filter((e) => e.source.captureId === old.id);
       const report = (status: Capture['status'], detail: string, c: Capture) => { out.captures.push({ ...c, status, issues: status === 'ok' ? c.issues : [...c.issues.filter((x) => x.startsWith('Filmed in real time') || x.startsWith('The page is ')), detail] }); out.changes.push({ captureId: old.id, status, detail }); };
@@ -122,7 +128,7 @@ export async function recapture(o: RecaptureOptions): Promise<RecaptureResult> {
        */
       const held = (): Stopped | null => {
         const acts = new Set(plan.script.filter((s) => isAct({ type: s.type } as FilmedStep)).map((s) => s.label || s.type));
-        return session.local && plan.readOnly !== true ? stoppedBy(neededDuring(session.blocked).filter((b) => acts.has(b.during)), session) : null;
+        return session.local && plan.readOnly !== true ? stoppedBy(toBlame(neededDuring(session.blocked).filter((b) => acts.has(b.during)), neededDuring(session.blocked, true)), session) : null;
       };
       const keep = (why: Stopped) => { out.stopped ??= why; report('failed', `${why.sentence} The earlier shot was kept.`, old); };
       const layers = old.layers.length ? { atEnd: async (sp: Parameters<typeof layersFromPage>[0], f: Film) => { f.capture.layers = await layersFromPage(sp, { projectDir: o.projectDir, captureId: old.id, at: plan.kind === 'page' ? 0 : f.capture.durationSec, named: f.capture.anchors.filter((a) => !a.id.startsWith('control-')).map((a) => ({ sel: a.target.selector, label: a.label })) }); } } : {};
@@ -155,10 +161,13 @@ export async function recapture(o: RecaptureOptions): Promise<RecaptureResult> {
         } else { report(c.status, c.detail, next.capture); refresh(next); }
       } catch (e) {
         throwIfAborted(o.signal);
+        if (session.breach) throw session.breach;
         if (!(e instanceof ShotError)) { if (!isCrash(e)) throw e; report('failed', 'The browser page crashed while this was filmed. The earlier shot was kept.', old); continue; }
         const stopped = isCrash(e) ? null : held();
         if (stopped) { keep(stopped); continue; }
-        if (e.kind === 'claim-changed') {
+        // Another answer from a server that was only asked: asking once more could change it once more.
+        const asks = !session.demo && session.asked.size ? [...session.asked][0] : null;
+        if (e.kind === 'claim-changed' && !asks) {
           // Film what the page does now, so the difference can be seen and not only read.
           try {
             const next = await film(session, relaxed(plan), { projectDir: o.projectDir, signal: o.signal, ...layers });
@@ -169,15 +178,17 @@ export async function recapture(o: RecaptureOptions): Promise<RecaptureResult> {
             continue;
           } catch (again) { if (!(again instanceof ShotError)) throw again; }
         }
-        report(e.kind, `${e.message} The earlier shot was kept.`, old);
+        report(e.kind, `${e.message}${e.kind === 'claim-changed' && asks ? ` CUT did not try it a second time, because it asks ${session.site.host} for ${asks}, and that may change something there.` : ''} The earlier shot was kept.`, old);
         // A page that crashed, or a control CUT may not press, disproves nothing. Only a page seen without the fact does.
         if (e.kind !== 'failed') for (const f of facts) out.withdrawn.push({ evidenceId: f.id, claim: f.claim, captureId: old.id });
       } finally {
-        const n = allowed(session);
-        if (n && !out.notes.includes(n)) out.notes.push(n);
         await session.close();
+        const sum = through.get(session.site.origin) ?? { site: session.site, written: 0, sent: 0 };
+        through.set(session.site.origin, { ...sum, written: sum.written + session.written, sent: sum.sent + session.sent });
+        if (session.breach) throw session.breach;
       }
     }
+    for (const x of through.values()) { const n = allowed(x); if (n) out.notes.push(n); }
     if (out.stopped) out.notes.push(out.stopped.sentence);
     o.onProgress?.({ stage: 'recapture', progress: 1, detail: `${out.changes.filter((c) => c.status !== 'ok').length} of ${list.length} shots changed` });
     return out;

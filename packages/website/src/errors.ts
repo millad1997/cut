@@ -1,7 +1,9 @@
 /** Why a site could not be used. `message` is a sentence the user can act on; `code` is for the interface. */
 export type SiteErrorCode =
   | 'bad-url' | 'unreachable' | 'timeout' | 'tls' | 'http-error' | 'not-a-page'
-  | 'login-required' | 'access-denied' | 'bot-check' | 'robots' | 'redirected' | 'browser' | 'crashed' | 'cancelled';
+  | 'login-required' | 'access-denied' | 'bot-check' | 'robots' | 'redirected' | 'browser' | 'crashed' | 'cancelled'
+  /** A page got something past CUT although CUT only reads. */
+  | 'unsafe';
 
 export class SiteError extends Error {
   readonly code: SiteErrorCode;

@@ -10,16 +10,17 @@ import { copyEvidence, demoEvidence, factsOf, listEvidence, type DemoFacts } fro
 import { explore, openReady, type Demo, type Exploration } from './explore.ts';
 import { layersFromPage } from './layers.ts';
 import { parseSiteUrl, type MayChange } from './policy.ts';
-import { allowed, neededDuring, refusals, saysItFailed, stoppedBy, withoutData, type Stopped } from './report.ts';
+import { allowed, didNothing, looksUnloaded, neededDuring, openedNote, refusals, stoppedBy, toBlame, withoutData, type Stopped } from './report.ts';
 import type { Snapshot } from './types.ts';
-import { pagesWorthVisiting, readStates, understand, visit, type CopyBlock, type SiteUnderstanding, type VisitedPage } from './understand.ts';
+import { pagesWorthVisiting, readStates, steadyWords, understand, visit, wordsGone, type CopyBlock, type SiteUnderstanding, type VisitedPage } from './understand.ts';
 import { slug } from './words.ts';
 
 export interface AnalyzeOptions {
   url: string; projectDir: string; signal?: AbortSignal; onProgress?: Progress;
   /**
-   * Origins the user marked as demos CUT may change (`project.settings.demoSites`), or `true` for this site. Writes to exactly that origin then
-   * pass. It has no effect on a public site. Without it CUT only reads.
+   * What the user marked as a demo CUT may change: origins, `true` for this site, or a function that is asked before every request, so that
+   * permission taken back ends at once. Writes to exactly that origin then pass, all but deletions. It has no effect on a public site.
+   * Without it CUT only reads.
    */
   mayChange?: MayChange;
   /** Cookies and storage the user chose to hand over. CUT never signs in by itself. */
@@ -50,9 +51,12 @@ export async function analyzeSite(o: AnalyzeOptions): Promise<SiteAnalysis> {
   o.signal?.addEventListener('abort', stop, { once: true });
   try {
     await session.checkRobots();
-    return await run(session, o, say);
+    const done = await run(session, o, say);
+    if (session.breach) throw session.breach;
+    return done;
   } catch (e) {
     throwIfAborted(o.signal);
+    if (session.breach) throw session.breach;
     if (isCrash(e)) throw new SiteError('crashed', e instanceof ShotError ? e.message : `The browser page of ${url.host} crashed.`, 'Close other programs to free memory, then try again.');
     throw e instanceof ShotError ? new SiteError('browser', e.message, 'Check that the page works in your own browser, then try again.') : e;
   } finally {
@@ -76,7 +80,7 @@ async function run(session: SiteSession, o: AnalyzeOptions, say: Progress): Prom
   if (!read.site.phoneReady) {
     session.note(read.site.phoneNote);
     const wide = await look(DESKTOP);
-    read = { snapshot: wide.snapshot, site: { ...wide.site, phoneReady: false, phoneNote: read.site.phoneNote } };
+    read = { ...wide, site: { ...wide.site, phoneReady: false, phoneNote: read.site.phoneNote } };
   }
   const { site, snapshot } = read;
   const view = site.phoneReady ? phone : DESKTOP;
@@ -91,16 +95,28 @@ async function run(session: SiteSession, o: AnalyzeOptions, say: Progress): Prom
   });
 
   const pages: VisitedPage[] = [];
+  let steady = read.steady;
   for (const u of pagesWorthVisiting(site.page, session.site, 3).filter((x) => session.mayVisit(new URL(x)))) {
-    try { pages.push(await session.withFreshPage(async () => { const page = await session.page(view); try { return await visit(session, page, u, o.signal); } finally { await page.close(); } })); }
-    catch (e) { throwIfAborted(o.signal); session.note(`${new URL(u).pathname} could not be read: ${e instanceof Error ? e.message : String(e)}`); }
+    const { pathname } = new URL(u);
+    session.opened.push(pathname);
+    let page: VisitedPage | null = null;
+    try { page = await session.withFreshPage(async () => { const p = await session.page(view); try { return await visit(session, p, u, o.signal); } finally { await p.close(); } }); }
+    catch (e) { throwIfAborted(o.signal); if (session.breach) throw session.breach; session.note(`${pathname} could not be read: ${e instanceof Error ? e.message : String(e)}`); }
+    // A link can look like any other and still do something. Whatever it did shows on the page it was found on, if it shows anywhere.
+    const now = await session.withFreshPage(() => reload(session, view, site.prelude)), gone = wordsGone(steady, now);
+    if (gone.length) {
+      steady = steadyWords(now, now);
+      session.note(`After CUT opened ${pathname}, the start page no longer said “${gone[0].slice(0, 80)}”. Opening that address seems to change something on ${session.site.host}, so CUT did not open it again and followed no other link.`);
+      break;
+    }
+    if (page) pages.push(page);
   }
   site.claims.push(...pages.flatMap((p) => p.claims).filter((c) => !site.claims.some((x) => x.text === c.text)));
   say({ stage: 'understand', progress: 1, detail: `${site.controls.length} controls, ${pages.length + 1} ${pages.length ? 'pages' : 'page'}` });
 
   // ── try ──
   const exploration = await explore(session, site, snapshot, {
-    view, signal: o.signal, budgetMs: o.exploreMs, onProgress: (done, total, label) => say({ stage: 'explore', label: 'Trying what it does', progress: total ? done / total : 1, detail: label }),
+    steady, view, signal: o.signal, budgetMs: o.exploreMs, onProgress: (done, total, label) => say({ stage: 'explore', label: 'Trying what it does', progress: total ? done / total : 1, detail: label }),
   });
 
   // ── film ──
@@ -152,11 +168,11 @@ async function run(session: SiteSession, o: AnalyzeOptions, say: Progress): Prom
   if (site.description && !evidence.some((e) => e.source.quote === site.description)) {
     evidence.push({ id: newId('ev'), studio: 'website', kind: 'copy', roles: ['context'], claim: `${site.productName} describes itself as: "${site.description}"`, basis: 'attributed', source: { url: site.url, quote: site.description }, strength: 0.4, context: [], data: { page: site.url, role: 'description' } });
   }
-  // A page that opens nearly empty, or with an apology, usually asked its server for the content in a way that could also change it.
-  const bare = site.page.textLength < 200 || snapshot.texts.some((t) => t.t.length < 200 && saysItFailed(t.t));
-  const held = exploration.held ?? [], atStart = bare ? neededDuring(session.blocked, true) : [];
+  // A page that opens empty, or with an apology, usually asked its server for the content in a way that could also change it.
+  const unloaded = looksUnloaded(snapshot, site.page.media.videos + (site.page.media.images ?? 0));
+  const held = exploration.held ?? [], atStart = unloaded ? toBlame(neededDuring(session.blocked, true), []) : [];
   const stopped = stoppedBy(held, session) ?? stoppedBy(atStart, session) ?? undefined;
-  for (const n of [refusals(session.blocked), allowed(session), stopped?.sentence, withoutData(held, session.site) ?? withoutData(atStart, session.site)]) if (n) session.note(n);
+  for (const n of [openedNote(session.opened), refusals(session.blocked), allowed(session), stopped?.sentence, withoutData(held, session.site) ?? withoutData(atStart, session.site), didNothing(exploration.idle ?? [])]) if (n) session.note(n);
 
   // ── write down ──
   const full: SiteModel = {
@@ -187,7 +203,8 @@ async function open(session: SiteSession, view: View) {
   return { sp, model: await sp.open() };
 }
 async function reload(session: SiteSession, view: View, prelude: SiteUnderstanding['prelude']): Promise<Snapshot> {
-  const { sp } = await openReady(session, { prelude }, view);
+  // Other random numbers than the first time, so that what differs by chance is not taken for something that stays.
+  const { sp } = await openReady(session, { prelude }, view, { seed: 2 });
   try { return await sp.snapshot(); } finally { await sp.close(); }
 }
 

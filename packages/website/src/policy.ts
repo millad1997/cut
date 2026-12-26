@@ -110,6 +110,12 @@ export function realMethod(r: Pick<RequestInfo, 'url' | 'method' | 'postData' | 
   return all.find((m) => m === 'DELETE') ?? all.find((m) => !READS.test(m)) ?? all[0];
 }
 
+/** Whether a request to a marked demo counts as a change. */
+export const wouldChange = (r: Pick<RequestInfo, 'url' | 'method' | 'postData' | 'headers'>): boolean => {
+  if (READS.test(realMethod(r))) return false;
+  try { return !(isGraphQlPath(new URL(r.url).pathname) && isGraphQlRead(r.postData)); } catch { return true; }
+};
+
 /** Services whose business is to report on visitors, and what they answer to on hosts that also do other things. */
 const TRACKERS = new Set(`google-analytics.com googletagmanager.com doubleclick.net googlesyndication.com googleadservices.com analytics.google.com connect.facebook.net hotjar.com hotjar.io segment.com segment.io mixpanel.com mxpnl.com
 amplitude.com heap.io heapanalytics.com fullstory.com clarity.ms plausible.io posthog.com matomo.cloud nr-data.net newrelic.com sentry.io sentry-cdn.com bugsnag.com datadoghq.com datadoghq-browser-agent.com logrocket.com logrocket.io lr-ingest.io mouseflow.com
@@ -185,7 +191,7 @@ export function decideRequest(r: RequestInfo, supplied: URL, demo = false): Requ
 
   if (!LOOKS.has(r.resourceType)) {
     // Many public sites keep their texts in a content service under another name. What only reads may be read there.
-    return !local && r.resourceType !== 'websocket' && method !== 'OPTIONS' ? { allow: true } : no('elsewhere', 'it is data from another host');
+    return !local && r.resourceType !== 'websocket' ? { allow: true } : no('elsewhere', 'it is data from another host');
   }
   if (!local) return { allow: true };
   // A picture or script whose address names the local page tells a stranger what is being built here.
@@ -200,6 +206,10 @@ export interface ControlFacts {
   autocomplete?: string; inputName?: string; download?: boolean;
   /** aria-pressed, when the control has it. */
   pressed?: boolean | null;
+  /** Names it goes by without showing them: id, class, title, the icon in it, the function it calls. */
+  hints?: string;
+  /** One of several alike buttons, one for each entry of a list or table. */
+  perRecord?: boolean;
   /** Present when the control belongs to a form. */
   form?: { method: string; action: string; hasPassword: boolean; fields: string[]; fieldTypes: string[] } | null;
 }
@@ -214,21 +224,28 @@ const THINGS = 'data ?bases?|databases?|db|data|tables?|records?|rows?|queues?|c
 type Rule = [pattern: RegExp, why: string];
 const NEVER: Rule[] = [
   [/\b(log|sign)[\s-]?(in|on|out|off|up)\b|\bregister\b|\bcreate (an |your |my )?account\b|\bjoin (now|free|us|the)\b|\bcontinue with\b|\bauthori[sz]e\b|\bconnect (your |my )?(wallet|account|google|github|slack)\b/i, 'it is about an account'],
+  [/\b(end|close) (the |my |this )?session\b|\bswitch (user|account)s?\b/i, 'it is about an account'],
   [words('anmelden|einloggen|abmelden|ausloggen|registrieren|(?:se )?(?:dé)?connecter|(?:dé)?connexion|s[’\']inscrire|iniciar sesión|cerrar sesión|registrarse|accedi|esci|disconnetti|registrati|iniciar sessão|sair|cadastrar|inloggen|uitloggen|afmelden|logga (?:in|ut)|log(?:g)? (?:ind|ud|inn|ut)|zaloguj|wyloguj|войти|выйти'), 'it is about an account'],
   [/ログイン|ログアウト|登录|登入|登出|退出登录|注册|注销|로그인|로그아웃/, 'it is about an account'],
   [/\b(pay|buy|purchase|checkout|check out|place (an |your |my )?order|order now|add to (cart|bag|basket)|donate|subscribe|upgrade|start (my |your |a )?(free )?trial|redeem|bid|invest|transfer|withdraw|deposit|(leave|send|give) a tip)\b/i, 'it could spend money'],
+  [/\bcharge (the |my |this |a |your )?(card|account|customer|now)\b|^\W*charge\W*$|^\W*tip\b.*\d/i, 'it could spend money'],
+  [words('zur kasse|kasse|aufladen|überweisen|valider la commande|passer (?:la )?commande|finalizar (?:la )?compra|(?:vai )?alla cassa|afrekenen|naar kassa|till kassan|do kasy|commandez|bestel'), 'it could spend money'],
   [words('(?:be)?zahlen|kaufen|bestellen|in den warenkorb|payer|acheter|commander|ajouter au panier|pagar|comprar|añadir al carrito|paga|acquista|compra|adicionar ao carrinho|betalen|kopen|betala|betal|köp|køb|kjøp|zapłać|kup|оплатить|купить'), 'it could spend money'],
   [/支払|購入|カートに|支付|付款|购买|購買|加入购物车|결제|구매/, 'it could spend money'],
   [/\b(delete|remove|destroy|erase|wipe|unpublish|deactivate|unsubscribe|opt[\s-]?out|close (my |your )?account|cancel (my |your |this |the )?(plan|subscription|membership|booking|reservation|appointment|meeting|event|order|payment|transfer|invoice|account)|revoke|empty (the )?(trash|bin|cart|queue|cache|table|inbox|folder)|discard)\b/i, 'it could delete something'],
+  [/\bdel\b|\bget rid of\b|[🗑🚮]/iu, 'it could delete something'],
+  [words('löschung|storno|storniert|verwerfen|papierkorb|weg damit|raus damit|corbeille|jeter|papelera|descartar|cestino|scarta|lixeira|descartar|prullenbak|weggooien|papperskorg|papirkurv|kasta|roskakori|kosz(?:a|yka)?|odrzuć|корзин[ау]|выбросить'), 'it could delete something'],
   [words('löschen|entfernen|kündigen|stornieren|supprimer|effacer|retirer|résilier|eliminar|borrar|quitar|elimina|cancella|rimuovi|excluir|apagar|remover|verwijderen|wissen|radera|ta bort|slett?|fjern|usuń|skasuj|удалить|стереть|sil|poista'), 'it could delete something'],
-  [/削除|删除|刪除|삭제|حذف|מחק/, 'it could delete something'],
+  [/削除|删除|刪除|삭제|حذف|מחק|ゴミ箱|回收站|垃圾桶|휴지통/, 'it could delete something'],
   [/\b(enable|allow|turn on) (notifications?|location|camera|microphone)\b|\buse my location\b/i, 'it asks for a permission'],
 ];
 /** Buttons act at once, so they are held to more rules than a tab or checkbox that only happens to be called "Reviews" or "Email". */
 const NEVER_PRESS: Rule[] = [
   [/\b(send|post|publish|tweet|share|message|comment|reply|e[\s-]?mail|invite|contact|submit|apply (now|for|to)|report|follow|like|vote|upvote|rate|review|request (a )?(demo|quote|access|callback)|book|reserve|rsvp|get in touch|notify me|join (the )?(waitlist|newsletter)|go live|make (it |this )?public|resend)\b/i, 'it could send or publish something'],
+  [/\b(broadcast|announce|notify|remind|say (it|something|hello|hi)|(send|wave|say|speak|talk|write) to|to (everyone|everybody|the (whole )?team|all users))\b|[✉📧📨📩📤]/iu, 'it could send or publish something'],
+  [words('abschicken|antworten|kommentieren|buchen|reservieren|freigeben|(?:erneut |noch ?mal )?mahnen|mahnung|erinnern|répondre|commenter|réserver|relancer|responder|comentar|reservar|avisar|recordar|rispondi|commenta|prenota|avvisa|beantwoorden|reageren|reserveren|boeken|herinneren|svara|svar|boka|påminn|odpowiedz|zarezerwuj|przypomnij|ответить|забронировать|напомнить'), 'it could send or publish something'],
   [words('(?:ab)?senden|verschicken|veröffentlichen|teilen|einladen|envoyer|publier|partager|inviter|enviar|publicar|compartir|compartilhar|invia|pubblica|condividi|verzenden|versturen|publiceren|delen|skicka|publicera|dela|wyślij|opublikuj|udostępnij|отправить|опубликовать|поделиться'), 'it could send or publish something'],
-  [/送信|投稿|公開|共有|发送|發送|发布|發佈|分享|提交|보내기|전송|게시|공유/, 'it could send or publish something'],
+  [/送信|投稿|公開|共有|返信|予約|发送|發送|发布|發佈|分享|提交|回复|预订|보내기|전송|게시|공유|답장|예약/, 'it could send or publish something'],
   [/\b(download|upload|install|export|import|print|save (to|as)|deploy|redeploy|attach|choose file|browse files)\b/i, 'it moves files or changes something outside the page'],
   [/\b(call|dial)\b.*\d/i, 'it would start a call'],
   // What an administrator does. A game loses its "Restart" to this, which costs a demonstration and never a record.
@@ -238,13 +255,37 @@ const NEVER_PRESS: Rule[] = [
   [new RegExp(`\\b(reset|clear|drop|empty|flush|wipe|rebuild|restore) (the |all |my |your |this |demo |test |sample )*(${THINGS})\\b|^(reset|clear) all$|\\bmove to (the )?(bin|trash|archive|junk|spam)\\b`, 'i'), 'it could delete something'],
   [/\brun (the |a |an |all |this )?((data ?base |db |data )?migrations?|jobs?|back ?ups?|clean ?ups?|scripts?|payroll|payouts?|billing|cron|commands?)\b|\bstop (the |this |all )?(containers?|servers?|services?|instances?|workers?|jobs?|process(es)?|vms?|machines?|tasks?|pods?|nodes?|clusters?|deployments?|builds?|campaigns?)\b|\b(rotate|regenerate|renew|roll) (the |my |your |all |api |secret )*(keys?|secrets?|tokens?|credentials?|certificates?|passwords?)\b|\b(promote|demote|grant) (to|user|access|role|admin)\b/i, 'it could change something that is running'],
 ];
+/**
+ * Held against buttons on a marked demo only. Elsewhere "Clear" and "Reset" may be tried, because what they send is refused. There it is
+ * saved, and an emptied list is as gone as a deleted one.
+ */
+const HARMLESS_CLEAR = /\b(clear|reset) (the |all |my |this )*(filters?|search|selection|view|zoom|sort(ing)?|inputs?|fields?|forms?|text|board|canvas|drawing|sketch|map|calculator|results?|highlights?|screen|display|timer|clock|counter|score|colou?rs?)\b/i;
+const NEVER_ON_DEMO: Rule[] = [
+  [/^\W*(×|✕|✖|✗|✘|❌|❎|🗙|⨯|⨉|x)\W*$/iu, 'a cross can mean that it deletes something'],
+  [/\b(clear|drop|empty|reset|clean( ?up)?|cancel|undo all|start over)\b/i, 'it could delete something'],
+  [words('leeren|zurücksetzen|abbrechen|aufräumen|vider|réinitialiser|annuler|nettoyer|vaciar|anular|limpiar|reiniciar|cancelar|svuota|pulisci|annulla|reimposta|esvaziar|limpar|redefinir|leegmaken|annuleren|töm|rensa|tøm|ryd|avbryt|tyhjennä|peruuta|wyczyść|opróżnij|anuluj|vymazat|zrušit|temizle|iptal|очистить|сбросить|отменить'), 'it could delete something'],
+  [/清空|空にする|リセット|取消|重置|비우기|초기화|취소/, 'it could delete something'],
+  [/^\W*(exit|leave|quit)\b|\b(leave|quit) (the |this )?(team|group|room|project|workspace|game)\b/i, 'it could end or leave something'],
+  [words('beenden|verlassen|quitter|salir|sair|esci|afsluiten|avsluta|afslut|zakończ|выйти'), 'it could end or leave something'],
+  [/^\W*[$£€¥]\s?\d[\d.,]*\W*$|^\W*\d[\d.,]*\s?[$£€¥]\W*$/u, 'it could spend money'],
+  [/^\W*(➤|✈|📢|📣)\W*$|\b(ping|forward to|launch|release|ship it|go live)\b/iu, 'it could send or publish something'],
+];
+/** What icons and class names call a deletion, besides the words for it. */
+const ICONS = /(?<![\p{L}])(trash|bin|garbage|dustbin|wastebasket|rubbish)(?![\p{L}])/iu, DANGER = /(?<![\p{L}])(danger|destructive)(?![\p{L}])/iu;
+/** Why the names a control does not show speak against it, or null. */
+export function hintAgainst(hints: string, demo: boolean): string | null {
+  const parted = hints.replace(/(\p{Ll})(\p{Lu})/gu, '$1 $2');
+  if (ICONS.test(parted) || actsIn(hints, 'deletes').some((w) => w !== 'clear')) return 'its icon or its name in the page says that it deletes something';
+  if (!demo) return null;
+  return DANGER.test(parted) || actsIn(hints, 'never').some((w) => w !== 'clear') ? 'its icon or its name in the page says that it deletes, pays or sends something' : null;
+}
 /** Labels that say the button computes or shows something on the page itself. */
 export const COMPUTES = /\b(calculate|calc|convert|compute|generate|solve|find|check|compare|estimate|analy[sz]e|shuffle|randomi[sz]e|roll|spin|flip|draw|mix|reveal|preview|simulate|surprise|try|translate|format|encode|decode|sort|filter|search|swap|go|run|start|play|next|previous|show|see|toggle|switch|add|plus|minus|increase|decrease|reset|clear|build|make|create|pick|plan|split|count|match|test|measure|score|update|apply filters?)\b|^[+\-−–=→←▶]$/i;
 const PERSONAL_FIELD = /\b(e[\s-]?mail|phone|tel|mobile|address|street|postcode|zip|card|cvc|cvv|iban|account number|ssn|passport|surname|last ?name|full ?name|first ?name|password|passcode|otp|username|company)\b/i;
 const PERSONAL_AUTOCOMPLETE = /^(name|given-name|family-name|email|username|new-password|current-password|one-time-code|organization|street-address|address-|country|postal-code|cc-|tel|bday|url|photo)/i;
 
-export function neverTouch(label: string, kind: ControlKind = 'button'): string | null {
-  const rules = kind === 'button' || kind === 'other' || kind === 'step' ? [...NEVER, ...NEVER_PRESS] : NEVER;
+export function neverTouch(label: string, kind: ControlKind = 'button', demo = false): string | null {
+  const button = kind === 'button' || kind === 'other' || kind === 'step', rules = [...NEVER, ...(button ? NEVER_PRESS : []), ...(button && demo && !HARMLESS_CLEAR.test(label) ? NEVER_ON_DEMO : [])];
   return rules.find(([re]) => re.test(label))?.[1] ?? null;
 }
 
@@ -266,10 +307,33 @@ function kindOf(c: ControlFacts): ControlKind {
   return 'other';
 }
 
-/** Labels of links that do something instead of showing something. Links are followed, so more words count than for a button. */
-const LINK_ACTS = new RegExp(`^\\W*(${[...DOES, 'run', 'sync', 'export', 'import', 'archive', 'cancel', 'confirm', 'publish', 'execute', 'trigger', 'log ?out', 'sign ?out', 'shut ?down'].join('|')})\\b`, 'i');
-/** Whether CUT may follow a link while it reads a site: not when its words or its address say that opening it does something. */
-export const mayFollow = (url: URL, label: string, supplied: URL): boolean => neverTouch(label) === null && !LINK_ACTS.test(label) && actionInAddress(url, supplied) === null;
+/** A link as it stands on a page. */
+export interface LinkFacts {
+  url: URL; text: string;
+  /** In the page's navigation, or in its own header or footer. */
+  landmark?: boolean;
+  /** In a table, a list of entries or another row of alike things. */
+  record?: boolean;
+  /** It wraps a button or is dressed as one. */
+  button?: boolean;
+}
+/** "/customers/3" shows a customer, "/customers/3/anything" may do something with it. */
+const actsOnRecord = (url: URL): boolean => { const p = url.pathname.split('/').filter(Boolean); return p.some((x, i) => i > 0 && /\p{L}/u.test(x) && /\d/.test(p[i - 1]) && !/^v\d+(\.\d+)*$/i.test(p[i - 1])); };
+/** Words that step through a queue, as "/queue/next" does. A button may say them, a link CUT opens by itself may not. */
+const STEPS = /\b(next|previous|prev|skip|start over|again|take (it |this )?(out|in|off))\b/i;
+/**
+ * Whether CUT may open a link by itself while it reads a site. Words alone cannot settle that: "Haken dran" is on no list. So on this
+ * computer and the private network only links of the site's own navigation count, and none that stands beside an entry or names one.
+ */
+export function mayOpen(l: LinkFacts, supplied: URL): boolean {
+  if (l.button || !mayFollow(l.url, l.text, supplied) || !/[\p{L}\p{N}]/u.test(l.text) || actsIn(l.text, 'wide').length || STEPS.test(l.text)) return false;
+  if (!isLocalHost(supplied.hostname)) return true;
+  return l.landmark === true && !l.record && !actsOnRecord(l.url) && ![...l.url.searchParams.keys()].some((k) => ORDERS.test(k));
+}
+/** Whether a page found through a link may be opened once more, going by its address alone: shots of it may be older than the rules above. */
+export const mayReopen = (url: URL, site: URL): boolean => !isLocalHost(site.hostname) || mayOpen({ url, text: 'page', landmark: true }, site);
+/** Whether a link inside something CUT presses may come along with it: not when its words or its address say that opening it does something. */
+export const mayFollow = (url: URL, label: string, supplied: URL): boolean => neverTouch(label) === null && actionInAddress(url, supplied) === null;
 
 const REFUSES = /\b(reject|decline|refuse|deny|disagree|only (necessary|essential|required)|(necessary|essential|required) (cookies )?only|no,? thanks|continue without)\b/i, CLOSES = /^(close|dismiss|got it|hide|×|x|✕)$/i;
 /** How well a button turns a cookie notice down: 2 when it refuses, 1 when it only closes, 0 when it would accept or does something else. */
@@ -280,9 +344,9 @@ export const sameName = (a: string, b: string): boolean => { const plain = (s: s
 
 /**
  * Decides whether CUT may operate a control, from what the control says about itself. Asked when a page is planned, and again right
- * before every touch, because the page may have changed in between.
+ * before every touch, because the page may have changed in between. `demo` is true where what it does would be saved.
  */
-export function classifyControl(c: ControlFacts, supplied: URL): ControlVerdict {
+export function classifyControl(c: ControlFacts, supplied: URL, demo = false): ControlVerdict {
   const kind = kindOf(c);
   const no = (reason: string): ControlVerdict => ({ allow: false, kind, reason });
   const type = (c.type ?? '').toLowerCase();
@@ -299,9 +363,11 @@ export function classifyControl(c: ControlFacts, supplied: URL): ControlVerdict 
     if (c.autocomplete && PERSONAL_AUTOCOMPLETE.test(c.autocomplete)) return no('it asks for personal details');
     if (PERSONAL_FIELD.test(label) || (c.inputName && PERSONAL_FIELD.test(c.inputName.replace(/[_-]+/g, ' ')))) return no('it asks for personal details');
   } else if (kind !== 'range') {
-    const why = neverTouch(label, kind);
+    const button = kind === 'button' || kind === 'other', why = neverTouch(label, kind, demo) ?? (button && c.hints ? hintAgainst(c.hints, demo) : null);
     // "Remove 1 guest" on a stepper is still refused: the label is all we have to go on.
     if (why) return no(why);
+    // One word CUT does not know would empty a whole list. A real switch can be switched back.
+    if (demo && button && c.perRecord) return no('there is one for each entry, and what it does to them would be saved');
   }
   const f = c.form;
   if (f) {

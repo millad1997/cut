@@ -176,7 +176,7 @@ function choose(ideas: StoryIdea[]): Wanted[] {
 }
 
 /** The second unit: openings side by side, phones playing, the editor, and the same results in a tall window. */
-export async function detailTakes(cut: Cut, r: Rushes, only?: 'editor'): Promise<void> {
+export async function detailTakes(cut: Cut, r: Rushes, only?: 'editor' | 'openings'): Promise<void> {
   const p = r.projectId, { web, film } = r;
   say('Rendering every opening of the cuts');
   const done = await cut.exports(p);
@@ -187,7 +187,7 @@ export async function detailTakes(cut: Cut, r: Rushes, only?: 'editor'): Promise
   const loaded = (t: Take) => t.until('the videos', () => t.sp.page.evaluate(() => { const v = [...document.querySelectorAll('video')]; return v.length > 0 && v.every((x) => x.readyState >= 1); }), 3);
 
   // Three finished files of one cut on phones next to each other, played from one clock, and then another one is chosen.
-  if (!only) for (const [id, m, view] of [['openings', web, ROOMY]] as const) {
+  if (only !== 'editor') for (const [id, m, view] of [['openings', web, ROOMY]] as const) {
     say(`Filming: the openings of ${m.cut.name}, ${view.width} px wide`);
     const t = await Take.open(session, { id, name: `Openings of ${m.cut.name}, side by side`, at: `#/p/${p}`, view, dir: RUSHES });
     await t.until('the cuts', () => t.has('.cut video'), 3);
@@ -208,6 +208,7 @@ export async function detailTakes(cut: Cut, r: Rushes, only?: 'editor'): Promise
     await cut.call('POST', `/api/projects/${p}/cuts/${m.cut.id}/opening`, { variantId: project.sequences[m.cut.sequenceId].openings!.active });
   }
 
+  if (only === 'openings') { await session.close(); return; }
   say('Filming: the editor');
   const t = await Take.open(session, { id: 'editor', name: `${film.cut.name} in the editor`, at: `#/p/${p}/edit/${film.cut.sequenceId}`, view: EDIT, dir: RUSHES });
   await t.until('the timeline', () => t.has('.tl-canvas canvas'), 3);

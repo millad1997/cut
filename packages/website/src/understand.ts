@@ -4,7 +4,7 @@ import { Targets } from './actions.ts';
 import type { SitePage, SiteSession } from './browser.ts';
 import { throwIfAborted } from './errors.ts';
 import { clearView } from './explore.ts';
-import { classifyControl, mayFollow, readsAsInstruction, sameSite, turnsNoticeDown, type ControlKind } from './policy.ts';
+import { classifyControl, mayOpen, neverTouch, readsAsInstruction, sameSite, turnsNoticeDown, type ControlKind } from './policy.ts';
 import type { Box, PageControl, PageModel, PageText, Snapshot } from './types.ts';
 
 export type CopyRole = 'headline' | 'heading' | 'lead' | 'body' | 'list' | 'quote' | 'price' | 'label';
@@ -118,9 +118,13 @@ export function steadyTarget(c: PageControl, reloaded: PageControl[]): Target {
   return { selector, role: c.role, name: c.name, ...(nth >= 0 ? { nth } : {}) };
 }
 
-export function readControls(s: Snapshot, reloaded: Snapshot, site: URL): SiteControl[] {
+/** A button that says nothing about what it does. Beside a field for a message it sends the message. */
+const VAGUE = /^\W*(go|ok|okay|enter|done|yes|los|fertig|weiter|→|➤|▶|»)?\W*$/i;
+export function readControls(s: Snapshot, reloaded: Snapshot, site: URL, demo = false): SiteControl[] {
+  const talks = new Set(s.controls.filter((c) => /^(textbox|searchbox|combobox)$/.test(c.role) && neverTouch(`${c.name} ${c.placeholder}`)).map((c) => c.scope));
   return s.controls.filter((c) => c.role !== 'link').map((control) => {
-    const v = classifyControl({ ...control, form: control.form, pressed: control.pressed, download: control.download }, site);
+    let v = classifyControl({ ...control, form: control.form, pressed: control.pressed, download: control.download }, site, demo);
+    if (demo && v.allow && v.kind === 'button' && VAGUE.test(control.name) && talks.has(control.scope)) v = { allow: false, kind: v.kind, reason: 'it could send what the field beside it holds' };
     return { target: steadyTarget(control, reloaded.controls), kind: v.kind, control, allowed: v.allow, ...(v.reason ? { reason: v.reason } : {}) };
   });
 }
@@ -133,7 +137,7 @@ async function findNotice(sp: SitePage, session: SiteSession): Promise<SiteUnder
   return [{ target: { selector: b.sel, name: b.name }, label: `Close the cookie notice (${b.name})` }];
 }
 
-export async function understand(session: SiteSession, sp: SitePage, page: PageModel, reload: (prelude: SiteUnderstanding['prelude']) => Promise<Snapshot>): Promise<{ site: SiteUnderstanding; snapshot: Snapshot }> {
+export async function understand(session: SiteSession, sp: SitePage, page: PageModel, reload: (prelude: SiteUnderstanding['prelude']) => Promise<Snapshot>): Promise<{ site: SiteUnderstanding; snapshot: Snapshot; steady: Set<string> }> {
   const prelude = await findNotice(sp, session);
   await clearView(sp, new Targets(sp), prelude);
   const snapshot = await sp.snapshot();
@@ -145,12 +149,12 @@ export async function understand(session: SiteSession, sp: SitePage, page: PageM
   const wide = Math.max(page.layoutWidth, page.scrollWidth, snapshot.docW);
   const phoneReady = !sp.view.mobile || wide <= sp.view.width * 1.12;
   return {
-    snapshot,
+    snapshot, steady: steadyWords(snapshot, reloaded),
     site: {
       url: page.url, title: page.title, lang: page.lang, productName: productName(page, texts), description: page.description, headline: copy.find((c) => c.role === 'headline')?.text ?? '',
       ...readStory(page.description, copy),
       phoneReady, phoneNote: phoneReady ? '' : page.hasViewportMeta ? `The page is ${wide} px wide on a ${sp.view.width} px phone, so it was filmed at desktop width.` : 'The page is not set up for phones, so it was filmed at desktop width.',
-      page, copy, claims: findClaims(copy), controls: readControls(snapshot, reloaded, session.site), colors: page.colors.map((c) => c.color), fonts: page.fonts.map((f) => f.family), prelude,
+      page, copy, claims: findClaims(copy), controls: readControls(snapshot, reloaded, session.site, session.demo), colors: page.colors.map((c) => c.color), fonts: page.fonts.map((f) => f.family), prelude,
     },
   };
 }
@@ -178,7 +182,7 @@ export async function readStates(sp: SitePage, controls: SiteControl[]): Promise
   }
 }
 
-/** Same-site pages a visitor would look at next: navigation first, no accounts, carts, files or anchors, and nothing that acts when it is opened. */
+/** Same-site pages a visitor would look at next: navigation first, no accounts, carts, files or anchors, and nothing that may act when it is opened. See mayOpen. */
 export function pagesWorthVisiting(p: PageModel, site: URL, max = 4): string[] {
   const here = new URL(p.url), seen = new Set([here.origin + here.pathname]), out: string[] = [];
   for (const l of [...p.links].sort((a, b) => Number(b.nav) - Number(a.nav))) {
@@ -187,7 +191,7 @@ export function pagesWorthVisiting(p: PageModel, site: URL, max = 4): string[] {
     const key = u.origin + u.pathname;
     if (seen.has(key) || !sameSite(u, site) || !/^https?:$/.test(u.protocol)) continue;
     if (/\.(pdf|zip|dmg|exe|pkg|png|jpe?g|gif|svg|mp4|mp3|csv|xml|json|rss)$/i.test(u.pathname) || /\/(log-?in|log-?out|sign-?(in|up|out)|cart|checkout|account|auth|admin|privacy|terms|legal|cookies?|imprint)(\/|$|\.)/i.test(u.pathname)) continue;
-    if (!mayFollow(u, l.text, site)) continue;
+    if (!mayOpen({ ...l, url: u }, site)) continue;
     seen.add(key);
     out.push(key + u.search);
     if (out.length >= max) break;
@@ -200,5 +204,10 @@ export async function visit(session: SiteSession, sp: SitePage, url: string, sig
   const model = await sp.open(url), s = await sp.snapshot(), copy = readCopy(s);
   return { url: model.url, title: model.title, fingerprint: textFingerprint(s.texts), headings: copy.filter((c) => c.role === 'headline' || c.role === 'heading').map((c) => c.text), copy, claims: findClaims(copy), docHeight: s.docH };
 }
+
+/** What a page says every time it is opened. A clock or a ticker is not among it. */
+export const steadyWords = (a: Pick<Snapshot, 'texts'>, b: Pick<Snapshot, 'texts'>): Set<string> => { const again = new Set(b.texts.filter((t) => !t.field).map((t) => t.t)); return new Set(a.texts.filter((t) => !t.field && again.has(t.t)).map((t) => t.t)); };
+/** Words that used to stand there each time and are gone: something changed where the page keeps its data. */
+export const wordsGone = (steady: Set<string>, now: Pick<Snapshot, 'texts'>): string[] => { const there = new Set(now.texts.map((t) => t.t)); return [...steady].filter((t) => !there.has(t)); };
 
 export const textFingerprint = (texts: PageText[]): string => hashString(texts.filter((t) => !t.field).map((t) => t.t).join('\n'));

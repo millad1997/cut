@@ -11,12 +11,12 @@ import { cornersOf, holdAll, onPage, ROOM, Space, travel, ASPECT, type Plane, ty
 const W = 1920, H = 1080, BAR = 60;
 const DESK: [number, number] = [1280, 720], EDIT: [number, number] = [1440, 810];
 /** First frame of every part, on the bars of the bed. */
-export const PARTS = { halves: 0, meet: 2 * BAR, project: 5 * BAR, page: 6 * BAR, button: 10 * BAR, splice: 12 * BAR, hear: 15 * BAR, editor: 19 * BAR, end: 22 * BAR, over: 22 * BAR + 330 } as const;
+export const PARTS = { halves: 0, meet: 2 * BAR, project: 5 * BAR, page: 6 * BAR, button: 10 * BAR, splice: 12 * BAR, hear: 15 * BAR, editor: 19 * BAR, end: 22 * BAR, over: 22 * BAR + 336 } as const;
 
 export function horizontal(s: Stuff): { cut: Cut; sequences: Sequence[]; /** Frame at which a viewer can take over, just before the last friend is chosen. */ handover: number } {
   const t = new Table({
     name: 'The splice', scope: 'horz', width: W, height: H,
-    tracks: [['Scene', 'visual'], ['Type', 'visual'], ['Subtitles', 'caption', { captionStyle: { ...plain(40, { weight: 600, align: 'center', color: '#ffffff' }), shadow: { color: 'rgba(0,0,0,0.9)', blur: 14, x: 0, y: 2 } }, captionY: 984, captionMaxWidth: 1100, lang: 'en' }], ['Original sound', 'audio'], ['Voice', 'audio'], ['Effects', 'audio'], ['Music', 'audio']],
+    tracks: [['Scene', 'visual'], ['Type', 'visual'], ['Subtitle file only', 'caption', { burnIn: false, lang: 'en' }], ['Original sound', 'audio'], ['Voice', 'audio'], ['Effects', 'audio'], ['Music', 'audio']],
   }), room = new Space(t), { rushes: r } = s, P = PARTS;
 
   halves(t, room, s);
@@ -61,7 +61,7 @@ function halves(t: Table, room: Space, s: Stuff): void {
   const r = s.rushes, n = PARTS.project, meet = PARTS.meet, pair = r.spots.pair, [x, y, w, h] = pair, edge = 92, hw = w / 2;
   // World: the middle of the pair is (0, 0, 0).
   const spot = (q: Rect, z = 0): Vec3 => [q[0] + q[2] / 2 - x - hw, y + h / 2 - q[1] - q[3] / 2, z], a = 0.5 + edge / 2 / w, b = 0.5 - edge / 2 / w;
-  const typing = r.times.typing, typed = r.times.typed, carry = r.times.carry, dropped = r.times.dropped, type0 = meet + 14, type1 = type0 + f(typed - typing), carry0 = type1 + 34, drop = carry0 + f(dropped - carry);
+  const typing = r.times.typing, typed = r.times.typed, carry = r.times.carry, dropped = r.times.dropped, type0 = meet + 20, type1 = type0 + f(typed - typing), carry0 = type1 + 58, drop = carry0 + f(dropped - carry);
   const map = [{ f: 0, s: 0 }, { f: type0 - 10, s: Math.max(0.02, typing - 10 / FPS) }, { f: type0, s: typing }, { f: type1, s: typed }, { f: carry0, s: carry }, { f: drop, s: dropped - 0.01 }, { f: n, s: dropped - 0.005 }];
   const land = { bezier: [0.5, 0, 0.75, 0.3] as [number, number, number, number] };
   const web = room.page('studio', pair, n, map, { name: 'The website half', mask: `M 0 0 L ${a} 0 L ${b} 1 L 0 1 Z`, pos: travel([0, [-250, -26, -120], 'linear'], [70, [-205, -18, -90], land], [meet, [0, 0, 0], 'linear']), rot: keys([0, [2, 26, 0], 'linear'], [70, [1, 22, 0], land], [meet, [0, 0, 0], 'linear']) });
@@ -74,7 +74,7 @@ function halves(t: Table, room: Space, s: Stuff): void {
     { f: 0, at: [-90, 20, 0], see: 640, yaw: 30, pitch: 5, lens: 16, focus: [-150, 20, -40] }, { f: 70, at: [-10, 10, 0], see: 980, yaw: 18, pitch: 6, lens: 10, focus: [0, 0, 0] },
     { f: meet + 4, ...holdAll(all, { yaw: 0, pitch: 4 }, ASPECT, 0.035), lens: 0, focus: [0, 0, 0] },
     { f: type0 + 18, at: [entry[0] + 10, entry[1] + 18, 0], see: 640, yaw: -16, pitch: 10, lens: 14, focus: [entry[0] - 120, entry[1], 0], slow: 0.4 }, { f: type1 + 4, at: [entry[0] + 30, entry[1] + 18, 0], see: 610, yaw: -12, pitch: 9, lens: 14, focus: [entry[0] - 40, entry[1], 0], slow: 0.4 },
-    { f: carry0 + 14, at: [goal[0] - 40, goal[1] + 18, 0], see: 700, yaw: 13, pitch: 8, lens: 12, focus: [goal[0], goal[1], 40], slow: 0.4 }, { f: drop, at: [goal[0] - 60, goal[1] + 16, 0], see: 680, yaw: 9, pitch: 7, lens: 12, focus: [goal[0], goal[1], 20] }, { f: n, at: [goal[0] - 40, goal[1] + 16, 0], see: 640, yaw: 6, pitch: 6, lens: 12, focus: [goal[0], goal[1], 0] },
+    { f: carry0 - 6, at: [goal[0] - 40, goal[1] + 18, 0], see: 700, yaw: 13, pitch: 8, lens: 12, focus: [goal[0], goal[1], 40], slow: 0.4 }, { f: drop, at: [goal[0] - 60, goal[1] + 16, 0], see: 680, yaw: 9, pitch: 7, lens: 12, focus: [goal[0], goal[1], 20] }, { f: n, at: [goal[0] - 40, goal[1] + 16, 0], see: 640, yaw: 6, pitch: 6, lens: 12, focus: [goal[0], goal[1], 0] },
   ];
   room.scene('Scene', 0, n, 'Two halves of one screen', planes, poses, { floorY: -h / 2 - 34, evidenceId: 'ev_in', beat: 'Both go in' });
   for (const e of r.takes.studio.events.filter((q) => q.type === 'type')) t.fx('key', type0 + f(e.t - typing), { gain: -5, pan: -0.3 });
@@ -86,7 +86,7 @@ function halves(t: Table, room: Space, s: Stuff): void {
 function project(t: Table, room: Space, s: Stuff): void {
   const r = s.rushes, n = PARTS.page - PARTS.project, from = r.times.project, to = r.times.read;
   const screen = room.page('studio', [0, 0, ...DESK], n, [{ f: 0, s: from + 0.1 }, { f: n, s: to }], { name: 'CUT reads both sources', radius: 12 }), left: Vec3 = onPage(DESK, 160, 300);
-  room.scene('Scene', PARTS.project, n, 'CUT reads the page and the recording', [screen], [{ f: 0, at: [left[0] + 210, left[1] - 10, 0], see: 760, yaw: -20, pitch: 9, lens: 12, focus: [left[0] + 60, left[1], 0] }, { f: n, at: [left[0] + 240, left[1] - 40, 0], see: 700, yaw: -13, pitch: 7, lens: 12, focus: [left[0] + 60, left[1], 0] }], { floorY: -404, evidenceId: 'ev_in' });
+  room.scene('Scene', PARTS.project, n, 'CUT reads the page and the recording', [screen], [{ f: 0, at: [-150, 60, 0], see: 1060, yaw: -22, pitch: 9, lens: 10, focus: [-330, 80, 0] }, { f: n, at: [-190, 90, 0], see: 900, yaw: -12, pitch: 6, lens: 10, focus: [-330, 100, 0] }], { floorY: -404, evidenceId: 'ev_in' });
 }
 
 // ───────────────────────────── 3. the page, used ─────────────────────────────
@@ -113,7 +113,7 @@ function page(t: Table, room: Space, s: Stuff): number {
 function button(t: Table, room: Space, s: Stuff): void {
   const r = s.rushes, start = PARTS.button, n = PARTS.splice - start, ticks = [0, 1, 2].map((i) => r.takes.studio.events.find((e) => e.type === 'tap' && Math.abs(e.t - r.times[`tick${i}`]) < 0.2)!.t), press = r.takes.studio.events.find((e) => e.type === 'tap' && Math.abs(e.t - r.times.press) < 0.2)!.t, hit = 105;
   // The three ticks fall on the beat; the walk between them is played as fast as it takes.
-  const map = [{ f: 0, s: ticks[0] - 0.5 }, { f: 15, s: ticks[0] }, { f: 19, s: ticks[0] + 4 / FPS }, { f: 30, s: ticks[1] }, { f: 34, s: ticks[1] + 4 / FPS }, { f: 45, s: ticks[2] }, { f: 53, s: ticks[2] + 8 / FPS }, { f: 82, s: press - 0.45 }, { f: hit, s: press }, { f: n, s: press + (n - hit) / FPS }];
+  const map = [{ f: 0, s: ticks[0] - 0.5 }, { f: 15, s: ticks[0] }, { f: 19, s: ticks[0] + 4 / FPS }, { f: 30, s: ticks[1] }, { f: 34, s: ticks[1] + 4 / FPS }, { f: 45, s: ticks[2] }, { f: 53, s: ticks[2] + 8 / FPS }, { f: 82, s: press - 0.45 }, { f: hit, s: press }, { f: hit + 4, s: press + 0.1 }, { f: n, s: press + 0.101 }];
   const screen = room.page('studio', [0, 0, ...DESK], n, map, { name: 'Stories, ticks, button', radius: 12, pointer: { style: 'arrow', size: 0.62, travel: 9 } }), mk = inWorld(DESK, r.spots.make);
   room.scene('Scene', start, n, 'Three stories and one button', [screen], [{ f: 0, at: [150, -20, 0], see: 1080, yaw: 20, pitch: 9, lens: 8, focus: [100, -60, 0] }, { f: 52, at: [150, -40, 0], see: 980, yaw: 12, pitch: 7, lens: 8, focus: [100, -60, 0] }, { f: 88, at: [mk[0] + 60, mk[1] - 40, 0], see: 520, yaw: -13, pitch: 9, lens: 16, focus: mk, slow: 0.4 }, { f: hit + 4, at: [mk[0] + 20, mk[1] - 14, 0], see: 400, yaw: -9, pitch: 7, lens: 16, focus: mk, slow: 0.5 }, { f: n, at: [mk[0], mk[1], 0], see: 250, yaw: 0, pitch: 2, lens: 10, focus: mk }], { floorY: -404, evidenceId: 'ev_choose', beat: 'One button' });
   for (const q of [15, 30, 45]) t.fx('tick', start + q, { gain: 6 });
@@ -124,15 +124,17 @@ function button(t: Table, room: Space, s: Stuff): void {
 
 /** One row of things passes a gate made of the two lines. Left of it they are what went in, right of it they are what came out. */
 function splice(t: Table, room: Space, s: Stuff): void {
-  const start = PARTS.splice, n = PARTS.hear - start, tall = 480, wide = tall * 9 / 16, speed = 9.5, step = 372, planes: Plane[] = [], ph = s.phone, taps = ph.events.filter((e) => e.type === 'tap');
+  const start = PARTS.splice, n = PARTS.hear - start, tall = 480, wide = tall * 9 / 16, speed = 11.5, planes: Plane[] = [], ph = s.phone, taps = ph.events.filter((e) => e.type === 'tap');
   const opening = (film: Film, i: number): Film => s.others.filter((x) => x.made.cut.id === film.made.cut.id)[i] ?? film;
   const raw = (crop: [number, number, number, number]) => ({ crop, size: [tall * 1.18, tall * 1.18 * 9 / 16] as [number, number] });
   const row: { out: Film; from: number; web: boolean; raw?: ReturnType<typeof raw>; rawFrom?: number }[] = [
-    { out: s.web, from: 2.9, web: true }, { out: s.film, from: 12.6, web: false, raw: raw([0, 0, 1, 1]), rawFrom: 9.2 }, { out: opening(s.web, 1), from: 0.2, web: true }, { out: s.third, from: 5.2, web: false, raw: raw([0, 0, 1, 1]), rawFrom: 13 }, { out: opening(s.film, 0), from: 0.3, web: false, raw: raw([0, 0, 1, 1]), rawFrom: 34 }, { out: opening(s.web, 0), from: 8.8, web: true },
+    { out: s.web, from: 2.9, web: true }, { out: s.film, from: 12.6, web: false, raw: raw([0, 0, 1, 1]), rawFrom: 9.2 }, { out: opening(s.web, 1), from: 0.2, web: true }, { out: s.third, from: 5.2, web: false, raw: raw([0, 0, 1, 1]), rawFrom: 13 }, { out: opening(s.web, 0), from: 8.8, web: true },
   ];
+  // Things follow each other at arm's length, whatever their shape.
+  const widthOf = (i: number) => row[i].raw?.size[0] ?? wide, back = row.map((_, i) => row.slice(1, i + 1).reduce((d, _q, k) => d + (widthOf(k) + widthOf(k + 1)) / 2 + 46, 0));
   const cutAt = (w: number, h: number) => ({ xt: (LEAN * h) / 2 / w, xb: (-LEAN * h) / 2 / w });
   row.forEach((item, i) => {
-    const x = (q: number) => -60 - i * step + speed * q, path = (z: number): ReturnType<typeof travel> => travel([0, [x(0), 0, z], 'linear'], [n, [x(n), 0, z], 'linear']);
+    const x = (q: number) => -70 - back[i] + speed * q, path = (z: number): ReturnType<typeof travel> => travel([0, [x(0), 0, z], 'linear'], [n, [x(n), 0, z], 'linear']);
     // The mask moves against the thing it cuts, so the cut itself stands still in the room.
     const gate = (w: number) => keys([0, [0.5 - x(0) / w, 0, 1, 1], 'linear'], [n, [0.5 - x(n) / w, 0, 1, 1], 'linear']) as never;
     const [rw, rh] = item.raw?.size ?? [wide, tall], q = cutAt(rw, rh), o = cutAt(wide, tall);
@@ -143,7 +145,7 @@ function splice(t: Table, room: Space, s: Stuff): void {
   });
   planes.push(...room.splice([0, 0, 2], 900, LEAN, { width: 7, gap: 9 }));
   room.scene('Scene', start, n, 'Through the splice', planes, [{ f: 0, at: [-150, 0, 0], see: 1180, yaw: -26, pitch: 5, lens: 6, focus: [0, 0, 0] }, { f: 70, at: [-20, 0, 0], see: 1240, yaw: -4, pitch: 3, lens: 0, focus: [0, 0, 0] }, { f: n, at: [230, 0, 0], see: 1080, yaw: 24, pitch: 4, lens: 6, focus: [200, 0, 0] }], { floorY: -tall / 2 - 26, evidenceId: 'ev_made', beat: 'In on one side, out on the other' });
-  row.forEach((_, i) => { const q = Math.round((60 + i * step) / speed); if (q < n - 6) t.fx('whoosh', start + q, { gain: -5, length: 22, lead: 12, params: { travel: 0.8, pitch: i % 2 ? -3 : 0 } }); });
+  row.forEach((_, i) => { const q = Math.round((70 + back[i]) / speed); if (q < n - 6) t.fx('whoosh', start + q, { gain: -5, length: 22, lead: 12, params: { travel: 0.8, pitch: i % 2 ? -3 : 0 } }); });
 }
 
 // ───────────────────────────── 6. hear it ─────────────────────────────
@@ -154,12 +156,12 @@ function hear(t: Table, room: Space, s: Stuff): void {
   const h = 520, w = (h * 9) / 16, small = 0.8;
   // One phone in front, playing; the same file is one clip per part, so the timeline shows where it was cut.
   let q = 0;
-  const shots = parts.map((p) => { const clip = { ...p, at: q }; q += p.dur; return clip; }), poseAll: Pose[] = [{ f: 0, at: [40, 0, 0], see: 900, yaw: -30, pitch: 4, lens: 14, focus: [0, 40, 0] }, { f: a, at: [20, 10, 0], see: 820, yaw: -21, pitch: 4, lens: 12, focus: [0, 40, 0] }, { f: a + b0 + 30, at: [0, 30, 0], see: 700, yaw: -4, pitch: 2, lens: 10, focus: [0, 40, 0] }, { f: n, at: [0, 26, 0], see: 640, yaw: 6, pitch: 2, lens: 10, focus: [0, 40, 0] }];
+  const shots = parts.map((p) => { const clip = { ...p, at: q }; q += p.dur; return clip; }), poseAll: Pose[] = [{ f: 0, at: [60, -6, 0], see: 1130, yaw: -34, pitch: 5, lens: 14, focus: [0, 40, 0] }, { f: a, at: [40, 0, 0], see: 1010, yaw: -24, pitch: 4, lens: 12, focus: [0, 40, 0] }, { f: a + b0 + 34, at: [0, 18, 0], see: 830, yaw: -3, pitch: 2, lens: 10, focus: [0, 40, 0] }, { f: n, at: [0, 24, 0], see: 720, yaw: 7, pitch: 2, lens: 10, focus: [0, 40, 0] }];
   for (const p of shots) {
     const phone = room.video(file.asset.id, p.from, [w, h], p.dur, { device: 'phone', name: p.name }), others = [[s.web, -470, -330, 20, 7.6], [s.third, 480, -360, -22, 20.4]].map(([x, px, pz, ry, from]) => room.video((x as Film).asset.id, from as number + p.at / FPS, [w * small, h * small], p.dur, { device: 'phone', pos: [px as number, -40, pz as number], rot: [0, ry as number, 0], opacity: 1 }));
     room.scene('Scene', start + p.at, p.dur, p.name, [phone, ...others], poseAll.map((k) => k), { floorY: -h / 2 - 34, evidenceId: 'ev_compare', beat: p.name, camera: cameraPart(poseAll, p.at, p.dur) });
     t.sound('Voice', file.asset.id, { start: start + p.at, duration: p.dur, name: p.name, from: p.from, bus: 'voice', fadeIn: 1, fadeOut: 1, evidenceId: 'ev_compare' });
-    for (const c of file.cues) if (c.t1 > p.from + 0.1 && c.t0 < p.from + p.dur / FPS - 0.1) { const from = Math.max(0, f(c.t0 - p.from)), to = Math.min(p.dur, f(c.t1 - p.from)); if (to - from > 5) t.cue('Subtitles', c.text, start + p.at + from, to - from); }
+    for (const c of file.cues) if (c.t1 > p.from + 0.1 && c.t0 < p.from + p.dur / FPS - 0.1) { const from = Math.max(0, f(c.t0 - p.from)), to = Math.min(p.dur, f(c.t1 - p.from)); if (to - from > 5) t.cue('Subtitle file only', c.text, start + p.at + from, to - from); }
   }
   t.mark(start + a + b0, 'The hum is gone', 'payoff');
 }
@@ -183,7 +185,7 @@ function editor(t: Table, room: Space, s: Stuff): void {
   const flat = room.page('editor', full, n, map, { name: 'The editor', castShadow: false, lit: false }), planes: Plane[] = [flat];
   // Rows of the timeline, from the top; the page itself says where the lanes begin and how tall they are.
   const rows = (r.spots as Record<string, Rect>), names = Object.keys(rows).filter((k) => k.startsWith('row')).sort((a, b) => rows[a][1] - rows[b][1]);
-  const parts: { rect: Rect; high: number }[] = [...names.map((k, i) => ({ rect: rows[k], high: 330 - i * 44 })), { rect: r.spots.stage, high: 250 }];
+  const parts: { rect: Rect; high: number }[] = [...names.map((k, i) => ({ rect: rows[k], high: 70 + i * 58 })), { rect: r.spots.stage, high: 230 }];
   const [lift, fall] = [{ bezier: [0.5, 0, 0.1, 1] as [number, number, number, number] }, { bezier: [0.6, 0, 0.12, 1] as [number, number, number, number] }];
   for (const [i, p] of parts.entries()) {
     const c = onPage(EDIT, p.rect[0] + p.rect[2] / 2, p.rect[1] + p.rect[3] / 2), on = keys([0, 0, 'hold'], [open, 1, 'hold'], [shut, 0, 'hold']), wait = i * 2;
@@ -192,7 +194,7 @@ function editor(t: Table, room: Space, s: Stuff): void {
   }
   void lanes;
   const see = EDIT[0], flatPose = { at: [0, 0, 0] as Vec3, see, yaw: 0, pitch: 0, stop: true };
-  room.scene('Scene', start, n, 'The edit, open', planes, [{ f: 0, ...flatPose }, { f: open, ...flatPose }, { f: up, at: [40, -60, 90], see: 1860, yaw: -34, pitch: 20 }, { f: down, at: [20, -70, 90], see: 1800, yaw: 16, pitch: 24 }, { f: shut, ...flatPose }, { f: n, ...flatPose }], { floorY: null, lights: [{ type: 'ambient', color: '#ffffff', intensity: 0.75 }, { type: 'key', pos: [-900, 1400, 1700], color: '#ffffff', intensity: 0.4 }], evidenceId: 'ev_editor', beat: 'The edit, open' });
+  room.scene('Scene', start, n, 'The edit, open', planes, [{ f: 0, ...flatPose }, { f: open, ...flatPose }, { f: up, at: [60, -120, 120], see: 1500, yaw: -36, pitch: 26 }, { f: down, at: [10, -130, 130], see: 1420, yaw: -20, pitch: 33 }, { f: shut, ...flatPose }, { f: n, ...flatPose }], { floorY: null, lights: [{ type: 'ambient', color: '#ffffff', intensity: 0.75 }, { type: 'key', pos: [-900, 1400, 1700], color: '#ffffff', intensity: 0.4 }], evidenceId: 'ev_editor', beat: 'The edit, open' });
   t.fx('whoosh', start + open + 12, { gain: -2, length: 34, lead: 16, params: { pitch: -4 } }); t.fx('whoosh', start + shut - 14, { gain: -4, length: 26, lead: 12, params: { pitch: -7, travel: -0.6 } }); t.fx('impact', start + shut, { gain: -7, length: 50 });
 }
 
@@ -200,14 +202,21 @@ function editor(t: Table, room: Space, s: Stuff): void {
 
 /** One finished video says its last line; the camera draws back and it is one of many, on both sides of the splice. */
 function ending(t: Table, room: Space, s: Stuff): void {
-  const start = PARTS.end, n = PARTS.over - start, h = 440, w = (h * 9) / 16, third = s.third, line = third.cues.findLast((c) => /loose screw/i.test(c.text)) ?? third.cues.at(-1)!, spent = third.cues.findLast((c) => /forty|40/.test(c.text) && c.t0 > 5) ?? line, from = spent.t0 - 0.2;
-  const planes: Plane[] = [], place = (film: Film, x: number, z: number, ry: number, at: number, y = 0): void => { planes.push(room.video(film.asset.id, at, [w, h], n, { device: 'phone', pos: [x, y, z], rot: [0, ry, 0] })); };
-  const web = [s.web, ...s.others.filter((o) => o.made.cut.id === s.web.made.cut.id)], film = [s.film, ...s.others.filter((o) => o.made.cut.id !== s.web.made.cut.id)];
-  place(third, 190, 0, -4, from);
-  web.slice(0, 3).forEach((x, i) => place(x, -190 - i * 305, -i * 70, 4 + i * 7, 0.2)); film.slice(0, 2).forEach((x, i) => place(x, 495 + i * 305, -(i + 1) * 70, -11 - i * 7, 0.2));
-  planes.push(...room.splice([0, 0, 0], 1500, LEAN, { width: 6, gap: 8, opacity: keys([0, 0, 'linear'], [90, 0, 'linear'], [130, 1]) }));
-  room.scene('Scene', start, n, 'Finished, on both sides', planes, [{ f: 0, at: [190, 40, 0], see: 640, yaw: 14, pitch: 3, lens: 12, focus: [190, 40, 0] }, { f: 100, at: [180, 30, 0], see: 700, yaw: 4, pitch: 2, lens: 10, focus: [190, 40, 0], slow: 0.6 }, { f: 190, at: [0, -30, 0], see: 1780, yaw: 0, pitch: 3, lens: 0, focus: [0, 0, 0] }, { f: n, at: [0, -34, 0], see: 1880, yaw: 0, pitch: 3, lens: 0, focus: [0, 0, 0] }], { floorY: -h / 2 - 30, evidenceId: 'ev_files', beat: 'Finished' });
+  const start = PARTS.end, n = PARTS.over - start, chord = 240, h = 440, w = (h * 9) / 16, third = s.third, line = third.cues.findLast((c) => /loose screw/i.test(c.text)) ?? third.cues.at(-1)!, spent = third.cues.findLast((c) => /forty|40/.test(c.text) && c.t0 > 5) ?? line, from = spent.t0 - 0.2;
+  const web = [s.web, ...s.others.filter((o) => o.made.cut.id === s.web.made.cut.id)].slice(0, 3), film = [s.film, ...s.others.filter((o) => o.made.cut.id !== s.web.made.cut.id)], planes: Plane[] = [];
+  // The lights go out from the outside in, one pair on every beat of the last bar.
+  const out = (rank: number) => keys([0, 1, 'linear'], [chord - 14 - rank * 15, 1, LEAVE], [chord - 4 - rank * 15, 0, 'linear']) as never;
+  const place = (x: Film, px: number, z: number, ry: number, at: number, rank: number): void => { planes.push(room.video(x.asset.id, at, [w, h], n, { device: 'phone', pos: [px, 0, z], rot: [0, ry, 0], opacity: out(rank) })); };
+  place(third, 190, 0, -4, from, 0);
+  web.forEach((x, i) => place(x, -190 - i * 305, -i * 70, 4 + i * 7, [0.2, 3.4, 1.8][i], i)); film.slice(0, 2).forEach((x, i) => place(x, 495 + i * 305, -(i + 1) * 70, -11 - i * 7, [0.2, 2.6][i], i + 1));
+  const lit = keys([0, 0, 'linear'], [100, 0, 'linear'], [134, 1]);
+  planes.push(...room.splice([0, 0, 0], 1500, LEAN, { width: 6, gap: 8, opacity: lit as never }));
+  // The one line of type in the film stands on both sides of the splice, on the last chord.
+  const cam = holdAll([[-560, 200, 0], [560, -200, 0]], { yaw: 0, pitch: 0 }, ASPECT, 0.1), name = room.sign('CUT', n, { size: 150, at: [70, 0, 0], anchor: [0, 0.5], from: chord, enter: { type: 'fade', frames: 4, by: 'block', stagger: 0 } }), says = room.sign('A video studio on\nyour own computer.', n, { size: 46, at: [-70, 0, 0], anchor: [1, 0.5], from: chord, style: { align: 'right', weight: 700, lineHeight: 1.16 }, enter: { type: 'fade', frames: 4, by: 'block', stagger: 0 } });
+  planes.push(name.plane, says.plane);
+  room.scene('Scene', start, n, 'Finished, on both sides', planes, [{ f: 0, at: [190, 40, 0], see: 680, yaw: 15, pitch: 3, lens: 12, focus: [190, 40, 0] }, { f: 104, at: [180, 30, 0], see: 720, yaw: 5, pitch: 2, lens: 10, focus: [190, 40, 0], slow: 0.6 }, { f: 170, at: [0, -10, 0], see: 1790, yaw: 0, pitch: 3, lens: 0, focus: [0, 0, 0] }, { f: chord - 6, at: [0, 0, 0], see: 1700, yaw: 0, pitch: 1.5, lens: 0, focus: [0, 0, 0] }, { f: n, ...cam, see: cam.see * 1.06, lens: 0 }], { floorY: -h / 2 - 30, evidenceId: 'ev_files', beat: 'Finished' });
+  t.type('Type', 'The page and the recording were made for testing. Everything else is CUT at work.', { start: start + chord + 14, duration: n - chord - 14, style: plain(26, { color: COLOR.soft, align: 'center', weight: 400 }), at: { x: W / 2, y: H - 74, anchor: [0.5, 0.5] }, maxWidth: 1300, maxLines: 1, enter: { type: 'fade', frames: 10, by: 'block', stagger: 0 }, role: 'credit' });
   t.sound('Voice', third.asset.id, { start, duration: Math.min(f(third.asset.video!.durationSec - from), 120), name: third.asset.name, from, bus: 'voice', fadeIn: 2, fadeOut: 10, evidenceId: 'ev_files' });
-  for (const c of third.cues) if (c.t0 >= from - 0.05 && c.t0 < from + 3.8) t.cue('Subtitles', c.text, start + Math.max(0, f(c.t0 - from)), Math.max(8, f(c.t1 - c.t0)));
+  for (const c of third.cues) if (c.t0 >= from - 0.05 && c.t0 < from + 3.8) t.cue('Subtitle file only', c.text, start + Math.max(0, f(c.t0 - from)), Math.max(8, f(c.t1 - c.t0)));
 }
 export { clipEnd };

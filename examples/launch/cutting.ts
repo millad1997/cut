@@ -15,8 +15,8 @@ export const f = (sec: number): number => Math.round(sec * FPS);
 export const COLOR = { web: '#5b9cff', film: '#ff6a45', ground: '#1c1c1c', well: '#111111', ink: '#f2f2f2', soft: '#a3a3a3', on: '#0d0d0d' } as const;
 export const GLIDE: Ease = { bezier: [0.6, 0, 0.08, 1] }, LAND: Ease = { bezier: [0.16, 1, 0.3, 1] }, LEAVE: Ease = { bezier: [0.7, 0, 0.84, 0] };
 
-export const display = (size: number, o: Partial<TextStyle> = {}): TextStyle => ({ family: 'Bricolage Grotesque', weight: 800, italic: false, size, lineHeight: 1.02, tracking: -0.02 * size, color: COLOR.ink, align: 'left', uppercase: false, ...o });
-export const plain = (size: number, o: Partial<TextStyle> = {}): TextStyle => ({ family: 'Geist', weight: 500, italic: false, size, lineHeight: 1.25, tracking: -0.005 * size, color: COLOR.ink, align: 'left', uppercase: false, ...o });
+export const display = (size: number, o: Partial<TextStyle> = {}): TextStyle => ({ family: 'Bricolage Grotesque', weight: 800, italic: false, size, lineHeight: 1.02, tracking: -0.02, color: COLOR.ink, align: 'left', uppercase: false, ...o });
+export const plain = (size: number, o: Partial<TextStyle> = {}): TextStyle => ({ family: 'Geist', weight: 500, italic: false, size, lineHeight: 1.25, tracking: -0.005, color: COLOR.ink, align: 'left', uppercase: false, ...o });
 
 type Kind = 'visual' | 'caption' | 'audio';
 type Base = { start: number; duration: number; name?: string; evidenceId?: string; beat?: string };
@@ -50,7 +50,7 @@ export class Table {
   }
   private visual(p: Place, o: Look) { return { transform: { x: p.x, y: p.y, scale: p.scale ?? 1, rotation: p.rotation ?? 0, opacity: p.opacity ?? 1, anchor: p.anchor ?? [0.5, 0.5] }, effects: (o.effects ?? []).map((e) => ({ ...e, id: this.id('fx'), enabled: true })), ...(o.mask && { mask: o.mask }), ...(o.in && { in: o.in }), ...(o.out && { out: o.out }), ...(o.blend && { blend: o.blend }) }; }
 
-  video(track: string, assetId: string, b: Base & { from: number; box: Vec2; at?: Place; crop?: Anim<Vec4>; speed?: number } & Look): VisualClip { return this.put(track, { kind: 'video', ...only(b), assetId, sourceIn: b.from, speed: b.speed ?? 1, box: b.box, crop: b.crop, ...this.visual(b.at ?? this.middle, b) }); }
+  video(track: string, assetId: string, b: Base & { from: number; box: Vec2; at?: Place; crop?: Anim<Vec4>; speed?: number; timeMap?: TimeMap } & Look): VisualClip { return this.put(track, { kind: 'video', ...only(b), assetId, sourceIn: b.from, speed: b.speed ?? 1, timeMap: b.timeMap, box: b.box, crop: b.crop, ...this.visual(b.at ?? this.middle, b) }); }
   capture(track: string, captureId: string, b: Base & { map: TimeMap; box: Vec2; view: Anim<Vec3>; at?: Place; pointer?: Partial<Pointer>; radius?: number; device?: CaptureClip['device']; matte?: string } & Look): CaptureClip {
     return this.put(track, { kind: 'capture', ...only(b), captureId, timeMap: b.map, box: b.box, view: b.view, pointer: { style: 'none', color: '#ffffff', size: 1, travel: 12, ...b.pointer }, radius: b.radius ?? 0, device: b.device ?? 'none', matte: b.matte, ...this.visual(b.at ?? this.middle, b) });
   }

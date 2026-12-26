@@ -2,23 +2,25 @@
  * The isolated browser. Every page gets its own throw-away context (no cookies, history or sign-ins of the user),
  * the safety policy on every request, and a clock that only CUT moves.
  *
- * The policy holds in three places. `handle` decides about each request of a page and knows what CUT was doing when it was made.
- * The gate (gate.ts) stands behind it for what no page answers for. The guard (guard.ts) runs in the page, for sockets.
+ * The policy holds in four places. `handle` decides about each request of a page and knows what CUT was doing when it was made.
+ * The gate (gate.ts) stands behind it for what no page answers for. The guard (guard.ts) runs in the page, for sockets, and behind it
+ * frames.ts watches what leaves on one.
  *
  * Virtual time has three parts, stepped together by `advance`:
  *  - page.clock drives Date, timers and requestAnimationFrame
  *  - the document timeline is stopped, and CSS animations, transitions and Web Animations are moved by hand
  *  - the network runs in real time, but page time waits for it, so loading never costs film time
  */
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { browserOptions } from '@cut/media';
 import { chromium, type Browser, type CDPSession, type Frame, type Page, type Request, type Response, type Route } from 'playwright';
 import { isCrash, PageCrash, ShotError, SiteError, explainNavigationError, throwIfAborted } from './errors.ts';
+import { isFile } from './acts.ts';
+import { watchSockets } from './frames.ts';
 import { Gate, type Guest } from './gate.ts';
-import { guardFor, guardScript, readReport } from './guard.ts';
+import { guardFor, guardScript, isDevSocket, readReport } from './guard.ts';
 import { guardPage, installPageLib, type PageLib } from './inpage.ts';
-import { accessProblem, decideRequest, isDemo, isLocalHost, robotsAllows, sameSite, type BlockKind, type MayChange } from './policy.ts';
-import { isWrite } from './report.ts';
+import { accessProblem, decideRequest, isDemo, isLocalHost, robotsAllows, sameOwner, sameSite, wouldChange, type BlockKind, type MayChange } from './policy.ts';
 import type { PageModel, Snapshot } from './types.ts';
 
 export interface View { width: number; height: number; dpr: number; mobile: boolean }
@@ -27,7 +29,7 @@ export const DESKTOP: View = { width: 1280, height: 800, dpr: 2, mobile: false }
 
 export type StorageState = Exclude<Parameters<Browser['newContext']>[0], undefined>['storageState'];
 /** Something the page tried to send and CUT refused. `method` is "message" for one on an open socket. */
-export interface Blocked { url: string; method: string; reason: string; during: string; /** Missing in models written before CUT told them apart. */ kind?: BlockKind }
+export interface Blocked { url: string; method: string; reason: string; during: string; /** Missing in models written before CUT told them apart. */ kind?: BlockKind; /** The last of so many alike that the page's guard stopped counting. */ more?: true }
 
 const LOAD_TIMEOUT = 25_000;
 /** No single question to a page takes this long unless its scripts are stuck in a loop. */
@@ -58,10 +60,17 @@ export class SiteSession {
   readonly blocked: Blocked[] = [];
   readonly notes: string[] = [];
   readonly local: boolean;
-  /** The user marked this site as a demo CUT may change, so its own writes pass. */
-  readonly demo: boolean;
-  /** Writes that went through to a marked demo. */
+  /** Requests that could change something and went through to a marked demo. */
   written = 0;
+  /** Messages that went out to it on an open connection. */
+  sent = 0;
+  /** Paths that pages of this session read from their server after CUT had pressed something. */
+  readonly asked = new Set<string>();
+  /** Pages CUT opened by itself to read them. */
+  readonly opened: string[] = [];
+  /** Set when a page got something past CUT. Whatever is going on then ends with it. */
+  breach: SiteError | null = null;
+  private readonly mayChange: MayChange | undefined;
   /** Marks what CUT puts into pages of this session. */
   private readonly token = `cut${randomBytes(9).toString('hex')}`;
   private readonly pages = new Set<SitePage>();
@@ -81,19 +90,22 @@ export class SiteSession {
     this.ownsBrowser = !o.browser;
     this.site = o.url;
     this.local = isLocalHost(o.url.hostname);
-    this.demo = isDemo(o.url, o.mayChange);
+    this.mayChange = o.mayChange;
     this.storageState = o.storageState;
     this.signal = o.signal;
     this.clockTime = o.clockTime ?? new Date().setHours(10, 0, 0, 0);
-    const pageOf = (frameId: string) => [...this.pages].find((p) => p.frameId === frameId);
+    const pageOf = (frameId: string) => [...this.pages].find((p) => p.frames.has(frameId)), itself = (frameId: string) => [...this.pages].find((p) => p.frameId === frameId), guardNow = () => guardScript(guardFor(this.site, this.demo, this.token));
     this.guest = {
-      token: this.token, script: guardScript(guardFor(this.site, this.demo, this.token)),
-      decide: (r) => decideRequest(r, this.site, this.demo),
+      token: this.token, get script() { return guardNow(); },
+      decide: (r, frameId) => decideRequest({ ...r, afterPress: pageOf(frameId)?.pressed ?? [...this.pages].some((p) => p.pressed) }, this.site, this.demo),
+      passed: (r) => { if (this.demo && wouldChange(r)) this.written++; },
       refused: (r, why, frameId) => this.refuse(r.url, r.method, why, pageOf(frameId) ?? [...this.pages].at(-1)),
-      isPage: (frameId) => pageOf(frameId) !== undefined,
-      crashed: (frameId, status) => { this.ended = status || this.ended; pageOf(frameId)?.died(); },
+      isPage: (frameId) => itself(frameId) !== undefined,
+      crashed: (frameId, status) => { this.ended = status || this.ended; itself(frameId)?.died(); },
     };
   }
+  /** The user marked this site as a demo CUT may change, so its own writes pass. Asked anew each time, because the permission can be taken back. */
+  get demo(): boolean { return isDemo(this.site, this.mayChange); }
 
   static async open(o: SessionOptions): Promise<SiteSession> {
     throwIfAborted(o.signal);
@@ -123,6 +135,15 @@ export class SiteSession {
     const sp = new SitePage(this, page, cdp, view, (await cdp.send('Page.getFrameTree')).frameTree.frame.id, this.signal);
     this.pages.add(sp);
     await context.route('**/*', (route) => this.handle(route, sp));
+    cdp.on('Page.frameAttached', (e) => { sp.frames.add(e.frameId); });
+    await cdp.send('Page.enable');
+    await watchSockets(cdp, {
+      opened: (url) => { const d = decideRequest({ url, method: 'GET', resourceType: 'websocket', isMainNavigation: false }, this.site, this.demo); if (!d.allow) this.broken(sp, `opened a live connection to ${hostOf(url)} in a way CUT could not stop`); },
+      sent: (url, protocol) => {
+        if (!this.demo || originOf(url) !== this.site.origin) this.broken(sp, 'sent a message over a live connection in a way CUT could not stop');
+        else if (!isDevSocket(new URL(url), protocol)) this.sent++;
+      },
+    });
     context.on('page', (p) => { if (p !== page) { this.note('The page tried to open another window; CUT closed it.'); p.close().catch(() => {}); } });
     page.on('download', (d) => { this.note(`The page started a download (${d.suggestedFilename().slice(0, 80)}); CUT did not keep it.`); d.cancel().catch(() => {}); });
     page.on('dialog', (d) => { this.note(`The page showed a message box: "${d.message().slice(0, 160)}". CUT dismissed it.`); d.dismiss().catch(() => {}); });
@@ -132,7 +153,7 @@ export class SiteSession {
       const r = m.type() === 'debug' ? readReport(m.text(), this.token) : null;
       if (!r || r.dev) return;
       const d = r.what === 'connect' ? decideRequest({ url: r.url, method: 'GET', resourceType: 'websocket', isMainNavigation: false }, this.site) : null;
-      this.refuse(r.url, r.what === 'message' ? 'message' : 'socket', d && !d.allow ? d : { kind: 'write', reason: 'messages on an open connection could change something' }, sp);
+      this.refuse(r.url, r.what === 'message' ? 'message' : 'socket', d ? (d.allow ? { kind: 'action', reason: 'the address does something when it is opened' } : d) : { kind: 'write', reason: 'messages on an open connection could change something' }, sp, r.more);
     });
     await cdp.send('Animation.enable');
     await cdp.send('Animation.setPlaybackRate', { playbackRate: 0 });
@@ -152,10 +173,16 @@ export class SiteSession {
   note(text: string): void { if (!this.notes.includes(text)) this.notes.push(text); }
 
   /** Query strings can carry tokens, so they are left out of the record. */
-  private refuse(url: string, method: string, why: { kind: BlockKind; reason: string }, sp: SitePage | undefined): void {
+  private refuse(url: string, method: string, why: { kind: BlockKind; reason: string }, sp: SitePage | undefined, more?: true): void {
     let where = url;
     try { const u = new URL(url); where = `${u.protocol}//${u.host}${u.pathname}`; } catch { /* keep as is */ }
-    this.blocked.push({ url: where.slice(0, 200), method, reason: why.reason, during: sp?.doing ?? '', kind: why.kind });
+    this.blocked.push({ url: where.slice(0, 200), method, reason: why.reason, during: sp?.doing ?? '', kind: why.kind, ...(more ? { more } : {}) });
+  }
+  /** Something has left that should not have. It cannot be called back, but nothing may follow it. */
+  private broken(sp: SitePage, how: string): void {
+    this.breach ??= new SiteError('unsafe', `${this.site.host} ${how}, so CUT closed the page and stopped.`, 'It got around the protection inside the page. What it sent has reached its server. Look at its scripts before you open it again.');
+    sp.stop(this.breach);
+    sp.page.close().catch(() => {});
   }
 
   private async handle(route: Route, sp: SitePage): Promise<void> {
@@ -164,15 +191,15 @@ export class SiteSession {
     const popup = req.isNavigationRequest() && at?.page() !== sp.page;
     // Loading ahead saves a visitor time. CUT waits for pages anyway, so nothing is lost and nothing needs saying. See gate.ts.
     if (/prefetch|prerender/i.test(req.headers()['sec-purpose'] ?? '')) { await route.abort('blockedbyclient').catch(() => {}); return; }
-    const verdict = popup ? { allow: false as const, kind: 'other' as const, reason: 'it opens another window' } : decideRequest({ url: req.url(), method: req.method(), resourceType: req.resourceType(), isMainNavigation: main, postData: req.postData() }, this.site, this.demo);
+    const verdict = popup ? { allow: false as const, kind: 'other' as const, reason: 'it opens another window' } : decideRequest({ url: req.url(), method: req.method(), resourceType: req.resourceType(), isMainNavigation: main, postData: req.postData(), headers: req.headers(), afterPress: sp.pressed }, this.site, this.demo);
     try {
       if (!verdict.allow) {
         this.refuse(req.url(), req.method(), verdict, sp);
+        if (main) sp.heldBack = true;
         // An aborted navigation leaves the visitor where they were; any other error would put an error page in the picture.
         await route.abort(main ? 'aborted' : 'blockedbyclient');
         return;
       }
-      if (this.demo && isWrite(req.method(), req.postData())) this.written++;
       const hit = req.method() === 'GET' ? this.cache.get(req.url()) : undefined;
       if (hit) await route.fulfill(hit); else await route.continue();
     } catch { /* the page went away while the request was being decided */ }
@@ -227,6 +254,10 @@ export class SiteSession {
 /** Null for a page that is only being opened: Playwright does not know its frame yet. */
 function frameOf(req: Request): Frame | null { try { return req.frame(); } catch { return null; } }
 
+const hostOf = (url: string): string => { try { return new URL(url).host; } catch { return url; } };
+/** A socket belongs to the site whose address it shares, "ws" standing for "http". */
+const originOf = (url: string): string => { try { return new URL(url.replace(/^ws/, 'http')).origin; } catch { return ''; } };
+
 export interface SettleResult { stable: boolean; tookMs: number }
 
 export class SitePage {
@@ -235,6 +266,15 @@ export class SitePage {
   readonly view: View;
   /** Chromium's name for the page's own frame. */
   readonly frameId: string;
+  /** That one, and the frames inside the page. */
+  readonly frames: Set<string>;
+  /** CUT has pressed or typed something since the page was opened. What the page asks for from then on may be the answer to it. */
+  pressed = false;
+  /** The page wanted to go somewhere and was not let. */
+  heldBack = false;
+  /** What the page asked its server after a press, with a fingerprint of each answer. */
+  private readonly asked = new Map<string, Set<string>>();
+  private answers: Promise<unknown>[] = [];
   /** What CUT is doing right now, for the record of blocked requests. */
   doing = 'opening the page';
   readonly resources = new Map<string, Promise<Buffer | null>>();
@@ -264,7 +304,7 @@ export class SitePage {
   };
 
   constructor(session: SiteSession, page: Page, cdp: CDPSession, view: View, frameId: string, signal?: AbortSignal) {
-    this.session = session; this.page = page; this.cdp = cdp; this.view = view; this.frameId = frameId; this.signal = signal;
+    this.session = session; this.page = page; this.cdp = cdp; this.view = view; this.frameId = frameId; this.frames = new Set([frameId]); this.signal = signal;
     this.gone.catch(() => {});
     page.on('crash', () => this.died());
     page.on('request', (r) => { if (!['eventsource', 'websocket', 'media', 'ping'].includes(r.resourceType())) this.inFlight.add(r); });
@@ -272,16 +312,34 @@ export class SitePage {
     page.on('requestfailed', (r) => this.inFlight.delete(r));
     page.on('response', (r) => {
       session.remember(r);
+      if (this.pressed) this.answers.push(this.note(r));
       const type = r.request().resourceType();
       if (this.collect && r.status() === 200 && ['document', 'stylesheet', 'script', 'font', 'image'].includes(type)) this.resources.set(r.url(), r.body().catch(() => null));
     });
   }
 
-  /** The site this page belongs to. */
+  /** The site this page belongs to, and whether what happens on it would be saved. */
   get site(): URL { return this.session.site; }
+  get demo(): boolean { return this.session.demo; }
 
-  died(): void {
-    this.fail(new PageCrash(`The browser page crashed during "${this.doing}".`));
+  died(): void { this.stop(new PageCrash(`The browser page crashed during "${this.doing}".`)); }
+  stop(why: Error): void { this.fail(why); }
+
+  /** Remembers what the site's server answered to something the page read after a press. Files are left out: they lie there ready. */
+  private async note(r: Response): Promise<void> {
+    const url = new URL(r.url());
+    if (r.request().method() !== 'GET' || !sameOwner(url.hostname, this.site.hostname) || isFile(url)) return;
+    const key = url.href.replace(/#.*$/, ''), had = this.asked.get(key) ?? new Set<string>();
+    this.asked.set(key, had);
+    this.session.asked.add(url.pathname);
+    const body = await r.body().catch(() => null);
+    if (body) had.add(createHash('sha1').update(body).digest('hex'));
+  }
+  /** What the page read from its server after a press, as paths, and whether the same question ever got another answer. */
+  async askedServer(): Promise<{ paths: string[]; differed: string | null }> {
+    await Promise.race([Promise.all(this.answers), wait(1500)]);
+    const path = (u: string) => new URL(u).pathname;
+    return { paths: [...new Set([...this.asked.keys()].map(path))], differed: [...this.asked].filter(([, a]) => a.size > 1).map(([u]) => path(u))[0] ?? null };
   }
 
   /** A page stuck in a loop would otherwise keep CUT waiting for ever. */
@@ -300,6 +358,8 @@ export class SitePage {
   async open(url: string = this.session.site.href): Promise<PageModel> {
     throwIfAborted(this.signal);
     this.doing = 'opening the page';
+    this.pressed = this.heldBack = false;
+    this.asked.clear(); this.answers = [];
     if (this.paused) { await this.page.clock.resume(); this.paused = false; }
     let res: Response | null = null;
     const before = this.session.blocked.length;
@@ -308,11 +368,15 @@ export class SitePage {
       return b ? new SiteError('redirected', `${this.session.site.host} sends visitors to another site (${new URL(b.url).host}).`, 'Paste that address instead if it is the site you mean.') : null;
     };
     try {
-      res = await this.page.goto(url, { waitUntil: 'domcontentloaded', timeout: LOAD_TIMEOUT });
+      const going = this.page.goto(url, { waitUntil: 'domcontentloaded', timeout: LOAD_TIMEOUT });
+      let there = false;
+      going.then(() => { there = true; }, () => { there = true; });
+      res = await Promise.race([going, this.stayed(() => there)]);
       // A page that never fires "load" (a hanging ad, a stream) is still usable.
       await this.page.waitForLoadState('load', { timeout: 12_000 }).catch(() => this.session.note('Some files of the page never finished loading. CUT went on without them.'));
     } catch (e) {
       throwIfAborted(this.signal);
+      if (this.session.breach) throw this.session.breach;
       if (isCrash(e)) throw e;
       throw leaving() ?? explainNavigationError(e, url) ?? new SiteError('unreachable', `${new URL(url).host} could not be opened: ${e instanceof Error ? e.message.split('\n')[0] : String(e)}`);
     }
@@ -334,6 +398,12 @@ export class SitePage {
       if (gone) throw gone;
     }
     return model;
+  }
+
+  /** A page that wants to leave while it still opens, and may not, is there all the same. Playwright would go on waiting for the page it wanted. */
+  private async stayed(there: () => boolean): Promise<null> {
+    for (await wait(300); !there(); await wait(300)) if (this.heldBack && /^https?:/.test(this.page.url()) && await this.page.evaluate(() => document.readyState !== 'loading').catch(() => false)) return null;
+    return new Promise(() => {});
   }
 
   /** Fonts and pictures in, intro animations finished, clock stopped at a round, repeatable time. */

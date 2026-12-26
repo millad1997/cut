@@ -59,7 +59,9 @@ export async function gather(cut: Cut, rushes: Rushes): Promise<Stuff> {
   for (const c of captures) if (!existsSync(join(dir, 'captures', c.id))) await cp(join(c === phone || c === desktop ? from : RUSHES, 'captures', c.id), join(dir, 'captures', c.id), { recursive: true });
   const words: Transcript = { ...structuredClone(source.transcripts[recording.transcriptId!]), assetId: raw.id };
 
-  const evidence = facts(source, rushes, { web, reel, third, raw });
+  // What CUT itself saw and heard comes along too: the finished videos repeat it, so the films do.
+  const seen = Object.values(source.evidence).filter((e) => (e.source.captureId && [phone.id, desktop.id].includes(e.source.captureId)) || e.source.assetId === recording.id).map((e): Evidence => ({ ...e, source: { ...e.source, ...(e.source.assetId && { assetId: raw.id }) }, context: [] }));
+  const evidence = [...seen, ...facts(source, rushes, { web, reel, third, raw })];
   await cut.patch(id, 'Gather the material', [
     ...fresh.map((a) => ({ op: 'add' as const, path: ['assets', a.id], value: a })), ...captures.map((c) => ({ op: 'add' as const, path: ['captures', c.id], value: c })),
     ...evidence.map((e) => ({ op: 'add' as const, path: ['evidence', e.id], value: e })), { op: 'add', path: ['transcripts', words.id], value: words }, { op: 'replace', path: ['sites'], value: source.sites }, { op: 'replace', path: ['ideas'], value: IDEAS },

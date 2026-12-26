@@ -117,9 +117,12 @@ export const ORDERS = /^(_?method|action|do|cmd|cmnd|command|op|oper|operation|t
 const SEARCHES = /^(q|query|search|s|term|terms|keywords?|kw|text|txt|find|filter|phrase|words?|input|question|prompt|name|title|label)$/i;
 const decoded = (s: string): string => { try { return decodeURIComponent(s.replace(/\+/g, ' ')); } catch { return s; } };
 
+/** A file that lies on the server ready to be handed out, or a module a dev server makes from one. */
+export const isFile = (url: URL): boolean => FILE.test(url.pathname) || MODULE.test(url.pathname);
+
 /** Everything in an address that says something happens when it is opened. */
 export function actsOf(url: URL, reach: Reach): string[] {
-  const out: string[] = [], file = FILE.test(url.pathname) || MODULE.test(url.pathname);
+  const out: string[] = [], file = isFile(url);
   if (!file) {
     // The whole path at once, so that "/gate/open" is found as the pair it is, then each part for the words that have to stand alone.
     const path = decoded(url.pathname);

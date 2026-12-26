@@ -8,9 +8,9 @@ import { DESKTOP, PHONE, type Blocked, type SitePage, type SiteSession, type Vie
 import { isCrash, ShotError, throwIfAborted } from './errors.ts';
 import { ambientKeys, answering, cornerLabel, judgeOutcome, normaliseGroups, outputChanges, remainingIn, type Outcome, type OutputChange, type Remaining } from './observe.ts';
 import { COMPUTES, harmlessKey, keyDoes, keyName, neverTouch } from './policy.ts';
-import { saysItFailed, neededDuring } from './report.ts';
+import { saysItFailed, neededDuring, toBlame } from './report.ts';
 import type { Snapshot } from './types.ts';
-import type { SiteControl, SiteUnderstanding } from './understand.ts';
+import { steadyWords, wordsGone, type SiteControl, type SiteUnderstanding } from './understand.ts';
 import { dateFor, numbersFor, slidesFor, wantsNumber, wordsFor } from './values.ts';
 import { listWords, nounFor, slug, type Noun } from './words.ts';
 
@@ -54,7 +54,7 @@ export interface Demo {
   repeatable: boolean; varies: boolean;
   score: number; why: string[];
 }
-export interface Exploration { demos: Demo[]; tried: { title: string; result: string }[]; skipped: { name: string; reason: string }[]; ambient: string[]; /** Refused requests of ideas that then led to nothing. */ held?: Blocked[] }
+export interface Exploration { demos: Demo[]; tried: { title: string; result: string }[]; skipped: { name: string; reason: string }[]; ambient: string[]; /** Refused requests that explain why an idea led to nothing. */ held?: Blocked[]; /** Controls that did nothing for no known reason, although something was refused meanwhile. */ idle?: string[] }
 
 const quick = (sp: SitePage): Drive => ({ pass: async (ms) => (await sp.advance(ms)).moved, event: () => {}, touch: () => {}, glide: false, frameMs: 1000 / 30 });
 const REST = { stableMs: 700, timeoutMs: 2600 };
@@ -66,7 +66,7 @@ const pattern = (k: string) => k.replace(/:nth-of-type\(\d+\)/g, '');
 const choosable = (c: SiteControl) => c.control.options.filter((o) => o.value !== c.control.value && o.label && !neverTouch(o.label, 'choice'));
 const isOn = (c: SiteControl) => Boolean(c.control.checked ?? c.control.pressed ?? c.control.selected);
 
-export function makePlans(site: SiteUnderstanding, s: Snapshot, today: number, view: View = site.phoneReady ? PHONE : DESKTOP): Plan[] {
+export function makePlans(site: SiteUnderstanding, s: Snapshot, today: number, view: View = site.phoneReady ? PHONE : DESKTOP, demo = false): Plan[] {
   const usable = site.controls.filter((c) => c.allowed);
   const plans: Plan[] = [], taken = new Set<SiteControl>();
   const ids = new Set<string>();
@@ -114,10 +114,12 @@ export function makePlans(site: SiteUnderstanding, s: Snapshot, today: number, v
       if (values[1] && !second) second = step('type', target, `Type ${values[1]} into ${called}`, values[1]);
     }
     if (!first.length) return null;
-    const button = usable.find((c) => c.kind === 'button' && !taken.has(c) && inScope(c) && COMPUTES.test(c.target.name ?? '') && !/\b(reset|clear|start over)\b/i.test(c.target.name ?? ''));
+    // On a demo it would really be said. The words are typed, and stay there.
+    const says = demo && typed.some((c) => neverTouch(`${c.target.name} ${c.control.placeholder}`) !== null);
+    const button = says ? undefined : usable.find((c) => c.kind === 'button' && !taken.has(c) && inScope(c) && COMPUTES.test(c.target.name ?? '') && !/\b(reset|clear|start over)\b/i.test(c.target.name ?? ''));
     const menu = fields.find((c) => c.kind === 'select');
     const choices = menu ? choosable(menu).slice(0, 2).map((o) => step('select', menu.target, `Choose ${o.label} in ${menu.target.name}`, o.value)) : [];
-    const enter = typed.some((c) => c.control.form) ? [] : [step('press', first.at(-1)!.target, 'Press Enter', 'Enter')];
+    const enter = says || typed.some((c) => c.control.form) ? [] : [step('press', first.at(-1)!.target, 'Press Enter', 'Enter')];
     const names = [...new Set(typed.map((c) => c.target.name ?? ''))].filter(Boolean);
     add({ kind: 'input', title: listWords(names, 3) || 'Input', steps: [...first, ...(choices.length ? choices : second ? [second] : [])], fallback: button ? [tap(button)] : enter, unless });
     return plans.at(-1)!.id;
@@ -197,10 +199,17 @@ export function keysOf(s: Snapshot, steps: ActionStep[]): string[] {
   return [...new Set(steps.flatMap((x) => (x.target && x.type !== 'hover' ? [key(x.target)] : [])))];
 }
 
-async function tryPlan(session: SiteSession, site: SiteUnderstanding, plan: Plan, seed: number): Promise<Trial> {
+/** A press that looks like reading and yet gives another answer each time. CUT may be changing something with it, so it stops. */
+class Restless extends ShotError {
+  constructor(message: string) { super('failed', message); this.name = 'Restless'; }
+}
+const sameAct = (a: ActionStep | undefined, b: ActionStep): boolean => a !== undefined && a.type === b.type && a.value === b.value && a.target?.selector === b.target?.selector;
+
+async function tryPlan(session: SiteSession, site: SiteUnderstanding, plan: Plan, seed: number, tell: { opened(start: Reading): void; /** Paths the page read from its server because of what CUT did. */ ended(asked: string[]): void }): Promise<Trial> {
   const { sp, targets } = await openReady(session, site, plan.view, { seed });
   try {
     const start = await read(sp);
+    tell.opened(start);
     // Whatever moves while nobody touches the page is not a result.
     await sp.advance(1000);
     const ambient = ambientKeys(start.s, (await read(sp)).s);
@@ -214,13 +223,18 @@ async function tryPlan(session: SiteSession, site: SiteUnderstanding, plan: Plan
         if (st.type !== 'hover') { await sp.mouse.move(-10, -10); await sp.lib('tick', 1000); }
         const o = await observe(sp, now, start, st, operated, ambient);
         now = o.now; results.push(o.result); steps.push(st);
+        if (!session.demo && o.result.outputs.length && sameAct(steps.at(-2), st)) {
+          const { differed } = await sp.askedServer();
+          if (differed) throw new Restless(restlessNote(st, session, differed));
+        }
         if (o.result.navigated) break;
       }
     };
     await run(plan.steps);
     if (plan.fallback?.length && !results.some((r) => r.outputs.length || r.remaining.length)) await run(plan.fallback);
+    tell.ended((await sp.askedServer()).paths);
     return { start, results, steps, end: now, sp, targets, ambient, operated };
-  } catch (e) { await sp.close(); throw e; }
+  } catch (e) { tell.ended((await sp.askedServer()).paths); await sp.close(); throw e; }
 }
 
 // ───────────────────────────── judging ─────────────────────────────
@@ -296,10 +310,31 @@ async function leaveOneOut(t: Trial, plan: Plan, counted: NonNullable<Outcome['c
 
 const signature = (results: StepResult[], o: Outcome) => JSON.stringify([o.type, o.text, o.counted?.left, results.map((r) => [r.stepId, r.outputs[0]?.after ?? '', r.remaining.map((x) => x.left)])]);
 
-export async function explore(session: SiteSession, site: SiteUnderstanding, start: Snapshot, o: { view?: View; signal?: AbortSignal; budgetMs?: number; keep?: number; onProgress?: (done: number, total: number, label: string) => void } = {}): Promise<Exploration> {
-  const plans = makePlans(site, start, session.clockTime, o.view), keep = o.keep ?? 3, until = Date.now() + (o.budgetMs ?? 35_000);
+const restlessNote = (st: ActionStep | undefined, session: SiteSession, path: string): string => `“${(st?.target?.name || st?.label || 'A control').slice(0, 60)}” gave another answer when CUT used it again, so CUT stopped using it. It asks ${session.site.host} for ${path}, and that may change something there.`;
+
+export async function explore(session: SiteSession, site: SiteUnderstanding, start: Snapshot, o: { /** What the start page says each time. */ steady?: Set<string>; view?: View; signal?: AbortSignal; budgetMs?: number; keep?: number; onProgress?: (done: number, total: number, label: string) => void } = {}): Promise<Exploration> {
+  const plans = makePlans(site, start, session.clockTime, o.view, session.demo), keep = o.keep ?? 3, until = Date.now() + (o.budgetMs ?? 35_000);
   const out: Exploration = { demos: [], tried: [], skipped: site.controls.filter((c) => !c.allowed).map((c) => ({ name: c.target.name || c.target.selector, reason: c.reason ?? 'not allowed' })), ambient: [], held: [] };
-  const found: { plan: Plan; demo: Demo }[] = [];
+  const found: { plan: Plan; demo: Demo }[] = [], view = o.view ?? (site.phoneReady ? PHONE : DESKTOP);
+  const idle: { names: string[]; refused: Blocked[] }[] = [], worked: Blocked[] = [];
+  let steady = o.steady, before: { plan: Plan; asked: string[] } | null = null;
+  const stopped = new Set<string>();
+  /**
+   * The start page as the next idea finds it. When words that always stood there are gone and the idea before made the page ask its
+   * server for something, that question changed more than the page.
+   */
+  const compare = (plan: Plan, now: Reading): void => {
+    if (session.demo || !steady || plan.view.width !== view.width) return;
+    const gone = wordsGone(steady, now.s), last = before;
+    if (!gone.length) return;
+    // From here on this is what the page says.
+    steady = steadyWords(now.s, now.s);
+    if (!last?.asked.length) return;
+    stopped.add(last.plan.id);
+    session.note(`After CUT used “${(last.plan.steps.at(-1)?.target?.name || last.plan.title).slice(0, 60)}”, the start page no longer said the same, so CUT stopped using it. It asks ${session.site.host} for ${last.asked[0]}, and that seems to change something there.`);
+    if (last.plan.id === plan.id) throw new Restless('it seems to change something on the site');
+  };
+  const watch = (plan: Plan) => ({ opened: (now: Reading) => compare(plan, now), ended: (asked: string[]) => { before = { plan, asked }; } });
   for (const [i, plan] of plans.entries()) {
     throwIfAborted(o.signal);
     if (Date.now() > until) { session.note(`CUT stopped trying things after ${i} of ${plans.length} ideas to keep the wait short.`); break; }
@@ -307,19 +342,21 @@ export async function explore(session: SiteSession, site: SiteUnderstanding, sta
     o.onProgress?.(i, plans.length, plan.title);
     let t: Trial;
     const mark = session.blocked.length, refused = () => neededDuring(session.blocked.slice(mark));
-    try { t = await session.withFreshPage(() => tryPlan(session, site, plan, 1)); }
+    const nothing = () => idle.push({ names: [plan.kind === 'toggles' || plan.kind === 'choices' ? plan.title : plan.steps.concat(plan.fallback ?? []).findLast((x) => x.type === 'tap' || x.type === 'press')?.target?.name || plan.title], refused: refused() });
+    try { t = await session.withFreshPage(() => tryPlan(session, site, plan, 1, watch(plan))); }
     catch (e) {
       if (!(e instanceof ShotError)) throw e;
-      if (!isCrash(e)) out.held!.push(...refused());
+      if (e instanceof Restless) session.note(e.message); else if (!isCrash(e)) nothing();
       out.tried.push({ title: plan.title, result: e.message });
       continue;
     }
     try {
       for (const k of t.ambient) if (!out.ambient.includes(k)) out.ambient.push(k);
       const { outcome, nouns } = judge(plan, t);
-      if (outcome.type === 'nothing') { out.held!.push(...refused()); out.tried.push({ title: plan.title, result: 'nothing on the page changed' }); continue; }
+      if (outcome.type === 'nothing') { nothing(); out.tried.push({ title: plan.title, result: 'nothing on the page changed' }); continue; }
       // An apology for a request CUT refused is not what the product does.
-      if (refused().length && saysItFailed(outcome.text) && !saysItFailed(outcome.before)) { out.held!.push(...refused()); out.tried.push({ title: plan.title, result: `did not work without the requests CUT refused: ${describeResult({ outcome })}` }); continue; }
+      if (refused().length && saysItFailed(outcome.text) && !saysItFailed(outcome.before)) { nothing(); out.tried.push({ title: plan.title, result: `did not work without the requests CUT refused: ${describeResult({ outcome })}` }); continue; }
+      worked.push(...refused());
       const { score, why } = rate(plan, t, outcome);
       const demo: Demo = {
         id: plan.id, kind: plan.kind, title: plan.title, view: plan.view, steps: t.steps, results: t.results, outcome, without: [], contrast: null, repeatable: false, varies: false, score, why,
@@ -338,15 +375,19 @@ export async function explore(session: SiteSession, site: SiteUnderstanding, sta
   for (const { plan, demo } of found.slice(0, keep + 1)) {
     if (out.demos.length >= keep) break;
     throwIfAborted(o.signal);
+    if (stopped.has(plan.id)) continue;
     o.onProgress?.(plans.length, plans.length, `Checking "${demo.title}" again`);
     const steps = decisiveLast(demo);
     let t: Trial;
-    try { t = await session.withFreshPage(() => tryPlan(session, site, { ...plan, steps, fallback: undefined }, 2)); }
-    catch (e) { if (!(e instanceof ShotError)) throw e; out.tried.push({ title: demo.title, result: `did not work a second time: ${e.message}` }); continue; }
+    try { t = await session.withFreshPage(() => tryPlan(session, site, { ...plan, steps, fallback: undefined }, 2, watch(plan))); }
+    catch (e) { if (!(e instanceof ShotError)) throw e; if (e instanceof Restless && !stopped.has(plan.id)) session.note(e.message); out.tried.push({ title: demo.title, result: `did not work a second time: ${e.message}` }); continue; }
     try {
       const again = judge(plan, t).outcome;
       demo.repeatable = again.type === demo.outcome.type && again.text === demo.outcome.text && again.counted?.left === demo.outcome.counted?.left && (steps !== demo.steps || signature(t.results, again) === signature(demo.results, demo.outcome));
       demo.varies = !demo.repeatable;
+      const asked = (before as { asked: string[] } | null)?.asked ?? [];
+      // Another answer from the page alone is chance. When its server was asked as well, the asking may be what changed it.
+      if (demo.varies && !session.demo && asked.length) { session.note(restlessNote(steps.at(-1), session, asked[0])); out.tried.push({ title: demo.title, result: 'gave another answer the second time' }); continue; }
       if (demo.varies) { demo.score = Math.round(demo.score * 0.6 * 1000) / 1000; demo.why.push('the result is different each time'); }
       demo.steps = steps; demo.results = t.results; demo.outcome = again;
       demo.contrast = findContrast(demo);
@@ -354,9 +395,34 @@ export async function explore(session: SiteSession, site: SiteUnderstanding, sta
       out.demos.push(demo);
     } finally { await t.sp.close(); }
   }
+  out.demos = out.demos.filter((d) => !stopped.has(d.id));
+  const held = idle.flatMap((x) => x.refused);
+  if (held.length) {
+    const always = [...worked, ...neededDuring(session.blocked, true)], left = toBlame(held, always);
+    out.held = left.length ? toBlame(left, await pressOnText(session, site, view)) : [];
+    out.idle = [...new Set(idle.filter((x) => x.refused.length && !x.refused.some((b) => out.held!.includes(b))).flatMap((x) => x.names))];
+  }
   // Demonstrations that were not checked twice are listed, but never offered.
   out.demos.sort((a, b) => b.score - a.score);
   return out;
+}
+
+/** What a page sends when somebody presses on plain text. A page that counts every press does it there too, so that request is nobody's answer. */
+async function pressOnText(session: SiteSession, site: SiteUnderstanding, view: View): Promise<Blocked[]> {
+  const word = site.copy.find((c) => c.role === 'headline') ?? site.copy.find((c) => c.role === 'heading' || c.role === 'lead' || c.role === 'body');
+  if (!word || word.url !== site.url) return [];
+  const { sp } = await openReady(session, site, view);
+  try {
+    const from = session.blocked.length, [b] = await sp.lib('boxes', [{ id: 'word', sel: word.selector }]);
+    if (!b.box || b.box[1] < 0 || b.box[1] + b.box[3] > view.height) return [];
+    const [x, y] = [b.box[0] + Math.min(b.box[2] / 2, 40), b.box[1] + b.box[3] / 2];
+    if (await sp.lib('coveredBy', word.selector, x, y) || (await sp.lib('facts', word.selector, { x, y })).length > 1) return [];
+    sp.doing = 'pressing on plain text';
+    sp.pressed = true;
+    await sp.mouse.move(x, y); await sp.mouse.down(); await sp.mouse.up();
+    await sp.settle({ stableMs: 300, timeoutMs: 1500 });
+    return session.blocked.slice(from);
+  } catch (e) { if (e instanceof ShotError) return []; throw e; } finally { await sp.close(); }
 }
 
 /** Tapping one chip may switch the previous one off, as filters do. Then it is a choice between options, not a set of switches. */
