@@ -24,7 +24,9 @@ const pics = (p: Project, id: string) => p.sequences[id].tracks.find((t) => t.id
 /** Every picture shows the second of the event that is heard under it, on the camera's own clock. */
 function inStep(p: Project, id: string): void {
   const s = p.sequences[id], m = longform(p).masters[id], g = longform(p).groups.grp; let at = 0;
-  for (const c of pics(p, id)) { expect(c.start).toBe(at); at = clipEnd(c); const a = g.angles.find((x) => x.assetId === c.assetId)!; for (const f of [c.start, at - 1]) expect(Math.abs(c.sourceIn + framesToSec(f - c.start, s.fps) * c.speed - toAngle(a, secondAt(s, m, f)!))).toBeLessThan(0.002); }
+  for (const c of pics(p, id)) { expect(c.start).toBe(at); at = clipEnd(c); const a = g.angles.find((x) => x.assetId === c.assetId)!; 
+    // The middle of the frame is what counts, so a picture is up to half a frame further than the beginning of the frame.
+    for (const f of [c.start, at - 1]) { const ahead = c.sourceIn + framesToSec(f - c.start, s.fps) * c.speed - toAngle(a, secondAt(s, m, f)!); expect(ahead).toBeGreaterThan(-0.002); expect(ahead).toBeLessThan(framesToSec(0.5, s.fps) + 0.002); } }
   expect(at).toBe(s.duration);
 }
 test('all angles keep their sync through planning, cleaning up, choosing by hand and putting back', () => {
@@ -34,8 +36,10 @@ test('all angles keep their sync through planning, cleaning up, choosing by hand
   replan(p, id); inStep(p, id);
   setAngle(p, id, 200, 330, 'b'); inStep(p, id); expect(pics(p, id).filter((c) => c.start < 330 && clipEnd(c) > 200).every((c) => c.assetId === 'b')).toBe(true); expect(cutByHand(p.sequences[id], m())).toBe(false);
   putBack(p, id, m().removals[1].id); inStep(p, id);
-  // A new plan respects the choice.
-  replan(p, id); inStep(p, id); expect(longform(p).groups.grp.overrides).toHaveLength(1);
+  // A new plan respects the choice, frame for frame, however often it is made.
+  const chosen = () => { const s = p.sequences[id], o = longform(p).groups.grp.overrides[0]; return pics(p, id).filter((c) => c.assetId === 'b' && toSecond(s, c.start) >= o.from - 0.05 && toSecond(s, clipEnd(c) - 1) <= o.to).reduce((n, c) => n + c.duration, 0); }, toSecond = (s: Project['sequences'][string], f: number) => secondAt(s, m(), f)!;
+  replan(p, id); const first = chosen(); expect(first).toBeGreaterThan(100); for (let i = 0; i < 3; i++) replan(p, id); expect(chosen()).toBe(first); inStep(p, id); expect(longform(p).groups.grp.overrides).toHaveLength(1);
+  expect(Math.min(...pics(p, id).map((c) => c.duration))).toBeGreaterThan(5);
   expect(() => setAngle(p, id, 0, 40, 'c')).toThrow(/was not recording/);
   pics(p, id)[0].duration -= 3; expect(cutByHand(p.sequences[id], m())).toBe(true);
 });
@@ -48,5 +52,5 @@ test('an excerpt takes the nearer camera at the same moment of the event, and le
   g.angles[0].shows.g = 0.2; g.angles[2].shows.g = 0.5;
   expect(throughAngles(p, read, 'a', [seq])).toEqual(['c']);
   const [guest, host, both] = seq.tracks[0].clips as VideoClip[]; expect([guest, host, both].map((c) => c.assetId)).toEqual(['c', 'a', 'a']);
-  for (const f of [0, 59]) expect(guest.sourceIn + (f / 25) * guest.speed).toBeCloseTo(toAngle(g.angles[2], 20 + f / 25), 6);
+  for (const f of [0, 59]) expect(guest.sourceIn + (f / 25) * guest.speed).toBeCloseTo(toAngle(g.angles[2], 20 + (f + 0.5) / 25), 6);
 });

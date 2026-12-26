@@ -67,8 +67,8 @@ export class Take {
     const from = Date.now();
     while (!(await test())) {
       if (Date.now() - from > minutes * 60_000) throw new Error(`${this.o.name}: ${what} did not happen within ${minutes} minutes.`);
-      await wait(700);
-      await this.sp.advance(16);
+      await wait(Date.now() - from < 2000 ? 40 : 700);
+      await this.sp.advance(1);
     }
     this.waited += (Date.now() - from) / 1000;
   }
@@ -95,6 +95,9 @@ export class Take {
   /** Presses the middle of an element, or a point inside it given as shares of its box. */
   async press(selector: string, label: string, at: [number, number] = [0.5, 0.5]): Promise<void> {
     const r = await this.need(selector), x = r[0] + r[2] * at[0], y = r[1] + r[3] * at[1];
+    // The camera must never show a press that did not reach its button.
+    const hit = await this.sp.page.evaluate(([s, px, py]) => { const e = document.querySelector(s as string), at = document.elementFromPoint(px as number, py as number); return !!e && !!at && (e === at || e.contains(at)); }, [selector, x, y] as const);
+    if (!hit) throw new Error(`${this.o.name}: “${label}” is out of the picture or covered (${selector}).`);
     await this.sp.mouse.move(x, y);
     await this.roll(1 / FPS);
     this.event({ type: 'tap', point: [round(x, 10), round(y, 10)], rect: r, label });
@@ -108,13 +111,16 @@ export class Take {
     for (const ch of text) { await this.sp.keyboard.type(ch); soFar += ch; this.event({ type: 'type', rect, text: soFar, label: 'Type the address' }); await this.roll(frames / FPS); }
   }
   /** Moves the pointer with the button held, for scrubbing. */
-  async drag(from: [number, number], to: [number, number], sec: number, ease: (u: number) => number = (u) => u): Promise<void> {
+  async drag(from: [number, number], to: [number, number], sec: number, ease: (u: number) => number = (u) => u, ready?: () => Promise<boolean>): Promise<void> {
     await this.sp.mouse.move(...from); await this.sp.mouse.down();
     this.event({ type: 'slide', point: from, label: 'Scrub' });
     const n = Math.round(sec * FPS);
     for (let i = 1; i <= n; i++) {
       const u = ease(i / n), p: [number, number] = [round(from[0] + (to[0] - from[0]) * u, 10), round(from[1] + (to[1] - from[1]) * u, 10)];
-      await this.sp.mouse.move(...p); await this.roll(1 / FPS); this.event({ type: 'slide', point: p, label: 'Scrub' });
+      await this.sp.mouse.move(...p);
+      // Each picture waits until the page shows this very moment.
+      if (ready) { await this.sp.advance(1); await this.until('the exact frame', ready, 1); }
+      await this.roll(1 / FPS); this.event({ type: 'slide', point: p, label: 'Scrub' });
     }
     await this.sp.mouse.up();
   }

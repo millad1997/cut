@@ -416,6 +416,14 @@ function captionsBack(d: Project, seq: Sequence, m: MasterInfo, r: Removal): voi
 /** Seconds of one angle for a moment of the event, and back. */
 export const toAngle = (a: Pick<Angle, 'offset' | 'rate'>, event: number): number => a.rate * event + a.offset;
 export const toEvent = (a: Pick<Angle, 'offset' | 'rate'>, own: number): number => (own - a.offset) / a.rate;
+/**
+ * Where a picture of `frames` frames starts in its camera's file. The middle of the first frame of the film counts, not its
+ * beginning: a camera whose frames fall between those of the film would otherwise be shown up to a whole frame late.
+ */
+export function pictureIn(p: Pick<Project, 'assets'>, a: Angle, event: number, frames: number, fps: Sequence['fps']): number {
+  const own = toAngle(a, event), half = (0.5 * fps.den * a.rate) / fps.num, len = p.assets[a.assetId]?.video?.durationSec ?? Infinity;
+  return Math.max(0, Math.min(own + half, Math.max(own, len - framesToSec(frames, fps) * a.rate)));
+}
 /** The part of the event an angle recorded. */
 export function covers(p: Pick<Project, 'assets'>, a: Angle): [number, number] { const v = p.assets[a.assetId], len = v?.video?.durationSec ?? v?.audio?.durationSec ?? 0; return [toEvent(a, 0), toEvent(a, len)]; }
 
@@ -424,8 +432,14 @@ export function setAngle(d: Project, seqId: string, from: number, to: number, as
   const l = editLongform(d), m = l.masters[seqId], g = m?.groupId ? l.groups[m.groupId] : undefined, seq = d.sequences[seqId], angle = g?.angles.find((a) => a.assetId === assetId);
   if (!m || !g || !seq || !angle) throw new Error('This master has no other angles.');
   const event = (f: number) => { const s = secondAt(seq, m, f), ref = g.angles.find((a) => a.assetId === m.assetId)!; return s === null ? null : toEvent(ref, s); };
-  const track = seq.tracks.find((t) => t.id === m.pictureTrack), a = Math.max(0, Math.round(from)), z = Math.min(seq.duration, Math.round(to));
-  if (!track || z - a < 1) return;
+  const track = seq.tracks.find((t) => t.id === m.pictureTrack);
+  if (!track) return;
+  // A choice that ends a few frames beside a join or beside the next shot would leave a flicker there, so it settles on it.
+  const few = Math.round((0.2 * seq.fps.num) / seq.fps.den), sound = soundOf(seq, m).map((c) => c.start), edges = track.clips.flatMap((c) => [c.start, clipEnd(c)]);
+  const settle = (f: number, out: 1 | -1) => sound.filter((x) => Math.abs(x - f) <= few).sort((x, y) => Math.abs(x - f) - Math.abs(y - f))[0] ?? edges.filter((x) => (x - f) * out >= 0 && Math.abs(x - f) <= few).sort((x, y) => Math.abs(x - f) - Math.abs(y - f))[0] ?? f;
+  let a = Math.max(0, Math.round(from)), z = Math.min(seq.duration, Math.round(to));
+  if (z - a > few * 3) { a = settle(a, -1); z = settle(z, 1); }
+  if (z - a < 1) return;
   const lock = lockAt(seq, track, a, z);
   if (track.locked || lock) throw new LockedError('This part of the picture', lock?.id);
   const [c0, c1] = covers(d, angle), e0 = event(a), e1 = event(z - 1);
@@ -442,11 +456,11 @@ export function setAngle(d: Project, seqId: string, from: number, to: number, as
   if (!base) return;
   // Where the master skips part of the recording, the new angle skips it too.
   const joins = [a, ...soundOf(seq, m).flatMap((c) => [c.start, clipEnd(c)]).filter((f) => f > a && f < z), z].filter((f, i, all) => all.indexOf(f) === i).sort((x, y) => x - y);
-  for (let i = 0; i + 1 < joins.length; i++) { const e = event(joins[i]); if (e === null) continue; const { in: _in, out: _out, crop: _crop, ...rest } = plain(base) as VideoClip; out.push({ ...rest, id: newId('clip'), linkId: undefined, start: joins[i], duration: joins[i + 1] - joins[i], assetId, sourceIn: Math.max(0, toAngle(angle, e)), speed: angle.rate, angle: assetId, name: angle.label }); }
-  const own = !cutByHand(seq, m);
+  for (let i = 0; i + 1 < joins.length; i++) { const e = event(joins[i]); if (e === null) continue; const { in: _in, out: _out, crop: _crop, ...rest } = plain(base) as VideoClip; out.push({ ...rest, id: newId('clip'), linkId: undefined, start: joins[i], duration: joins[i + 1] - joins[i], assetId, sourceIn: pictureIn(d, angle, e, joins[i + 1] - joins[i], seq.fps), speed: angle.rate, angle: assetId, name: angle.label }); }
+  const own = !cutByHand(seq, m), end = e1 + framesToSec(1, fps);
   track.clips = out.sort((x, y) => x.start - y.start);
   if (own) noteLaid(seq, m);
-  g.overrides = [...g.overrides.flatMap((o) => (o.to <= e0 || o.from >= e1 ? [o] : [...(o.from < e0 - 0.05 ? [{ ...o, to: e0 }] : []), ...(o.to > e1 + 0.05 ? [{ ...o, id: newId('ovr'), from: e1 }] : [])])), { id: newId('ovr'), from: e0, to: e1, assetId }].sort((x, y) => x.from - y.from);
+  g.overrides = [...g.overrides.flatMap((o) => (o.to <= e0 || o.from >= end ? [o] : [...(o.from < e0 - 0.05 ? [{ ...o, to: e0 }] : []), ...(o.to > end + 0.05 ? [{ ...o, id: newId('ovr'), from: end }] : [])])), { id: newId('ovr'), from: e0, to: end, assetId }].sort((x, y) => x.from - y.from);
 }
 
 // ───────────────────────────── excerpts ─────────────────────────────

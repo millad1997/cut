@@ -13,7 +13,7 @@ import { frame, personFor } from '../reframe.ts';
 import { punch, type Beat, type Story } from '../stories.ts';
 import { ideasFrom } from '../studio.ts';
 import { readFor, type Reading } from './scenes.ts';
-import { compareExcerpt, EXCERPT_PARTS, frameNear, keptParts, longform, masterFor, PART_NAME, sameMusic, sourceSpan, toAngle, toEvent, type ExcerptPart, type Select } from './model.ts';
+import { compareExcerpt, EXCERPT_PARTS, frameNear, keptParts, longform, masterFor, PART_NAME, pictureIn, sameMusic, sourceSpan, toEvent, type ExcerptPart, type Select } from './model.ts';
 
 const within = (l: Pick<Line, 't0' | 't1'>, t0: number, t1: number) => (l.t0 + l.t1) / 2 >= t0 && (l.t0 + l.t1) / 2 <= t1;
 /** The approved passage as a story: beats that were found stay what they are, sentences somebody added are kept for certain. */
@@ -76,7 +76,7 @@ export function throughAngles(p: Project, r: Reading, assetId: string, sequences
     if (!voice || own.analysis.people.filter((x) => Math.abs(centre(x, mid) - at) < now[2] / 2 - 0.02).length > 1) continue;
     const best = g.angles.filter((a) => a.assetId !== assetId && !a.wide && (a.shows[voice] ?? 0) > (sound.shows[voice] ?? 0) * 1.25).sort((a, b) => b.shows[voice] - a.shows[voice])[0], reel = best && r.reels.get(best.assetId), size = best && p.assets[best.assetId]?.video;
     if (!best || !reel || !size) continue;
-    const from = toAngle(best, toEvent(sound, c.sourceIn)), to = from + sec * best.rate;
+    const from = pictureIn(p, best, toEvent(sound, c.sourceIn), c.duration, seq.fps), to = from + sec * best.rate;
     if (from < 0.05 || to > size.durationSec - 0.05) continue;
     const shot = frame(reel.analysis, size, { type: 'person' }, from, to, { aspect: c.box[0] / c.box[1], zoom: now[3] > 0.9 ? 1 : 0.88 });
     Object.assign(c, { assetId: best.assetId, sourceIn: from, speed: c.speed * best.rate, angle: best.assetId, crop: keyed(shot.crop, seq, c.speed) });

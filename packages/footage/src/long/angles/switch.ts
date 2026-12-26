@@ -4,7 +4,7 @@
  * talk can be hidden behind a change of angle. Free of Node: the studio page re-plans with the same function.
  */
 import { clipEnd, framesToSec, LockedError, lockAt, newId, secToFrames, type Clip, type Project, type Sequence, type VideoClip } from '@cut/core';
-import { clockOf, covers, editLongform, noteLaid, secondAt, toAngle, toEvent, type AngleGroup, type MasterInfo } from '../model.ts';
+import { clockOf, covers, editLongform, noteLaid, pictureIn, secondAt, toAngle, toEvent, type AngleGroup, type MasterInfo } from '../model.ts';
 
 export interface Shot { from: number; to: number; assetId: string; why: string; own?: boolean }
 interface Talk { from: number; to: number; speaker?: string; /** Where sentences end, seconds. */ stops: number[]; words: number }
@@ -23,7 +23,7 @@ export interface SwitchInput {
 }
 
 /** Changes of angle this close to a join are moved onto it, seconds. */
-const SNAP = 0.45;
+const SNAP = 0.45, SLIVER = 0.22;
 
 export function planShots(o: SwitchInput): Shot[] {
   const { angles, options, seconds } = o, min = options.minShot, there = (a: SwitchInput['angles'][number], f: number, t: number) => a.from <= f + 0.05 && a.to >= t - 0.05;
@@ -78,8 +78,9 @@ export function planShots(o: SwitchInput): Shot[] {
   }
   // An angle that was not running is replaced for exactly the time it is missing.
   shots = shots.flatMap((s) => { const a = angles.find((x) => x.assetId === s.assetId)!; if (there(a, s.from, s.to)) return [s]; const f = Math.max(s.from, a.from), t = Math.min(s.to, a.to), other = (p: number, q: number): Shot[] => (q - p > fps ? [{ from: p, to: q, assetId: any(p, q).assetId, why: 'The other angle was not recording' }] : []); return t - f < min ? other(s.from, s.to) : [...other(s.from, f), { ...s, from: f, to: t }, ...other(t, s.to)]; });
-  // What a person chose is laid over everything, exactly as chosen.
-  for (const x of o.overrides) { const a = Math.max(0, x.from), z = Math.min(seconds, x.to); if (z - a < 0.04) continue; shots = [...shots.flatMap((s): Shot[] => (s.to <= a || s.from >= z ? [s] : [...(s.from < a - 0.02 ? [{ ...s, to: a }] : []), ...(s.to > z + 0.02 ? [{ ...s, from: z }] : [])])), { from: a, to: z, assetId: x.assetId, why: 'You chose this angle', own: true }].sort((p, q) => p.from - q.from); }
+  // What a person chose is laid over everything. Only a sliver beside a join or beside the next shot is taken along, or it would flicker.
+  const beside = (t: number, out: 1 | -1) => { const near = (l: number[]) => l.filter((x) => Math.abs(x - t) < SLIVER).sort((p, q) => Math.abs(p - t) - Math.abs(q - t))[0]; return near(o.joins.map((j) => j.t)) ?? near(shots.flatMap((s) => [s.from, s.to]).filter((x) => (x - t) * out >= 0)) ?? t; };
+  for (const x of o.overrides) { let a = Math.max(0, x.from), z = Math.min(seconds, x.to); if (z - a > SLIVER * 3) { a = beside(a, -1); z = beside(z, 1); } if (z - a < 0.04) continue; shots = [...shots.flatMap((s): Shot[] => (s.to <= a || s.from >= z ? [s] : [...(s.from < a - 0.02 ? [{ ...s, to: a }] : []), ...(s.to > z + 0.02 ? [{ ...s, from: z }] : [])])), { from: a, to: z, assetId: x.assetId, why: 'You chose this angle', own: true }].sort((p, q) => p.from - q.from); }
   const out: Shot[] = [];
   for (const s of shots) { const p = out.at(-1); if (p && p.assetId === s.assetId && Boolean(p.own) === Boolean(s.own)) p.to = s.to; else out.push({ ...s }); }
   return out;
@@ -143,8 +144,8 @@ export function layShots(d: Project, seqId: string, shots: Shot[]): void {
     for (let i = 0; i + 1 < cuts.length; i++) {
       const at = secondAt(seq, m, cuts[i]);
       if (at === null || cuts[i + 1] <= cuts[i]) continue;
-      const own = toAngle(angle, toEvent(sound, at));
-      out.push({ id: newId('clip'), kind: 'video', name: angle.label, start: cuts[i], duration: cuts[i + 1] - cuts[i], locked: false, enabled: true, transform: { x: width / 2, y: height / 2, scale: 1, rotation: 0, anchor: [0.5, 0.5], opacity: 1 }, blend: 'normal', effects: [], assetId: s.assetId, sourceIn: Math.max(0, own), speed: angle.rate, box: [width, height], fit: size && Math.abs(size.width / size.height - width / height) > 0.5 ? 'contain' : 'cover', angle: s.assetId, beat: s.why } satisfies VideoClip);
+      const own = pictureIn(d, angle, toEvent(sound, at), cuts[i + 1] - cuts[i], fps);
+      out.push({ id: newId('clip'), kind: 'video', name: angle.label, start: cuts[i], duration: cuts[i + 1] - cuts[i], locked: false, enabled: true, transform: { x: width / 2, y: height / 2, scale: 1, rotation: 0, anchor: [0.5, 0.5], opacity: 1 }, blend: 'normal', effects: [], assetId: s.assetId, sourceIn: own, speed: angle.rate, box: [width, height], fit: size && Math.abs(size.width / size.height - width / height) > 0.5 ? 'contain' : 'cover', angle: s.assetId, beat: s.why } satisfies VideoClip);
     }
   }
   track.clips = out;
