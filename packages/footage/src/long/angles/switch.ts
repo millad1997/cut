@@ -22,6 +22,9 @@ export interface SwitchInput {
   options: { minShot: number; reactions: boolean };
 }
 
+/** Changes of angle this close to a join are moved onto it, seconds. */
+const SNAP = 0.45;
+
 export function planShots(o: SwitchInput): Shot[] {
   const { angles, options, seconds } = o, min = options.minShot, there = (a: SwitchInput['angles'][number], f: number, t: number) => a.from <= f + 0.05 && a.to >= t - 0.05;
   const wide = (f: number, t: number) => angles.filter((a) => a.wide && there(a, f, t))[0];
@@ -68,6 +71,11 @@ export function planShots(o: SwitchInput): Shot[] {
   }
   for (const s of shots) delete s.own;
   shots = settle(shots, min, (f, t) => any(f, t).assetId);
+  // A change of angle right beside a join would leave a few frames of the old moment. On the join, one cut hides the other.
+  for (let i = 1; i < shots.length; i++) {
+    const at = shots[i].from, j = o.joins.filter((x) => Math.abs(x.t - at) < SNAP && x.t - shots[i - 1].from >= min * 0.5 && shots[i].to - x.t >= min * 0.5).sort((a, b) => Math.abs(a.t - at) - Math.abs(b.t - at))[0];
+    if (j) shots[i - 1].to = shots[i].from = j.t;
+  }
   // An angle that was not running is replaced for exactly the time it is missing.
   shots = shots.flatMap((s) => { const a = angles.find((x) => x.assetId === s.assetId)!; if (there(a, s.from, s.to)) return [s]; const f = Math.max(s.from, a.from), t = Math.min(s.to, a.to), other = (p: number, q: number): Shot[] => (q - p > fps ? [{ from: p, to: q, assetId: any(p, q).assetId, why: 'The other angle was not recording' }] : []); return t - f < min ? other(s.from, s.to) : [...other(s.from, f), { ...s, from: f, to: t }, ...other(t, s.to)]; });
   // What a person chose is laid over everything, exactly as chosen.

@@ -20,3 +20,8 @@ test('a voice that is hardly ever heard does not count when faces are matched to
   // In a short clip a few seconds are a real part of the talk.
   expect([...realVoices(new Map<string, [number, number][]>([['a', [[0, 8]]], ['b', [[8, 10]]]])).keys()]).toEqual(['a', 'b']);
 });
+test('a change of angle beside a join moves onto the join, so no few frames are left between them', () => {
+  const joins = [{ t: 6.6, gone: 0.8 }, { t: 40.2, gone: 0.3 }, { t: 45.3, gone: 0.3 }], s = planShots(base({ joins })), cuts = s.slice(1).map((x) => x.from);
+  for (const j of joins) expect(cuts.some((c) => c !== j.t && Math.abs(c - j.t) < 0.45)).toBe(false);
+  s.slice(1).forEach((x, i) => expect(x.from).toBe(s[i].to));
+});

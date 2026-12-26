@@ -174,8 +174,8 @@ describe('the recording behind an asset', () => {
     const says = async () => { const a = await now(); return [a.file.hash, a.derived.proxy && await readFile(join(h.home, 'projects', id, a.derived.proxy), 'utf8')]; };
     expect(await says()).toEqual(['blue', 'blue']);
     while ((await now()).file.hash === 'blue') await h.call('POST', `/api/projects/${id}/undo`);
+    await idle(); // the stand-in for ffmpeg writes in place, so its file may be read half written before this
     expect(await says()).toEqual(['red', 'red']);
-    await idle();
     expect((await h.project(id)).canRedo).toBe(true); // getting the files ready again is not an edit
     while ((await h.project(id)).canRedo) await h.call('POST', `/api/projects/${id}/redo`);
     await idle();

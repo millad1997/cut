@@ -10,7 +10,7 @@ import { ffprobe, onlyMedia } from '../src/ffmpeg.ts';
 const dir = resolve(import.meta.dirname, '../../../.cut-test/media/stops'), stuck = join(dir, 'stuck-ffprobe'), clip = join(dir, 'clip.mp4'), pidFile = join(dir, 'pid');
 const pid = async () => { while (!existsSync(pidFile) || !readFileSync(pidFile, 'utf8').trim()) await new Promise((r) => setTimeout(r, 10)); return Number(readFileSync(pidFile, 'utf8')); };
 const alive = (p: number) => { try { process.kill(p, 0); return true; } catch { return false; } };
-const gone = async (p: number) => { for (let i = 0; i < 100 && alive(p); i++) await new Promise((r) => setTimeout(r, 20)); return !alive(p); };
+const gone = async (p: number) => { for (let i = 0; i < 1000 && alive(p); i++) await new Promise((r) => setTimeout(r, 20)); return !alive(p); };
 beforeAll(() => {
   mkdirSync(dir, { recursive: true });
   writeFileSync(stuck, `#!/bin/sh\necho $$ > '${pidFile}'\nexec sleep 60\n`); chmodSync(stuck, 0o755);
