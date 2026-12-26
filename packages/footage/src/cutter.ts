@@ -29,6 +29,8 @@ export interface TalkOptions {
   framing?: (p: Piece, i: number) => Framing;
   /** Covers part of the talk with another clip, in cut seconds from the start of this talk. */
   cover?: { insert: Insert; part: 'still' | 'change'; from: number; to: number };
+  /** Clips laid over the words they go with. The speaker is seen first, and again at the end. */
+  shows?: Insert[];
   /** How the first sentence is seen, before the framing settles on whoever talks. */ first?: Framing;
   /** The last seconds of the silence after the talk, seen on somebody else. */ close?: { sec: number; framing: Framing };
   captions?: boolean; /** Sentences whose words are already on screen in another form. */ unsaid?: Line[]; reactions?: boolean; transition?: 'accent' | null; keepPauses?: number[];
@@ -86,7 +88,7 @@ export class Cutter {
       // Shown at natural speed when it fits; a long change is sped up a little instead of being cut off before it ends.
       const speed = part === 'change' ? Math.min(2, Math.max(1, (z - a) / dur)) : 1, r = this.reel(x.assetId), [w, h] = cropSize(size, aspect);
       const spot = r.analysis.vision && movers(activity(r.analysis.vision, ...x.change), r.analysis.vision, 0.1)[0];
-      put(x.assetId, part === 'still' ? Math.max(a, z - dur) : a, dur, this.box, cropAt(spot ? [(spot.at[0] + 0.5) / 2, (spot.at[1] + 0.5) / 2] : [0.5, 0.5], [w, h]), 'picture', speed, 'Closer view');
+      put(x.assetId, part === 'still' ? Math.max(a, z - dur) : a, dur, this.box, cropAt(spot ? [(spot.at[0] + 0.5) / 2, (spot.at[1] + 0.5) / 2] : [0.5, 0.5], [w, h]), 'picture', speed, x.says ? `Shows: ${x.says.word}` : 'Closer view');
       this.lastTake = null;
       return out;
     }
@@ -262,16 +264,23 @@ export class Cutter {
     }
     const final = shots[shots.length - 1];
     if (o.close && final.to - final.from > o.close.sec + 0.8) { final.to = end - o.close.sec; shots.push({ ...final, from: end - o.close.sec, to: end, framing: o.close.framing }); }
-    const pictures: VideoClip[] = [];
+    const pictures: VideoClip[] = [], shown = (o.shows ?? []).flatMap((x) => {
+      const p = laid.find((q) => x.says!.t >= q.piece.from - 0.05 && x.says!.t < q.piece.to), a = p && Math.max(start + 1.1, p.at + x.says!.t - p.piece.from - 0.12), z = a === undefined ? 0 : Math.min(end - 0.7, a + x.change[1] - x.change[0]);
+      return a !== undefined && z - a >= 1.1 ? [{ insert: x, part: 'change' as const, from: a - start, to: z - start }] : [];
+    });
+    const covers = o.cover ? [o.cover] : shown.filter((x, i) => !i || x.from - shown[i - 1].to > 1);
     for (const [i, s] of shots.entries()) for (const part of this.divide(s, laid, r, voices && o.reactions !== false)) {
-      const offset = s.piece.piece.from - s.piece.at, c = o.cover && { a: start + o.cover.from, z: Math.min(end, start + o.cover.to), ...o.cover };
+      const offset = s.piece.piece.from - s.piece.at, over = covers.map((x) => ({ a: start + x.from, z: Math.min(end, start + x.to), ...x })).filter((x) => x.z > part.from + 0.02 && x.a < part.to - 0.02);
       const draw = (a: number, z: number, f: Framing) => { if (z - a > 0.02) pictures.push(...this.shoot(id, a + offset, z - a, f, { at: a, beat: o.beat, evidenceId: o.evidenceId, linkId: s.piece.sound.linkId, transition: i === 0 && a === start ? o.transition : null })); };
       const f = part.framing, zoomed: Framing = f.type === 'one' && f.zoom === undefined ? { ...f, zoom: this.near(r, f.subject, part.from + offset, f.step ?? this.sized(id, offset, `${f.subject.type}:${'speaker' in f.subject ? f.subject.speaker : ''}`, s.piece.piece.jump, part.from)) } : f;
-      if (!c || c.z <= part.from + 0.02 || c.a >= part.to - 0.02) { draw(part.from, part.to, zoomed); continue; }
-      draw(part.from, Math.max(part.from, c.a), zoomed);
-      const from = Math.max(part.from, c.a), to = Math.min(part.to, c.z);
-      if (from === Math.max(start, c.a)) pictures.push(...this.shoot(id, 0, c.z - from, { type: 'insert', insert: c.insert, part: c.part }, { at: from, beat: o.beat, evidenceId: c.insert.evidenceId }));
-      draw(to, part.to, zoomed);
+      let from = part.from;
+      for (const c of over) {
+        draw(from, Math.max(from, c.a), zoomed);
+        // Drawn once, by the part it begins in; the parts it runs into only leave room for it.
+        if (c.a >= part.from) pictures.push(...this.shoot(id, 0, c.z - c.a, { type: 'insert', insert: c.insert, part: c.part }, { at: c.a, beat: o.beat, evidenceId: c.insert.evidenceId }));
+        from = Math.min(part.to, c.z);
+      }
+      draw(from, part.to, zoomed);
     }
     return { from: start, to: end, pieces: laid, pictures };
   }

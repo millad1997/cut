@@ -3,6 +3,7 @@
  * that carries its meaning comes along: the question an answer needs, the wrong guess a correction refers to, the pause
  * before the last line. What the speaker asked to leave out is reported and never used.
  */
+import { brollFor } from './broll.ts';
 import type { Archetype, Evidence } from '@cut/core';
 import { activity, movers, type VisionScan } from '@cut/media';
 import { norm, overlap, type Line, type Unit } from './lines.ts';
@@ -32,7 +33,7 @@ export interface Beat {
   /** Known, and left out on purpose: why. It is listed with everything else that was taken out. */
   skip?: string;
 }
-export interface Insert { assetId: string; /** Before anything moves in it, while it moves, and after. */ still: [number, number] | null; change: [number, number]; after: [number, number] | null; evidenceId: string; /** Where in this clip it happens. */ box?: [number, number, number, number]; of: { assetId: string; t0: number; t1: number } }
+export interface Insert { assetId: string; /** Before anything moves in it, while it moves, and after. */ still: [number, number] | null; change: [number, number]; after: [number, number] | null; evidenceId: string; /** Where in this clip it happens. */ box?: [number, number, number, number]; of: { assetId: string; t0: number; t1: number }; /** For a clip that illustrates a word: which one, and when the recording says it. */ says?: { word: string; t: number } }
 export interface Story {
   /** What the owner said these silent clips show. */
   yours?: Yours; /** The premise in CUT's own measured words, for when the owner's cannot be used. */ measured?: string;
@@ -71,6 +72,7 @@ export function findStories(m: Material): Found {
       if (u.speakers.length > 1) { const x = exchange(r, u, lines, keep); if (x) stories.push(x); } else stories.push(...alone(r, lines, keep, all));
     }
   }
+  for (const s of stories) if (s.shape === 'exchange') s.inserts = brollFor(all.find((r) => r.asset.id === s.assetIds[0])!, s.beats, all, keep);
   stories.push(...silentStories(all.filter((r) => !r.lines.some((l) => !l.off)), keep, stories.length > 0, readYours(m.brief.shows)));
   // Not part of a story yet, but worth finding again: text in the picture, sudden changes in the background, reactions.
   for (const r of all) {

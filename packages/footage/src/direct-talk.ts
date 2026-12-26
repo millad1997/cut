@@ -54,7 +54,7 @@ export function directTalk(d: Directing): OpeningSpec[] {
     scenes.push({ name: x.role, need, sec: c.measure(x.lines, { tail: end }), lay: () => {
       const said = x.lines.filter((l) => { const t = teach(l); return t && same(l, t); }), heard = { type: 'person', not: x.lines[x.lines.length - 1].speaker } as Subject, reels = dest === 'reels' && talkers > 1;
       const p = c.talk(x.lines, {
-        beat: BEAT[x.role], evidenceId: x.evidenceId, tail: end, keepPauses: wait, unsaid: said,
+        beat: BEAT[x.role], evidenceId: x.evidenceId, tail: end, keepPauses: wait, unsaid: said, ...(!pays && !last && !clash && { shows: s.inserts.filter((y) => y.says && x.lines.some((l) => y.says!.t >= l.t0 - 0.05 && y.says!.t < l.t1)) }),
         ...(clash ? { framing: () => pair(x.t0) } : answers && page ? { framing: () => ({ type: 'one', subject: one(x.lines[0].speaker), full: true }) } : {}),
         ...(reels && last && end > 0.8 && { close: { sec: Math.min(1.15, end - 0.2), framing: { type: 'one', subject: heard, full: page } } }),
       });

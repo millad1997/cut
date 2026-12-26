@@ -3,6 +3,7 @@ import { cpSync, existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, beforeAll, expect, it } from 'vitest';
 import type { Project } from '@cut/core';
+import { findFaces, type FaceTrack } from '@cut/media';
 import { analyzeFootage } from '../src/index.ts';
 import { FOOTAGE, OUT, openBench } from './bench.ts';
 
@@ -45,3 +46,14 @@ it('finds the same when it listens and watches at the same time', async () => {
   process.env.CUT_PARALLEL = '0';
   expect((await study(fresh('row'))).result === both.result).toBe(true);
 }, 600_000);
+it('sees the same faces at chosen moments as at even ones, asks for more, and keeps what it has', async () => {
+  const film = join(from, Object.values(project.assets)[0].derived.proxy!), even = await findFaces(film, 12, { perSecond: 0.5 }), at = (t: FaceTrack, sec: number) => t.faces.find((f) => Math.abs(f.t - sec) < 0.021)?.faces;
+  expect(even.skipped).toBeUndefined();
+  const store = new Map<string, unknown>(), pieces = { get: <T,>(k: string) => store.get(k) as T | undefined, put: (k: string, v: unknown) => void store.set(k, v) }; let asked = 0;
+  const some = await findFaces(film, 12, { perSecond: 0.5, times: [0, 4, 8], pieces, more: (t) => { asked++; return t.faces.length < 5 ? [2, 6] : []; } });
+  expect(asked).toBe(2);
+  for (const sec of [0, 2, 4, 6, 8]) { const a = at(even, sec)!, b = at(some, sec)!; expect(b.length, `${sec} s`).toBe(a.length); for (const [i, f] of a.entries()) for (const k of [0, 1, 2, 3] as const) expect(Math.abs(b[i].box[k] - f.box[k]), `${sec} s`).toBeLessThan(0.02); }
+  const n = store.size; expect(n).toBe(2);
+  // Another go starts with everything it had.
+  expect(await findFaces(film, 12, { perSecond: 0.5, times: [0, 4, 8], pieces, more: (t) => (t.faces.length < 5 ? [2, 6] : []) })).toEqual(some); expect(store.size).toBe(n);
+}, 120_000);
