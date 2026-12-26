@@ -2,7 +2,7 @@
  * Lays the recording: the voice as an unbroken chain of pieces, and under everything else the person's own picture for every
  * one of them. Where the page is on top the person carries on underneath, so any cut can be moved or opened up later.
  */
-import type { AudioClip, CaptionClip, Transcript, VideoClip } from '@cut/core';
+import type { AudioClip, CaptionClip, Rect, Transcript, VideoClip } from '@cut/core';
 import { breakText, measureText, scaleStyle, type CutBuilder, type Recipe } from '@cut/director';
 import { frame as framed, levelVoices, personFor, roomTone, trim, type Piece, type Reel, type Removed } from '@cut/footage';
 import { faceAt } from '@cut/footage/people.ts';
@@ -10,7 +10,7 @@ import { cropSize } from '@cut/footage/reframe.ts';
 import type { Bond } from './bond.ts';
 import { LEADS } from './stories.ts';
 import { bare, type Speech } from './speech.ts';
-import { capacity, type Kind, type Stage, type Words } from './stage.ts';
+import { capacity, type Kind, type Place, type Stage, type Words } from './stage.ts';
 
 /** What is on screen from one second of the cut to another. */
 export interface Shot { from: number; to: number; kind: Kind }
@@ -81,7 +81,7 @@ export class Talk {
   wait(seconds: number): void { this.end = this.b.sec(this.b.frame(this.end + seconds)); }
 
   /** The person's picture for the whole of this timeline, framed for whatever is on top of it. `close` marks sentences seen from nearer. */
-  person(shots: Shot[], until: number, close: (t: number) => number = () => 1): VideoClip[] {
+  person(shots: Shot[], until: number, close: (t: number) => number = () => 1, /** What is laid over the person while only the page is seen, where that is not the look's own area. */ over?: Rect): VideoClip[] {
     const { b, reel, stage } = this, v = reel.asset.video, out: VideoClip[] = [];
     if (!v) return out;
     const a = reel.analysis, src = { width: v.width, height: v.height }, end = b.frame(until), F = (t: number) => b.frame(t);
@@ -90,7 +90,7 @@ export class Talk {
       for (const s of shots) {
         const f0 = Math.max(begin, F(s.from)), f1 = Math.min(stop, F(s.to));
         if (f1 <= f0) continue;
-        const tile = s.kind === 'both' ? stage.tile : null, place = stage.face, box = tile?.box ?? place.box, aspect = box[2] / box[3], at = b.sec(f0), from = at + offset, live = b.sec(Math.max(1, Math.min(f1, Math.max(talks, f0 + 1)) - f0)), len = Math.min(live, Math.max(1 / 30, v.durationSec - from));
+        const tile = s.kind === 'both' ? stage.tile : null, hidden = over ?? (stage.page.own ? null : stage.page.box), place: Place = s.kind === 'page' && hidden ? { ...stage.face, box: hidden, own: false } : stage.face, box = tile?.box ?? place.box, aspect = box[2] / box[3], at = b.sec(f0), from = at + offset, live = b.sec(Math.max(1, Math.min(f1, Math.max(talks, f0 + 1)) - f0)), len = Math.min(live, Math.max(1 / 30, v.durationSec - from));
         const who = { type: 'person' as const, speaker: p.piece.speaker }, zoom = tile ? this.zoomFor(p.piece.speaker, from, aspect, src, tile.head) : close(at + live / 2);
         const crop = framed(a, src, who, from, from + len, { aspect, zoom, ...(tile ? { at: tile.at, dead: 0.2 } : { push: this.recipe.look.framing.drift || undefined }) }).crop;
         const clip = b.videoClip(reel.asset.id, { at, from, to: from + len, hold: b.sec(f1 - f0) - len > 0.01 ? b.sec(f1 - f0) - len : 0, sound: 'none', transition: null, crop, name: s.kind === 'page' ? 'Under the page' : s.kind === 'both' ? 'Beside the page' : 'To camera', beat: p.sound.beat, evidenceId: p.sound.evidenceId, ...(tile ? { box: tile.box, radius: tile.radius } : place.own ? {} : { box: place.box }) }).picture;
@@ -126,7 +126,7 @@ export class Talk {
       if (!own.length) continue;
       const max = capacity(b, recipe, place), before = out.at(-1), start = b.frame(own[0].t0);
       if (before && before.start + before.duration > start) before.duration = Math.max(1, start - before.start);
-      const clips = b.captionsFromWords(own.map(({ text, t0, t1, speaker }) => ({ text, t0, t1, speaker })), { y: place.y, style: place.style, evidenceId: own[0].evidenceId, cuts: this.heard.map((h) => h.from), cues: punchy ? { maxChars: Math.min(24, max), maxWords: 5, maxSec: 1.8 } : { maxChars: Math.min(max, recipe.captionPreset === 'subtitle' ? 62 : 44), maxWords: 11, maxSec: 3.4 } });
+      const clips = b.captionsFromWords(own.map(({ text, t0, t1, speaker }) => ({ text, t0, t1, speaker })), { y: place.y, style: place.style, evidenceId: own[0].evidenceId, cuts: this.heard.map((h) => h.from), cues: punchy ? { maxChars: Math.min(24, max), maxWords: 5, maxSec: 1.8 } : { maxChars: Math.min(max, recipe.captionPreset === 'subtitle' ? 62 : 50), maxWords: 11, maxSec: 3.4 } });
       for (const c of clips) {
         // A subtitle lingers after its last word, but not into the next picture.
         const stop = b.frame(s.to), over = c.start + c.duration - stop;

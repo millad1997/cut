@@ -2,7 +2,7 @@
  * Words. A local model may suggest wording; it never decides what is true. Every suggestion passes the style filter and the
  * fact guard, and the caller's own rule-based line is used whenever nothing better survives.
  */
-import type { Cut, Destination, Evidence, Openings, PostCopy, StoryIdea, StudioContext } from '@cut/core';
+import type { Destination, Openings, PostCopy, StoryIdea, StudioContext } from '@cut/core';
 import { PLATFORMS, isPlatform } from '@cut/core';
 import { givesAway, guardLine, stem } from './facts.ts';
 import { styleProblems, tidyLine } from './style.ts';
@@ -105,7 +105,7 @@ function rank(text: string, spec: LineSpec, facts: string[]): number {
 
 // ───────────────────────────── post copy ─────────────────────────────
 
-export interface PostOptions { voice?: Cut['direction']['voice']; /** For testAsset or AI disclosures. */ evidence?: Evidence[];
+export interface PostOptions {
   /** Named once in the caption, so someone who wants it knows what to look for. */ productName?: string;
   /** A fact worth a caption when the idea's own line has no name, number or quotation in it. */ detail?: string;
   /** Search phrases in the source's own words, used after those research found. `why` has to say where they come from. */ phrases?: PostCopy['searchPhrases'];
@@ -131,9 +131,7 @@ export async function postCopy(ctx: Pick<StudioContext, 'writer' | 'project' | '
   const caption = written.report[0].engine === 'rules' ? b.caption : written[0];
   const limit = isPlatform(dest) ? PLATFORMS[dest].captionLimit : 4000;
   const found = searchPhrases(ctx, idea, dest, facts), phrases = [...found, ...(isPlatform(dest) ? o.phrases ?? [] : []).filter((x) => x.phrase.length <= 80 && !found.some((y) => y.phrase.toLowerCase() === x.phrase.toLowerCase()))].slice(0, 4);
-  const disclosures: string[] = [];
-  if (o.voice === 'narration') disclosures.push('The narration is a computer-generated voice. Turn on the platform’s AI label if its rules ask for it.');
-  return { caption: clip(caption, limit), title: clip(written[1], isPlatform(dest) && PLATFORMS[dest].titleLimit ? PLATFORMS[dest].titleLimit! : 100), searchPhrases: phrases, hashtags: hashtags([...(o.tags ?? []).map((phrase) => ({ phrase })), ...phrases], ctx.project.brief.topic, dest), ...(disclosures.length && { disclosure: disclosures.join(' ') }) };
+  return { caption: clip(caption, limit), title: clip(written[1], isPlatform(dest) && PLATFORMS[dest].titleLimit ? PLATFORMS[dest].titleLimit! : 100), searchPhrases: phrases, hashtags: hashtags([...(o.tags ?? []).map((phrase) => ({ phrase })), ...phrases], ctx.project.brief.topic, dest) };
 }
 const plainly = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 /** A number, a name in the middle of a sentence, or someone's own words: what makes a caption about this and nothing else. */

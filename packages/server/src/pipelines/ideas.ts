@@ -13,7 +13,7 @@ export const ideasTask = (kit: Kit): TaskSpec => ({
       t.result({ ideas: waiting.length });
       return;
     }
-    await refreshResearch(kit, t, 'research');
+    await refreshResearch(kit, t, 'research', true);
     await proposeIdeas(kit, t, 'ideas');
   },
 });

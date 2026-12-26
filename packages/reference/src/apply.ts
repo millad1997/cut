@@ -59,7 +59,8 @@ export function applyLook(p: Project, cutId: string, look: LearnedLook, o: Apply
   const before = checkCut(p, cut), whole: Project = { ...p, looks: { ...p.looks, [look.id]: look }, sequences: { ...p.sequences, ...Object.fromEntries(sequences.map((s) => [s.id, s])) } };
   // Fast speech makes fast subtitles in both. That is only worth a warning when the copy has more of them.
   const quick = (w: string) => { const n = /^(One|\d+) subtitles? (?:is|are) faster than/.exec(w)?.[1]; return n === 'One' ? 1 : Number(n ?? 0); }, had = Math.max(0, ...before.map(quick));
-  made.warnings = [...cut.warnings, ...checkCut(whole, made).filter((x) => !before.includes(x) && !(quick(x) && quick(x) <= had))];
+  made.checks = checkCut(whole, made);
+  made.warnings = [...cut.warnings, ...made.checks.filter((x) => !before.includes(x) && !(quick(x) && quick(x) <= had))];
   const order = (a: Note, b: Note) => GROUPS.indexOf(a.group) - GROUPS.indexOf(b.group);
   return { cut: made, sequences, changes: changes.sort(order), skipped: skipped.sort(order) };
 }

@@ -7,7 +7,7 @@ import type { Rect } from '@cut/core';
 import { unionRect, type CutBuilder, type HighlightSpec, type OpeningSpec, type SourceSpan, type ViewKey } from '@cut/director';
 import type { FactStep } from '../evidence.ts';
 import { restUntil, stepTime, trialsOf, type Shown, type Trial } from '../story/demo.ts';
-import { MONEY, amountsIn, answerLine, askLine, askParts, boxOf, tellingOf, type Asked, type Shape, type Telling } from '../story/shapes.ts';
+import { MONEY, answerLine, askLine, askParts, boxOf, tellingOf, type Asked, type Shape, type Telling } from '../story/shapes.ts';
 import { Many, sentence } from '../story/say.ts';
 import { Cam, pointerColour, type Framing } from './frame.ts';
 import { closingSec, counted, evidenceOf, flourish, handoffAt, headline, leading, line, nextBeat, numbered, readable, shoot, signOff, type Job, type Laid } from './job.ts';
@@ -47,13 +47,13 @@ export function answerLines(j: Pick<Job, 'idea' | 'shown' | 'shape' | 'more' | '
     out.push({ id: `answer${i}`, text: (i === used[0] && own('payoff')) || answerLine(all[i], s) || '' });
   }
   j.more.forEach((m, c) => { const x = trialsOf(m.facts)[0]; askParts(x, 0, m.facts.steps).forEach((p, k) => out.push({ id: `more${c}:${k}`, text: p.text, aloud: aloud(p.text, p.steps) })); out.push({ id: `more${c}`, text: answerLine(x, m) ?? '' }); });
-  const amounts = amountsIn(all[used.at(-1)!].said), first = answerLine(all[0], s), end = answerLine(all.at(-1)!, s);
+  const first = answerLine(all[0], s), end = answerLine(all.at(-1)!, s);
   const openings: Record<OpeningId, string> = {
     ask: asked?.text ?? (o ? `${Many(o.count, o)}. How many fit?` : 'What does this do?'), claim: j.idea.hook, flip: 'Same page, different answers.',
     answer: j.length === 'loop' ? end ?? 'Watch this.' : first && first.length < 34 ? first : 'It works it out.', guess: 'Guess before the page answers.',
   };
   openingsFor(t, j.shape).forEach((id, i) => out.push({ id: lineId(id, i), text: i ? sentence(openings[id]) : j.idea.hook }));
-  out.push({ id: 'button', text: own('button') }, { id: 'pause', text: 'Your guess?' }, ...(amounts ? [{ id: 'amounts', text: amounts }] : []));
+  out.push({ id: 'button', text: own('button') }, { id: 'pause', text: 'Your guess?' });
   return out.filter((l) => l.text.trim());
 }
 
@@ -149,21 +149,23 @@ export async function directAnswers(j: Job): Promise<Laid> {
     at = take ? go + 0.12 : said;
     verdict(main, used[0], scope, take ? move + 1.3 : 1.7);
   } else if (told === 'change') {
-    const id = main.asks.at(-1)!.id, from = at, end = enter(j, cam, lastStep, from), land = nextBeat(j, Math.max(end.end + 0.12, voice.spoken ? from + 0.08 + voice.sec(id) - 0.35 : from + readable(j, voice.text(id)) - 0.5), 0.5), to = nextBeat(j, land + (take ? 0.8 : 1), 0.5), split = !!first.under, below = main.result[1] > cause[1];
+    const id = main.asks.at(-1)!.id, from = at, end = enter(j, cam, lastStep, from), land = nextBeat(j, Math.max(end.end + 0.12, voice.spoken ? from + 0.08 + voice.sec(id) - 0.35 : from + readable(j, voice.text(id)) - 0.5), 0.5), to = nextBeat(j, land + Math.max(take ? 0.8 : 1, voice.spoken ? 0.1 + voice.sec(`answer${used[0]}`) + 0.15 : 0), 0.5), split = !!first.under, below = main.result[1] > cause[1];
     const typed = [...end.pins, { src: main.lands + 0.02, at: Math.max(end.end + 1 / 30, split ? end.end + 0.05 : land) }, { src: main.rest, at: to }], early = main.lands - main.first > 0.04 && !split;
     // Where the two cannot be parted, the finished value and its answer arrive on one beat.
     const hand = early ? [end.pins[0], { src: end.pins[1]?.src ?? lastT0, at: land }, { src: main.lands + 0.02, at: land + 1 / 30 }, { src: main.rest, at: to }] : typed, shown = [...held(main.start, from, land), ...playPins(film, [{ src: main.lands + 0.01, at: land }, { src: main.rest, at: to }], true)];
     shots.push({ kind: 'ask', from, to, pins: ordered(below || !split ? hand : [{ src: main.start, at: from }, { src: main.start, at: land }, { src: main.lands + 0.01, at: land + 1 / 30 }, { src: main.rest, at: to }]), ...(split ? { under: below ? shown : playPins(film, ordered(typed), true) } : {}), framing: first, text: voice.text(id), beat: 'The change', evidenceId: evidenceOf(j.idea, 'turn') });
-    if (voice.spoken) voice.say(b, id, from + 0.08);
+    if (voice.spoken) { voice.say(b, id, from + 0.08); voice.say(b, `answer${used[0]}`, land + 0.1); }
     b.accent('reveal', land); j.quiet.push({ from: Math.max(from, land - 0.7), to: land });
     paid(j, land + 0.05);
+    j.covers.push({ at: land + 0.4, label: 'The answer' });
     at = to;
-    verdict(main, used[0], voice.has('amounts') ? voice.text('amounts') : take ? '' : voice.text(id), 1.3);
+    // One camera has to get to the answer before the last line; a cut gets there with it.
+    if (take) verdict(main, used[0], voice.text(id), 1.2);
   } else {
     rounds.forEach((r, i) => { inputs(r, used[i]); verdict(r, used[i], i ? voice.text(r.asks.at(-1)!.id) : scope, loop ? 1.5 : i === rounds.length - 1 ? 1.6 : 1.3); });
   }
 
-  const turnAt = shots.findLast((x) => x.kind === 'answer')!;
+  const turnAt = shots.findLast((x) => x.kind === 'answer') ?? shots.at(-1)!, changed = told === 'change' && !take;
   if (take) {
     const keys: ViewKey[] = [{ t: 0, view: first.view }], move = Math.min(0.6, j.recipe.look.motion.camera), ease = j.recipe.look.motion.ease, pins: Pin[] = [];
     shots.forEach((g, i) => {
@@ -171,7 +173,7 @@ export async function directAnswers(j: Job): Promise<Laid> {
       g.pins.forEach((p) => { if (!pins.length || p.at > pins.at(-1)!.at + 1e-6) pins.push({ src: Math.max(p.src, pins.at(-1)?.src ?? 0), at: p.at }); });
     });
     shoot(j, b, cam, first, { at: handoff, keys, beat: 'One take', evidenceId: evidenceOf(j.idea, 'payoff'), spans: playPins(film, pins, true) });
-  } else for (const g of shots) shoot(j, b, cam, g.framing, { at: g.from, drift: g.kind === 'answer' ? SLOW : 0, transition: g === turnAt ? flourish(j, true) : null, finger: g.kind !== 'answer', beat: g.beat, evidenceId: g.evidenceId, spans: playPins(film, g.pins, g.kind === 'answer'), underSpans: g.under, highlights: g.kind === 'answer' && voice.has('amounts') && g.text === voice.text('amounts') ? main.amounts.map((rect, i) => ({ rect, style: 'box' as const, color: pointerColour(cam.ground, j.recipe.look), from: 0.15 + i * 0.45, pad: 3 })) : [] });
+  } else for (const g of shots) shoot(j, b, cam, g.framing, { at: g.from, drift: g.kind === 'answer' ? SLOW : 0, transition: g === turnAt ? flourish(j, true) : null, finger: g.kind !== 'answer', beat: g.beat, evidenceId: g.evidenceId, spans: playPins(film, g.pins, g.kind === 'answer'), underSpans: g.under, highlights: [] });
 
   for (const [i, g] of shots.entries()) {
     b.beat(g.beat, g.from);
@@ -182,10 +184,10 @@ export async function directAnswers(j: Job): Promise<Laid> {
     if (g.pause) for (let t = g.pause.from; t < g.pause.to - 0.05; t += j.beat) b.sfx('tick', { at: t, gain: 4 });
     if (g.pause) j.quiet.push(g.pause);
     if (g.kind === 'answer' && g === turnAt && told !== 'change') { b.accent('reveal', g.pause?.to ?? g.from); paid(j, g.from + (take ? 0.3 : 0.08)); }
-    else if (g.kind === 'answer' && told !== 'change') b.sfx('pop', { at: g.from, gain: 1 });
+    else if (g.kind === 'answer' && g !== turnAt) b.sfx('pop', { at: g.from, gain: 1 });
   }
   if (told === 'steps') j.quiet.push({ from: Math.max(handoff, turnAt.from - 0.7), to: turnAt.from });
-  j.covers.push({ at: turnAt.from + (take ? 1 : 0.5), label: 'The answer' });
+  if (told !== 'change') j.covers.push({ at: turnAt.from + (take ? 1 : 0.5), label: 'The answer' });
 
   // Other demonstrations on the same site, for long cuts: what goes in, and what comes out.
   for (const [c, m] of j.more.entries()) {
@@ -200,8 +202,8 @@ export async function directAnswers(j: Job): Promise<Laid> {
   if (loop) { back(); b.endOnBar(0.4); }
   else {
     // The verdict stays where it is, still coming closer, while one line says what to take from it.
-    const r = rounds.at(-1)!, need = closingSec(j), [x, y, w] = turnAt.framing.view, low = f.bleed && !f.wide && !!turnAt.framing.box, fin: Framing = take ? { ...turnAt.framing, words: first.words } : turnAt.framing, proof = !take && /\bper\b/.test(voice.text('button'));
-    shoot(j, b, cam, fin, { at: end, spans: held(r.rest, end, end + need), ...(take || fin.under ? {} : { keys: [{ t: 0, view: [x, y, w * (1 - SLOW)], ease: 'linear' }, { t: need, view: [x, y, w * (1 - 2 * SLOW)] }] }), finger: false, beat: 'Last line', evidenceId: evidenceOf(j.idea, 'payoff'), highlights: proof ? main.amounts.map((rect, i) => ({ rect, style: 'box' as const, color: pointerColour(cam.ground, j.recipe.look), from: told === 'change' ? 0 : 0.3 + i * 0.4, pad: 3 })) : [] });
+    const r = rounds.at(-1)!, need = closingSec(j), stay = changed ? close(j, r) : turnAt.framing, [x, y, w] = stay.view, low = f.bleed && !f.wide && !!stay.box, fin: Framing = take ? { ...stay, words: first.words } : stay, slow = changed ? 0 : SLOW, proof = !take && /\bper\b/.test(voice.text('button'));
+    shoot(j, b, cam, fin, { at: end, spans: held(r.rest, end, end + need), ...(take || fin.under ? {} : { keys: [{ t: 0, view: [x, y, w * (1 - slow)], ease: 'linear' }, { t: need, view: [x, y, w * (1 - slow - SLOW)] }] }), finger: false, beat: 'Last line', evidenceId: evidenceOf(j.idea, 'payoff'), highlights: proof ? main.amounts.map((rect, i) => ({ rect, style: 'box' as const, color: pointerColour(cam.ground, j.recipe.look), from: 0.3 + i * 0.4, pad: 3 })) : [] });
     b.beat('Last line', end);
     voice.say(b, 'button', end + 0.12);
     if (wash) back();
@@ -212,7 +214,7 @@ export async function directAnswers(j: Job): Promise<Laid> {
   const order = leading(j, ids, { result: ['answer', 'claim'], reveal: ['flip', 'answer'], question: ['ask'], challenge: ['guess'], recognition: ['ask'] });
   return {
     handoff, openings: order.map((id) => opening(j, states, main, first, start, id, lineId(id, ids.indexOf(id)))),
-    shots: told === 'change' ? `${take ? 'One camera' : 'Two shots'}: the one thing that changes with the answer it changes, then the answer close up.` : told === 'reveal' ? `${take ? 'One camera' : 'One shot'} on everything but the last value, held while the viewer guesses, then the answer.` : take ? 'One camera that walks from the fields to the answer and back.' : 'One shot for each thing that goes in, then the answer with the numbers behind it.',
+    shots: told === 'change' ? `${take ? 'One camera' : 'Two shots'}: the one thing that changes together with the answer it changes, then the answer close up.` : told === 'reveal' ? `${take ? 'One camera' : 'One shot'} on everything but the last value, held while the viewer guesses, then the answer.` : take ? 'One camera that walks from the fields to the answer and back.' : 'One shot for each thing that goes in, then the answer with the numbers behind it.',
     sound: told === 'reveal' ? 'The music stops for three beats of ticking while the viewer guesses.' : 'Real keystrokes and taps, with the music down just before the answer.',
     text: 'What goes in is spelled out next to the field. The verdict is left to the page itself.',
     loops: take,

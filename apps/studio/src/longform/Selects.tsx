@@ -2,7 +2,6 @@ import type { Job, Platform, Project, Quality } from '@cut/core';
 import { addFromBench, clashes, linesIn, longform, nextBest, nudgeSelect, resetSelect, setEdge, setStatus, STRONG, strengthWord, swapSelect, type Select, type SelectList } from '@cut/footage/long/model.ts';
 import { Check, ChevronDown, Keyboard, ListRestart, Play, RefreshCw, Replace, X } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { url } from '../api.ts';
 import { clock, clockTenths, plural } from '../lib/format.ts';
 import { PLATFORM_NAME } from '../project/model.ts';
 import { QualityPicker, saveQuality, savedQuality } from '../project/quality.tsx';
@@ -10,11 +9,10 @@ import { isActive, useJobs } from '../state/jobs.ts';
 import { useProject } from '../state/project.ts';
 import { toast, toastError } from '../state/ui.ts';
 import { Button, cx, Field, IconButton, Popover } from '../ui/index.tsx';
-import { Picture } from '../ui/Picture.tsx';
 import { longApi } from './api.ts';
 import { Player } from './Longform.tsx';
 import { Made } from './Made.tsx';
-import { Overview, Trim } from './Overview.tsx';
+import { Overview, Thumb, Trim } from './Overview.tsx';
 import { change, inOrder, lengthOf, player, stepSelect, transcriptOf, useLong } from './state.ts';
 import { EdgeWords, Words } from './Words.tsx';
 
@@ -90,13 +88,14 @@ function Why({ list }: { list: SelectList }) {
 const length = (s: Pick<Select, 't0' | 't1'>) => `${Math.round(s.t1 - s.t0)} s`;
 function Row({ project, s, n, list, on, onOpen }: { project: Project; s: Select; n: number; list: SelectList; on: boolean; onOpen(): void }) {
   const ref = useRef<HTMLLIElement>(null), hits = clashes(list.items, s);
-  useEffect(() => { if (on) ref.current?.scrollIntoView({ block: 'nearest' }); }, [on]);
+  // Only the list scrolls to it: on a phone, where the list is part of the page, nothing moves by itself.
+  useEffect(() => { const el = ref.current, box = el?.closest('.lf-list'); if (!on || !el || !box || box.scrollHeight <= box.clientHeight + 4) return; const r = el.getBoundingClientRect(), b = box.getBoundingClientRect(); if (r.top < b.top) box.scrollTop -= b.top - r.top + 8; else if (r.bottom > b.bottom) box.scrollTop += r.bottom - b.bottom + 8; }, [on]);
   return (
     <li ref={ref} className={cx('lf-row', s.status, on && 'on')}>
       <button type="button" className="lf-row-open" aria-current={on || undefined} onClick={onOpen}>
-        <span className="lf-thumb">{project.assets[s.assetId]?.video ? <Picture src={url.assetFrame(project.id, s.assetId, Math.round(s.found[0] + 1.2), 200)} alt="" loading="lazy" /> : null}<b className="mono">{n}</b></span>
+        <span className="lf-thumb"><Thumb project={project} assetId={s.assetId} sec={s.found[0] + 1.2} /><b className="mono">{n}</b></span>
         <span className="lf-row-text"><strong>{s.title}</strong><small className="mono">{clock(s.t0)} to {clock(s.t1)}, {length(s)}</small>
-          <small className={cx('lf-strength', s.strength < STRONG && 'weak')}><i style={{ '--v': s.strength } as React.CSSProperties} aria-hidden />{strengthWord(s.strength)}{s.cutIds.length > 0 && <span>, {plural(s.cutIds.length, 'cut')} made</span>}</small>
+          <small className={cx('lf-strength', s.strength < STRONG && 'weak')}><i style={{ '--v': s.strength } as React.CSSProperties} aria-hidden /><span>{strengthWord(s.strength)}{s.cutIds.length > 0 && `, ${plural(s.cutIds.length, 'cut')} made`}</span></small>
           {hits[0] && <small className="lf-clash">{hits[0].seconds > 0.5 ? `Shares ${Math.round(hits[0].seconds)} s with “${hits[0].with.title}”` : `Close to “${hits[0].with.title}”`}</small>}</span>
       </button>
       <span className="lf-row-do">

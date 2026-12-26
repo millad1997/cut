@@ -1,13 +1,13 @@
 import type { Capability, Health } from '@cut/core';
 import { Check, CircleAlert, CircleDashed, Copy, Download, TriangleAlert } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { api, type ModelInfo } from '../api.ts';
 import { bytes, plural } from '../lib/format.ts';
 import { copyText } from '../project/Results.tsx';
 import { useConnection } from '../state/events.ts';
 import { isActive, useJobs } from '../state/jobs.ts';
 import { toastError } from '../state/ui.ts';
-import { Button, cx, Dialog, Note, ProgressBar } from '../ui/index.tsx';
+import { Button, Checkbox, cx, Dialog, Note, ProgressBar } from '../ui/index.tsx';
 import './setup.css';
 
 const ICON = { ready: Check, missing: CircleAlert, optional: CircleDashed, blocked: TriangleAlert } as const;
@@ -29,6 +29,7 @@ export function SetupSheet({ onClose }: { onClose(): void }) {
   useEffect(() => { void load(); }, [load, connection, downloads.length]);
   const get = async (id: string) => { try { useJobs.getState().put(await api.downloadModel(id)); } catch (e) { toastError(e, 'The download did not start.'); } };
   const jobFor = (id: string) => downloads.find((j) => j.input.modelId === id);
+  const newProjects = async (on: boolean) => { try { const c = await api.researchNewProjects(on); setHealth((h) => h && { ...h, capabilities: h.capabilities.map((x) => (x.id === c.id ? c : x)) }); } catch (e) { toastError(e, 'That was not changed.'); } };
   // These jobs belong to no project, so nowhere else would say that one failed.
   const failedFor = (id: string) => { const last = Object.values(jobs).filter((j) => j.kind === 'model' && j.input.modelId === id).sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0]; return last?.state === 'failed' ? last.error : undefined; };
 
@@ -43,7 +44,7 @@ export function SetupSheet({ onClose }: { onClose(): void }) {
       {health && (
         <>
           <p className="setup-lead">{missing.length ? `${plural(missing.length, 'thing')} ${missing.length === 1 ? 'needs' : 'need'} attention. Everything else is ready.` : 'Everything needed to make videos is ready.'} {sends.length ? `${sends.map((c) => c.label).join(' and ')} ${sends.length === 1 ? 'sends' : 'send'} data off this computer; the rest stays here.` : 'Your footage, sites and projects stay on this computer.'}</p>
-          <ul className="caps">{caps.map((c) => <Cap key={c.id} c={c} job={jobFor(c.fix?.value ?? c.id)?.progress} onGet={(id) => void get(id)} />)}</ul>
+          <ul className="caps">{caps.map((c) => <Cap key={c.id} c={c} job={jobFor(c.fix?.value ?? c.id)?.progress} onGet={(id) => void get(id)}>{c.id === 'research' && <Checkbox label="Check trends for projects I make from now on" checked={c.status === 'ready'} onChange={(on) => void newProjects(on)} />}</Cap>)}</ul>
           {!!models?.length && (
             <>
               <h3>Models</h3>
@@ -69,7 +70,7 @@ export function SetupSheet({ onClose }: { onClose(): void }) {
   );
 }
 
-function Cap({ c, job, onGet }: { c: Capability; job?: number | null; onGet(id: string): void }) {
+function Cap({ c, job, onGet, children }: { c: Capability; job?: number | null; onGet(id: string): void; children?: ReactNode }) {
   const Icon = ICON[c.status];
   return (
     <li className={cx(c.status)}>
@@ -80,6 +81,7 @@ function Cap({ c, job, onGet }: { c: Capability; job?: number | null; onGet(id: 
         {c.status !== 'ready' && c.fix?.action === 'command' && <p className="command"><code>{c.fix.value}</code><Button size="sm" onClick={() => void copyText(c.fix!.value, 'command')}><Copy size={12} />Copy</Button></p>}
         {c.status !== 'ready' && c.fix?.action === 'key' && <p className="quiet">Set <code>{c.fix.value}</code> before starting CUT to turn this on.</p>}
         {job !== undefined && <ProgressBar value={job} label={`Downloading ${c.label}`} />}
+        {children}
       </div>
       {c.status !== 'ready' && c.fix?.action === 'download' && <Button size="sm" busy={job !== undefined} onClick={() => onGet(c.fix!.value)}>{c.fix.label}{c.fix.bytes ? ` (${bytes(c.fix.bytes)})` : ''}</Button>}
     </li>

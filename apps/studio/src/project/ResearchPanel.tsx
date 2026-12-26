@@ -14,13 +14,22 @@ import { WhatIsSent } from './WhatIsSent.tsx';
 const MODE: Record<ResearchSnapshot['mode'], { label: string; note: string; tone: 'ok' | 'warn' | '' }> = {
   live: { label: 'Fresh', note: 'Looked up online for this project.', tone: 'ok' },
   mixed: { label: 'Partly fresh', note: 'Some sources answered; the rest are older copies or notes.', tone: 'warn' },
-  cached: { label: 'Older copy', note: 'No source could be reached, so this is a saved copy. It does not describe today.', tone: 'warn' },
+  cached: { label: 'Older reports', note: '', tone: 'warn' },
   manual: { label: 'Your notes', note: 'Based only on what you added.', tone: '' },
   evergreen: { label: 'No trend data', note: 'Based on lasting storytelling principles, not on anything current.', tone: '' },
 };
+/** Nothing found and nobody answering are different news: one is about the topic, the other about the connection. */
+export function modeNote(s: Pick<ResearchSnapshot, 'mode' | 'sources'>): string {
+  if (s.mode !== 'cached') return MODE[s.mode].note;
+  const tried = s.sources.filter((x) => ['ok', 'empty', 'blocked', 'error'].includes(x.status)), answered = tried.filter((x) => x.status === 'ok' || x.status === 'empty');
+  const what = !tried.length || !answered.length ? 'No source could be reached' : answered.length === tried.length ? 'The sources answered, but had nothing recent on this topic' : 'Some sources could not be reached, and the others had nothing recent on this topic';
+  return `${what}. Only older reports are shown, and they do not describe today.`;
+}
 const SOURCE = { ok: 'Read', cached: 'Saved copy', empty: 'Nothing found', blocked: 'Not reachable', error: 'Failed', 'needs-key': 'Needs a key', manual: 'Added by you', skipped: 'Skipped' } as const;
 const DIRECTION = { rising: 'Rising', fading: 'Fading', steady: 'Steady', unknown: 'Growth unknown' } as const;
 export const researchOn = (p: Project): boolean => p.settings.research === 'on' && !p.brief.confidential;
+/** Measured: packages/research/NOTES.md. */
+export const DOWNLOADS = 'The first check downloads about 250 MB of public news data, which all projects share. Later checks need far less.';
 export const SENDS = 'Only everyday words from the topic, and the country if you set one, are sent to public sources. Names, addresses, footage and transcripts never are.';
 const web = (u: string | null | undefined): u is string => !!u && /^https?:\/\//.test(u);
 const Out = ({ href, children }: { href: string; children: string }) => <a className="link" href={href} target="_blank" rel="noreferrer noopener">{children}<ExternalLink size={11} aria-label="opens in a new tab" /></a>;
@@ -61,16 +70,16 @@ export function ResearchPanel({ project, jobs }: { project: Project; jobs: Job[]
             <Button size="sm" tone="plain" disabled={snap?.frozen} title={snap?.frozen ? 'Unfreeze first' : undefined} onClick={() => setImporting(true)}>Add your own</Button>
           </>
         )}
-        {!secret && <Button size="sm" busy={!!running} disabled={snap?.frozen} title={snap?.frozen ? 'Unfreeze first' : 'Sends only everyday words from the topic to public sources'} onClick={() => void act({ action: 'now' }, 'Research could not start.')}>{!running && <RefreshCw size={13} />}Research now</Button>}
+        {!secret && <Button size="sm" busy={!!running} disabled={snap?.frozen} title={snap?.frozen ? 'Unfreeze first' : 'Sends only everyday words from the topic to public sources'} onClick={() => { if (!on && !open) toggle(); else void act({ action: 'now' }, 'Research could not start.'); }}>{!running && <RefreshCw size={13} />}Research now</Button>}
       </header>
       {open && (
         <div className="why-body">
           {error && <Note tone="warn" action={<Button size="sm" onClick={() => void load()}>Try again</Button>}>{error}</Note>}
           {secret && <div className="empty"><p>This project is confidential, so CUT looks nothing up. Cuts follow lasting storytelling principles.</p><Button size="sm" onClick={() => setBrief('Allow research', { confidential: false })}>Allow research</Button></div>}
-          {!secret && snap === null && <div className="empty"><p>{on ? 'No research yet.' : 'Research is off until you turn it on. Cuts then follow lasting storytelling principles.'} <b>Research now</b> looks up what is moving in this topic and keeps it fresh for this project and new ones. {SENDS}</p></div>}
+          {!secret && snap === null && <div className="empty"><p>{on ? 'No research yet.' : 'Research is off until you turn it on. Cuts then follow lasting storytelling principles.'} <b>Research now</b> looks up what is moving in this topic, and again when you make cuts later. {SENDS} {DOWNLOADS}</p></div>}
           {!secret && snap && <ConfirmScreenshots project={project} snapshot={snap} onChanged={setSnap} />}
           {!secret && !snap?.frozen && <WhatIsSent project={project} />}
-          {!secret && snap && <Snapshot s={snap} note={mode!.note} />}
+          {!secret && snap && <Snapshot s={snap} note={modeNote(snap)} />}
           {!secret && <p className="why-foot">{on && <button type="button" className="link" onClick={() => void act({ action: 'off' }, 'Research was not turned off.')}>Stop researching for this project</button>}<button type="button" className="link" onClick={() => setBrief('Mark as confidential', { confidential: true })}>Mark this project as confidential</button></p>}
         </div>
       )}

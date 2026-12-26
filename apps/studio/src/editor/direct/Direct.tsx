@@ -4,6 +4,7 @@ import { framesToSec, type Sequence } from '@cut/core';
 import { CornerDownLeft, LoaderCircle } from 'lucide-react';
 import { Button, Checkbox, cx, Segmented } from '../../ui/index.tsx';
 import { useProject } from '../../state/project.ts';
+import { useWriter, whereWordsGo } from '../../state/writer.ts';
 import { player } from '../engine/player.ts';
 import { useEditor } from '../state.ts';
 import { apply, ask, choose, examplesFor, putAway, setAfter, useDirect } from './direct.ts';
@@ -33,7 +34,7 @@ export function Direct() {
           {examples.length > 0 && <section><h3>For this cut</h3><ul className="direct-try">{examples.map((t) => <li key={t}><button type="button" onClick={() => use(t)}>{t.replace('“”', '“…”')}</button></li>)}</ul></section>}
           <p className="panel-hint">You see the result before anything is saved. Locked parts stay as they are.</p>
           {d.done.length > 0 && <section><h3>Applied</h3><ul className="direct-done">{d.done.map((x, i) => <li key={d.done.length - i}><strong>{x.summary}</strong><span>“{x.request}”</span></li>)}</ul></section>}
-        </> : <Proposal seq={seq} />}
+        </> : <Proposal seq={seq} confidential={p.brief.confidential} />}
       </div>
       {d.asked !== null && d.busy !== 'reading' && <div className="panel-foot">
         <Button size="sm" tone="light" disabled={!d.steps.some((x) => x.on) || d.busy !== null} onClick={apply}>{applyLabel(d.steps.filter((x) => x.on).length)}</Button>
@@ -44,9 +45,9 @@ export function Direct() {
 }
 export const applyLabel = (n: number): string => (n > 1 ? `Apply ${n} changes` : 'Apply');
 
-function Proposal({ seq }: { seq: Sequence }) {
-  const d = useDirect(), at = (f: number) => clock(framesToSec(f, seq.fps));
-  if (d.busy === 'reading') return <p className="direct-wait" role="status"><LoaderCircle size={13} className="spin" aria-hidden />Reading your request. Unusual wording goes to the writing model on this computer, which can take a minute.</p>;
+function Proposal({ seq, confidential }: { seq: Sequence; confidential: boolean }) {
+  const d = useDirect(), writer = useWriter(), at = (f: number) => clock(framesToSec(f, seq.fps));
+  if (d.busy === 'reading') return <p className="direct-wait" role="status"><LoaderCircle size={13} className="spin" aria-hidden />Reading your request. {whereWordsGo(writer, confidential)}</p>;
   if (d.problem) return <p className="direct-wait" role="alert">{d.problem} <button type="button" className="link" onClick={() => void ask(d.asked!)}>Try again</button></p>;
   return (
     <>

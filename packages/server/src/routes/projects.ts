@@ -76,6 +76,11 @@ export function projectRoutes(app: App, summaries: Summaries): void {
     }, { origin: 'user' });
     return store.payload(req.params.id);
   });
+  http.get<Params<'id' | 'c'>>('/api/projects/:id/cuts/:c/checks', async (req) => {
+    const { project } = await store.read(req.params.id), cut = project.cuts.find((c) => c.id === req.params.c);
+    if (!cut) throw notFound('That cut');
+    return { notes: (await app.services.use('director', 'editNotes')).editNotes(project, cut) };
+  });
 
   const TranscriptBody = z.union([
     z.object({ words: z.array(Word).max(500_000) }).strict(),

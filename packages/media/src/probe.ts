@@ -2,7 +2,7 @@ import { stat } from 'node:fs/promises';
 import type { Asset, AudioInfo, VideoInfo } from '@cut/core';
 import { MediaError } from './errors.ts';
 import { ffprobe } from './ffmpeg.ts';
-import { heicSize, isHeic, isSidewaysJpeg } from './images.ts';
+import { heicSize, isHeic, storedAs } from './images.ts';
 
 interface RawStream {
   index: number; codec_type?: string; codec_name?: string; width?: number; height?: number; sample_aspect_ratio?: string; pix_fmt?: string;
@@ -12,7 +12,7 @@ interface RawStream {
   disposition?: { default?: number; attached_pic?: number }; tags?: Record<string, string>;
   side_data_list?: { side_data_type?: string; rotation?: number }[];
 }
-interface RawProbe { streams?: RawStream[]; format?: { format_name?: string; duration?: string; start_time?: string } }
+interface RawProbe { streams?: RawStream[]; format?: { format_name?: string; duration?: string; start_time?: string; tags?: Record<string, string> } }
 
 export interface ImageInfo { width: number; height: number; alpha: boolean }
 export interface ProbeResult {
@@ -31,7 +31,11 @@ export interface ProbeResult {
   nominalFps?: { num: number; den: number };
   /** ffmpeg shifts every timestamp so this becomes 0. */
   containerStartSec: number;
+  /** Whoever generated this file marked it as test material, so CUT never passes it off as a real recording. */
+  testAsset?: boolean;
 }
+/** Written into the comment of generated recordings. */
+const TEST_MARK = /\bcut:test-asset\b/;
 
 const num = (s: string | undefined): number | undefined => { const n = Number(s); return s !== undefined && Number.isFinite(n) ? n : undefined; };
 function ratio(s: string | undefined): { num: number; den: number } | undefined {
@@ -51,12 +55,15 @@ const hasAlpha = (v: RawStream): boolean => ALPHA_FORMATS.test(v.pix_fmt ?? '') 
 const STILL_FORMATS = /^(image2|.*_pipe|ico|apng)$/;
 const STILL_CODECS = new Set(['png', 'mjpeg', 'webp', 'bmp', 'tiff', 'heif', 'av1', 'hevc', 'svg', 'jpegxl']);
 
+/** Reading a header or a few seconds takes moments. Reading a whole file can take minutes, so that is only stopped by the user. */
+const LOOK_MS = 120_000;
+
 /** Packet times (seconds, sorted) from a few places in the file. Reading all of a two-hour file would take minutes. */
-async function sampleTimes(file: string, stream: number, start: number, durationSec: number | undefined): Promise<number[][]> {
+async function sampleTimes(file: string, stream: number, start: number, durationSec: number | undefined, signal?: AbortSignal): Promise<number[][]> {
   const at = durationSec && durationSec > 40 ? [0, durationSec * 0.33, durationSec * 0.66, durationSec - 8] : [0];
   const span = durationSec && durationSec > 40 ? 8 : 40;
   const intervals = at.map((t) => `${(start + t).toFixed(3)}%+${span}`).join(',');
-  const { stdout } = await ffprobe(['-select_streams', String(stream), '-show_entries', 'packet=pts_time,flags', '-read_intervals', intervals, '-of', 'csv=p=0', file]);
+  const { stdout } = await ffprobe(['-select_streams', String(stream), '-show_entries', 'packet=pts_time,flags', '-read_intervals', intervals, '-of', 'csv=p=0', file], { signal, limitMs: LOOK_MS });
   const times: number[] = [];
   for (const line of stdout.split('\n')) {
     const [t, flags] = line.split(',');
@@ -94,8 +101,8 @@ function nominal(vfr: boolean, medianDelta: number, r: { num: number; den: numbe
 }
 
 /** Last readable packet time. Only used when the header does not say how long the file is, or cannot be trusted. */
-async function lastPacketEnd(file: string, stream: number): Promise<number | undefined> {
-  const { stdout } = await ffprobe(['-select_streams', String(stream), '-show_entries', 'packet=pts_time,duration_time', '-of', 'csv=p=0', file]).catch(() => ({ stdout: '' }));
+async function lastPacketEnd(file: string, stream: number, signal?: AbortSignal): Promise<number | undefined> {
+  const { stdout } = await ffprobe(['-select_streams', String(stream), '-show_entries', 'packet=pts_time,duration_time', '-of', 'csv=p=0', file], { signal }).catch((e) => { if (signal?.aborted) throw e; return { stdout: '' }; });
   let end: number | undefined;
   for (const line of stdout.split('\n')) {
     const [t, d] = line.split(',').map(Number);
@@ -104,14 +111,14 @@ async function lastPacketEnd(file: string, stream: number): Promise<number | und
   return end;
 }
 
-export async function probe(file: string): Promise<ProbeResult> {
+export async function probe(file: string, o: { signal?: AbortSignal } = {}): Promise<ProbeResult> {
   const info = await stat(file).catch(() => null);
   if (!info) throw new MediaError(`${file} could not be found.`, { hint: 'It may have been moved, renamed, or its disk is not connected.' });
   if (info.isDirectory()) throw new MediaError(`${file} is a folder, not a media file.`);
   if (info.size === 0) throw new MediaError(`${file} is empty (0 bytes).`, { hint: 'If it is still being copied or downloaded, wait for that to finish.' });
 
-  if (await isHeic(file)) return { kind: 'image', image: { ...(await heicSize(file)), alpha: false }, imageCodec: 'heic', problems: [], containerStartSec: 0 };
-  const { stdout } = await ffprobe(['-show_format', '-show_streams', '-of', 'json', file]);
+  if (await isHeic(file)) return { kind: 'image', image: { ...(await heicSize(file, o.signal)), alpha: false }, imageCodec: 'heic', problems: [], containerStartSec: 0 };
+  const { stdout } = await ffprobe(['-show_format', '-show_streams', '-of', 'json', file], { signal: o.signal, limitMs: LOOK_MS });
   const raw = JSON.parse(stdout) as RawProbe;
   const streams = raw.streams ?? [];
   const formatName = (raw.format?.format_name ?? '').split(',')[0];
@@ -123,7 +130,8 @@ export async function probe(file: string): Promise<ProbeResult> {
   const problems: string[] = [];
   if (!v && !a) throw new MediaError('This file has no picture or sound that CUT can read.');
 
-  const result: ProbeResult = { kind: v ? 'video' : 'audio', problems, containerStartSec };
+  const marked = Object.entries(raw.format?.tags ?? {}).some(([k, x]) => k.toLowerCase() === 'comment' && TEST_MARK.test(x));
+  const result: ProbeResult = { kind: v ? 'video' : 'audio', problems, containerStartSec, ...(marked && { testAsset: true }) };
   if (v) {
     const rotation = rotationOf(v);
     const sar = ratio(v.sample_aspect_ratio) ?? { num: 1, den: 1 };
@@ -131,25 +139,25 @@ export async function probe(file: string): Promise<ProbeResult> {
     const [width, height] = rotation % 180 === 0 ? [w, h] : [h, w];
     const single = Number(v.nb_frames ?? 0) <= 1 && !a && num(v.duration) === undefined;
     if (STILL_FORMATS.test(formatName) || (single && STILL_CODECS.has(v.codec_name ?? '') && num(raw.format?.duration) === undefined)) {
-      const [iw, ih] = v.codec_name === 'mjpeg' && (await isSidewaysJpeg(file)) ? [h, w] : [w, h];
+      const [iw, ih] = (await storedAs(file)).orientation >= 5 ? [h, w] : [w, h];
       return { ...result, kind: 'image', image: { width: iw, height: ih, alpha: hasAlpha(v) }, imageCodec: v.codec_name };
     }
     const startSec = num(v.start_time) ?? containerStartSec;
     let durationSec = num(v.duration) ?? durationTag(v) ?? (num(raw.format?.duration) !== undefined ? num(raw.format?.duration)! - (startSec - containerStartSec) : undefined);
     if (durationSec === undefined) {
-      const end = await lastPacketEnd(file, v.index);
+      const end = await lastPacketEnd(file, v.index, o.signal);
       if (end === undefined) throw new MediaError('No complete picture could be read from this file.', { hint: 'It may be damaged, or still being written.' });
       durationSec = end - startSec;
       problems.push('The file does not say how long it is, so CUT measured it.');
     }
-    const groups = await sampleTimes(file, v.index, startSec, durationSec);
+    const groups = await sampleTimes(file, v.index, startSec, durationSec, o.signal);
     if (!groups.some((g) => g.length)) throw new MediaError('No complete picture could be read from this file.', { hint: 'It may be damaged, or still being written.' });
     if (formatName === 'gif' && groups.flat().length === 1) return { ...result, kind: 'image', image: { width, height, alpha: hasAlpha(v) }, imageCodec: 'gif' };
     const tail = groups.at(-1)!;
     const rate = analyseRate(groups);
     // A cut-off copy keeps its original length in the header but has no pictures near the end.
     if (!tail.length || tail.at(-1)! < startSec + durationSec - Math.max(1.5, rate.medianDelta * 3)) {
-      const end = await lastPacketEnd(file, v.index);
+      const end = await lastPacketEnd(file, v.index, o.signal);
       if (end !== undefined && end - startSec < durationSec - 1) {
         problems.push(`The file says it is ${durationSec.toFixed(1)} s long, but its picture ends at ${(end - startSec).toFixed(1)} s. The copy may be incomplete.`);
         durationSec = end - startSec;
@@ -170,7 +178,7 @@ export async function probe(file: string): Promise<ProbeResult> {
     const startSec = num(a.start_time) ?? containerStartSec;
     let durationSec = num(a.duration) ?? durationTag(a) ?? num(raw.format?.duration);
     if (durationSec === undefined) {
-      const end = await lastPacketEnd(file, a.index);
+      const end = await lastPacketEnd(file, a.index, o.signal);
       durationSec = end === undefined ? 0 : end - startSec;
     }
     result.audio = { streams: sounds.length, channels: a.channels!, sampleRate: Number(a.sample_rate ?? 48000), layout: a.channel_layout, codec: a.codec_name, durationSec, startSec };

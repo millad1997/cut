@@ -3,8 +3,10 @@
  * sound, its own words on screen and its own ending; the facts and the chronology inside the body stay the same.
  */
 import type { Anim, CutPlan, DirectOptions, StoryIdea, StudioContext } from '@cut/core';
+import { join } from 'node:path';
 import { synth } from '@cut/audio';
-import { CutBuilder, cutScope, finishCut, fitText, guardLine, factsFrom, layoutFor, readingSec, recipeFor, rightLimit, scaleStyle, type OpeningSpec, type Recipe, type TextSpot } from '@cut/director';
+import { CutBuilder, cutScope, finishCut, fitText, guardLine, factsFrom, layoutFor, recipeFor, rightLimit, SAID, scaleStyle, type OpeningSpec, type Recipe, type TextSpot } from '@cut/director';
+import { firstMove, resolveFile } from '@cut/media';
 import { Cutter, STILL, type Framing, type Placed } from './cutter.ts';
 import type { Line } from './lines.ts';
 import { clock, materialOf, plain, reels, upper, type Reel } from './material.ts';
@@ -18,7 +20,7 @@ import { directTalk } from './direct-talk.ts';
 export interface Scene { need: 1 | 2 | 3; sec: number; /** Shortest useful length, for passages that can be cut down. */ least?: number; lay(sec: number): void; name: string }
 /** One way into the story, playable for any length between `min` and `max` seconds. */
 export interface Opener { kind: 'problem' | 'result' | 'line'; label: string; hypothesis: string; min: number; max: number; build(c: Cutter, seconds: number): void }
-export interface Directing { ctx: StudioContext; story: Story; idea: StoryIdea; recipe: Recipe; b: CutBuilder; c: Cutter; reel: Map<string, Reel>; warnings: string[]; facts: string[]; /** The longest length somebody asked for, when they did. */ asked?: number; /** How this cut ends, for its card. */ ending: string }
+export interface Directing { ctx: StudioContext; story: Story; idea: StoryIdea; recipe: Recipe; b: CutBuilder; c: Cutter; reel: Map<string, Reel>; warnings: string[]; facts: string[]; /** The longest length somebody asked for, when they did. */ asked?: number; /** How this cut ends, for its card. */ ending: string; /** The exact moment, in its recording, at which the part that matters starts to move. */ hit?: number; /** When hits land in the cut, seconds. */ hits?: number[] }
 
 /** `given` is a story picked and trimmed by hand; without it, the one this idea rests on is looked up. */
 export async function direct(ctx: StudioContext, idea: StoryIdea, options: DirectOptions, given?: Story): Promise<CutPlan> {
@@ -37,6 +39,8 @@ export async function direct(ctx: StudioContext, idea: StoryIdea, options: Direc
   const voices = [...new Set(story.beats.flatMap((x) => x.lines.flatMap((l) => (l.speaker ? [l.speaker] : []))))];
   if (voices.length > 1) c.lead = voices.sort((p, q) => talkTime(story, q) - talkTime(story, p))[0];
   c.bare = story.assetIds.every((id) => !reel.get(id)?.asset.video);
+  const moved = story.shape === 'tries' ? story.beats.find((x) => x.role === 'payoff' && x.box) : undefined, clip = moved && known.project.assets[moved.assetId];
+  if (moved && clip) d.hit = (await firstMove(clip.derived.proxy ? join(ctx.projectDir, clip.derived.proxy) : resolveFile(clip.file, ctx.projectDir), moved.box!, moved.t0 - 0.6, moved.t0 + 1, { signal: ctx.signal }).catch(() => null)) ?? undefined;
   const openings = story.shape === 'arc' ? directArc(d) : story.shape === 'tries' ? directTries(d) : directTalk(d);
   const doubtful = story.beats.flatMap((x) => x.lines.flatMap((l) => (c.used.has(l.id) ? (reel.get(l.assetId)?.transcript?.words ?? []).slice(l.w0, l.w1).filter((w) => (w.conf ?? 1) < 0.9 && !w.flags?.includes('edited') && !reel.get(l.assetId)?.analysis.doubts?.some((x) => Math.abs(x.t0 - w.t0) < 0.06) && /\p{L}{4,}|\d/u.test(w.text)) : [])));
   // Words that were put right by a second listen, and words only the owner can fill in, come first: they are on screen.
@@ -172,30 +176,35 @@ function headlines(c: Cutter, d: Directing, all: Line[], laid: Placed[], end: nu
   all.forEach((l, i) => {
     if (!headed(c, all, i)) return;
     const next = all.findIndex((_, k) => k > i && headed(c, all, k));
-    hookOn(c, d, written && !i ? quote(written.text) : asks(l) ? l.text : quote(l.text), next < 0 ? end : at[next] - 0.04, { at: i ? at[i] - 0.04 : 0, still: i > 0 });
+    hookOn(c, d, written && !i ? quote(written.text) : asks(l) ? l.text : quote(l.text), next < 0 ? end : at[next] - 0.04, { at: i ? at[i] - 0.04 : 0, still: i > 0, said: !written || i > 0 });
   });
 }
 /** Text for the first seconds. A line that goes beyond the evidence is not shown. */
-export function hookOn(c: Cutter, d: Directing, text: string, to: number, o: { emphasis?: string; at?: number; over?: Framing; /** No entrance: it follows another headline. */ still?: boolean } = {}): void {
+export function hookOn(c: Cutter, d: Directing, text: string, to: number, o: { emphasis?: string; at?: number; over?: Framing; /** No entrance: it follows another headline. */ still?: boolean; /** It is being said right now. */ said?: boolean } = {}): void {
   const g = guardLine(text, d.facts);
   if (!g.ok) { d.warnings.push(`The opening text “${text}” was left out: ${g.problems[0]}`); return; }
   // Over two stacked pictures the words sit on the seam, where they cover neither face nor thing.
-  const l = c.b.layout, [px, py, pw, ph] = l.picture, seam = o.over?.type === 'stack' && !o.over.beside && l.hook.y >= py && l.hook.x >= px, y = Math.round(py + ph * 0.48), room = 2 * Math.min(rightLimit(c.b.destination, c.b.width, c.b.height, y - 130 * l.k, y + 130 * l.k, 60 * l.k) - c.b.width / 2, pw * 0.42);
-  const off = seam ? {} : offFaces(c, text, o.at ?? 0, to);
+  const l = c.b.layout, [px, py, pw, ph] = l.picture, seam = ((o.over?.type === 'stack' && !o.over.beside) || c.stacked(o.at ?? 0, to)) && l.hook.y >= py && l.hook.x >= px, y = Math.round(py + ph * 0.48), room = 2 * Math.min(rightLimit(c.b.destination, c.b.width, c.b.height, y - 130 * l.k, y + 130 * l.k, 60 * l.k) - c.b.width / 2, pw * 0.42);
+  const off = seam ? {} : offFaces(c, text, o.at ?? 0, to, !!o.said);
   // It leaves with the cut: fading it out first would only take reading time away.
-  c.b.hook(text, { at: o.at ?? 0, to, ...off, ...(o.still && { animIn: STILL }), animOut: STILL, ...(seam && { spot: { x: px + pw / 2, y, anchor: [0.5, 0.5], align: 'center', maxWidth: Math.round(room), maxHeight: Math.round(ph * 0.15), maxLines: 3 }, style: { align: 'center' as const, size: 84 }, minSize: 60 }), ...(o.emphasis && text.includes(o.emphasis) && { emphasis: o.emphasis }) });
+  const clip = c.b.hook(text, { at: o.at ?? 0, to, ...off, ...(o.still && { animIn: STILL }), animOut: STILL, ...(seam && { spot: { x: px + pw / 2, y, anchor: [0.5, 0.5], align: 'center', maxWidth: Math.round(room), maxHeight: Math.round(ph * 0.15), maxLines: 3 }, style: { align: 'center' as const, size: 84 }, minSize: 60 }), ...(o.emphasis && text.includes(o.emphasis) && { emphasis: o.emphasis }) });
+  if (o.said) clip.name = SAID + clip.name;
 }
 /** Moves a headline off the faces under it: a little smaller where it is, or else below the chin and above the subtitles. */
-function offFaces(c: Cutter, text: string, from: number, to: number): { spot?: Partial<TextSpot>; minSize?: number } {
+function offFaces(c: Cutter, text: string, from: number, to: number, free: boolean): { spot?: Partial<TextSpot>; minSize?: number } {
   const { hook: h, caption, k } = c.b.layout, { hook, caption: cap } = c.recipe.look.type, style = { ...scaleStyle(hook, k), align: h.align }, pad = 2 * (style.box?.padY ?? 0), x0 = h.x - h.maxWidth * h.anchor[0];
-  const faces = c.faces(from, to).filter((r) => r[0] < x0 + h.maxWidth && r[0] + r[2] > x0);
+  // Hair and beard belong to a face, although the face finder stops at brow and chin.
+  const faces = c.faces(from, to).map(([x, y, w, h]) => [x, y - h * 0.32, w, h * 1.45]).filter((r) => r[0] < x0 + h.maxWidth && r[0] + r[2] > x0);
   if (!faces.length || h.anchor[1] === 0.5) return {};
   const top = Math.min(...faces.map((r) => r[1])), chin = Math.max(...faces.map((r) => r[1] + r[3])), min = 62 * k, air = 16 * k, up = h.anchor[1] === 0;
   const fit = (room: number) => fitText(text, style, { maxWidth: h.maxWidth, maxHeight: room, maxLines: h.maxLines, min }), tall = fit(h.maxHeight).height + pad, y0 = up ? h.y : h.y - tall;
   if (y0 + tall < top || y0 > chin) return {};
-  const here = up ? top - air - h.y - pad : h.y - chin - air - pad, below = caption.y - cap.size * cap.lineHeight * k - chin - 2 * air - pad;
+  const here = up ? top - air - h.y - pad : h.y - chin - air - pad, floor = free ? c.b.layout.safe[1] + c.b.layout.safe[3] : caption.y - cap.size * cap.lineHeight * k, below = Math.min(h.maxHeight, floor - chin - 2 * air - pad);
   if (here > min && fit(here).ok) return { spot: { maxHeight: here }, minSize: 62 };
-  return below > min && fit(below).ok ? { spot: { y: Math.round(chin + air), anchor: [h.anchor[0], 0], maxHeight: below }, minSize: 62 } : {};
+  if (below <= min) return {};
+  // Lower down the app's buttons reach further in, so the lines get shorter.
+  const y = Math.round(chin + air + pad / 2), wide = h.align === 'center' ? Math.round(2 * Math.min(rightLimit(c.b.destination, c.b.width, c.b.height, y, y + below, 60 * k) - h.x, h.x - 48 * k)) : h.maxWidth, there = fitText(text, style, { maxWidth: wide, maxHeight: below, maxLines: h.maxLines, min });
+  return there.ok ? { spot: { y, anchor: [h.anchor[0], 0], maxWidth: wide, maxHeight: below }, minSize: 62 } : {};
 }
 export const quote = (s: string): string => `“${s.replace(/[“”"]/g, '').trim()}”`;
 export const numberIn = (s: string): string | undefined => /[$€£]?\d[\d,.]*\d|[$€£]?\d/.exec(s)?.[0];

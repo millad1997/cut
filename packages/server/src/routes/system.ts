@@ -5,10 +5,11 @@ import { createRequire } from 'node:module';
 import { homedir } from 'node:os';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
 import type { ServerEvent } from '@cut/core';
-import type { App, Params } from '../app.ts';
+import { z } from 'zod';
+import { read, type App, type Params } from '../app.ts';
 import { messageOf, notFound, UserError } from '../errors.ts';
 import { insideFolder, mediaKind, sendFile } from '../files.ts';
-import { healthOf } from '../health.ts';
+import { healthOf, research, writer } from '../health.ts';
 import { loadResearch } from '../pipelines/shared.ts';
 
 const fromHere = createRequire(import.meta.url);
@@ -63,6 +64,14 @@ export function systemRoutes(app: App): void {
     if (!m) throw notFound('That model');
     return jobs.list().find((j) => j.kind === 'model' && j.input.modelId === m.id && (j.state === 'running' || j.state === 'queued'))
       ?? jobs.add({ task: 'model', kind: 'model', title: `Downloading ${m.label}`, input: { modelId: m.id } });
+  });
+
+  // ── what may leave this computer ──
+  http.get('/api/setup/writer', () => writer(app));
+  http.post('/api/setup/research', async (req) => {
+    const { newProjects } = read(z.object({ newProjects: z.boolean() }), req.body);
+    app.prefs.set('research', newProjects ? 'on' : 'off');
+    return research(app);
   });
 
   // ── fonts ──

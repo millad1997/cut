@@ -1,17 +1,20 @@
 /** The written parts of an export: post copy, source log, cue sheet and test plan. Everything here is taken from the project; nothing is made up. */
-import { flattenAudio, framesToSec, getSequence, sourceTimeAt, walk, type Asset, type Cut, type Destination, type Project, type Rational, type ResearchSnapshot } from '@cut/core';
+import { disclosureOf, flattenAudio, framesToSec, getSequence, sourceTimeAt, walk, type Asset, type Cut, type Destination, type Project, type Rational, type ResearchSnapshot } from '@cut/core';
+import { withoutKeys } from './addresses.ts';
 
 const DEST: Record<Destination, string> = { tiktok: 'TikTok', reels: 'Instagram Reels', shorts: 'YouTube Shorts', web: 'your website', other: 'other uses' };
 const clockTime = (s: number) => { const t = Math.max(0, s), m = Math.floor(t / 60); return `${m}:${(t - m * 60).toFixed(2).padStart(5, '0')}`; };
 const day = (iso: string) => iso.slice(0, 10);
 
-export function postCopyText(cut: Cut): string {
-  const p = cut.post, out: string[] = [`Post copy for ${DEST[cut.destination]}`, ''];
+/** `sequenceId` is the timeline that was exported, so the disclosure is about the voice in that file. */
+export function postCopyText(cut: Cut, project: Project, sequenceId = cut.sequenceId): string {
+  const p = cut.post, said = disclosureOf(project, cut, sequenceId), out: string[] = [`Post copy for ${DEST[cut.destination]}`, ''];
   if (p.title) out.push('TITLE', p.title, '');
   out.push(cut.destination === 'shorts' ? 'DESCRIPTION' : 'CAPTION', p.caption || '(none suggested)', '');
   if (p.hashtags.length) out.push('HASHTAGS (optional)', p.hashtags.map((h) => (h.startsWith('#') ? h : `#${h}`)).join(' '), '');
   if (p.searchPhrases.length) out.push('SEARCH PHRASES', ...p.searchPhrases.map((s) => `${s.phrase}\n    Why: ${s.why}`), '');
-  if (p.disclosure) out.push('DISCLOSURE', p.disclosure, '');
+  if (said.text) out.push('DISCLOSURE', said.text, '');
+  if (said.reminder) out.push('BEFORE YOU POST (for you, not part of the text)', said.reminder, '');
   out.push('CUT never posts anything. Review this text before you use it.', '');
   return out.join('\n');
 }
@@ -31,7 +34,8 @@ const rights = (a: Asset, dest: Destination | undefined): string => {
 };
 
 interface Use { from: number; to: number; s0: number; s1: number }
-export function sourceLog(p: Project, seqId: string, o: { cut?: Cut; research?: ResearchSnapshot | null } = {}): string {
+export function sourceLog(full: Project, seqId: string, o: { cut?: Cut; research?: ResearchSnapshot | null } = {}): string {
+  const p = withoutKeys(full);
   const seq = getSequence(p, seqId), t = (f: number) => clockTime(framesToSec(f, seq.fps));
   const uses = new Map<string, Use[]>(), shots = new Map<string, { from: number; to: number }[]>(), claims = new Map<string, { from: number; beat: string }>();
   const synths = new Set<string>();
@@ -63,7 +67,8 @@ export function sourceLog(p: Project, seqId: string, o: { cut?: Cut; research?: 
     for (const [id, list] of shots) {
       const c = p.captures[id];
       if (!c) { out.push(`- ${id}: no longer in the project`); continue; }
-      out.push(`### ${c.name}`, '', `- Page: ${c.finalUrl}${c.pageTitle ? ` (“${c.pageTitle}”)` : ''}`, `- Filmed: ${c.capturedAt.replace('T', ' ').slice(0, 16)} UTC at ${c.viewport.width}×${c.viewport.height}${c.viewport.mobile ? ', phone layout' : ''}`);
+      const rest = c.finalUrl !== full.captures[id].finalUrl ? '. The rest of the address is left out here, because it can be a private key' : '';
+      out.push(`### ${c.name}`, '', `- Page: ${c.finalUrl}${c.pageTitle ? ` (“${c.pageTitle}”)` : ''}${rest}`, `- Filmed: ${c.capturedAt.replace('T', ' ').slice(0, 16)} UTC at ${c.viewport.width}×${c.viewport.height}${c.viewport.mobile ? ', phone layout' : ''}`);
       if (c.status !== 'ok') out.push(`- Status: ${c.status}${c.issues.length ? `. ${c.issues.join(' ')}` : ''}`);
       out.push(...list.map((u) => `- Shown at ${t(u.from)}–${t(u.to)}`), '');
     }

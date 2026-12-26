@@ -1,12 +1,12 @@
-import { mkdirSync, readFileSync } from 'node:fs';
-import { homedir, availableParallelism } from 'node:os';
+import { readFileSync } from 'node:fs';
+import { availableParallelism } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import multipart from '@fastify/multipart';
 import Fastify, { type FastifyInstance } from 'fastify';
 import type { App } from './app.ts';
 import { FileCache } from './cache.ts';
-import { lockHome, openDatabase, Prefs } from './db.ts';
+import { defaultHome, lockHome, makeHome, openDatabase, Prefs } from './db.ts';
 import { describeError, messageOf, UserError } from './errors.ts';
 import { EventHub } from './events.ts';
 import { ExportShelf } from './exports.ts';
@@ -52,9 +52,9 @@ export interface CutServer { http: FastifyInstance; app: App; home: string; /** 
 
 /** Builds a server without listening yet, so tests can call it directly. */
 export async function createServer(o: ServerOptions = {}): Promise<CutServer> {
-  const home = resolve(o.home ?? process.env.CUT_HOME ?? join(homedir(), 'CUT'));
+  const home = resolve(o.home ?? process.env.CUT_HOME ?? defaultHome());
   const log = o.log ?? ((message, error) => { console.error(`[cut] ${message}`, ...(error === undefined ? [] : [error])); });
-  mkdirSync(home, { recursive: true });
+  makeHome(home);
   const unlock = lockHome(home);
   let db: ReturnType<typeof openDatabase>;
   try { db = openDatabase(home); } catch (e) { unlock(); throw e; }

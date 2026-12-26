@@ -5,7 +5,7 @@
 import { readFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import {
-  captionClips, clipEnd, CUE_PRESETS, flattenCaptions, fpsNumber, makeTrack, newId, walk, type Asset, type AudioClip, type CaptionClip, type Project, type TimedWord, type Transcript,
+  captionClips, clipEnd, CUE_PRESETS, flattenCaptions, fpsNumber, makeTrack, newId, ownDisclosure, walk, type Asset, type AudioClip, type CaptionClip, type Project, type TimedWord, type Transcript,
 } from '@cut/core';
 import { alignText, matchWords } from '@cut/speech/listen/align.ts';
 import { spokenWords } from '@cut/speech/speak/spoken.ts';
@@ -165,11 +165,11 @@ export function placeVoice(d: Project, o: Placing): Placed {
   if (o.transcript) d.transcripts[o.transcript.id] = o.transcript;
   cut.direction.voice = 'voiceover';
   cut.direction.sound = ['Your own voice.', ...cut.direction.sound.split(/(?<=[.!?”])\s+/).filter((s) => !/narrat|spoken explanation|premise in the first second|your own voice|while the screen shows it/i.test(s))].join(' ');
-  // The narrator is gone from what is heard, and so is the reason to say that a computer spoke.
-  const label = /[^.]*\b(computer-generated voice|synthetic voice|AI voice)\b[^.]*\.\s*([^.]*\bAI label\b[^.]*\.)?\s*/i, disclosed = !!cut.post.disclosure && label.test(cut.post.disclosure);
-  if (removed && disclosed) cut.post.disclosure = cut.post.disclosure!.replace(label, '').trim() || undefined;
+  // What was said about the voice before no longer holds. The post says by itself whether a computer voice is still heard.
+  if (cut.post.disclosure) cut.post.disclosure = ownDisclosure(cut.post) || undefined;
+  cut.warnings = cut.warnings.filter((w) => !/\buntil you record it\b/.test(w)).map((w) => w.replace('The music is made by CUT and nothing you hear was recorded.', 'The music is made by CUT and the voice is yours.'));
   if (translated) notes.push('Translated subtitles belonged to the narration, so they were taken out.');
-  if (open && open.variants.length > 1 && o.pieces.some((p) => p.at < handoff)) notes.push(`Your voice is in the opening that is switched on. ${open.variants.length === 2 ? 'The other opening still sounds' : `The other ${open.variants.length - 1} openings still sound`} as before.${removed && disclosed ? ' The note about a computer voice was taken out of the post text, so add it again if you switch.' : ''}`);
+  if (open && open.variants.length > 1 && o.pieces.some((p) => p.at < handoff)) notes.push(`Your voice is in the opening that is switched on. ${open.variants.length === 2 ? 'The other opening still sounds' : `The other ${open.variants.length - 1} openings still sound`} as before.`);
   return { spill, removed, subtitles, notes };
 }
 
@@ -191,7 +191,7 @@ export const voiceoverTask = (kit: Kit): TaskSpec => ({
       await ffmpeg(['-y', '-i', input.file, '-vn', '-ac', '2', '-ar', '48000', '-c:a', 'pcm_s16le', wav], { signal: t.signal }).catch(async (e) => { await rm(wav, { force: true }); if (t.signal.aborted) throw e; await rm(input.file, { force: true }); throw new UserError('This file has no sound that CUT can read.', { hint: errorText(e), retryable: false }); });
       const { decodeWav } = await import('@cut/audio'), { loudness } = await import('@cut/audio/loudness.ts'), level = loudness(decodeWav(new Uint8Array(await readFile(wav))));
       if (!(level.integrated > -58)) { await Promise.all([wav, input.file].map((f) => rm(f, { force: true }))); throw new UserError('Nothing can be heard in this recording.', { hint: input.recorded ? 'Check that the right microphone is chosen and allowed for this page, then record again.' : 'Choose another file.', retryable: false }); }
-      const made = await importAsset(wav, { origin: 'voiceover', name: input.name.replace(/\.[^.]+$/, '') || 'My voice', projectDir: dir });
+      const made = await importAsset(wav, { origin: 'voiceover', name: input.name.replace(/\.[^.]+$/, '') || 'My voice', projectDir: dir, signal: t.signal });
       made.file = { ...made.file, scope: 'project', path: toRelative(dir, wav) };
       made.rights = { provenance: input.recorded ? 'Recorded by you in CUT' : `Your own recording, added from ${input.name}`, allowed: {} };
       made.derived = await buildDerived(made, dir, { signal: t.signal, onProgress: () => undefined });

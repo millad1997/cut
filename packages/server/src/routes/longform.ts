@@ -61,9 +61,9 @@ export function longformRoutes(app: App): void {
     const old = l.mastersOf(project).find((m) => (group ? m.info.groupId === group.id : m.info.assetId === assetId && !m.info.groupId));
     if (old) return { ...(await store.payload(project.id)), sequenceId: old.sequence.id };
     const { made } = await told(async () => {
-      const reel = r.reels.get(assetId), chapters = reel ? l.chaptersOf(reel.lines, reel.units, asset.audio?.durationSec ?? 0) : [], writer = chapters.length > 1 ? await app.services.writer().catch(() => null) : null;
+      const reel = r.reels.get(assetId), chapters = reel ? l.chaptersOf(reel.lines, reel.units, asset.audio?.durationSec ?? 0) : [], writer = chapters.length > 1 ? await app.services.writer(project) : null;
       // Shorter chapter titles are a nicety. A slow or missing writer never holds the master up.
-      const named = writer && reel && (writer.local || !project.brief.confidential) ? await l.nameChapters(writer, chapters, reel.lines, AbortSignal.timeout(25_000)).catch(() => chapters) : chapters;
+      const named = writer && reel ? await l.nameChapters(writer, chapters, reel.lines, AbortSignal.timeout(25_000)).catch(() => chapters) : chapters;
       const plan = group ? l.planAngles(project, group, named) : l.planMaster(asset, asset.transcriptId ? project.transcripts[asset.transcriptId] ?? null : null, named), id = plan.sequence.id, laughs = l.reactionsOf(r.material.analyses[assetId]);
       await store.change(project.id, group ? `Open ${plural(group.angles.length, 'angle')} as one master` : `Open “${asset.name}” as a master`, (d) => {
         l.insertMaster(d, plan, { shots: group ? 'The picture follows whoever talks, with the listener now and then.' : 'One picture all the way through.', sound: `The sound of “${asset.name}”.` });
@@ -95,7 +95,7 @@ export function longformRoutes(app: App): void {
   });
 
   // ── translated subtitles ──
-  http.get('/api/longform/languages', async () => { const l = await long(), w = await app.services.writer(); return { languages: l.LANGUAGES, writer: w ? { label: w.label, local: w.local } : null }; });
+  http.get('/api/longform/languages', async () => { const l = await long(), w = await app.services.writerSetUp(); return { languages: l.LANGUAGES, writer: w ? { label: w.label, local: w.local } : null }; });
   http.post<Params<'id' | 's'>>('/api/projects/:id/longform/subtitles/:s/translate', async (req) => {
     const { lang } = read(z.object({ lang: z.string().regex(/^[a-z]{2,3}(-[A-Za-z0-9]{2,8})?$/, 'Choose a language.') }), req.body), { project } = await store.read(req.params.id), seq = project.sequences[req.params.s], l = await long();
     if (!seq) throw notFound('That timeline');

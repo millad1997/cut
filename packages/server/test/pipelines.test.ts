@@ -88,6 +88,17 @@ test('a website becomes captures, evidence, an assumed brief and ideas; reading 
   expect(p.ideas.filter((i) => i.id === 'w0')).toHaveLength(1);
 });
 
+test('cancelling an import also stops a file that is still being read', async () => {
+  let reading!: () => void;
+  const started = new Promise<void>((r) => { reading = r; });
+  const id = await create({ footage: fakeFootage(), media: { ...fakeMedia, importAsset: (_f, o) => new Promise((_, no) => { reading(); o!.signal!.addEventListener('abort', () => no(o!.signal!.reason)); }) } });
+  await writeFile(join(h!.home, 'endless.mp4'), 'x');
+  const job = (await h!.call('POST', `/api/projects/${id}/media`, { paths: [join(h!.home, 'endless.mp4')] })).body as Job;
+  await started;
+  await h!.call('POST', `/api/jobs/${job.id}/cancel`);
+  expect((await h!.finish(job)).state).toBe('cancelled');
+});
+
 test('a folder is imported recursively, bad files are named and the rest carry on', async () => {
   const id = await create({ media: fakeMedia, footage: fakeFootage() });
   const folder = join(h!.home, 'source');

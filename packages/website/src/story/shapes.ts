@@ -125,7 +125,7 @@ export function askParts(t: Trial, index: number, all: FactStep[]): { text: stri
   if (st.action === 'type' && index > 0 && t.steps.length === 1) {
     // Told as something that happens: "Now the small one goes up to 3.60."
     const f = field(st, all), was = all.slice(0, all.indexOf(st)).findLast((x) => x.name === st.name)?.value, kin = [...new Set(all.map((x) => field(x, all).box).filter(Boolean))], noun = kin.length > 1 && kin.every((k) => k.split(' ').length > 1 && k.split(' ').at(-1) === kin[0].split(' ').at(-1));
-    const who = f.box ? (noun ? `the ${lower(f.box.split(' ').slice(0, -1).join(' '))} one` : lower(f.box)) : '', way = was === undefined || num(st.value) === num(was) ? '' : num(st.value) > num(was) ? 'goes up to' : 'drops to', about = MONEY.test(f.label) || !f.box ? '' : ` ${lower(f.label)}`;
+    const who = f.box ? (noun ? `the ${lower(f.box.split(' ').slice(0, -1).join(' '))} one` : `${/(?:^| )(?:\p{Lu}|\d+)$/u.test(f.box) ? '' : 'the '}${lower(f.box)}`) : '', way = was === undefined || num(st.value) === num(was) ? '' : num(st.value) > num(was) ? 'goes up to' : 'drops to', about = MONEY.test(f.label) || !f.box ? '' : ` ${lower(f.label)}`;
     return one(who && way ? `Now ${who}${about ? `'s${about}` : ''} ${way} ${st.value}.` : `Now make it ${st.value}${f.unit ? ` ${f.unit}` : ''}.`);
   }
   if (st.action === 'type') {
@@ -162,12 +162,6 @@ export const tellingOf = (shape: Shape, trials: number): Telling => (shape === '
 function measureIn(said: string): string | null {
   const all = [...said.matchAll(/(\d[\d.,]*)\s*(?:\/|per)\s*((?:\d+ ?)?\p{L}{1,8})\b/gu)], unit = all[0]?.[2];
   return unit && new Set(all.filter((m) => m[2] === unit).map((m) => m[1])).size > 1 ? unit : null;
-}
-
-/** "1.44 against 1.12 per 100 g": the two amounts behind a verdict, when the page puts them side by side. */
-export function amountsIn(said: string): string | null {
-  const unit = measureIn(said), all = unit ? [...said.matchAll(/(\d[\d.,]*)\s*(?:\/|per)\s*((?:\d+ ?)?\p{L}{1,8})\b/gu)].filter((m) => m[2] === unit).map((m) => m[1]) : [];
-  return all.length === 2 ? `${all[0]} against ${all[1]} per ${unit}.` : null;
 }
 
 export function answerStories(s: Shown, asked: Asked | null): Draft[] {

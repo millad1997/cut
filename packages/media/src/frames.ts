@@ -30,6 +30,8 @@ export interface FrameReader {
 const SLACK = 0.0015;
 /** Reading on is cheaper than seeking for jumps up to this long. */
 const READ_ON = 1.5;
+/** Damage that leaves a gap this long (seconds) is seen as a frozen picture. */
+const FROZEN = 0.25;
 
 interface Raw { data: Buffer; t: number }
 
@@ -64,7 +66,8 @@ class Decoder {
       this.#notify();
     });
   }
-  get log(): string { return this.#stderr; }
+  /** Whatever ffmpeg complained about before it wrote the last picture. Both arrive in the same round of reading, so waiting for that round to end is enough. */
+  async complaint(): Promise<string> { await new Promise((r) => setImmediate(r)); return this.#stderr.trim(); }
 
   #bytes(b: Buffer) {
     let o = 0;
@@ -140,7 +143,11 @@ class Reader implements FrameReader {
   #atEnd = false;
   #queue: Promise<unknown> = Promise.resolve();
   #closed = false;
-  /** Tried first on a Mac; any failure falls back to software for the rest of this reader's life. CUT_HWDEC=0 turns it off, 1 forces the attempt. */
+  /**
+   * Tried first on a Mac; any complaint falls back to software for the rest of this reader's life. A hardware decoder that is
+   * lost partway (sleep, another program) leaves pictures out and still ends well, so its error text is the only sign.
+   * CUT_HWDEC=0 turns it off, 1 forces the attempt.
+   */
   #hardware = process.env.CUT_HWDEC ? process.env.CUT_HWDEC !== '0' : process.platform === 'darwin';
 
   constructor(file: string, o: FrameReaderOptions) {
@@ -205,20 +212,29 @@ class Reader implements FrameReader {
         if (!only) throw new MediaError('No picture could be decoded from this file.', { hint: 'It may be damaged.' });
         return { data: only.data, width: this.width, height: this.height, t0: only.t, t1: this.#frames[1]?.t ?? Infinity };
       }
-      await this.#pull();
+      try { await this.#pull(); } catch (e) {
+        if (this.#closed || !this.#hardware) throw e;
+        this.#hardware = false;
+        await this.#seek(sec, 0);
+      }
     }
   }
 
   async #pull(): Promise<void> {
     let raw: Raw | null = null;
-    try { raw = await this.#decoder!.next(); } catch (e) {
+    try {
+      raw = await this.#decoder!.next();
+      const lost = this.#hardware && await this.#decoder?.complaint();
+      if (lost) { if (raw) this.#free.push(raw.data); throw new MediaError(`The hardware decoder failed: ${lost}`); }
+    } catch (e) {
       if (this.#closed) throw abortError();
-      if (!this.#frames.length) throw e;
+      if (this.#hardware || !this.#frames.length) throw e;
       this.warnings.push(`Reading stopped at ${this.#frames.at(-1)!.t.toFixed(2)} s because the file is damaged there: ${(e as Error).message}`);
     }
     if (!raw) { this.#atEnd = true; return; }
     const last = this.#frames.at(-1);
     if (last && raw.t <= last.t) { this.#free.push(raw.data); return; }
+    if (last && raw.t - last.t > FROZEN && await this.#decoder?.complaint()) this.warnings.push(`The picture stands still from ${last.t.toFixed(2)} to ${raw.t.toFixed(2)} s because the file is damaged there.`);
     this.#frames.push(raw);
     while (this.#frames.length > this.#keep) this.#free.push(this.#frames.shift()!.data);
   }

@@ -608,6 +608,7 @@ export const PostCopy = z.object({
   /** Only phrases with a stated reason; empty is a valid answer. */
   searchPhrases: z.array(z.object({ phrase: z.string(), why: z.string() })).default([]),
   hashtags: z.array(z.string()).default([]),
+  /** Written by the person: an ad, a gift. A computer voice is never stored here; `disclosureOf` adds it for as long as one is heard. */
   disclosure: z.string().optional(),
 });
 export type PostCopy = z.infer<typeof PostCopy>;
@@ -621,7 +622,12 @@ export const Cut = z.object({
   covers: z.array(z.object({ frame: z.number().int(), label: z.string() })).default([]),
   testPlan: z.array(z.string()).default([]),
   promise: z.object({ text: z.string(), paidAtFrame: z.number().int(), evidenceId: z.string().optional() }).optional(),
+  /** Things to look at when the cut was made. `editNotes` in @cut/director says which still hold. */
   warnings: z.array(z.string()).default([]),
+  /** Everything the checks found when the cut was made. What is here but not under `warnings` was settled on purpose. */
+  checks: z.array(z.string()).optional(),
+  /** Facts this cut says that the site has stopped showing, by evidence id, in the words they had when it was made. */
+  gone: z.record(z.string(), z.string()).optional(),
   approved: z.boolean().default(false),
   createdAt: z.string(),
   /** Set for one-change alternates made from insights or chat. */

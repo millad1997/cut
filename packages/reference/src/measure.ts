@@ -47,7 +47,7 @@ function bars(s: Small): { top: number; bottom: number } {
 }
 
 export async function measureReference(file: string, o: MeasureOptions): Promise<Measurement> {
-  const { signal } = o, p = await probe(file), say = (stage: string, progress: number) => o.onProgress?.({ stage, progress });
+  const { signal } = o, p = await probe(file, { signal }), say = (stage: string, progress: number) => o.onProgress?.({ stage, progress });
   if (!p.video || p.kind !== 'video') throw new MediaError('This is not a video, so there is no style to learn from it.');
   const seconds = p.video.durationSec;
   if (seconds < 2) throw new MediaError('This reference is shorter than two seconds, which is too little to measure.');

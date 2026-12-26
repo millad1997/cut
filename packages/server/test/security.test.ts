@@ -1,8 +1,9 @@
-import { mkdir, symlink, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, stat, symlink, writeFile } from 'node:fs/promises';
 import { connect } from 'node:net';
 import { join } from 'node:path';
 import { afterAll, beforeAll, expect, test } from 'vitest';
-import { asset, harness, quiet, type Harness } from './helpers.ts';
+import { makeHome } from '../src/db.ts';
+import { asset, harness, quiet, tempHome, type Harness } from './helpers.ts';
 
 let h: Harness, id: string, address: string;
 beforeAll(async () => {
@@ -81,4 +82,22 @@ test('files support ranges and revalidation, and pages from a project cannot run
   expect((await h.call('GET', at, undefined, { 'if-none-match': String(whole.headers.etag) })).status).toBe(304);
   expect((await h.call('GET', at, undefined, { range: 'bytes=0-1', 'if-range': '"old"' })).status).toBe(200);
   expect((await h.call('GET', `/api/projects/${id}/files/media/page.html`)).headers['content-security-policy']).toContain('sandbox');
+});
+
+test('other accounts on this computer cannot look into the projects folder', async () => {
+  const user = await tempHome(), mode = async (d: string) => ((await stat(d)).mode & 0o777).toString(8), before = process.env.HOME;
+  process.env.HOME = user;
+  try {
+    makeHome(join(user, 'CUT'));
+    expect(await mode(join(user, 'CUT'))).toBe('700');
+    await chmod(join(user, 'CUT'), 0o755); // as earlier versions left it
+    makeHome(join(user, 'CUT'));
+    expect(await mode(join(user, 'CUT'))).toBe('700');
+    makeHome(join(user, 'elsewhere', 'mine'));
+    expect(await mode(join(user, 'elsewhere', 'mine'))).toBe('700');
+    // A folder that was already there and is not CUT's own, such as a shared drive, is not closed to others.
+    await mkdir(join(user, 'drive')); await chmod(join(user, 'drive'), 0o775);
+    makeHome(join(user, 'drive'));
+    expect(await mode(join(user, 'drive'))).toBe('775');
+  } finally { if (before === undefined) delete process.env.HOME; else process.env.HOME = before; }
 });

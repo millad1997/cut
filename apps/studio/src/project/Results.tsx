@@ -58,8 +58,8 @@ function CutColumn({ project, r, aspect, jobs, phone }: { project: Project; r: R
       <CutActions project={project} r={r} />
       <div className="cut-facts">
         {aspect === 'direction' && <Direction project={project} r={r} paid={paid} onPlay={(t) => { phone.current?.seek(t); phone.current?.play(); }} />}
-        {aspect === 'post' && <Post cut={cut} />}
-        {aspect === 'checks' && <Checks cut={cut} file={file} fps={sequence.fps.num / sequence.fps.den} onSeek={(t) => phone.current?.seek(t)} />}
+        {aspect === 'post' && <Post project={project} cut={cut} />}
+        {aspect === 'checks' && <Checks project={project} cut={cut} file={file} fps={sequence.fps.num / sequence.fps.den} onSeek={(t) => phone.current?.seek(t)} />}
         {aspect === 'files' && <Files project={project} r={r} onReveal={() => void revealFile(project.id, file!.id)} />}
       </div>
       {comparing && <CompareOpenings project={project} r={r} onClose={() => setComparing(false)} />}

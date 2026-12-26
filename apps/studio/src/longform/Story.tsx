@@ -12,8 +12,8 @@ import { useExports } from '../state/exports.ts';
 import { useJobs } from '../state/jobs.ts';
 import { toastError } from '../state/ui.ts';
 import { Button, Checkbox, Field, Segmented } from '../ui/index.tsx';
-import { Picture } from '../ui/Picture.tsx';
 import { longApi } from './api.ts';
+import { Thumb } from './Overview.tsx';
 import { lengthOf, talking } from './state.ts';
 
 const LENGTHS = [{ value: '45-90', label: '45 to 90 s' }, { value: '120-300', label: '2 to 5 min' }, { value: '300-600', label: '5 to 10 min' }];
@@ -35,7 +35,7 @@ export function Story({ project, jobs }: { project: Project; jobs: Job[] }) {
         <Field label="Quality">{() => <QualityPicker value={quality} onChange={(q) => { saveQuality(q); setQuality(q); }} />}</Field>
         <Button tone="film" size="lg" busy={busy} disabled={!use.some((a) => talk.includes(a))} onClick={() => void start()}>Make the piece</Button>
       </section>
-      <section aria-label="Recordings"><h3>Recordings to use</h3><ul className="lf-files">{[...talk, ...silent].map((a) => <li key={a.id}><Picture src={url.assetFrame(project.id, a.id, Math.min(2, lengthOf(a) / 2), 160)} alt="" loading="lazy" /><Checkbox label={a.name} checked={!off.includes(a.id)} onChange={(on) => setOff((x) => (on ? x.filter((y) => y !== a.id) : [...x, a.id]))} /><small className="mono">{clock(lengthOf(a))}{talk.includes(a) ? '' : ', no talk'}</small></li>)}</ul></section>
+      <section aria-label="Recordings"><h3>Recordings to use</h3><ul className="lf-files">{[...talk, ...silent].map((a) => <li key={a.id}><Thumb project={project} assetId={a.id} sec={Math.min(4, lengthOf(a) / 2)} /><Checkbox label={a.name} checked={!off.includes(a.id)} onChange={(on) => setOff((x) => (on ? x.filter((y) => y !== a.id) : [...x, a.id]))} /><small className="mono">{clock(lengthOf(a))}{talk.includes(a) ? '' : ', no talk'}</small></li>)}</ul></section>
       <section className="lf-told" aria-label="Pieces">{made.map(({ j, cut, r }) => (
         <article key={j.id}>
           <header><h3>{cut.name}</h3><span className="mono quiet">{clock(cutSeconds(project.sequences[cut.sequenceId]))}</span><a className="btn plain sm" href={to.edit(project.id, cut.sequenceId)}>Open in editor</a></header>

@@ -2,7 +2,7 @@ import { DEFAULT_RENDER, openProject, type CutPlan, type Destination, type MakeR
 import { UserError } from '../errors.ts';
 import type { StageSpec, TaskContext, TaskSpec } from '../jobs.ts';
 import { finishInLook } from './reference.ts';
-import { errorText, plural, proposeIdeas, publishExport, refreshResearch, renderProgress, studioContext, studioFor, type Kit, type StudioId } from './shared.ts';
+import { errorText, linkResearch, plural, proposeIdeas, publishExport, refreshResearch, renderProgress, studioContext, studioFor, type Kit, type StudioId } from './shared.ts';
 
 export interface Pick { ideaId: string; destination: Platform; why: string }
 const PLATFORM_NAMES: Record<Destination, string> = { tiktok: 'TikTok', reels: 'Reel', shorts: 'Short', web: 'Web', other: 'Other' };
@@ -90,14 +90,15 @@ async function choose(kit: Kit, t: TaskContext, request: MakeRequest): Promise<W
   ];
   t.stages(first);
   // Research runs while the sources are being read again and the writer warms up. Directing waits for it, because it changes the edits.
-  const research = refreshResearch(kit, t, 'research');
+  const research = refreshResearch(kit, t, 'research', true);
   research.catch(() => undefined);
-  void kit.services.writer();
+  void kit.services.writerSetUp();
 
   const wanted = request.matrix ? 3 : (request.count ?? request.platforms.length);
   let { project } = await kit.store.read(t.projectId);
   if (!request.ideaIds?.length && !project.ideas.some((i) => i.status !== 'rejected')) await proposeIdeas(kit, t, 'ideas');
-  await research;
+  // Ideas that were there first have not been compared with research that was only done now.
+  if (await research) await linkResearch(kit, t);
   const picks = await t.step('ideas', async (onProgress) => {
     ({ project } = await kit.store.read(t.projectId));
     let usable = project.ideas.filter((i) => i.status !== 'rejected');

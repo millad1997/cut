@@ -21,7 +21,8 @@ const Settings = z.object({
 }).partial();
 const MakeBody = z.object({ platforms: z.array(Platform).min(1, 'Choose at least one platform.').default(['tiktok', 'reels', 'shorts']), ideaIds: z.array(z.string()).max(24).optional(), count: z.number().int().min(1).max(24).optional(), quality: Quality.default('draft'), matrix: z.boolean().optional(), brief: z.record(z.string(), z.unknown()).optional() });
 const ResearchBody = z.discriminatedUnion('action', [
-  ...(['now', 'freeze', 'unfreeze', 'off'] as const).map((a) => z.object({ action: z.literal(a) })) as [z.ZodObject<{ action: z.ZodLiteral<'now'> }>],
+  z.object({ action: z.literal('now'), newProjects: z.boolean().optional() }),
+  ...(['freeze', 'unfreeze', 'off'] as const).map((a) => z.object({ action: z.literal(a) })) as [z.ZodObject<{ action: z.ZodLiteral<'off'> }>],
   z.object({ action: z.literal('import'), urls: z.array(z.string()).max(50).optional(), notes: z.string().max(200_000).optional(), csv: z.string().max(20_000_000).optional(), platform: z.string().optional(), /** Pictures of native insights: full paths, or data: addresses, which are saved in the project. */ screenshots: z.array(z.string()).max(12).optional() }),
 ]);
 

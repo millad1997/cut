@@ -32,6 +32,8 @@ function split(run: TimedWord[], o: CueOptions): TimedWord[][] {
     if (!last && /[,;:]["”’)]?$/.test(run[b - 1].text)) c -= 0.35;
     if (!last && run[b].t0 - run[b - 1].t1 > 0.18) c -= 0.2;
     if (!last && b - a > 1 && PHRASE_START.test(bare(run[b].text)) && !WEAK_END.test(bare(run[b - 1].text))) c -= 0.25;
+    // Half of one thought and half of the next is the hardest thing to read.
+    if (run.slice(a + 1, b - 1).some((w) => /[,;:]$/.test(w.text))) c += 0.3;
     if (sec < o.minSec) c += 0.3;
     // One word on its own splits a phrase, unless a pause or a comma already did.
     if (b - a === 1 && n > 1 && !(last && a > 0 && /[,;:]$/.test(run[a - 1].text))) c += 0.6;

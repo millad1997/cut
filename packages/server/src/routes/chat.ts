@@ -16,7 +16,7 @@ export function chatRoutes(app: App): void {
     const { propose, quietSpans } = await app.services.use('assist', 'propose', 'quietSpans');
     const seen = new Map<string, [number, number][] | null>();
     return propose({
-      project, ...body.data, writer: await app.services.writer(),
+      project, ...body.data, writer: await app.services.writer(project),
       env: {
         async quietSpans(assetId) {
           if (seen.has(assetId)) return seen.get(assetId)!;

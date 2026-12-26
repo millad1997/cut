@@ -1,5 +1,6 @@
 export * from './errors.ts';
 export * from './tools.ts';
+export { browserOptions } from './browser.ts';
 export { ffmpeg, ffprobe, runFfmpeg, ffmpegHas, filterPath, waitFor, explain, type FfmpegOptions, type RunOptions } from './ffmpeg.ts';
 export { probe, probeCached, analyseRate, type ProbeResult, type ImageInfo } from './probe.ts';
 export { fingerprintFile, importAsset, inProject, resolveFile, type ImportOptions } from './asset.ts';

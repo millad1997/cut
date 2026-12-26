@@ -4,7 +4,6 @@
  * What it finds goes on the cut as a warning; a cover that would show a sliced page is not offered.
  */
 import { at, type CaptureClip, type Clip, type CutPlan, type Rect, type Sequence, type StudioContext, type Vec3 } from '@cut/core';
-import type { Cam } from './frame.ts';
 import { looksWrong, see, slicedBy, type Slice } from './see.ts';
 
 const FPS = 30;
@@ -20,7 +19,7 @@ function shownAt(c: CaptureClip, f: number, s: Sequence): Rect {
   const [x, y, w] = at(c.view, f, { fps: FPS, duration: c.duration }) as Vec3, px = c.box[0] / w, top = y - c.box[1] / px / 2, cy = typeof c.transform.y === 'number' ? c.transform.y : s.height / 2, over = Math.max(0, cy + c.box[1] / 2 - s.height);
   return [x - w / 2, top, w, (c.box[1] - over) / px];
 }
-const sourceAt = (c: CaptureClip, f: number): number => { let i = 0; while (i + 1 < c.timeMap.length - 1 && c.timeMap[i + 1].f <= f) i++; const a = c.timeMap[i], b = c.timeMap[i + 1]; return b.f === a.f ? b.s : a.s + ((Math.min(f, b.f) - a.f) / (b.f - a.f)) * (b.s - a.s); };
+const sourceAt = (c: CaptureClip, f: number): number => { let i = 0; while (i + 1 < c.timeMap.length - 1 && c.timeMap[i + 1].f <= f) i++; const a = c.timeMap[i], b = c.timeMap[i + 1]; return b.f === a.f ? b.s : a.s + ((Math.max(a.f, Math.min(f, b.f)) - a.f) / (b.f - a.f)) * (b.s - a.s); };
 
 /** Type or shapes that the sides of the picture cut through at one frame of a sequence. */
 export async function slicedAt(ctx: Pick<StudioContext, 'project' | 'projectDir'>, s: Sequence, frame: number, sides: Slice['side'][] = ['left', 'right']): Promise<Slice[]> {
@@ -56,14 +55,13 @@ function silence(list: Sequence[]): { sec: number; at: number } {
   return { sec, at: at0 };
 }
 
-export async function reviewed(ctx: StudioContext, plan: CutPlan, cam: Cam, o: { loops?: boolean } = {}): Promise<CutPlan> {
-  const [main, ...openings] = plan.sequences, warnings = [...plan.cut.warnings], say = (s: string) => { if (!warnings.includes(s)) warnings.push(s); }, paidAt = plan.cut.promise?.paidAtFrame;
-  void cam;
+export async function reviewed(ctx: StudioContext, plan: CutPlan, o: { loops?: boolean; /** Second at which the answer has been given in full, when saying it takes a while. */ answered?: number } = {}): Promise<CutPlan> {
+  const [main, ...openings] = plan.sequences, warnings = [...plan.cut.warnings], say = (s: string) => { if (!warnings.includes(s)) warnings.push(s); }, paidAt = o.answered !== undefined ? o.answered * FPS : plan.cut.promise?.paidAtFrame;
   for (const [i, s] of plan.sequences.entries()) {
-    const label = i ? `Opening “${main.openings?.variants[i - 1]?.label ?? s.name}”: ` : '';
+    const seconds = new Set<string>(), label = i ? `Opening “${main.openings?.variants[i - 1]?.label ?? s.name}”: ` : '';
     for (const c of captures(s)) {
       // A camera on its way somewhere may cross a line. Where it stands, nothing may be cut.
-      for (const f of new Set([c.start + 1, c.start + c.duration - 2])) { const cut = await slicedAt(ctx, s, f); if (cut.length) { say(`${label}the shot at ${(f / FPS).toFixed(1)} s cuts through ${cut[0].thing.kind === 'type' ? 'a line of type' : 'part of the page'} at its ${cut[0].side} edge.`); break; } }
+      for (const f of new Set([c.start + 1, c.start + c.duration - 2])) { const cut = await slicedAt(ctx, s, f); if (cut.length && !seconds.has(cut[0].side)) { seconds.add(cut[0].side); say(`${label}the shot at ${(f / FPS).toFixed(1)} s cuts through ${cut[0].thing.kind === 'type' ? 'a line of type' : 'part of the page'} at its ${cut[0].side} edge.`); break; } }
     }
   }
   const p = pacing(main, paidAt);

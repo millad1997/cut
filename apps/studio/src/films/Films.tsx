@@ -51,8 +51,8 @@ function Film({ project, r, aspect, jobs }: { project: Project; r: Result; aspec
         <CutActions project={project} r={r} />
         <div className="cut-facts">
           {aspect === 'direction' && <Direction project={project} r={r} paid={cut.promise ? cut.promise.paidAtFrame * sequence.fps.den / sequence.fps.num : null} onPlay={(t) => { phone.current?.seek(t); phone.current?.play(); }} />}
-          {aspect === 'post' && <Post cut={cut} />}
-          {aspect === 'checks' && <Checks cut={cut} file={file} fps={sequence.fps.num / sequence.fps.den} onSeek={(t) => phone.current?.seek(t)} />}
+          {aspect === 'post' && <Post project={project} cut={cut} />}
+          {aspect === 'checks' && <Checks project={project} cut={cut} file={file} fps={sequence.fps.num / sequence.fps.den} onSeek={(t) => phone.current?.seek(t)} />}
           {aspect === 'files' && <Files project={project} r={r} onReveal={() => void revealFile(project.id, file!.id)} />}
         </div>
       </div>

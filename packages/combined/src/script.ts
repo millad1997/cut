@@ -73,7 +73,9 @@ export function coverFor(shape: Shape, recipe: Recipe, wide: boolean): Cover {
   if (shape === 'product') return { run: 'page', last: 'both', answer: 'both', late: false, split: false, joined: reels, leads: true };
   if (shape === 'person') return { run: 'both', last: 'both', answer: 'both', late: true, split: true, joined: reels };
   if (shape === 'react') return { run: 'both', last: 'both', answer: 'both', late: false, split: false, joined: true };
-  return { run: 'both', last: 'both', answer: 'both', late: false, split: !reels && !shorts && shape !== 'show', joined: reels || wide };
+  // Said and shown: the page is there from the first word of it.
+  if (shape === 'show') return { run: 'both', last: 'both', answer: 'both', late: false, split: false, joined: reels || wide, leads: true };
+  return { run: 'both', last: 'both', answer: 'both', late: false, split: !reels && !shorts, joined: reels || wide };
 }
 
 /** Where the picture changes, and to what. */

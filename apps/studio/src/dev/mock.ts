@@ -111,6 +111,7 @@ export async function install(): Promise<void> {
   Object.assign(api, {
     events: () => new FakeEvents(live) as unknown as EventSource,
     health: ok(() => health), models: ok(() => [{ id: 'asr-parakeet-v3', label: 'Transcription, 25 languages', purpose: 'Turns speech into text with a time for every word.', bytes: 488_140_948, state: 'missing' as const }, { id: 'tts-kokoro-en', label: 'Narrator', purpose: 'Reads scripts aloud in eleven English voices.', bytes: 319_625_534, state: 'ready' as const }]),
+    writer: ok(() => cap('writer', 'Qwen3 4B, on this computer', 'ready', 'Suggests wording. Nothing leaves this computer for it.')), researchNewProjects: async (on: boolean) => cap('research', 'Trend research', on ? 'ready' : 'optional', 'Sends everyday words from the topic', { local: false }), editNotes: async (_: string, id: string) => ({ notes: project.cuts.find((c) => c.id === id)?.warnings ?? [] }),
     projects: ok(() => structuredClone(summaries)), project: ok(payload), createProject: ok(payload), duplicateProject: ok(payload), deleteProject: ok(() => ({ trashed: '/x/prj~1' })), restoreProject: ok(payload),
     updateProject: async (_: string, c: { name?: string }) => { if (c.name) project = { ...project, name: c.name }; rev++; return payload(); },
     patch: async (_: string, r: { patches: Parameters<typeof applyChange>[1] }) => { if (!live) refuse(); await new Promise((d) => setTimeout(d, 200)); project = applyChange(project, r.patches); return { rev: ++rev }; },

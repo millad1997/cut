@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { Project, type Asset, type Capture, type Cut, type VideoClip } from '@cut/core';
+import { withoutKeys } from '../src/addresses.ts';
 import { cueSheet, postCopyText, sourceLog, testPlanText } from '../src/papers.ts';
 import { projectForCut } from '../src/package.ts';
 import { slug } from '../src/kit.ts';
-import { nested, project, sound, synth, video } from './builders.ts';
+import { captured, nested, project, sound, synth, video } from './builders.ts';
 
 const asset = (id: string, o: Partial<Asset> = {}): Asset => ({ id, kind: 'video', name: `Clip ${id}`, origin: 'import', file: { path: `/films/${id}.mov`, scope: 'original', hash: id }, derived: { proxy: `derived/${id}/proxy.mp4` }, offline: false, rights: { provenance: 'Filmed by me', allowed: { tiktok: 'yes' } }, tags: [], testAsset: false, meta: {}, ...o });
 const cut: Cut = { id: 'cut1', ideaId: 'i1', destination: 'tiktok', sequenceId: 'main', name: 'The fix', look: 'x', direction: { opening: '', shots: '', sound: '', text: '', ending: '', voice: 'source' }, post: { caption: 'It hummed for a week.', title: '', searchPhrases: [{ phrase: 'mic hum fix', why: 'Said twice in the recording' }], hashtags: ['audio'] }, covers: [], testPlan: ['Post at the same hour.'], warnings: [], approved: false, createdAt: '2026-01-01' };
@@ -31,9 +32,40 @@ describe('written files', () => {
     expect(csv[2]).toContain('Made by CUT');
   });
   it('writes post copy and a plan from the cut alone', () => {
-    expect(postCopyText(cut)).toContain('mic hum fix\n    Why: Said twice');
-    expect(postCopyText(cut)).toContain('#audio');
+    expect(postCopyText(cut, make())).toContain('mic hum fix\n    Why: Said twice');
+    expect(postCopyText(cut, make())).toContain('#audio');
     expect(testPlanText(cut, make())).toContain('- Post at the same hour.');
+  });
+});
+
+describe('addresses that can open a private page', () => {
+  const full = 'https://preview.example.com/app?_share=SECRET-1#access_token=SECRET-2', page = 'https://preview.example.com/app';
+  const shot = (url: string): Capture => ({ id: 'shot', name: 'Bill', url, finalUrl: url, pageTitle: 'Tip Splitter', capturedAt: '2026-01-02T10:00:00Z', viewport: { width: 390, height: 844, dpr: 1, mobile: true }, script: [{ id: 's1', type: 'goto', value: url, label: 'Open' }], frames: [{ t: 0, file: 'captures/shot/0.png', hash: 'x' }], durationSec: 3, events: [], anchors: [], layers: [], fingerprint: { text: '', dom: '', style: '', resources: [{ url: 'https://cdn.example.net/a.js?sig=SECRET-3', hash: 'h' }] }, status: 'ok', issues: [] });
+  const shared = (url: string) => {
+    const p = project({ width: 100, height: 100, duration: 90, assets: [asset('part', { kind: 'image', rights: { provenance: `Part of the website shot “Bill”, filmed from ${url}`, allowed: {} } })], visual: [[captured('shot', 0, 90, 100, 100)], [{ ...video('part', 0, 30, 100, 100), kind: 'image' } as never]] });
+    p.captures.shot = shot(url);
+    p.sites = [{ url, title: '', productName: '', description: '', promise: '', audience: '', problem: '', colors: [], fonts: [], interactive: true, pages: [{ url, title: '', fingerprint: '' }], claims: [{ text: 'Fair', url, verified: false }], capturedAt: '' }];
+    p.evidence.e = { id: 'e', studio: 'website', kind: 'copy', roles: [], claim: 'Splits a bill', basis: 'observed', source: { captureId: 'shot', url }, strength: 1, context: [{ label: '', url } as never], data: { page: url } };
+    p.sequences.main.markers = [{ id: 'm', frame: 1, label: 'Try it', kind: 'checkpoint', data: { url } } as never];
+    p.sequences.main.tracks[0].clips[0].evidenceId = 'e';
+    p.brief.notes = 'Like https://videos.example.org/watch?v=abc';
+    return p;
+  };
+  it('are cut to the page in everything that is passed on, and the project keeps them', () => {
+    const p = shared(full), log = sourceLog(p, 'main', { cut }), out = withoutKeys(projectForCut(p, 'main'));
+    expect(log).not.toContain('SECRET');
+    expect(log).toContain(`- Page: ${page} (“Tip Splitter”). The rest of the address is left out here, because it can be a private key`);
+    expect(log).toContain(`filmed from ${page}`);
+    expect(JSON.stringify(out)).not.toContain('SECRET');
+    expect([out.sites[0].url, out.captures.shot.finalUrl, out.evidence.e.source.url, out.evidence.e.data.page]).toEqual([page, page, page, page]);
+    expect(out.brief.notes).toContain('watch?v=abc'); // somebody else's address, and part of what the user wrote
+    expect(JSON.stringify(p).match(/SECRET-1/g)!.length).toBeGreaterThan(8);
+  });
+  it('are left alone when there is nothing to hide', () => {
+    const p = shared('http://localhost:5173/app');
+    p.captures.shot.fingerprint.resources = [];
+    expect(withoutKeys(p)).toEqual(p);
+    expect(sourceLog(p, 'main', { cut })).toContain('- Page: http://localhost:5173/app (“Tip Splitter”)\n');
   });
 });
 

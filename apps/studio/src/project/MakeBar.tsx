@@ -11,13 +11,14 @@ import { to } from '../router.ts';
 import { useJobs } from '../state/jobs.ts';
 import { useLongform } from '../state/longform.ts';
 import { useProject } from '../state/project.ts';
+import { sendsWords, useWriter } from '../state/writer.ts';
 import { toastError } from '../state/ui.ts';
 import { Button, Checkbox, cx, Field, Popover, Segmented } from '../ui/index.tsx';
 import { Audience, Cleanup, Goal, Language, Length, Look, lookLabel, Market, setBrief, TextField, Topic, Voice } from './BriefFields.tsx';
 import { countPicks, type Picks } from './Ideas.tsx';
 import { QualityPicker, saveQuality, savedQuality } from './quality.tsx';
-import { researchOn, SENDS } from './ResearchPanel.tsx';
-import { WhatIsSent } from './WhatIsSent.tsx';
+import { DOWNLOADS, researchOn, SENDS } from './ResearchPanel.tsx';
+import { wordsSent, WhatIsSent } from './WhatIsSent.tsx';
 import { ALL_PLATFORMS, chipValue, isIdeasJob, isUsable, PLATFORM_NAME, studios, type ChipField } from './model.ts';
 
 export { QualityPicker, savedQuality };
@@ -63,6 +64,7 @@ export function MakeBar({ project, jobs, picks, onClear }: { project: Project; j
         </button>
         <div className="make-what">
           <p id="make-what">{what}{making && usable && ' These join the queue.'}</p>
+          {usable && <WhatLeaves project={project} />}
           <div className="make-options">
             {picked > 0 ? <Button onClick={onClear}>Clear the ticks</Button> : <div className="platforms" role="group" aria-label="Platforms">{ALL_PLATFORMS.map((p) => <button key={p} type="button" aria-pressed={platforms.includes(p)} disabled={platforms.length === 1 && platforms[0] === p} onClick={() => togglePlatform(p)}>{PLATFORM_NAME[p]}</button>)}</div>}
             <QualityPicker value={quality} onChange={(q) => { saveQuality(q); setQuality(q); }} />
@@ -127,12 +129,18 @@ function Chip({ field, label, brief }: { field: ChipField; label: string; brief:
   );
 }
 
+/** Pressing Make may send something off this computer. What and where to stands beside the button, before it is pressed. */
+function WhatLeaves({ project }: { project: Project }) {
+  const writer = useWriter(), words = researchOn(project) ? wordsSent(project) : [], fresh = Date.now() - Date.parse(project.research?.retrievedAt ?? '') < 12 * 3600_000;
+  const says = [words.length > 0 && !fresh && !project.research?.frozen && `Looks up ${listOf(words.map((w) => `“${w}”`))} in public sources first.`, writer && sendsWords(writer, project.brief.confidential) && `${writer.label} suggests the wording. It ${writer.detail.charAt(0).toLowerCase()}${writer.detail.slice(1)}`].filter(Boolean);
+  return says.length ? <p className="make-leaves">{says.join(' ')}</p> : null;
+}
 /** Looking things up sends words off this computer, so it says which ones and waits for a yes. */
 function TrendsChip({ project }: { project: Project }) {
   const ref = useRef<HTMLButtonElement>(null);
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(false), [others, setOthers] = useState(false);
   const on = researchOn(project), b = project.brief;
-  const start = async (action: 'now' | 'off') => { setOpen(false); try { useJobs.getState().put(await api.startResearch(project.id, { action })); } catch (e) { toastError(e, 'That did not work.'); } };
+  const start = async (action: 'now' | 'off') => { setOpen(false); try { useJobs.getState().put(await api.startResearch(project.id, action === 'now' && others ? { action, newProjects: true } : { action })); } catch (e) { toastError(e, 'That did not work.'); } };
   return (
     <>
       <button ref={ref} type="button" className="chip" aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen((o) => !o)}><span>Trends</span><b>{on ? 'Checked first' : b.confidential ? 'Off, confidential' : 'Off'}</b></button>
@@ -141,8 +149,9 @@ function TrendsChip({ project }: { project: Project }) {
           <div className="chip-editor trends">
             <h3>Check what is moving first?</h3>
             {b.confidential ? <p>This project is confidential, so nothing about it is looked up. Change that under All settings.</p>
-              : <><p>CUT looks at public sources before it directs, and shows what each finding changed. {SENDS}</p><WhatIsSent project={project} />
-                {on ? <Button onClick={() => void start('off')}>Turn off for this project</Button> : <Button tone="light" onClick={() => void start('now')}>Turn on and check now</Button>}</>}
+              : <><p>CUT looks at public sources before it directs, and shows what each finding changed. {SENDS} {!project.research && DOWNLOADS}</p><WhatIsSent project={project} />
+                {on ? <><Button onClick={() => void start('off')}>Turn off for this project</Button><p className="quiet">What new projects do is under Setup.</p></>
+                  : <><Checkbox label="Also turn it on for projects I make from now on" checked={others} onChange={setOthers} /><Button tone="light" onClick={() => void start('now')}>Turn on and check now</Button></>}</>}
           </div>
         </Popover>
       )}

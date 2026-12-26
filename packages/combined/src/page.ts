@@ -73,12 +73,14 @@ export class Film {
     return c;
   }
   /** The choices and their answer in one still picture, when it can hold them at a size people can read. */
-  private all(place: Place): Crop | null { const c = this.frame(place, this.whole, this.ready); return c.whole && c.view[2] <= Math.max(this.c.viewport.width * 1.34, (this.whole[2] + 16) * 1.34) ? c : null; }
+  private all(place: Place): Crop | null { const c = this.frame(place, this.whole, this.ready); return c.whole && c.view[2] <= Math.max(this.c.viewport.width, this.whole[2] + 16) * 1.3 ? c : null; }
   private control(t: Tap): Rect { return [t.rect[0], t.top, t.rect[2], t.rect[1] + t.rect[3] - t.top]; }
   /** One control with the answer it changes, as large as both fit; the control alone where they stand too far apart. */
   private around(place: Place, tap: Tap): Crop {
-    const own = this.control(tap), area = tap.answer?.area ?? this.answer, sec = tap.rest;
-    for (const must of [unionRect([own, area]), unionRect([own, tap.answer?.type ?? this.headline])]) { const c = this.frame(place, must, sec, this.whole); if (c.whole) return c; }
+    const { whole } = this, area = tap.answer?.area ?? this.answer, sec = tap.rest, row = this.control(tap), own: Rect = [whole[0], row[1], whole[2], row[3]];
+    // Every picture of the run has the page at nearly one size: a camera that zooms from tap to tap only makes people nervous.
+    const far = Math.max(this.c.viewport.width, whole[2] + 16) * 1.14;
+    for (const must of [unionRect([own, area]), unionRect([own, tap.answer?.type ?? this.headline])]) { const c = this.frame(place, must, sec, whole); if (c.whole && c.view[2] <= far) return c; }
     return this.frame(place, own, sec, this.board);
   }
   private on(place: Place, tap: Tap): Crop {

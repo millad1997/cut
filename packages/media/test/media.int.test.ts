@@ -43,6 +43,31 @@ describe('probe', () => {
     await expect(probe(join(MEDIA, 'nope.mp4'))).rejects.toThrow(/could not be found/);
     await expect(probe(join(import.meta.dirname, 'media.int.test.ts'))).rejects.toThrow();
   });
+  it('opens every kind of file the import list offers', async () => {
+    const picture = ['-f', 'lavfi', '-i', 'testsrc2=s=320x240:r=25:d=1'], tone = ['-f', 'lavfi', '-i', 'sine=440:d=1:r=48000'];
+    const kinds: Record<string, string[]> = { video: ['mkv', 'avi', 'm2ts', 'mpg', '3gp', 'wmv', 'mxf'], audio: ['mp3', 'm4a', 'aac', 'flac', 'opus', 'aiff', 'caf', 'wma'], image: ['jpg', 'webp', 'gif', 'avif', 'tiff', 'bmp'] };
+    let read = 0;
+    for (const [kind, list] of Object.entries(kinds)) for (const e of list) {
+      const f = join(MEDIA, `kind.${e}`);
+      const made = await ffmpeg([...(kind === 'audio' ? [] : picture), ...(kind === 'image' ? ['-frames:v', '1'] : tone), ...(e === '3gp' ? ['-c:v', 'libx264', '-c:a', 'aac'] : []), ...(kind === 'video' ? ['-pix_fmt', 'yuv420p'] : []), f]).then(() => true, () => false);
+      if (!made) continue; // this ffmpeg cannot write it, so there is nothing to read
+      expect((await probe(f)).kind, e).toBe(kind);
+      read++;
+    }
+    expect(read).toBeGreaterThan(12);
+  });
+  it('refuses a playlist that calls itself a video, whether it points at another recording or never ends', async () => {
+    const other = join(MEDIA, 'someone-elses.mp4'), mpd = (attrs: string, set: string) => `<?xml version="1.0"?><MPD xmlns="urn:mpeg:dash:schema:mpd:2011" profiles="urn:mpeg:dash:profile:isoff-live:2011" minBufferTime="PT1S" ${attrs}><Period id="0" start="PT0S"><AdaptationSet mimeType="video/mp4">${set}</AdaptationSet></Period></MPD>`;
+    await ffmpeg(['-f', 'lavfi', '-i', 'testsrc2=s=320x240:r=25:d=2', '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', '-g', '25', '-movflags', '+frag_keyframe+empty_moov+default_base_moof', other]);
+    const still = join(MEDIA, 'playlist.mp4'), live = join(MEDIA, 'live-playlist.mp4');
+    writeFileSync(still, mpd('type="static" mediaPresentationDuration="PT2S"', `<Representation id="1" bandwidth="1000" width="320" height="240"><BaseURL>${other}</BaseURL></Representation>`));
+    writeFileSync(live, mpd('type="dynamic" availabilityStartTime="2020-01-01T00:00:00Z" minimumUpdatePeriod="PT1S"', `<SegmentTemplate media="${MEDIA}/none-$Number$.mp4" initialization="${other}" startNumber="1" duration="1" timescale="1"/><Representation id="1" bandwidth="1000" width="320" height="240"/>`));
+    const signal = AbortSignal.timeout(20_000);
+    for (const f of [still, live]) {
+      await expect(importAsset(f, { signal })).rejects.toThrow(/not a kind of video, sound or picture file/);
+      await expect(ffmpeg(['-i', f, '-f', 'null', '-'], { signal })).rejects.toThrow(/not a kind of video, sound or picture file/);
+    }
+  });
 });
 
 describe('pictures', () => {

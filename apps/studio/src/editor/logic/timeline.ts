@@ -4,8 +4,8 @@
  */
 import {
   addTrack, assertUnlocked, clearRange, clipEnd, findClip, framesToSec, fpsNumber, insertTime, lockAt, LockedError, makeTrack, mustFindClip, newId, refreshDuration,
-  removeClips, rippleDelete, rollEdit, setSpeed, shiftLocalTimes, slipClip, sourceTimeAt, splitClip, trimClip,
-  type Clip, type LockScope, type Project, type Sequence, type SynthClip, type Track,
+  removeClips, rippleDelete, rollEdit, setSpeed, shiftLocalTimes, slipClip, sourceTimeAt, splitClip, trimClip, withCutFrames,
+  type Clip, type Links, type LockScope, type Project, type Sequence, type SynthClip, type Track,
 } from '@cut/core';
 
 export const OPENING_FIXED = 'The opening always ends at the handoff, so its alternatives can be swapped. Open it to change what is inside.';
@@ -18,8 +18,8 @@ export function openingOf(p: Project, seqId: string): { cut: Sequence; label: st
 
 /** Sounds and backgrounds that CUT draws itself can be any length, so a ripple through them shortens them instead of cutting them. */
 const isElastic = (c: Clip): boolean => c.kind === 'texture' || c.kind === 'adjustment' || c.kind === 'shape' || c.kind === 'image' || c.kind === 'particles' || (c.kind === 'synth' && (c.generator === 'bed' || c.generator === 'room'));
-/** Travels with a clip through splits, so its pieces can be recognised afterwards. */
-interface Tag { id: string; params?: SynthClip['params'] }
+/** Travels with a clip through splits, so its pieces can be recognised afterwards. `held` is set for locked music: how it was before, see `joinPieces`. */
+interface Tag { id: string; params?: SynthClip['params']; held?: { duration: number; length: number } }
 type Tagged = Clip & { __piece?: Tag };
 
 const contentEnd = (s: Sequence): number => Math.max(1, ...s.tracks.map((t) => Math.max(0, ...t.clips.map(clipEnd))));
@@ -31,15 +31,20 @@ export function onTimeline(seqId: string, recipe: (seq: Sequence, p: Project) =>
     if (!seq) throw new Error('This timeline is no longer in the project.');
     const fixed = openingOf(p, seqId)?.handoff, fitted = contentEnd(seq) === seq.duration;
     const opening = seq.openings && findClip(seq, seq.openings.clipId)?.clip, place = opening && [opening.start, opening.duration];
-    for (const t of seq.tracks) for (const c of t.clips) if (o.ripple && isElastic(c)) (c as Tagged).__piece = { id: c.id, ...(c.kind === 'synth' && { params: { ...c.params } }) };
+    for (const t of seq.tracks) for (const c of t.clips) {
+      if (!isElastic(c)) continue;
+      const held = c.kind === 'synth' && lockAt(seq, t, c.start, clipEnd(c), 'music') ? { duration: c.duration, length: Number(c.params.length) || framesToSec(c.duration, seq.fps) } : undefined;
+      if (o.ripple || held) (c as Tagged).__piece = { id: c.id, ...(held && { held }), ...(c.kind === 'synth' && { params: { ...c.params } }) };
+    }
     const notes = o.ripple ? holdNotes(seq, p) : null;
-    recipe(seq, p);
+    if (o.ripple) withCutFrames(p, seq, () => recipe(seq, p)); else recipe(seq, p);
     notes?.();
     if (seq.openings && place) {
       const c = findClip(seq, seq.openings.clipId)?.clip;
       if (!c || c.start !== place[0] || c.duration !== place[1]) throw new Error(OPENING_FIXED);
     }
-    if (o.ripple) { joinPieces(seq); dropRemovedWords(seq); }
+    joinPieces(seq);
+    if (o.ripple) dropRemovedWords(seq);
     stretchSounds(seq);
     if (fixed !== undefined) seq.duration = fixed; else if (fitted) refreshDuration(seq);
   };
@@ -63,15 +68,23 @@ function holdNotes(seq: Sequence, p: Project): (() => void) | null {
   };
 }
 
+/**
+ * Without the marks of a cut a bed arranges itself for its new length, ending included. Under a lock that would change music somebody
+ * approved, so there it is cut like a recording: the arrangement stays, and only plays on across time that was added.
+ */
 function joinPieces(seq: Sequence): void {
   for (const track of seq.tracks) {
     const groups = new Map<string, Tagged[]>();
     for (const c of track.clips as Tagged[]) if (c.__piece) groups.set(c.__piece.id, [...(groups.get(c.__piece.id) ?? []), c]);
     for (const pieces of groups.values()) {
-      if (pieces.length < 2) continue;
-      const first = pieces[0], last = pieces[pieces.length - 1];
+      const first = pieces[0], last = pieces[pieces.length - 1], { held } = first.__piece!, alone = !track.clips.some((c) => !pieces.includes(c) && c.start < clipEnd(last) && clipEnd(c) > first.start);
+      if (held) {
+        if (first.duration !== held.duration) for (const c of pieces as SynthClip[]) c.params.length ??= held.length;
+        if (alone) pieces.slice(1).forEach((next, i) => { const c = pieces[i] as SynthClip, left = Math.floor((held.length - (Number(c.params.offset) || 0)) * fpsNumber(seq.fps) + 1e-6); c.duration = Math.max(c.duration, Math.min(next.start - c.start, left)); });
+        continue;
+      }
+      if (pieces.length < 2 || !alone) continue;
       first.duration = clipEnd(last) - first.start;
-      // Without the marks of a cut a bed arranges itself for its new length, ending included.
       if (first.kind === 'synth') { first.params = first.__piece!.params!; first.fadeOut = (last as SynthClip).fadeOut; }
       if ('out' in last && last.out) (first as { out?: unknown }).out = last.out;
       track.clips = track.clips.filter((c) => !pieces.includes(c as Tagged) || c === first);
@@ -175,9 +188,9 @@ export function moveClips(seq: Sequence, ids: string[], m: Move): string[] {
     const l = lockAt(seq, g.to, g.clip.start + delta, clipEnd(g.clip) + delta);
     if (l) throw new LockedError(l.reason ? `This part (${l.reason})` : 'This part of the timeline', l.id);
   }
-  const moving = m.copy ? duplicate(plan.map((g) => g.clip)) : plan.map((g) => g.clip);
+  const moving = m.copy ? duplicate(plan.map((g) => g.clip)) : plan.map((g) => g.clip), links: Links = new Map();
   if (!m.copy) for (const g of plan) g.track.clips.splice(g.track.clips.findIndex((c) => c.id === g.clip.id), 1);
-  plan.forEach((g, i) => clearRange(seq, g.to, moving[i].start + delta, clipEnd(moving[i]) + delta));
+  plan.forEach((g, i) => clearRange(seq, g.to, moving[i].start + delta, clipEnd(moving[i]) + delta, links));
   plan.forEach((g, i) => { moving[i].start += delta; g.to.clips.push(moving[i]); sort(g.to); seq.duration = Math.max(seq.duration, clipEnd(moving[i])); });
   return m.copy ? moving.map((c) => c.id) : ids;
 }
@@ -191,7 +204,7 @@ export function trim(seq: Sequence, p: Project, id: string, edge: 'in' | 'out', 
   for (const g of group) {
     const others = g.track.clips.filter((c) => c !== g.clip), end = clipEnd(g.clip);
     if (edge === 'in') {
-      d = Math.max(Math.min(d, g.clip.duration - 1), -g.clip.start, -headroom(seq, g.clip));
+      d = Math.max(Math.min(d, g.clip.duration - 1), -headroom(seq, g.clip));
       if (!o.ripple) d = Math.max(d, Math.max(0, ...others.filter((c) => c.start < g.clip.start).map(clipEnd)) - g.clip.start);
     } else {
       d = Math.min(Math.max(d, 1 - g.clip.duration), Math.max(0, sourceRoom(p, seq, g.clip) - g.clip.duration));
@@ -276,11 +289,12 @@ export function place(seq: Sequence, items: { trackId: string; clip: Clip }[], m
   if (!items.length) return;
   const from = Math.min(...items.map((i) => i.clip.start)), to = Math.max(...items.map((i) => clipEnd(i.clip)));
   if (mode === 'ripple') insertTime(seq, from, to - from);
+  const links: Links = new Map();
   for (const { trackId, clip } of items) {
     const t = seq.tracks.find((x) => x.id === trackId);
     if (!t) throw new Error('That track no longer exists.');
     assertUnlocked(seq, t, null, clip.start, clipEnd(clip));
-    clearRange(seq, t, clip.start, clipEnd(clip));
+    clearRange(seq, t, clip.start, clipEnd(clip), links);
     t.clips.push(clip); sort(t);
     seq.duration = Math.max(seq.duration, clipEnd(clip));
   }

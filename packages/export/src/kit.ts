@@ -84,7 +84,7 @@ export async function exportKit(o: ExportKitOptions): Promise<ExportRecord> {
     const { research, problem } = await readResearch(p, projectDir);
     if (problem) warnings.push(problem);
     if (cut) {
-      await text('post', `${base}-post.txt`, postCopyText(cut));
+      await text('post', `${base}-post.txt`, postCopyText(cut, p, o.sequenceId));
       if (cut.testPlan.length || (seq.openings?.variants.length ?? 0) > 1) await text('plan', `${base}-test-plan.md`, testPlanText(cut, p));
     }
     await text('sources', `${base}-sources.md`, sourceLog(p, o.sequenceId, { cut, research }));

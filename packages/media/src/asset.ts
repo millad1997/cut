@@ -49,11 +49,12 @@ export interface ImportOptions {
   /** Set for files CUT made inside the project folder; they are then stored by relative path so the folder can move. */
   projectDir?: string;
   rights?: Asset['rights'];
+  signal?: AbortSignal;
 }
 /** Describes a file as an asset. Reads it, never copies or changes it. */
 export async function importAsset(file: string, o: ImportOptions = {}): Promise<Asset> {
   const full = resolve(file);
-  const p = await probe(full);
+  const p = await probe(full, { signal: o.signal });
   const [info, hash] = await Promise.all([stat(full), fingerprintFile(full)]);
   const owned = o.projectDir && full.startsWith(resolve(o.projectDir) + sep);
   const origin = o.origin ?? 'import';
@@ -61,7 +62,7 @@ export async function importAsset(file: string, o: ImportOptions = {}): Promise<
     id: newId('ast'), kind: p.kind, name: o.name ?? basename(full, extname(full)), origin,
     file: { path: owned ? relative(resolve(o.projectDir!), full).split(sep).join('/') : full, scope: owned ? 'project' : 'original', size: info.size, mtimeMs: info.mtimeMs, hash },
     ...(p.video && { video: p.video }), ...(p.audio && { audio: p.audio }), ...(p.image && { image: p.image }),
-    derived: {}, offline: false, tags: [], testAsset: false,
+    derived: {}, offline: false, tags: [], testAsset: p.testAsset ?? false,
     rights: o.rights ?? { provenance: origin === 'import' ? `Added by you from ${full}` : `Made by CUT (${origin})`, allowed: {} },
     meta: p.problems.length ? { problems: p.problems } : {},
   };

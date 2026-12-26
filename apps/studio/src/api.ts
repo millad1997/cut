@@ -4,7 +4,7 @@
  */
 import type { CheckpointChoices, LiveRecord, Suggestion } from '@cut/livekit';
 import type {
-  Asset, Brief, BrandKit, ChatProposal, ExportRecord, Health, Job, MakeRequest, PatchRequest, Project,
+  Asset, Brief, BrandKit, Capability, ChatProposal, ExportRecord, Health, Job, MakeRequest, PatchRequest, Project,
   ProjectPayload, ProjectSummary, Quality, RenderSettings, ResearchSnapshot, Transcript, VersionInfo, Word,
 } from '@cut/core';
 
@@ -56,7 +56,9 @@ export interface BrowseEntry { name: string; path: string; kind: 'folder' | 'vid
 export interface BrowseResult { path: string; parent: string | null; entries: BrowseEntry[]; roots?: { label: string; path: string }[] }
 export interface ModelInfo { id: string; label: string; purpose?: string; bytes?: number; license?: string; state: 'ready' | 'missing' | 'downloading' | 'broken'; detail?: string; optional?: boolean }
 export type ResearchAction =
-  | { action: 'now' | 'freeze' | 'unfreeze' | 'off' }
+  /** `newProjects` also decides for projects made from now on. */
+  | { action: 'now'; newProjects?: boolean }
+  | { action: 'freeze' | 'unfreeze' | 'off' }
   /** `screenshots` are full paths or data: addresses. */
   | { action: 'import'; urls?: string[]; notes?: string; csv?: string; screenshots?: string[]; platform?: string };
 
@@ -74,6 +76,9 @@ export type LiveRequest = { sequenceId: string; publicDemo?: string; checkpoints
 export const api = {
   health: (signal?: AbortSignal) => get<Health>('/api/health', signal),
   events: () => new EventSource('/api/events'),
+  /** Who suggests wording, and whether words leave this computer for it. */
+  writer: () => get<Capability>('/api/setup/writer'),
+  researchNewProjects: (newProjects: boolean) => post<Capability>('/api/setup/research', { newProjects }),
 
   projects: () => get<ProjectSummary[]>('/api/projects'),
   createProject: (name?: string) => post<ProjectPayload>('/api/projects', name ? { name } : {}),
@@ -106,6 +111,8 @@ export const api = {
 
   ideas: (id: string, refresh = false) => post<Job>(at(id, '/ideas'), { refresh }),
   make: (id: string, request: MakeRequest) => post<Job>(at(id, '/make'), request),
+  /** What is worth a look in the edit as it is now, which can differ from the finished file. */
+  editNotes: (id: string, cutId: string) => get<{ notes: string[] }>(at(id, `/cuts/${enc(cutId)}/checks`)),
   switchOpening: (id: string, cutId: string, variantId: string) => post<ProjectPayload>(at(id, `/cuts/${enc(cutId)}/opening`), { variantId }),
   renderOpenings: (id: string, cutId: string, quality: Quality, variantIds?: string[]) => post<Job>(at(id, `/cuts/${enc(cutId)}/openings/render`), { variantIds, quality }),
   render: (id: string, request: { sequenceId: string; cutId?: string; settings: RenderSettings }) => post<Job>(at(id, '/render'), request),

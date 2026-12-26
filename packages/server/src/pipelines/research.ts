@@ -2,7 +2,7 @@ import { UserError } from '../errors.ts';
 import type { TaskSpec } from '../jobs.ts';
 import { loadResearch, saveResearch, type Kit } from './shared.ts';
 
-export type ResearchInput = { action: 'now' | 'freeze' | 'unfreeze' | 'off' } | { action: 'import'; urls?: string[]; notes?: string; csv?: string; screenshots?: string[]; platform?: string };
+export type ResearchInput = { action: 'now'; /** Whether projects made from now on research too. Left out, that choice stays as it is. */ newProjects?: boolean } | { action: 'freeze' | 'unfreeze' | 'off' } | { action: 'import'; urls?: string[]; notes?: string; csv?: string; screenshots?: string[]; platform?: string };
 const LABELS = { now: 'Checking what is moving in this topic', freeze: 'Freezing this research', unfreeze: 'Unfreezing this research', off: 'Turning research off', import: 'Reading your references' };
 
 export const researchTask = (kit: Kit): TaskSpec => ({
@@ -29,9 +29,9 @@ export const researchTask = (kit: Kit): TaskSpec => ({
       if (project.brief.confidential) throw new UserError('This project is marked confidential, so nothing about it is sent to public sources.', { hint: 'Turn that off in the brief, or import references yourself.', retryable: false });
       if (known?.frozen) throw new UserError('This research is frozen.', { hint: 'Unfreeze it first if you want a new snapshot.', retryable: false });
       const { runResearch } = await kit.services.use('research', 'runResearch');
-      // Pressing the button is the permission: this project, and new ones from now on, keep their research current.
+      // Pressing the button is the permission for this project. Others follow only when that was chosen as well.
       const { project: now } = await setting('on');
-      kit.prefs.set('research', 'on');
+      if (input.action === 'now' && input.newProjects !== undefined) kit.prefs.set('research', input.newProjects ? 'on' : 'off');
       await saveResearch(kit, t.projectId, await runResearch({ project: now, projectDir: dir, signal: t.signal, onProgress }));
     });
   },

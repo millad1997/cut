@@ -5,6 +5,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { url } from '../api.ts';
 import { clock } from '../lib/format.ts';
 import { cx } from '../ui/index.tsx';
+import { Picture } from '../ui/Picture.tsx';
 import { onTime, player } from './state.ts';
 
 interface Wave { perSecond: number; min: number[]; max: number[] }
@@ -19,6 +20,14 @@ export function useWave(project: Project, assetId: string | null): Wave | null {
     return () => { live = false; };
   }, [key]);
   return wave?.key === key ? wave.wave : null;
+}
+const strips = new Map<string, Promise<number>>();
+/** A small picture of a moment, taken from the thumbnails that were made on import, so a list of selects is there at once. */
+export function Thumb({ project, assetId, sec }: { project: Project; assetId: string; sec: number }) {
+  const dir = project.assets[assetId]?.derived.thumbs, [every, setEvery] = useState(0);
+  useEffect(() => { if (!dir) return; let live = true, p = strips.get(dir); if (!p) strips.set(dir, (p = fetch(url.file(project.id, `${dir}/index.json`)).then((r) => r.json() as Promise<{ everySec: number }>).then((x) => x.everySec, () => 0))); void p.then((n) => { if (live) setEvery(n); }); return () => { live = false; }; }, [dir]);
+  if (!project.assets[assetId]?.video || (dir && !every)) return null;
+  return <Picture src={dir ? url.file(project.id, `${dir}/${String(Math.floor(sec / every)).padStart(4, '0')}.jpg`) : url.assetFrame(project.id, assetId, Math.round(sec), 200)} alt="" loading="lazy" />;
 }
 /** Peaks of a stretch, one pair per column, normalised so that quiet recordings can be read too. */
 function columns(w: Wave, from: number, to: number, n: number): [number, number][] {

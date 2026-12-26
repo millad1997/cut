@@ -39,12 +39,13 @@ export async function finishCut(ctx: StudioContext, o: FinishOptions): Promise<C
   const covers = (o.covers?.map((c) => ({ frame: Math.min(main.duration - 1, b.frame(c.at)), label: c.label })) ?? [{ frame: Math.min(main.duration - 1, b.frame(0.8)), label: 'Hook' }, ...(promise ? [{ frame: Math.min(main.duration - 1, promise.paidAtFrame + b.frame(0.4)), label: 'Payoff' }] : [])]);
   const cut: Cut = {
     id: `cut_${b.scope}`, ideaId: idea.id, destination: recipe.destination, sequenceId: main.id, name: o.name ?? `${idea.title} (${name})`, look: recipe.look.id, direction: directionOf(recipe),
-    post: await postCopy(ctx, idea, recipe.destination, facts, { voice: recipe.voice, evidence: used, ...o.post }), covers,
+    post: await postCopy(ctx, idea, recipe.destination, facts, o.post), covers,
     testPlan: testPlan({ idea, destination: recipe.destination, goal: ctx.project.brief.goal, openings: main.openings, handoffSec: main.openings ? b.sec(main.openings.handoff) : undefined }),
     ...(promise && { promise }), warnings: [], approved: false, createdAt: new Date().toISOString(),
   };
   const merged = { ...ctx.project, evidence, assets: { ...ctx.project.assets, ...byId(b.assets) }, sequences: { ...ctx.project.sequences, ...byId(sequences) } };
-  cut.warnings = [...new Set([...recipe.warnings, ...(o.warnings ?? []), ...warnings, ...checkCut(merged, cut)])];
+  cut.checks = checkCut(merged, cut);
+  cut.warnings = [...new Set([...recipe.warnings, ...(o.warnings ?? []), ...warnings, ...cut.checks])];
   return { cut, sequences, assets: b.assets as Asset[], ...(o.evidence?.length && { evidence: o.evidence }) };
 }
 const byId = <T extends { id: string }>(list: readonly T[]): Record<string, T> => Object.fromEntries(list.map((x) => [x.id, x]));

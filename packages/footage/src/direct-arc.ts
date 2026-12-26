@@ -28,7 +28,7 @@ export function directArc(d: Directing): OpeningSpec[] {
   const roomy = recipe.look.framing.layout !== 'bleed';
   c.onPicture = roomy && (dest === 'shorts' || (d.idea.archetype === 'demonstration' && s.suspects.length > 1));
   // Subtitles stay off the part that is worked on and off the screen that shows the difference.
-  c.things = [...(fix?.box ? [{ assetId: r.asset.id, box: fix.box }] : []), ...(thing ? [{ assetId: r.asset.id, box: thing }] : []), ...s.inserts.flatMap((x) => (x.box ? [{ assetId: x.assetId, box: x.box }] : []))];
+  c.things = [...(fix?.box ? [{ assetId: r.asset.id, box: fix.box }] : []), ...(thing ? [{ assetId: r.asset.id, box: thing, matters: fix?.box ? 0.5 : 1 }] : []), ...s.inserts.flatMap((x) => (x.box ? [{ assetId: x.assetId, box: x.box }] : []))];
 
   // The two passages are compared by ear, so they play equally loud. Nothing else is done to either of them.
   const loud = (x?: Beat) => r.analysis.sound?.passages.find((p) => x && Math.abs(p.t0 - x.t0) < 0.1)?.lufs, gap = (loud(trouble) ?? 0) - (loud(won) ?? 0), even = trouble && won.kind === 'hear' && Math.abs(gap) >= 1 ? Math.round(Math.max(-6, Math.min(6, gap)) * 10) / 10 : 0;

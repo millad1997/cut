@@ -61,23 +61,24 @@ const shortsTask = (kit: Kit): TaskSpec => ({
   async run(t) {
     const input = t.input as unknown as ShortsInput, l = await long(), first = await kit.store.read(t.projectId);
     const work: Piece[] = t.memo.work ? structuredClone(t.memo.work as Piece[]) : input.selectIds.flatMap((selectId) => input.platforms.map((destination) => ({ selectId, destination, name: `${PLACE[destination]}: ${selectOf(first.project, l, selectId).title}` })));
-    const id = (w: Piece) => `${w.selectId}:${w.destination}`;
-    t.stages(work.flatMap((w) => [...(w.cutId ? [] : [{ id: `direct:${id(w)}`, label: `Directing ${w.name}`, weight: 2 }]), ...(w.rendered || !input.render ? [] : [{ id: `render:${id(w)}`, label: `Rendering ${w.name}`, weight: 5 }])]));
+    // The page finds a cut's progress by these names: by number while it has no cut yet, by the cut after a restart.
+    const names = new Map(work.map((w, i) => [w, { direct: `direct${i}`, render: w.cutId ? `render:${w.cutId}` : `render${i}` }])), id = (w: Piece) => names.get(w)!;
+    t.stages(work.flatMap((w) => [...(w.cutId ? [] : [{ id: id(w).direct, label: `Directing ${w.name}`, weight: 2 }]), ...(w.rendered || !input.render ? [] : [{ id: id(w).render, label: `Rendering ${w.name}`, weight: 5 }])]));
     const save = () => { t.remember({ work }); t.result({ cutIds: work.filter((w) => w.cutId).map((w) => w.cutId!) }); }, failed: string[] = [];
     if (!t.memo.work) await kit.store.addVersion(t.projectId, `Before making ${plural(work.length, 'cut')} from selects`, true);
     save();
     let videos: Promise<void> = Promise.resolve();
     const render = async (w: Piece) => {
       const { exportKit } = await kit.services.use('exporter', 'exportKit'), { project, dir } = await kit.store.read(t.projectId), cut = project.cuts.find((c) => c.id === w.cutId);
-      if (!cut) { t.skip(`render:${id(w)}`, 'This cut was removed in the meantime'); return; }
-      const record = await t.step(`render:${id(w)}`, () => exportKit({ project, projectDir: dir, sequenceId: cut.sequenceId, cutId: cut.id, settings: { ...DEFAULT_RENDER, quality: input.quality }, signal: t.signal, onProgress: renderProgress(t, `render:${id(w)}`) }));
+      if (!cut) { t.skip(id(w).render, 'This cut was removed in the meantime'); return; }
+      const record = await t.step(id(w).render, () => exportKit({ project, projectDir: dir, sequenceId: cut.sequenceId, cutId: cut.id, settings: { ...DEFAULT_RENDER, quality: input.quality }, signal: t.signal, onProgress: renderProgress(t, id(w).render) }));
       await publishExport(kit, t, record);
       w.rendered = true; save();
     };
     try {
       for (const w of work) {
         if (!w.cutId) try {
-          await t.step(`direct:${id(w)}`, async (onProgress) => {
+          await t.step(id(w).direct, async (onProgress) => {
             const ctx = await studioContext(kit, t, onProgress), { read } = await reading(kit, t.projectId), s = selectOf(ctx.project, l, w.selectId), request = l.longform(ctx.project).selects!.request;
             // A take that is already there keeps its place; this one gets the next number.
             let plan: Awaited<ReturnType<Long['directSelect']>>, variation = ctx.project.cuts.filter((c) => s.cutIds.includes(c.id) && c.destination === w.destination).length;
@@ -88,7 +89,7 @@ const shortsTask = (kit: Kit): TaskSpec => ({
             await kit.store.change(t.projectId, `Make ${w.name}`, (d) => insertExcerpt(d, done, s.id, l), { origin: 'director' });
             w.cutId = done.cut.id; save();
           });
-        } catch (e) { if (t.signal.aborted) throw e; failed.push(`${w.name}: ${errorText(e)}`); if (input.render) t.skip(`render:${id(w)}`, 'It could not be directed'); continue; }
+        } catch (e) { if (t.signal.aborted) throw e; failed.push(`${w.name}: ${errorText(e)}`); if (input.render) t.skip(id(w).render, 'It could not be directed'); continue; }
         if (input.render && !w.rendered) { videos = videos.then(() => render(w)).catch((e) => { if (t.signal.aborted) throw e; failed.push(`${w.name}: ${errorText(e)}`); }); videos.catch(() => undefined); }
       }
     } finally { await videos.catch(() => undefined); }
@@ -104,7 +105,7 @@ const againTask = (kit: Kit): TaskSpec => ({
   lane: 'render', resumable: true,
   async run(t) {
     const input = t.input as unknown as AgainInput, l = await long();
-    t.stages([...(t.memo.done ? [] : [{ id: 'direct', label: 'Making it again around what you approved', weight: 2 }]), ...(input.render ? [{ id: 'render', label: 'Rendering', weight: 5 }] : [])]);
+    t.stages([...(t.memo.done ? [] : [{ id: 'direct', label: 'Making it again around what you approved', weight: 2 }]), ...(input.render ? [{ id: 'render0', label: 'Rendering', weight: 5 }] : [])]);
     if (!t.memo.done) await t.step('direct', async (onProgress) => {
       const ctx = await studioContext(kit, t, onProgress), { project } = ctx, cut = project.cuts.find((c) => c.id === input.cutId), seq = cut && project.sequences[cut.sequenceId], from = seq && l.sourceSpan(seq);
       if (!cut || !seq || !from) throw new UserError('This cut was not made from a select, so CUT cannot make it again here.', { retryable: false });
@@ -127,12 +128,12 @@ const againTask = (kit: Kit): TaskSpec => ({
       await kit.store.addVersion(t.projectId, `Before making “${cut.name}” again`, true);
       await kit.store.change(t.projectId, `Make “${cut.name}” again`, put, { origin: 'user' });
       t.remember({ done: true });
-      t.result({ cutIds: [cut.id], kept: r.kept, changed: r.changed, compared, summary: `${l.describeKept(r.kept)} Changed: ${r.changed.join(', ')}.` });
+      t.result({ cutIds: [cut.id], kept: r.kept, changed: r.changed, compared, summary: `${l.describeKept(r.kept)} ${r.changed.length ? `Different now: ${r.changed.join(', ')}.` : 'There was nothing else to change.'}` });
     });
     if (!input.render) return;
     const { exportKit } = await kit.services.use('exporter', 'exportKit'), { project, dir } = await kit.store.read(t.projectId), cut = project.cuts.find((c) => c.id === input.cutId);
     if (!cut) throw new UserError('This cut was removed before it could be rendered.', { retryable: false });
-    await publishExport(kit, t, await t.step('render', () => exportKit({ project, projectDir: dir, sequenceId: cut.sequenceId, cutId: cut.id, settings: { ...DEFAULT_RENDER, quality: input.quality }, signal: t.signal, onProgress: renderProgress(t, 'render') })));
+    await publishExport(kit, t, await t.step('render0', () => exportKit({ project, projectDir: dir, sequenceId: cut.sequenceId, cutId: cut.id, settings: { ...DEFAULT_RENDER, quality: input.quality }, signal: t.signal, onProgress: renderProgress(t, 'render0') })));
   },
 });
 
@@ -203,7 +204,7 @@ const translateTask = (kit: Kit): TaskSpec => ({
   },
 });
 export async function writerFor(kit: Kit, p: Project) {
-  const w = await kit.services.writer();
+  const w = await kit.services.writerSetUp();
   if (!w) throw new UserError('No writer is installed, so CUT cannot translate by itself.', { status: 409, retryable: false, hint: 'Install one under Setup, or export the subtitles as SRT, translate them elsewhere, and import the file here.' });
   if (!w.local && p.brief.confidential) throw new UserError('This project is confidential, and the writer that is set up would send its words to another company.', { status: 409, retryable: false, hint: 'Use the writer on this computer, or import a translated SRT file.' });
   return w;

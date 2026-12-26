@@ -69,8 +69,10 @@ const rowsOf = (s: Scene, taps: Tap[]): Rect => { const own = (t: Tap): Rect => 
 /** Those rows close up, together with what the page says about them so far when the two fit one picture. */
 function near(s: Scene, taps: Tap[], o: { like?: Framing; low?: boolean } = {}): Framing {
   const r = rowsOf(s, taps), w = s.waiting, both = w && w[1] > r[1] ? unionRect([r, w]) : null;
-  return s.f.shared(both && both[2] < 300 && both[3] < Math.min(260, s.f.roomFor(both, s.ready)) ? both : r, { sec: s.ready, pad: 6, ...o });
+  return s.f.shared(both && both[2] < 300 && both[3] < Math.min(260, s.f.roomFor(both, s.ready)) ? both : r, { sec: [s.ready, s.done], pad: 6, ...o });
 }
+/** The same for a camera that has to travel there: when it would hardly come closer, it stays where everything is in view. */
+const closeOn = (s: Scene, taps: Tap[], wide: Framing): Framing => { const fr = near(s, taps, { like: wide }); return fr.view[2] > wide.view[2] * 0.8 ? wide : fr; };
 /** The lowest part of the board together with the stated result: where the whole outcome fits a phone-safe area. */
 function outcomeArea(s: Scene, sec: number): Rect {
   const height = s.f.roomFor(s.board, sec), all = s.stated ? unionRect([s.board, s.stated]) : s.board, bottom = all[1] + all[3], h = Math.min(all[3], height);
@@ -83,6 +85,9 @@ function outcomeArea(s: Scene, sec: number): Rect {
 const outcome = (s: Scene, sec = s.done, like?: Framing): Framing => s.f.shared(outcomeArea(s, sec), { sec, like });
 /** The payoff as large as it stays sharp: the stated answer, or the options that survived when the page only counts them. */
 function onAnswer(s: Scene, like?: Framing): Framing {
+  // A result set in small type is stronger next to the option it is about.
+  const both = s.tells && s.stated && s.spots.length ? unionRect([...s.spots, s.stated]) : null;
+  if (both && s.type < 24 && both[3] < s.f.roomFor(both, s.done)) return s.f.shared(both, { sec: s.done, pad: 8, like });
   if (!s.tells && s.spots.length) return s.f.shared(unionRect(s.spots), { sec: s.done, pad: 8, like, low: true });
   return s.answer[2] > s.cam.at(s.done).width * 0.72 || like ? s.f.shared(s.answer, { sec: s.done, pad: 14, like, low: true }) : s.f.close(s.answer, { sec: s.done });
 }
@@ -102,13 +107,15 @@ type OpeningId = 'how' | 'dare' | 'plan' | 'answer' | 'last' | 'everyone' | 'cou
 const openingsFor = (shape: Shape, short: boolean): OpeningId[] => (short || shape === 'lastone' || shape === 'sides' ? ['last', 'everyone', 'answer'] : shape === 'outcome' ? ['answer', 'dare', 'plan'] : shape === 'predicament' ? ['dare', 'plan', 'answer'] : shape === 'howto' ? ['how', 'answer', 'plan'] : ['count', 'answer', 'plan']);
 const lineId = (id: OpeningId, i: number) => (i ? `o:${id}` : 'o:own');
 
+/** "Feb 6–7 and Feb 13–14" is said without the second month. */
+const once = (line: string, names: string[]): string => { const head = names[0]?.split(' ')[0]; return names.length > 1 && head && names.every((n) => n.split(' ').length === 2 && n.startsWith(`${head} `)) ? names.slice(1).reduce((s, n) => s.replace(new RegExp(`(?<=[, ])${n}`), n.slice(head.length + 1)), line) : line; };
 export function narrowLines(j: Pick<Job, 'idea' | 'shown' | 'shape' | 'length'>): Said[] {
   const n = narrowingOf(j.shown!)!, { idea, length } = j, last = called(n.last.name, n.people), one = oneOf(n.options), back = j.shown!.facts.contrast?.left, stories = narrowingStories(j.shown!), hookOf = (shape: Shape) => stories.find((d) => d.shape === shape)?.hook ?? idea.hook;
   const others = n.steps.slice(0, -1).map((s) => s.name), listed = n.people && others.length <= 6 && others.every((x) => !/\s/.test(x)), teach = j.shape === 'howto', [count, names] = parts(teach ? resultLine(n) : line(idea, 'payoff')), short = length === 'loop';
   const openings: Record<OpeningId, string> = {
     how: idea.hook, count: hookOf('countdown'), dare: hookOf('predicament'),
-    plan: n.people ? `When ${many(n.inputs.used, n.inputs, ['choice', 'choices'])} need one ${one}.` : 'When every choice rules something out.',
-    answer: n.left === 0 ? `Not one ${one} works.` : n.left === 1 ? `The only ${one} left.` : `Only ${many(n.left, n.options)} left.`,
+    plan: n.people ? `When ${many(n.inputs.used, n.inputs, ['choice', 'choices'])} need ${aOr(one)}.` : 'When every choice rules something out.',
+    answer: n.left === 0 ? `No ${one} works.` : n.left === 1 ? `The only ${one} left.` : `Only ${many(n.left, n.options)} left.`,
     last: short ? `Then ${last}.` : `${Many(n.prev, n.options)} left. Then ${last}.`,
     everyone: n.people ? `Every group has ${aOr(n.last.name)}.` : 'It is always the last condition.',
   };
@@ -118,7 +125,7 @@ export function narrowLines(j: Pick<Job, 'idea' | 'shown' | 'shape' | 'length'>)
     // Every name is a recording of its own: cut out of one sentence, they would run into each other.
     ...(teach || !listed ? [] : others.map((text, i) => ({ id: `name${i}`, text: `${text}.` }))),
     ...(teach ? [] : [{ id: 'left', text: j.shape === 'outcome' ? '' : line(idea, 'attempt') }, { id: 'turn', text: line(idea, 'turn') || `Then ${last}.` }]),
-    ...(teach ? [] : [{ id: 'count', text: count }, { id: 'names', text: names }]),
+    ...(teach ? [] : [{ id: 'count', text: count }, { id: 'names', text: names, aloud: once(names, j.shown!.facts.outcome.names) }]),
     { id: 'why', text: line(idea, 'why') || (length === 'long' && back !== undefined ? `Take ${last} out, and there ${back === 1 ? 'is' : 'are'} ${say(back)}.` : '') }, { id: 'button', text: line(idea, 'button') },
     { id: 'without', text: line(idea, 'problem') || (length === 'long' ? kin('sides').find((b) => b.role === 'problem')?.line ?? '' : '') }, { id: 'with', text: `With ${last}: ${n.left === 0 ? 'none' : many(n.left, n.options)}.` },
     ...steps.map((b, i) => ({ id: `step${i + 1}`, text: b.line })), ...openingsFor(j.shape, short).map((id, i) => ({ id: lineId(id, i), text: i || (short && id === 'last') ? openings[id] : idea.hook })),
@@ -132,7 +139,7 @@ interface Start { framing: Framing; /** Film second. */ at: number; /** The fing
 
 export async function directNarrow(j: Job): Promise<Laid> {
   const s = await readScene(j, j.cam, j.f), other = j.second ? await readScene(j, j.second, new Framer(j.b, j.recipe, j.second)) : null, { b, voice, shape } = j;
-  const wide = s.f.shared(s.board, { sec: s.done });
+  const wide = s.f.shared(s.board, { sec: [s.done, s.start] });
   s.f.settle(wide); other?.f.settle(wide);
   s.taps.slice(0, -1).forEach((t, i) => counted(j, `After ${s.taps.slice(0, i + 1).map((x) => x.name).join(', ')}, ${t.left} ${t.left === 1 ? `${oneOf(s.options)} is` : `${allOf(s.options)} are`} left.`, s.cam.capture.id, t.t0, t.rest));
   counted(j, `${s.taps.length - 1} of ${s.taps.length} ${allOf(s.inputs, 'choices')} are in, one to go.`, s.cam.capture.id, s.ready - 0.1, s.taps.at(-1)!.t0);
@@ -142,7 +149,7 @@ export async function directNarrow(j: Job): Promise<Laid> {
   const loop = j.length === 'loop', long = j.length === 'long', take = loop || (j.recipe.destination === 'reels' && !long && shape !== 'sides' && shape !== 'howto'), late = loop || shape === 'lastone' || shape === 'sides';
   const ids = openingsFor(shape, loop), needs = ids.map((id, i) => Math.max(voice.spoken ? voice.sec(lineId(id, i)) + 0.05 : 0, readable(j, voice.text(lineId(id, i)), true)) + (id === 'answer' ? backFor(s, late) + LEAD : 0));
   const handoff = handoffAt(j, Math.max(loop ? 1.2 : 1.7, ...needs));
-  const loops = loop || (take && !!s.off && voice.has('why')), start: Start = shape === 'sides' && !loop ? sidesStart(j, s) : { framing: take && late ? near(s, s.taps.slice(-1), { like: wide }) : wide, at: take && late ? s.taps.at(-1)!.t0 - 0.04 : late ? s.ready : s.start, coming: take || !late, still: loops };
+  const loops = loop || (take && !!s.off && voice.has('why')), start: Start = shape === 'sides' && !loop ? sidesStart(j, s) : { framing: take && late ? closeOn(s, s.taps.slice(-1), wide) : wide, at: take && late ? s.taps.at(-1)!.t0 - 0.04 : late ? s.ready : s.start, coming: take || !late, still: loops };
   b.openingUntil(handoff);
   if (take) oneTake(j, s, start.framing, wide, handoff, late);
   else {
@@ -228,17 +235,17 @@ const verdict = (j: Job, s: Scene, at: number) => (s.left ? j.b.accent('reveal',
 /** What is left, close up. Where the page only counts, our type names it and each one lights up as it is named. */
 function theAnswer(j: Job, s: Scene, fr: Framing, at: number, to: number, cut: 'accent' | null = flourish(j, true)): void {
   const { b, voice } = j, told = speaks(s, fr) || !voice.has('names');
-  shoot(j, b, s.cam, fr, { at, spans: held(s.done, at, to), drift: 0.025, finger: false, beat: 'The answer', evidenceId: evidenceOf(j.idea, 'payoff'), transition: cut, highlights: told || s.tells ? [] : lit(j, s, 'names', 0.14, to - at) });
+  shoot(j, b, s.cam, fr, { at, spans: held(s.done, at, to), drift: 0.025, finger: false, beat: 'The answer', evidenceId: evidenceOf(j.idea, 'payoff'), transition: cut, highlights: told || s.tells ? [] : lit(j, s, fr, 'names', 0.14, to - at) });
   paidAt(j, at + 0.1);
   if (voice.spoken) voice.say(b, 'names', at + 0.14);
   if (!told) headline(j, b, voice.text('names'), fr, { at, to, ...(fr.box && s.f.bleed ? { v: 1 as const } : {}) });
 }
 /** A frame around each surviving option from the moment its name is said, or one after another in a silent cut. */
-function lit(j: Job, s: Scene, id: string, saidAt: number, to: number): HighlightSpec[] {
-  const names = j.shown!.facts.outcome.names, words = j.voice.words(id), color = pointerColour(s.cam.at(s.done).rows[Math.round(s.spots[0]?.[1] ?? 0)]?.color ?? s.cam.ground, j.recipe.look);
+function lit(j: Job, s: Scene, fr: Framing, id: string, saidAt: number, to: number): HighlightSpec[] {
+  const top = s.f.visible(fr)[1] + 3, names = j.shown!.facts.outcome.names, words = j.voice.words(id), color = pointerColour(s.cam.at(s.done).rows[Math.round(s.spots[0]?.[1] ?? 0)]?.color ?? s.cam.ground, j.recipe.look);
   let from = 0;
-  return s.spots.map((rect, i) => {
-    const first = plain(names[i]?.split(/\s+/)[0] ?? '').slice(0, 3), k = words && first ? words.findIndex((w, n) => n >= from && plain(w.text).startsWith(first)) : -1;
+  return s.spots.map(([x, y, w, h], i) => {
+    const rect: Rect = [x, Math.max(y, top), w, y + h - Math.max(y, top)], [head, next] = (names[i] ?? '').split(/\s+/).map((t) => plain(t).slice(0, 3)), said = (t?: string) => (words && t ? words.findIndex((q, n) => n >= from && plain(q.text).startsWith(t)) : -1), k = said(head) >= 0 ? said(head) : said(next?.replace(/\D.*$/, ''));
     if (k >= 0) from = k + 1;
     return { rect, style: 'box' as const, color, pad: 2, from: saidAt + (k >= 0 ? words![k].t0 : i * 0.45), to };
   });
@@ -282,7 +289,7 @@ function oneTake(j: Job, s: Scene, first: Framing, wide: Framing, handoff: numbe
     before.forEach((x, i) => { at.push(t); pins.push({ src: x.t0, at: t }); t += (gaps[i] ?? 0) * j.beat; });
   }
   const said = Math.max(0.55, readable(j, voice.text('turn'))), tap = late ? handoff : nextBeat(j, at.at(-1)! + 0.45 + said, 0.5);
-  if (before.length) { pins.push({ src: s.ready, at: tap - 0.5 }); go(tap - said, near(s, [last], { like: wide }).view, tap - said + Math.min(move, said - 0.1)); }
+  if (before.length) { pins.push({ src: s.ready, at: tap - 0.5 }); go(tap - said, closeOn(s, [last], wide).view, tap - said + Math.min(move, said - 0.1)); }
   pins.push({ src: last.t0, at: tap });
   // A loop has no time for the close-up: the change itself, seen whole, is the answer.
   const target = loop ? wide : onAnswer(s, first), told = speaks(s, target), back = tap + 0.12, inAt = loop ? back : nextBeat(j, back + move + 0.6, 0.5), arrive = inAt + move, undo = s.off && (loop || voice.has('why')) ? s.off : null;
@@ -298,7 +305,7 @@ function oneTake(j: Job, s: Scene, first: Framing, wide: Framing, handoff: numbe
     pins.push({ src: s.done, at: offAt - 0.4 }, { src: undo.t0, at: offAt }, { src: undo.rest, at: end });
     go(loop ? end - move - 0.03 : hold, first.view);
   } else pins.push({ src: s.done, at: hold }, { src: s.done, at: end });
-  const shot = shoot(j, b, s.cam, first, { at: handoff, keys, beat: 'One take', evidenceId: evidenceOf(j.idea, 'payoff'), highlights: [...before.flatMap((x, i) => touched(j, s, x, at[i], handoff)), ...touched(j, s, last, tap, handoff), ...(offAt === null ? [] : touched(j, s, last, offAt, handoff)), ...(names && !s.tells ? lit(j, s, 'names', rel(words) + 0.2, rel(hold)) : [])], spans: playPins(c, pins, true) });
+  const shot = shoot(j, b, s.cam, first, { at: handoff, keys, beat: 'One take', evidenceId: evidenceOf(j.idea, 'payoff'), highlights: [...before.flatMap((x, i) => touched(j, s, x, at[i], handoff)), ...touched(j, s, last, tap, handoff), ...(offAt === null ? [] : touched(j, s, last, offAt, handoff)), ...(names && !s.tells ? lit(j, s, target, 'names', rel(words) + 0.2, rel(hold)) : [])], spans: playPins(c, pins, true) });
   const shown = b.timeOf(shot, last.shown) ?? tap + 0.13;
   before.forEach((x, i) => tapSound(j, b, at[i], i, { x: across(s, x) }));
   tapSound(j, b, tap, 9, { last: true, x: across(s, last) });
@@ -310,10 +317,12 @@ function oneTake(j: Job, s: Scene, first: Framing, wide: Framing, handoff: numbe
   paidAt(j, loop ? shown + 0.05 : arrive - 0.05);
   j.quiet.push({ from: Math.max(0.2, tap - (loop ? 0.7 : 1.1)), to: tap });
   if (loop) { if (offAt !== null) tapSound(j, b, offAt, 0, { x: across(s, last) }); else washBack(j, s, first); b.endOnBar(0.4); return; }
-  if (names) headline(j, b, voice.text('names'), first, { at: words, to: words + names, lines: 2 });
-  if (offAt === null) { const stop = b.endOnBar(0.8); headline(j, b, voice.text('button'), first, { at: words + names, to: stop, lines: 1 }); credit(j, b, words, stop, first); return; }
+  // The product's name stands under these two lines, so they leave it room.
+  const above: Framing = { ...first, words: [first.words[0], first.words[1], first.words[2], first.words[3] - 78 * b.layout.k] };
+  if (names) headline(j, b, voice.text('names'), above, { at: words, to: words + names, lines: 2 });
+  if (offAt === null) { const stop = b.endOnBar(0.8); headline(j, b, voice.text('button'), above, { at: words + names, to: stop, lines: 1 }); credit(j, b, words, stop, first); return; }
   const closed = b.endOnBar(0.35);
-  headline(j, b, voice.text('button'), first, { at: words + names, to: hold, lines: 1 });
+  headline(j, b, voice.text('button'), above, { at: words + names, to: hold, lines: 1 });
   credit(j, b, words, hold, first);
   tapSound(j, b, offAt, 0, { x: across(s, last) });
   // The first line returns with the first picture: the last frame is the first one.
@@ -330,7 +339,7 @@ function steps(j: Job, s: Scene, wide: Framing, handoff: number): number {
   const need = (id: string, least: number) => Math.max(least, voice.spoken ? voice.sec(id) + 0.35 : 0, readable(j, voice.text(id)));
   const step = (n: number, at: number, to: number, fr: Framing) => { numbered(j, b, n, voice.text(`step${n}`), at, to, fr); voice.say(b, `step${n}`, at + 0.12); b.beat(`Step ${n}`, at); if (n > 1) b.accent('move', at); };
   // Step one: the first choices, close enough to read the names. The finger is on its way when the opening ends.
-  const rows = rowsOf(s, s.taps.slice(0, 3)), head = s.offered && s.offered[1] < rows[1] && rows[1] - s.offered[1] < 60 ? s.offered[1] : rows[1], one = s.f.shared([rows[0], head, rows[2], rows[1] + rows[3] - head], { sec: s.start, pad: 6, like: wide }), at1 = Array.from({ length: split }, (_, i) => handoff + (j.b.opening?.duration === b.frame(handoff) ? 0 : 0.45) + i * g), end1 = nextBeat(j, Math.max(at1.at(-1)! + 0.6, handoff + need('step1', 1.4)), 0.5);
+  const rows = rowsOf(s, s.taps.slice(0, 3)), head = s.offered && s.offered[1] < rows[1] && rows[1] - s.offered[1] < 60 ? s.offered[1] : rows[1], one = s.f.shared([rows[0], head, rows[2], rows[1] + rows[3] - head], { sec: [s.start, before[split - 1].rest], pad: 6, like: wide }), at1 = Array.from({ length: split }, (_, i) => handoff + (j.b.opening?.duration === b.frame(handoff) ? 0 : 0.45) + i * g), end1 = nextBeat(j, Math.max(at1.at(-1)! + 0.6, handoff + need('step1', 1.4)), 0.5);
   shoot(j, b, s.cam, one, { at: handoff, beat: 'Step 1', evidenceId: evidenceOf(j.idea, 'step'), highlights: before.slice(0, split).flatMap((t, i) => touched(j, s, t, at1[i], handoff)), spans: playPins(c, [{ src: Math.min(s.start, before[0].t0 - 0.4), at: handoff }, ...before.slice(0, split).map((t, i): Pin => ({ src: t.t0, at: at1[i] })), { src: before[split - 1].rest, at: end1 }].filter((p, i, all) => !i || p.at > all[i - 1].at - 1e-6)) });
   step(1, handoff, end1, one);
   // Step two: the rest at a steady pace, with the whole board and the last one included.
@@ -341,7 +350,7 @@ function steps(j: Job, s: Scene, wide: Framing, handoff: number): number {
   verdict(j, s, b.timeOf(two, s.taps.at(-1)!.shown) ?? at2.at(-1)! + 0.13);
   // Step three is one shot: what to read, and what it says here.
   const area = onAnswer(s), end3 = nextBeat(j, end2 + need('step3', 1.5), 0.5);
-  shoot(j, b, s.cam, area, { at: end2, spans: held(s.done, end2, end3), drift: 0.025, finger: false, transition: flourish(j, true), beat: 'Step 3', evidenceId: evidenceOf(j.idea, 'payoff'), highlights: s.tells ? [] : lit(j, s, 'step3', 0.12, end3 - end2) });
+  shoot(j, b, s.cam, area, { at: end2, spans: held(s.done, end2, end3), drift: 0.025, finger: false, transition: flourish(j, true), beat: 'Step 3', evidenceId: evidenceOf(j.idea, 'payoff'), highlights: s.tells ? [] : lit(j, s, area, 'step3', 0.12, end3 - end2) });
   step(3, end2, end3, area);
   paidAt(j, end2 + 0.1);
   return end3;
@@ -410,7 +419,7 @@ const HYPOTHESIS: Record<OpeningId, [string, string]> = {
 const backFor = (s: Scene, late: boolean): number => (late ? 0.3 : Math.min(0.72, 0.1 * (s.taps.length + 1)));
 /** Every opening ends on the same picture: the one the body picks up, a moment before the next tap. */
 function opening(j: Job, s: Scene, wide: Framing, start: Start, id: OpeningId, said: string): OpeningSpec {
-  const [label, hypothesis] = HYPOTHESIS[id], { framing } = start, ease = j.recipe.look.motion.ease, late = start.at >= s.ready, text = j.voice.text(said), lead = start.coming ? LEAD : 0;
+  const [label, hypothesis] = HYPOTHESIS[id], { framing } = start, ease = j.recipe.look.motion.ease, late = start.at >= s.ready - 0.1, text = j.voice.text(said), lead = start.coming ? LEAD : 0;
   const spans = (from: number, to: number) => (start.coming ? arriving(s.cam.capture, start.at, from, to) : held(start.at, from, to));
   /** Marks what a word names while it is said, or one thing after another in a silent cut. */
   const named = (marks: { word: RegExp; rect: Rect }[], sec: number): HighlightSpec[] => {
@@ -425,7 +434,7 @@ function opening(j: Job, s: Scene, wide: Framing, start: Start, id: OpeningId, s
       if (id === 'answer' && !start.hold) {
         // Where words stand on the page's own ground, the outcome is framed below them; close up they would cover it.
         const target = s.f.bleed && !s.f.wide ? outcome(s) : onAnswer(s, s.f.page ? framing : undefined), back = backFor(s, late), cut = b.sec(b.frame(sec - back - lead));
-        shoot(j, b, s.cam, target, { at: 0, spans: held(s.done, 0, cut), keys: s.f.arrive(target, cut, s.done), finger: false, beat: 'The answer', highlights: s.tells ? [] : lit(j, s, said, 0.3, cut) });
+        shoot(j, b, s.cam, target, { at: 0, spans: held(s.done, 0, cut), keys: s.f.arrive(target, cut, s.done), finger: false, beat: 'The answer', highlights: s.tells ? [] : lit(j, s, target, said, 0.3, cut) });
         const states = late ? [s.done, s.ready] : [s.done, ...s.taps.slice(0, -1).map((t) => t.rest).reverse(), s.start], counts = late ? [s.left, s.prev] : [s.left, ...s.taps.slice(0, -1).map((t) => t.left).reverse(), s.of], home = late ? framing : wide;
         shoot(j, b, s.cam, home, { at: cut, spans: rewind(states, sec - lead - cut), finger: false, beat: 'Back to the start' });
         if (lead) still(b.now, sec, [{ t: 0, view: framing.view }]);

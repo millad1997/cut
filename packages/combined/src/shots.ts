@@ -1,12 +1,12 @@
 /** Lays the shots of the page over the person: one running film, a camera for every part of it, and the taps underneath the voice. */
-import type { CaptureClip, Rect, StoryIdea, StudioContext, Evidence } from '@cut/core';
+import type { CaptureClip, Ease, Key, Rect, StoryIdea, StudioContext, Evidence, Vec3 } from '@cut/core';
 import { moveSize, type CameraStop, type CutBuilder, type Recipe, type SourceSpan } from '@cut/director';
 import { pointerColour } from '@cut/website/direct/frame.ts';
 import type { Bond } from './bond.ts';
 import { slice, tapSounds, type Act, type Film, type Scene } from './page.ts';
 import type { Length, Switch } from './script.ts';
 import type { Speech } from './speech.ts';
-import type { Kind, Stage } from './stage.ts';
+import type { Kind, Place, Stage } from './stage.ts';
 import { outcomeOf, type Shape } from './stories.ts';
 import type { Talk } from './talk.ts';
 
@@ -18,6 +18,8 @@ const startOf = (film: Film, sw: Switch[], acts: Act[]): number => {
   const first = acts[0]?.taps[0]?.tap, i = first ? film.taps.indexOf(first) : -1;
   return i > 0 && !sw.some((s) => s.scene === 'start') ? film.taps[i - 1].rest : !first && sw[0]?.scene === 'answer' ? film.done : film.start;
 };
+/** A finger at a tick box: large enough to see, small enough to leave the name next to it readable. */
+const FINGER = 0.7;
 /** Every shot of the page. Each one shows the same running film, so they agree with one another at every cut. */
 export function pages(j: Job, b: CutBuilder, sw: Switch[], acts: Act[], from: number, until: number, joined: boolean, role: 'picture' | 'detail'): CaptureClip[] {
   const out: CaptureClip[] = [], { film, stage, recipe, bond } = j, run = film.run(acts, from, until, startOf(film, sw, acts)), place = (k: Kind) => (k === 'both' ? stage.shared : stage.page), taps = acts.flatMap((a) => a.taps);
@@ -39,16 +41,29 @@ export function pages(j: Job, b: CutBuilder, sw: Switch[], acts: Act[], from: nu
     // Nothing drifts here: the picture was chosen edge by edge, and what moves is the page.
     const clip = b.captureClip(film.c.id, {
       at, role, transition: null, sounds: false, spans, view: stops, matte: film.ground ?? undefined, name: NAME[group.at(-1)!.scene!], beat: NAME[group[0].scene!], evidenceId: main.id,
-      ...(pl.own ? {} : { box: pl.box, radius: 0 }), pointer: group.every((x) => x.scene === 'answer' || x.scene === 'start') ? { style: 'none' as const } : { color: pointerColour(film.ground ?? '#ffffff', recipe.look) },
+      ...(pl.own ? {} : { box: pl.box, radius: 0 }), pointer: group.every((x) => x.scene === 'answer' || x.scene === 'start') ? { style: 'none' as const } : { color: pointerColour(film.ground ?? '#ffffff', recipe.look), size: film.c.viewport.mobile ? FINGER : 1 },
       highlights: count ? [{ rect: film.options!, style: 'box', pad: 4, from: count.at - s.at + 0.1, to: count.to - s.at }] : [],
     });
     out.push(clip);
     kinds.set(clip, s.kind);
     sounds(j, b, clip, taps, at, end);
     if (role === 'detail' && pl.own && stage.tile && s.kind === 'both') mount(j, b, at, end);
+    if (!pl.own && pl.clear[1] > 60) roof(b, film, clip, pl);
     i += group.length;
   }
   return out;
+}
+/**
+ * Behind the app's header the picture would show the last lines of whatever stands above the choices. The page's own colour
+ * covers them, and goes wherever the camera goes.
+ */
+function roof(b: CutBuilder, film: Film, clip: CaptureClip, pl: Place): void {
+  const seen = film.cam.at(film.ready), top = Math.floor(Math.min(film.board[1], film.answer[1])), row = Array.from({ length: 48 }, (_, i) => top - i).find((y) => seen.rows[y]?.share > 0.985 && !seen.things.some(({ rect: t }) => t[3] > 3 && t[1] < y && t[1] + t[3] > y));
+  if (row === undefined) return;
+  const [x, y, w, h] = pl.box, edge = (v: Vec3) => ((row - v[1]) * w) / v[2] + h / 2, { view } = clip, keys: { f: number; v: Vec3; ease?: Ease }[] = Array.isArray(view) ? [{ f: 0, v: view as Vec3 }] : 'keys' in view ? view.keys as Key<Vec3>[] : [], high = Math.ceil(Math.max(...keys.map((k) => edge(k.v))));
+  if (!keys.length || high < 6 || !seen.things.some((t) => t.kind === 'type' && t.rect[1] < row)) return;
+  const place = keys.map((k) => ({ ...k, v: Math.round(y + Math.max(0, edge(k.v)) - high / 2) }));
+  b.add('detail', { kind: 'texture', at: b.sec(clip.start), dur: b.sec(clip.duration), name: 'Page ground', texture: 'solid', colors: [seen.rows[row].color], box: [w, high], transform: { x: x + w / 2, y: place.length > 1 ? { keys: place } : place[0].v } });
 }
 function sounds(j: Job, b: CutBuilder, clip: CaptureClip, taps: Act['taps'], at: number, end: number): void {
   const { film, bond, recipe } = j, last = taps.find((t) => t.tap === film.last && t.at >= at - 0.05 && t.at < end - 0.1);
@@ -60,11 +75,11 @@ function sounds(j: Job, b: CutBuilder, clip: CaptureClip, taps: Act['taps'], at:
 /** The first picture of a cut: the page with a clear area for words, already moving when it is seen. Returns that area. */
 export function titled(j: Job, b: CutBuilder, scene: Scene, until: number, role: 'picture' | 'detail', o: { /** Marks the options, when they are what the words are about. */ count?: boolean; tap?: number } = {}): { clip: CaptureClip; words: Rect } {
   const { film, recipe, bond } = j, fr = film.titled(scene), acts: Act[] = o.tap === undefined ? [] : [{ from: 0, taps: [{ tap: film.last, at: o.tap }] }], sw: Switch[] = [{ at: 0, kind: 'page', scene, item: 0 }], run = film.run(acts, 0, until, startOf(film, sw, acts));
-  const look = { at: 0, transition: null, sounds: false, spans: run, matte: fr.matte, pointer: acts.length ? { color: pointerColour(fr.matte, recipe.look) } : { style: 'none' as const }, name: NAME[scene], beat: NAME[scene], evidenceId: scene === 'answer' ? bond.shown.main.id : (bond.shown.setup ?? bond.shown.main).id };
+  const look = { at: 0, transition: null, sounds: false, spans: run, matte: fr.matte, pointer: acts.length ? { color: pointerColour(fr.matte, recipe.look), size: film.c.viewport.mobile ? FINGER : 1 } : { style: 'none' as const }, name: NAME[scene], beat: NAME[scene], evidenceId: scene === 'answer' ? bond.shown.main.id : (bond.shown.setup ?? bond.shown.main).id };
+  // Full-frame looks: the page's own colour carries on under the words. It lies below the page, so no edge of it shows.
+  if (fr.box && film.framer.bleed) b.add(role === 'detail' ? 'detail' : 'ground', { kind: 'texture', at: 0, dur: until, name: 'Page ground', texture: 'solid', colors: [film.framer.wide ? fr.matte : fr.ground], ...at([0, 0, b.width, b.height]) });
   const clip = b.captureClip(film.c.id, { ...look, role, box: fr.box, viewKeys: film.framer.arrive(fr, until, scene === 'answer' ? film.done : 0), highlights: o.count && film.options ? [{ rect: film.options, style: 'box', pad: 4, from: 0.7, to: until }] : [] });
   if (fr.under) b.captureClip(film.c.id, { ...look, role: 'detail', box: fr.under.box, view: fr.under.view });
-  // Full-frame looks: the page's own colour carries on above it, where the words go.
-  if (fr.box && film.framer.bleed) b.add(role === 'detail' ? 'detail' : 'ground', { kind: 'texture', at: 0, dur: until, name: 'Page ground', texture: 'solid', colors: [film.framer.wide ? fr.matte : fr.ground], ...at(film.framer.wide ? [0, 0, fr.box[0], b.height] : [0, 0, b.width, fr.box[1]]) });
   if (acts.length) sounds(j, b, clip, acts[0].taps, 0, until);
   return { clip, words: fr.words };
 }

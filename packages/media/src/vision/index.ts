@@ -4,3 +4,4 @@ export { activity, cellsIn, energyIn, motionSpans, movers, pathOf, union, type M
 export { background, bestStills, changes, lookAt, newMovement, sameSetup } from './compare.ts';
 export { findFaces, type Face, type FaceTrack } from './faces.ts';
 export { readText, type SeenText, type TextTrack } from './text.ts';
+export { firstMove, whenItMoves } from './moment.ts';

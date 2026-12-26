@@ -8,7 +8,7 @@ export function ollamaUrl(env: NodeJS.ProcessEnv = process.env): string {
   if (url.hostname === '0.0.0.0') url.hostname = '127.0.0.1';   // that is where it listens, not where it is reached
   return url.origin;
 }
-const isLoopback = (url: string): boolean => /^(localhost|127\.\d+\.\d+\.\d+|\[::1\])$/.test(new URL(url).hostname);
+export const isLoopback = (url: string): boolean => /^(localhost|127\.\d+\.\d+\.\d+|\[::1\])$/.test(new URL(url).hostname);
 
 /** Names of the installed models that can write, largest first. Empty when Ollama is not running. */
 export async function ollamaModels(url = ollamaUrl()): Promise<string[]> {

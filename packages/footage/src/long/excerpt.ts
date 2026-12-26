@@ -12,7 +12,7 @@ import { evidence, materialOf, reels, type Material, type Reel } from '../materi
 import { frame, personFor } from '../reframe.ts';
 import { findStories, punch, type Beat, type Story } from '../stories.ts';
 import { ideasFrom } from '../studio.ts';
-import { frameNear, keptParts, longform, masterFor, PART_NAME, sourceSpan, type ExcerptPart, type Select } from './model.ts';
+import { compareExcerpt, EXCERPT_PARTS, frameNear, keptParts, longform, masterFor, PART_NAME, sourceSpan, type ExcerptPart, type Select } from './model.ts';
 
 const within = (l: Pick<Line, 't0' | 't1'>, t0: number, t1: number) => (l.t0 + l.t1) / 2 >= t0 && (l.t0 + l.t1) / 2 <= t1;
 /** The approved passage as a story: beats that were found stay what they are, sentences somebody added are kept for certain. */
@@ -81,17 +81,21 @@ export interface Regenerated { sequences: Sequence[]; /** Opening timelines that
 export async function regenerate(ctx: StudioContext, cutId: string, s: Select, o: { targetSec: [number, number]; variation: number; look?: string }): Promise<Regenerated> {
   const p = ctx.project, cut = p.cuts.find((c) => c.id === cutId), old = cut && p.sequences[cut.sequenceId];
   if (!cut || !old) throw new Error('That cut is no longer in the project.');
-  const kept = keptParts(old), r = await readFor(ctx), fresh = await directSelect(ctx, s, { destination: cut.destination, ...o }, r), next = fresh.sequences[0], changed: string[] = [];
-  const styleName = fresh.cut.look !== cut.look ? 'look' : 'wording and colours';
+  const kept = keptParts(old), r = await readFor(ctx), fresh = await directSelect(ctx, s, { destination: cut.destination, ...o }, r), next = fresh.sequences[0];
+  /** What is really different, read from the two timelines and not from the plan. */
+  const differs = (now: Sequence[]): string[] => {
+    const q: Project = { ...p, sequences: { ...p.sequences, ...Object.fromEntries(now.map((x) => [x.id, x])) } }, c = compareExcerpt(p, q, old.id), words = (y: Project) => JSON.stringify([y.sequences[old.id], ...(y.sequences[old.id].openings?.variants ?? []).map((v) => y.sequences[v.sequenceId])].flatMap((x) => x?.tracks.flatMap((t) => t.clips.flatMap((k) => (k.kind === 'text' ? [[k.text, k.style, k.start, k.duration]] : []))) ?? []));
+    return [...EXCERPT_PARTS.filter((k) => c[k] === 'changed').map((k) => PART_NAME[k].toLowerCase()), ...(words(p) !== words(q) ? ['words on screen'] : []), ...(fresh.cut.look !== cut.look ? ['look'] : [])];
+  };
   if (!kept.includes('trims')) {
     const main: Sequence = { ...next, id: old.id, name: old.name, locks: [] };
     if (kept.includes('music')) keepMusic(old, main);
     const locks = old.locks.filter((l) => l.what.every((w) => w === 'music'));
-    // A shorter cut holds less of the same music, so the approval is written down again for its new length.
-    main.locks = locks.map((l) => ({ ...l, id: l.to > main.duration ? `${l.id}_${o.variation}` : l.id, to: Math.min(l.to, main.duration), trackIds: main.tracks.filter((t) => t.clips.some((c) => 'bus' in c && c.bus === 'music')).map((t) => t.id) }));
+    // The same music under a cut of another length: the approval is written down again for the new timeline.
+    main.locks = locks.map((l) => ({ ...l, id: `lock_music_${old.id}_${o.variation}`, to: Math.min(l.to, main.duration), trackIds: main.tracks.filter((t) => t.clips.some((c) => 'bus' in c && c.bus === 'music')).map((t) => t.id) }));
     linkToSource(p, main, s);
-    changed.push('edit points', 'subtitles', 'framing', 'openings', styleName, ...(kept.includes('music') ? [] : ['music']));
-    return { sequences: [main, ...fresh.sequences.slice(1)], gone: (old.openings?.variants ?? []).map((v) => v.sequenceId), cut: { ...fresh.cut, id: cut.id, sequenceId: old.id, name: cut.name, createdAt: cut.createdAt, approved: false }, evidence: fresh.evidence ?? [], idea: fresh.idea, kept, changed };
+    const now = [main, ...fresh.sequences.slice(1)];
+    return { sequences: now, gone: (old.openings?.variants ?? []).map((v) => v.sequenceId), cut: { ...fresh.cut, id: cut.id, sequenceId: old.id, name: cut.name, createdAt: cut.createdAt, approved: false }, evidence: fresh.evidence ?? [], idea: fresh.idea, kept, changed: differs(now) };
   }
 
   // ── on the approved edit points ──
@@ -104,12 +108,8 @@ export async function regenerate(ctx: StudioContext, cutId: string, s: Select, o
     restyleWords(seq, model, next);
     return seq;
   });
-  if (!kept.includes('captions')) changed.push('subtitles');
-  if (!kept.includes('framing')) changed.push('framing');
-  if (!kept.includes('music')) changed.push('music');
-  changed.push(styleName === 'look' ? 'the style of the words on screen and the colours' : 'the words on screen');
   linkToSource(p, sequences[0], s);
-  return { sequences, gone: [], cut: { ...cut, look: fresh.cut.look, approved: false }, evidence: fresh.evidence ?? [], idea: fresh.idea, kept, changed };
+  return { sequences, gone: [], cut: { ...cut, look: fresh.cut.look, approved: false }, evidence: fresh.evidence ?? [], idea: fresh.idea, kept, changed: differs(sequences) };
 }
 
 const beds = (s: Sequence) => s.tracks.flatMap((t) => t.clips.filter((c) => (c.kind === 'synth' || c.kind === 'audio') && c.bus === 'music'));

@@ -1,14 +1,17 @@
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { createCanvas } from '@napi-rs/canvas';
 import { Project, Sequence, StoryIdea, flattenCaptions, type Capture, type CutPlan, type Destination } from '@cut/core';
 import { factsFrom, guardLine, styleProblems } from '@cut/director';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { studio } from '../src/studio.ts';
+import { pacing, slicedAt } from '../src/direct/review.ts';
+import { see, slicedBy, looksWrong } from '../src/direct/see.ts';
 import { playPins, tapBeats } from '../src/direct/time.ts';
 import { blocksOf } from '../src/story/pages.ts';
 import { shapeOf } from '../src/story/propose.ts';
-import { answerStories, type Asked } from '../src/story/shapes.ts';
+import { answerStories, askLine, tellingOf, type Asked, type Shape } from '../src/story/shapes.ts';
 import type { Shown } from '../src/story/demo.ts';
 import type { FactStep } from '../src/evidence.ts';
 import { choosing, context, quietNarrator, VOLUNTEERS, withLast } from './studio-project.ts';
@@ -30,7 +33,7 @@ describe('stories from choosing until something is left', () => {
       expect(guardLine(i.hook, facts).problems, i.hook).toEqual([]);
       for (const l of lines(i)) expect(styleProblems(l), l).toEqual([]);
     }
-    expect(good.map((i) => i.hook)).toContain('Four volunteers. Five shifts. Does one work?');
+    expect(good.map((i) => i.hook)).toContain('4 volunteers. 5 shifts. Does one work?');
   });
   it('lets the outcome decide the words', async () => {
     const said = async (allows: number[]) => usable(await studio.propose(context(choosing(withLast(allows))))).flatMap(lines).join('\n');
@@ -122,9 +125,33 @@ describe('directing', () => {
     const p = await make('predicament', 'tiktok', {}, true), q = Project.parse({ ...project, assets: Object.fromEntries(p.assets.map((a) => [a.id, a])), sequences: Object.fromEntries(p.sequences.map((s) => [s.id, s])) });
     expect(p.cut.direction.voice).toBe('narration'); expect(p.cut.warnings).toEqual([]);
     const cues = flattenCaptions(q, p.cut.sequenceId).map((c) => c.clip.text);
-    expect(cues[0]).toBe("When you're the one planning for four volunteers."); expect(cues).toContain('Nadia'); expect(cues.join(' ')).toContain('Then Ollie.');
+    expect(cues[0]).toBe('4 volunteers. 5 shifts. Does one work?'); expect(cues).toContain('Nadia.'); expect(cues.join(' ')).toContain('Then Ollie.');
     const voice = p.sequences[0].tracks.flatMap((t) => t.clips).filter((c) => c.kind === 'audio').sort((a, b) => a.start - b.start);
     voice.slice(1).forEach((c, i) => expect(c.start - (voice[i].start + voice[i].duration)).toBeGreaterThan(-12));
+  });
+  it('records every name on its own, so that none is cut out of a sentence', async () => {
+    const lines: string[] = [], ctx = context(project, dir, { ...quietNarrator, speak: (o) => { lines.push(...o.lines.map((l) => l.text)); return quietNarrator.speak(o); } }), idea = (await studio.propose(ctx)).find((i) => shapeOf(i) === 'predicament')!, p = await studio.direct(ctx, idea, { destination: 'tiktok' });
+    expect(lines).toEqual(expect.arrayContaining(['Nadia.', 'Piotr.', 'Wen.']));
+    const voice = p.sequences[0].tracks.flatMap((t) => t.clips).filter((c) => c.kind === 'audio' && /^(Nadia|Piotr|Wen)\.$/.test(c.name));
+    expect(voice).toHaveLength(3);
+  });
+  it('ends on the state the viewer saw last, never on one that was undone', async () => {
+    const ctx = context(choosing(withLast([0]), dir), dir), idea = (await studio.propose(ctx)).find((i) => shapeOf(i) === 'lastone')!;
+    for (const d of ['tiktok', 'shorts'] as const) {
+      const p = await studio.direct(ctx, idea, { destination: d }), shots = p.sequences[0].tracks.flatMap((t) => t.clips).filter((c) => c.kind === 'capture').sort((a, b) => a.start - b.start), [before, last] = shots.slice(-2);
+      const shown = (sec: number) => ctx.project.captures.cap.frames.findLast((f) => f.t <= sec + 1e-3)!.file;
+      expect(p.cut.direction.ending).toMatch(/Sorry, Ollie/); expect(shown(last.timeMap[0].s)).toBe(shown(before.timeMap.at(-1)!.s));
+    }
+  });
+  it('starts on a finished picture: never closer than the shot it settles into', async () => {
+    for (const shape of ['predicament', 'countdown', 'lastone', 'howto']) for (const d of ['tiktok', 'reels', 'shorts'] as const) for (const s of (await make(shape, d)).sequences.slice(1)) {
+      const c = s.tracks.flatMap((t) => t.clips).find((x) => x.kind === 'capture' && x.start === 0)!, keys = c.kind === 'capture' && !Array.isArray(c.view) && 'keys' in c.view ? c.view.keys.map((k) => k.v[2]) : [];
+      if (s.name !== 'Opening: The one who plans' && keys.length > 1) expect(keys[0], `${shape} ${d} ${s.name}`).toBeGreaterThanOrEqual(keys[1] - 0.5);
+      expect((await slicedAt({ project, projectDir: dir }, s, 0)).length, `${shape} ${d} ${s.name}`).toBe(0);
+    }
+  });
+  it('keeps the answer in the second half and names the product in every caption', async () => {
+    for (const d of ['tiktok', 'reels', 'shorts'] as const) { const p = await make('predicament', d); expect(pacing(p.sequences[0], p.cut.promise!.paidAtFrame).after, d).toBeLessThan(0.5); expect(p.cut.post.caption).toContain('Roster'); expect(p.cut.post.searchPhrases.every((x) => /not measured/.test(x.why))).toBe(true); }
   });
   it('makes loops, long cuts and wide films on request, and does not stretch thin material', async () => {
     const loop = await make('lastone', 'reels', { targetSec: [5, 7] }), long = await make('predicament', 'shorts', { targetSec: [45, 90] }), wide = await make('predicament', 'web', { size: { width: 1920, height: 1080 } });
@@ -148,12 +175,38 @@ describe('stories from asking a page something', () => {
   it('never lets one of two different answers stand for the whole', () => {
     const d = answerStories(shown([step('a', 'Price (Tall tin)', '3.10', 'The tall tin is better value.'), step('b', 'Price (Tall tin)', '4.90', 'The short tin is better value.')]), asked).filter((x) => !x.reject);
     expect(d.length).toBeGreaterThanOrEqual(3);
-    for (const x of d) expect(x.payoff, x.shape).toBe('The tall tin is better value, until the price changes');
+    // A story that shows the change says so; one that stops at the first answer says that it is one case.
+    for (const x of d) expect(x.payoff, x.shape).toBe(x.shape === 'flip' || x.shape === 'outcome' ? 'The tall tin is better value, until the price changes' : 'With these numbers, the tall tin is better value');
+    for (const x of d.filter((q) => q.payoff.startsWith('With'))) expect(x.beats.find((b) => b.role === 'payoff')!.line).toBe('Here, the tall tin is better value.');
     expect(d.find((x) => x.shape === 'outcome')).toMatchObject({ hook: "The tall tin is better value. Until it isn't.", title: "The tall tin is better value, until it isn't" });
   });
   it('says what was asked next to an answer that is only a number', () => {
     const d = answerStories(shown([step('a', 'Guests', '30', '3 kg rice', 'slide'), step('b', 'Guests', '12', '1.2 kg rice', 'slide')]), asked);
-    expect(d.find((x) => x.shape === 'question')!.payoff).toBe('12 guests: 1.2 kg rice');
+    expect(d.find((x) => x.shape === 'question')!.payoff).toBe('30 guests: 3 kg rice'); expect(d.find((x) => x.shape === 'flip')!.payoff).toBe('12 guests: 1.2 kg rice');
+  });
+  it('tells one change, one guess and one walk through it, each from its own part of the film', () => {
+    const d = answerStories(shown([step('a', 'Price (Tall tin)', '3.10', 'The tall tin is better value. 0.31 / 100 g 0.36 / 100 g'), step('b', 'Price (Tall tin)', '4.90', 'The short tin is better value. 0.49 / 100 g 0.36 / 100 g')]), asked).filter((x) => !x.reject), line = (shape: string, role: string) => d.find((x) => x.shape === shape)!.beats.find((b) => b.role === role)?.line;
+    expect(new Set(['outcome', 'guess', 'question'].map((x) => tellingOf(x as Shape, 2))).size).toBe(3);
+    expect(line('outcome', 'turn')).toBe('Now the tall tin goes up to 4.90.'); expect(line('question', 'turn')).toBeUndefined();
+    expect(line('question', 'button')).toBe('Check the price per 100 g, not the tin.');
+  });
+  it('says a change the way it happened', () => {
+    const steps = [step('a', 'Price (Tall tin)', '3.10', 'x'), step('b', 'Price (Short tin)', '2.10', 'x'), step('c', 'Price (Tall tin)', '4.90', 'y'), step('d', 'Price (Tall tin)', '1.90', 'z')];
+    const at = (i: number) => askLine({ steps: [steps[i]], last: steps[i], said: '', head: null }, 1, steps);
+    expect(at(2)).toBe('Now the tall one goes up to 4.90.'); expect(at(3)).toBe('Now the tall one drops to 1.90.');
+  });
+});
+
+describe('seeing what stands on a page', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'cut-see-')); afterAll(() => rmSync(dir, { recursive: true, force: true }));
+  it('finds lines, panels and bars, and tells a sliced one from a close-up', async () => {
+    const cv = createCanvas(400, 300), x = cv.getContext('2d');
+    x.fillStyle = '#ffffff'; x.fillRect(0, 0, 400, 300); x.fillStyle = '#111111'; x.font = '20px sans-serif'; x.fillText('A line of words', 20, 40); x.fillStyle = '#204030'; x.fillRect(20, 80, 360, 90); x.fillStyle = '#ffffff'; x.fillText('Inside it', 40, 130); x.fillStyle = '#aa3344'; x.fillRect(20, 200, 200, 24);
+    writeFileSync(join(dir, 'p.png'), cv.toBuffer('image/png'));
+    const seen = await see(dir, { viewport: { width: 400, height: 300, dpr: 1, mobile: true }, frames: [{ t: 0, file: 'p.png', hash: '' }] } as unknown as Capture, 0), shapes = seen.things.filter((t) => t.kind === 'shape');
+    expect(seen.things.filter((t) => t.kind === 'type')).toHaveLength(2); expect(shapes).toHaveLength(2); expect(shapes.find((t) => t.panel)!.rect).toEqual([20, 80, 360, 90]);
+    const wrong = (r: [number, number, number, number]) => slicedBy(seen, r).filter(looksWrong).map((s) => s.side);
+    expect(wrong([0, 0, 400, 300])).toEqual([]); expect(wrong([0, 0, 90, 60])).toEqual(['right']); expect(wrong([0, 190, 190, 60])).toEqual(['right']); expect(wrong([0, 60, 200, 120])).toEqual([]);
   });
 });
 

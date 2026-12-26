@@ -1,8 +1,10 @@
 /** What is known about one finished cut or film: how it was directed, its post text, its checks and its files. */
 import type { Cut, ExportRecord, Project } from '@cut/core';
 import { AlertTriangle, Check, CircleAlert, CircleMinus, Copy, Download, FolderOpen } from 'lucide-react';
-import { url } from '../api.ts';
+import { useEffect, useState } from 'react';
+import { api, url } from '../api.ts';
 import { bytes, clock, fileManager, plural } from '../lib/format.ts';
+import { useProject } from '../state/project.ts';
 import { toast } from '../state/ui.ts';
 import { Button, type MenuItem } from '../ui/index.tsx';
 import { Picture } from '../ui/Picture.tsx';
@@ -61,18 +63,32 @@ export function Direction({ project, r: { cut }, paid, onPlay }: { project: Proj
 
 const QA = { pass: Check, warn: AlertTriangle, fail: CircleAlert, 'not-run': CircleMinus } as const;
 const QA_WORD = { pass: 'Passed', warn: 'Look at this', fail: 'Failed', 'not-run': 'Not checked' } as const;
-export function Checks({ cut, file, fps, onSeek }: { cut: Cut; file?: ExportRecord; fps: number; onSeek(sec: number): void }) {
-  const order = { fail: 0, warn: 1, 'not-run': 2, pass: 3 };
+/** What is worth a look in the edit as it is saved now. An edit can settle a note or bring a new one, so it is asked for again after each. */
+function useEditNotes(project: Project, cut: Cut): string[] {
+  const rev = useProject((s) => (s.saving === 'saved' ? s.payload?.rev : undefined)), [notes, setNotes] = useState(cut.warnings);
+  useEffect(() => {
+    if (rev === undefined) return;
+    let live = true;
+    api.editNotes(project.id, cut.id).then((r) => { if (live) setNotes(r.notes); }, () => undefined); // offline: what was known last stays
+    return () => { live = false; };
+  }, [project.id, cut.id, rev]);
+  return notes;
+}
+export function Checks({ project, cut, file, fps, onSeek }: { project: Project; cut: Cut; file?: ExportRecord; fps: number; onSeek(sec: number): void }) {
+  const order = { fail: 0, warn: 1, 'not-run': 2, pass: 3 }, notes = useEditNotes(project, cut);
   return (
-    <ul className="checks">
-      {cut.warnings.map((w) => <li key={w} className="warn"><AlertTriangle size={14} aria-label={QA_WORD.warn} /><span>{w}</span></li>)}
-      {[...(file?.qa ?? [])].sort((a, b) => order[a.status] - order[b.status]).map((q) => {
-        const Icon = QA[q.status];
-        return <li key={q.id} className={q.status}><Icon size={14} aria-label={QA_WORD[q.status]} /><span><b>{q.label}</b> {q.detail}{q.frame !== undefined && <> <button type="button" className="link mono" onClick={() => onSeek(q.frame! / fps)}>{clock(q.frame / fps)}</button></>}</span></li>;
-      })}
-      {!file && <li className="not-run"><CircleMinus size={14} aria-hidden /><span>The finished file is checked once the video is made.</span></li>}
-      {file && !file.qa.length && <li className="not-run"><CircleMinus size={14} aria-hidden /><span>No checks were recorded for this file.</span></li>}
-    </ul>
+    <div className="check-lists">
+      {notes.length > 0 && <><h4>In the edit now</h4><ul className="checks">{notes.map((w) => <li key={w} className="warn"><AlertTriangle size={14} aria-label={QA_WORD.warn} /><span>{w}</span></li>)}</ul></>}
+      {notes.length > 0 && <h4>In the finished file</h4>}
+      <ul className="checks">
+        {[...(file?.qa ?? [])].sort((a, b) => order[a.status] - order[b.status]).map((q) => {
+          const Icon = QA[q.status];
+          return <li key={q.id} className={q.status}><Icon size={14} aria-label={QA_WORD[q.status]} /><span><b>{q.label}</b> {q.detail}{q.frame !== undefined && <> <button type="button" className="link mono" onClick={() => onSeek(q.frame! / fps)}>{clock(q.frame / fps)}</button></>}</span></li>;
+        })}
+        {!file && <li className="not-run"><CircleMinus size={14} aria-hidden /><span>The finished file is checked once the video is made.</span></li>}
+        {file && !file.qa.length && <li className="not-run"><CircleMinus size={14} aria-hidden /><span>No checks were recorded for this file.</span></li>}
+      </ul>
+    </div>
   );
 }
 
@@ -88,6 +104,7 @@ export function Files({ project, r, onReveal }: { project: Project; r: Result; o
         <li><a className="link" href={url.file(project.id, file.file)} download={fileName(file.file)}>Video</a><span className="mono">{extension(file.file)}</span></li>
         {rest.map((s) => <li key={s.file}><a className="link" href={url.file(project.id, s.file)} download={fileName(s.file)}>{sidecarName(s)}</a><span className="mono">{extension(s.file)}</span></li>)}
       </ul>
+      {rest.some((s) => s.kind === 'project') && <p className="quiet">The .cut file holds this cut, the words it uses and its website shots. Recordings are named in it, not included. Your notes, and what you asked to leave out, are not in it.</p>}
       <Button size="sm" onClick={onReveal}><FolderOpen size={13} />Show in {fileManager}</Button>
       {files.length > 1 && <p className="quiet">{plural(files.length - 1, 'earlier or alternate file')} in the same folder.</p>}
     </div>

@@ -37,6 +37,8 @@ export function openingsFor(j: Job): Ways {
     j.unseen.set(q, t);
     return { t, heard: t.say(s, { tail: gap, fresh: true, whole: s === whole, beat: BEAT.problem, evidenceId: j.ev(s).id, shown }) };
   };
+  /** Where the page ends above the words, nothing of the person may show below it. */
+  const under = (scene: 'start' | 'answer') => (j.film.framer.page ? j.film.titled(scene).box : undefined);
   const used: Speech[] = lead ? [lead] : [], specs: Way[] = [], hasFace = !!bond.reel.asset.video, final = j.film.last;
 
   if (lead && hasFace) specs.push({ kind: 'person', label: whole ? 'The claim first' : 'The person first', hypothesis: whole?.correction ? 'A person getting a number wrong and putting it right should hold people until the page settles it.' : whole ? 'Hearing the claim first gives people something to check against the page.' : 'A face saying what went wrong should keep more people past two seconds than a page does.', build: (q, until) => {
@@ -52,7 +54,7 @@ export function openingsFor(j: Job): Ways {
   } });
 
   specs.push({ kind: 'result', label: 'The result first', hypothesis: 'Seeing the answer on the page at once should raise average watch time if how it got there is the interesting part.', build: (q, until) => {
-    if (quoted) talkOn(q, quoted, until, true).t.person([{ from: 0, to: until, kind: 'page' }], until);
+    if (quoted) talkOn(q, quoted, until, true).t.person([{ from: 0, to: until, kind: 'page' }], until, undefined, under('answer'));
     const { words } = titled(j, q, 'answer', until, quoted && hasFace ? 'detail' : 'picture', loop ? { tap: 0.35 } : {});
     headline(j, q, mine('result') ?? (quoted ? quote(quoted.text) : o.short), 0, until, { words });
     if (!quoted && !recipe.bed) new Talk(q, bond, recipe, stage, 'light').room(0, until);
@@ -65,7 +67,7 @@ export function openingsFor(j: Job): Ways {
   } });
   else if (line) { used.push(line); specs.push({ kind: 'line', label: 'The line first', hypothesis: 'The strongest sentence, large enough to read without sound, should earn more sends than a face does.', build: (q, until) => {
     const { t } = talkOn(q, line, until, true);
-    t.person([{ from: 0, to: until, kind: 'page' }], until);
+    t.person([{ from: 0, to: until, kind: 'page' }], until, undefined, under('start'));
     const { clip, words } = titled(j, q, 'start', until, hasFace ? 'detail' : 'picture', { count: line === claim });
     if (line === claim) stamp(j, q, [clip], 0.9, until);
     headline(j, q, mine('line') ?? (line === claim ? line.text : quote(line.text)), 0, until, { words, about: line === second ? about : null });

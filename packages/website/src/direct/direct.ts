@@ -34,7 +34,7 @@ export async function direct(ctx: StudioContext, idea: StoryIdea, o: DirectOptio
   // Openings are laid out by the assembler on timelines of their own; their words belong in the subtitle files too.
   const openings = laid.openings.map((x) => ({ ...x, build: (q: CutBuilder, sec: number) => { built.push(q); x.build(q, sec); ground(j, q, sec); } }));
   const plan = await finishCut(ctx, { idea, recipe, builder: b, openings, warnings, evidence: j.evidence, post: { productName: j.site, ...postNotes(shown, headlineOn(p)) }, covers: [{ at: 0, label: 'First frame' }, ...j.covers] });
-  return reviewed(ctx, withSubtitles(ctx, described(plan, recipe, openings[0], laid), voice, built), cam, { loops: laid.loops });
+  return reviewed(ctx, withSubtitles(ctx, described(plan, recipe, openings[0], laid), voice, built), { loops: laid.loops });
 }
 
 /** Looks that set words on a flat ground of their own take it from the site: a page and the words under it should look like one thing. */

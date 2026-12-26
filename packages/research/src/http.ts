@@ -1,7 +1,13 @@
 /** One polite way out: timeouts, a gap between requests to the same host, size limits, dated copies on disk, and no private addresses. */
 import { createHash } from 'node:crypto';
+import dns from 'node:dns';
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
+import http from 'node:http';
+import https from 'node:https';
+import type { LookupFunction } from 'node:net';
 import { join } from 'node:path';
+import { pipeline, Readable } from 'node:stream';
+import { createBrotliDecompress, createGunzip, createInflate } from 'node:zlib';
 
 export const USER_AGENT = 'CUT-local-studio';
 export type FailKind = 'blocked' | 'offline' | 'timeout' | 'http' | 'too-large' | 'refused';
@@ -23,15 +29,37 @@ export function isPrivateHost(host: string): boolean {
   return p[0] === 0 || p[0] === 10 || p[0] === 127 || p[0] >= 224 || (p[0] === 169 && p[1] === 254) || (p[0] === 172 && p[1] >= 16 && p[1] < 32) || (p[0] === 192 && p[1] === 168) || (p[0] === 100 && p[1] >= 64 && p[1] < 128);
 }
 
+const PRIVATE = 'The address is on this computer or a private network, so it was not opened.';
+/** A public name can lead to a private address. Checking inside the look-up means the address that was checked is the one connected to. */
+const publicLookup: LookupFunction = (host, o, done) => dns.lookup(host, { ...o, all: true }, (e, list) => {
+  if (e) done(e, []);
+  else if (list.some((a) => isPrivateHost(a.address))) done(new FetchError('refused', PRIVATE), []);
+  else if (o.all) done(null, list);
+  else done(null, list[0].address, list[0].family);
+});
+const UNPACK: Record<string, () => NodeJS.ReadWriteStream> = { gzip: createGunzip, br: createBrotliDecompress, deflate: createInflate };
+
+/** What `fetch` does for a plain GET, which has no way to say which addresses it may connect to. */
+const get = (lookup?: LookupFunction) => (u: URL, o: { signal: AbortSignal; headers: Record<string, string> }): Promise<Response> => new Promise((ok, no) => {
+  const req = (u.protocol === 'https:' ? https : http).get(u, { lookup, agent: false, signal: o.signal, headers: { ...o.headers, 'accept-encoding': 'gzip, br' } }, (res) => {
+    const unpack = UNPACK[res.headers['content-encoding'] ?? ''], body = unpack ? pipeline(res, unpack(), () => {}) as unknown as Readable : res, status = res.statusCode!;
+    const headers = Object.entries(res.headers).flatMap(([k, v]) => (Array.isArray(v) ? v : [v!]).map((x): [string, string] => [k, x]));
+    try { ok(new Response([204, 205, 304].includes(status) ? null : Readable.toWeb(body) as ReadableStream, { status, headers })); } catch (e) { req.destroy(); no(e); }
+  });
+  req.on('error', no);
+});
+/** Behind a proxy the names are looked up by the proxy, and it is the proxy that connects, so there is nothing to check here. */
+const proxied = (): boolean => process.env.NODE_USE_ENV_PROXY === '1' && !!(process.env.HTTPS_PROXY || process.env.https_proxy || process.env.HTTP_PROXY || process.env.http_proxy);
+
 export function createHttp(o: { cacheDir: string; now?: Date; signal?: AbortSignal; fetch?: typeof fetch; /** For tests against a local server. */ allowPrivate?: boolean }): Http {
   const now = o.now ?? new Date(), dir = join(o.cacheDir, 'http'), sent: { url: string; ok: boolean }[] = [];
-  const nextAt = new Map<string, number>(), doFetch = o.fetch ?? fetch;
+  const nextAt = new Map<string, number>(), doFetch = o.fetch ?? (proxied() ? fetch : get(o.allowPrivate ? undefined : publicLookup));
 
   const check = (url: string): URL => {
     let u: URL; try { u = new URL(url); } catch { throw new FetchError('refused', 'That is not a web address.'); }
     if (u.protocol !== 'https:' && u.protocol !== 'http:') throw new FetchError('refused', 'Only web addresses can be opened.');
     if (u.username || u.password) throw new FetchError('refused', 'The address contains a sign-in, so it was not opened.');
-    if (!o.allowPrivate && isPrivateHost(u.hostname)) throw new FetchError('refused', 'The address is on this computer or a private network, so it was not opened.');
+    if (!o.allowPrivate && isPrivateHost(u.hostname)) throw new FetchError('refused', PRIVATE);
     return u;
   };
   const turn = async (host: string, gap: number) => {

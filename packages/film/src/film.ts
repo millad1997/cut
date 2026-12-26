@@ -170,7 +170,8 @@ export async function plan(ctx: StudioContext, o: FilmOptions): Promise<CutPlan>
   main.markers = [...shots.map((s) => ({ id: st.id('mk'), frame: s.clip.start, label: s.clip.name, kind: 'note' as const })), ...grid.downbeats.filter((t) => t * fps < total).map((t) => ({ id: st.id('mk'), frame: Math.round(t * fps), label: 'Bar', kind: 'beat' as const })), ...(m.proof ? [{ id: st.id('mk'), frame: laid.payoff, label: lines.outcome || 'Result', kind: 'payoff' as const }] : [])];
   const sequences = [Sequence.parse(main), ...st.sequences.map((s) => Sequence.parse(s))], assets: Asset[] = [...st.assets.values()].filter((a) => !ctx.project.assets[a.id]), cut = cutFor(ctx, p, o.kind, main.id, scope, laid, warnings);
   const byId = <T extends { id: string }>(list: T[]): Record<string, T> => Object.fromEntries(list.map((x) => [x.id, x]));
-  cut.warnings = [...new Set([...cut.warnings, ...checkCut({ ...ctx.project, sequences: byId(sequences), assets: { ...ctx.project.assets, ...byId(assets) } }, cut)])];
+  cut.checks = checkCut({ ...ctx.project, sequences: byId(sequences), assets: { ...ctx.project.assets, ...byId(assets) } }, cut);
+  cut.warnings = [...new Set([...cut.warnings, ...cut.checks])];
   ctx.onProgress({ stage: 'film', label: 'Film laid out', progress: 1, detail: `${(total / fps).toFixed(1)} s, ${shots.length} shots` });
   return { cut, sequences, assets };
 }

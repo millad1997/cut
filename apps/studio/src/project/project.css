@@ -70,6 +70,7 @@
 .make .make-button:disabled { background: var(--surface-2); color: var(--text-disabled); }
 .make-what { display: grid; gap: 8px; }
 .make-what > p { font-size: var(--text-lg); color: var(--text-1); }
+.make-what > .make-leaves { font-size: var(--text-sm); color: var(--text-2); max-width: 70ch; }
 .make-options { display: flex; flex-wrap: wrap; gap: 8px 16px; }
 .platforms, .idea-pick { display: inline-flex; gap: 2px; }
 .platforms button, .idea-pick button { height: 32px; padding: 0 12px; background: var(--surface-2); color: var(--text-3); font-weight: 500; }
@@ -207,6 +208,7 @@
 .post-foot { display: grid; justify-items: start; gap: 8px; } .post-foot p { color: var(--text-3); font-size: var(--text-sm); }
 .facts .pre { white-space: pre-line; } .facts ul, .facts ol { display: grid; gap: 6px; } .facts small { display: block; color: var(--text-3); font-size: var(--text-sm); }
 .facts ol { list-style: decimal; padding-left: 18px; } .facts ol li::marker { color: var(--text-3); font-family: var(--font-mono); font-size: var(--text-sm); }
+.check-lists { display: grid; gap: 8px; } .check-lists h4 { color: var(--text-3); font-size: var(--text-sm); font-weight: 500; } .check-lists h4:not(:first-child) { margin-top: 6px; }
 .checks { display: grid; gap: 8px; } .checks li { display: grid; grid-template-columns: 14px 1fr; gap: 8px; color: var(--text-2); } .checks b { color: var(--text-1); font-weight: 500; }
 .checks svg { margin-top: 2px; color: var(--text-3); } .checks .pass svg { color: var(--ok); } .checks .warn svg { color: var(--warn); } .checks .fail svg { color: var(--bad); } .checks .warn > span:only-of-type { color: var(--text-1); }
 .files { display: grid; gap: 12px; justify-items: start; } .files-spec { color: var(--text-3); font-size: var(--text-sm); }

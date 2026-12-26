@@ -6,6 +6,7 @@ export * from './hash.ts';
 export * from './ids.ts';
 export * from './project.ts';
 export * from './flatten.ts';
+export * from './disclosure.ts';
 export * from './ops.ts';
 export * from './history.ts';
 export * from './platform.ts';

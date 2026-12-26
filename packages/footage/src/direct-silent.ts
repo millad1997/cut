@@ -1,88 +1,125 @@
-/** Directs clips nobody speaks in. The picture tells it; the few words on screen say only what was measured, and nothing pretends to be recorded sound. */
+/**
+ * Directs clips nobody speaks in. The picture tells it. Each try is followed as one continuous run, cuts fall on the beat, and
+ * the moment something is hit lands on a strong one. The few words on screen say only what was measured; what the things are and
+ * what should happen is the owner's to say.
+ */
 import type { OpeningSpec } from '@cut/director';
 import { guardLine } from '@cut/director';
 import { pathOf, union, type Box } from '@cut/media';
-import type { Framing } from './cutter.ts';
+import type { Cutter, Framing } from './cutter.ts';
 import { asSpecs, budgetFor, commonLength, finishSound, fit, hookOn, mostFor, overLength, type Directing, type Opener, type Scene } from './direct.ts';
 import type { Beat } from './stories.ts';
 
-const ORDINAL = ['First', 'Second', 'Third', 'Fourth', 'Fifth', 'Sixth'];
+/** How long the picture stays after something stops or is hit, so that it can be taken in. */
+const SEE = 0.7;
 
 export function directTries(d: Directing): OpeningSpec[] {
-  const { story: s, b, c, recipe, reel } = d, dest = recipe.destination, attempts = s.beats.filter((x) => x.attempt && x.role !== 'payoff'), changes = s.beats.filter((x) => x.role === 'correction'), paid = s.beats.find((x) => x.role === 'payoff')!, setup = s.beats.filter((x) => x.role === 'setup');
-  const lines: { text: string; at: number; to: number; evidenceId?: string }[] = [];
-  const line = (text: string, at: number, to: number, evidenceId?: string) => { if (guardLine(text, d.facts).ok && to - at > 0.5) lines.push({ text, at, to, evidenceId }); };
-  const motionOf = (x: Beat) => { const a = reel.get(x.assetId)!.analysis; return a.motion.length ? { from: a.motion[0].from, to: a.motion.at(-1)!.to, box: union(a.motion.map((m) => m.box)) } : { from: 0, to: a.durationSec, box: [0, 0, 1, 1] as Box }; };
-  const follow: Framing = { type: 'one', subject: { type: 'action' } }, whole = (x: Beat): Framing => ({ type: 'wide', box: motionOf(x).box }), at = (box?: Box): Framing => (box ? { type: 'one', subject: { type: 'boxes', boxes: [box] } } : follow);
-  /** Where a try stops, together with the part that only moves in the last one: its stillness has to be seen to mean something later. */
-  const stop = (x: Beat, t0: number, t1: number): Framing => {
-    const v = reel.get(x.assetId)!.analysis.vision, spots = v ? pathOf(v, Math.floor(t0 * v.perSecond), Math.max(1, Math.ceil(t1 * v.perSecond))).map(([px, py]): Box => [px - 0.05, py - 0.05, 0.1, 0.1]) : [];
-    return spots.length && paid.box ? { type: 'wide', box: union([...spots, paid.box]) } : whole(x);
-  };
-  const first = attempts[0], last = attempts[attempts.length - 1], nearer = s.inserts[0];
+  const { story: s, b, c, recipe, reel } = d, dest = recipe.destination, attempts = s.beats.filter((x) => x.attempt && x.role !== 'payoff'), change = s.beats.filter((x) => x.role === 'correction').at(-1), paid = s.beats.find((x) => x.role === 'payoff')!;
   b.useBeat();
+  if (!attempts.length) return montage(d);
+  const motionOf = (x: Beat) => { const a = reel.get(x.assetId)!.analysis; return a.motion.length ? { from: a.motion[0].from, to: a.motion.at(-1)!.to, box: union(a.motion.map((m) => m.box)) } : { from: 0, to: a.durationSec, box: [0, 0, 1, 1] as Box }; };
+  const length = (x: Beat) => reel.get(x.assetId)!.asset.video!.durationSec, last = attempts[attempts.length - 1], prev = attempts[attempts.length - 2] ?? last, nearer = s.inserts[0], hit = d.hit ?? paid.t0, name = (x: Beat) => `Try ${x.attempt}`;
+  const follow: Framing = { type: 'one', subject: { type: 'action' } };
+  if (paid.box) c.things = [{ assetId: paid.assetId, box: paid.box }];
 
-  if (!first) return montage(d);
-  const openers: Opener[] = [], done = motionOf(first), change = changes[0], stays = paid.need === 1 && s.strength >= 0.75;
-  openers.push({ kind: 'problem', label: 'The first try, as it stops', hypothesis: 'Watching it stop short should make more people stay for the second try than the finished run does.', min: 1.6, max: Math.max(1.8, first.t1 - first.t0 - 0.5), build: (o, sec) => { o.shoot(first.assetId, Math.max(first.t0 + 0.3, Math.min(first.t1, done.to + 0.2) - sec), sec, follow, { at: 0, beat: 'First try', evidenceId: first.evidenceId }); hookOn(o, d, s.premise, sec); } });
-  openers.push({ kind: 'result', label: 'The last moment first', hypothesis: 'Showing where it ends up should raise watch time if people want to see how it got there.', min: 1.4, max: paid.t1 - paid.t0 + 0.4, build: (o, sec) => { const from = Math.max(0, paid.t0 - 0.4); o.shoot(paid.assetId, from, sec, at(paid.box), { at: 0, beat: 'The result', evidenceId: paid.evidenceId }); hookOn(o, d, attempts.length === 2 ? 'This is the second try.' : 'This is the last try.', sec); } });
-  if (change) openers.push({ kind: 'line', label: 'The one change first', hypothesis: 'Starting on hands at work should earn more saves, because it shows the part people can copy.', min: 1.4, max: change.t1 - change.t0, build: (o, sec) => { o.shoot(change.assetId, change.t0, sec, at(change.box), { at: 0, beat: 'The change', evidenceId: change.evidenceId }); hookOn(o, d, 'One thing changed.', sec); } });
-  const lead: Opener['kind'] = dest === 'reels' ? 'result' : dest === 'shorts' ? 'line' : 'problem';
-  openers.sort((x, y) => Number(y.kind === lead) - Number(x.kind === lead));
-  const handoff = b.snap(commonLength(openers, 2.6), 'beat');
+  const words: { text: string; at: number; to: number; evidenceId?: string }[] = [];
+  const line = (text: string, at: number, to: number, evidenceId?: string) => { if (guardLine(text, d.facts).ok && to - at > 0.5) words.push({ text, at, to, evidenceId }); };
+  const beat = (t: number, least = b.now + 0.6): number => { let e = b.snap(t); while (e < least) { const n = b.snap(e + 0.5); if (n <= e) return Math.max(e, least); e = n; } return e; };
+  /** Wide enough for the end of the run and for the part that only moves in the last one, so that its stillness can be seen. */
+  const whole = (x: Beat, t0: number, t1: number): Framing => {
+    const v = reel.get(x.assetId)!.analysis.vision, spots = v ? pathOf(v, Math.floor(t0 * v.perSecond), Math.max(1, Math.ceil(t1 * v.perSecond))).map(([px, py]): Box => [px - 0.05, py - 0.05, 0.1, 0.1]) : [];
+    return { type: 'wide', box: spots.length && paid.box ? union([...spots, paid.box]) : motionOf(x).box };
+  };
+
+  // ── the run of one try, cut in two on a beat: along with what moves, then wide enough to see where it gets ──
+  const start = motionOf(prev).from + 0.1, stop = Math.min(motionOf(prev).to, length(prev)), side = d.idea.archetype === 'comparison' && attempts.length >= 2 && !!change;
+  const openers: Opener[] = [], scenes: Scene[] = [], add = (x: Scene) => scenes.push(x);
+  const stays = paid.need === 1 && s.strength >= 0.75, title = s.premise;
+  /** Both tries from the same start. `from` is how far into the run this part begins. */
+  const race = (o: Cutter, from: number, dur: number, at: number) => o.race([{ assetId: prev.assetId, start: motionOf(prev).from + offset, stop: motionOf(prev).to, name: name(prev) }, { assetId: last.assetId, start: motionOf(last).from + offset, stop: motionOf(last).to, name: name(last) }], { from, dur, at, area: raceArea(), evidenceId: last.evidenceId });
+  const raceArea = (): Box => { const all = [prev, last].flatMap((x) => { const m = motionOf(x), v = reel.get(x.assetId)!.analysis.vision!; return pathOf(v, Math.floor((m.from + 1) * v.perSecond), Math.floor(m.to * v.perSecond)); }), wide = union([motionOf(prev).box, motionOf(last).box, ...(paid.box ? [paid.box] : [])]), y0 = Math.min(...all.map((q) => q[1]), wide[1] + 0.15), y1 = Math.max(...all.map((q) => q[1]), paid.box ? paid.box[1] + paid.box[3] : 0); return [wide[0], Math.max(0, y0 - 0.08), wide[2], Math.min(1, y1 + 0.03) - Math.max(0, y0 - 0.08)]; };
+  // How much of the very start is left out, so that the hit falls on a strong beat of a race that begins with the film.
+  const offset = side ? late(b.nextBar.bind(b), b.snap.bind(b), hit - motionOf(last).from) : 0;
+
+  if (side) openers.push({ kind: 'problem', label: 'Both tries at once', hypothesis: 'Two runs from the same start should make people look for the difference and stay for the end.', min: 1.6, max: Math.max(1.8, stop - start - 1.4), build: (o, sec) => { race(o, 0, sec, 0); hookOn(o, d, change ? 'Same start. One thing changed.' : 'Same start.', sec); } });
+  else openers.push({ kind: 'problem', label: 'The first try, from the start', hypothesis: 'Starting with the first try, with the goal already in the picture, should be easier to follow than starting with the ending.', min: 1.4, max: Math.max(1.6, motionOf(attempts[0]).to - motionOf(attempts[0]).from - 1.4), build: (o, sec) => { const x = attempts[0], t = motionOf(x).from + 0.1; o.shoot(x.assetId, t, sec, whole(x, t, motionOf(x).to), { at: 0, beat: name(x), evidenceId: x.evidenceId }); hookOn(o, d, title, sec); } });
+  openers.push({ kind: 'result', label: 'The last moment first', hypothesis: 'Showing where it ends up should raise watch time if people want to see how it got there.', min: 1.4, max: length(paid) - hit + 0.6, build: (o, sec) => { o.shoot(paid.assetId, Math.max(0, hit - 0.6), sec, near(paid.box), { at: 0, beat: 'The result', evidenceId: paid.evidenceId }); hookOn(o, d, stays ? (attempts.length === 2 ? 'Two tries to get here.' : `${attempts.length} tries to get here.`) : 'The last try.', sec); } });
+  if (change) openers.push({ kind: 'line', label: 'The one change first', hypothesis: 'Starting on hands at work should earn more saves, because it shows the part people can copy.', min: 1.4, max: change.t1 - change.t0, build: (o, sec) => { o.shoot(change.assetId, change.t0, sec, near(change.box), { at: 0, beat: 'The change', evidenceId: change.evidenceId }); hookOn(o, d, 'Only this changed.', sec); } });
+  openers.sort((x, y) => Number(y.kind === 'problem') - Number(x.kind === 'problem'));
+  const handoff = Math.max(b.snap(commonLength(openers, 2.6)), 1.4);
   b.openingUntil(handoff);
 
-  const scenes: Scene[] = [], add = (x: Scene) => scenes.push(x), beats = (sec: number, most: number) => (n: number) => { const e = b.snap(b.now + n); return Math.min(most, Math.max(0.5, e - b.now)) || sec; };
-  /** Runs from the start of the movement to where it ends, wide at the end so that the place it stops can be seen. */
-  const run = (x: Beat, sec: number, need: Scene['need']) => add({ name: 'try', need, sec, least: 2.2, lay: (n) => {
-    const m = motionOf(x), from = Math.max(x.t0, m.from + 0.15), t0 = b.now, close = Math.max(1, n - 1.6), end = Math.min(m.to + 0.3, x.t1);
-    c.shoot(x.assetId, from, close, follow, { beat: `${ORDINAL[x.attempt! - 1]} try`, evidenceId: x.evidenceId });
-    const t1 = Math.max(from + close, end - 1.6);
-    c.shoot(x.assetId, t1, n - close, stop(x, t1, t1 + n - close), { beat: 'Where it ends', evidenceId: x.evidenceId });
-    line(`${ORDINAL[x.attempt! - 1]} try.`, t0 + 0.1, t0 + 1.6, x.evidenceId);
-    line('It ends here.', b.now - Math.min(1.1, n - close), b.now - 0.05, x.evidenceId);
+  const adjust = (sec: number, final = false) => change && add({ name: 'change', need: 1, sec, least: 1.4, lay: (n) => {
+    const t0 = b.now, dur = Math.min(beat(t0 + n, t0 + 1.2) - t0, change.t1 - change.t0), span = Math.min(change.t1 - change.t0, dur * 1.5), box = change.box ?? [0.2, 0.2, 0.6, 0.6] as Box;
+    const shot = b.videoClip(change.assetId, { from: change.t0, to: change.t0 + span, speed: span / dur, sound: 'none', transition: null, beat: 'The change', evidenceId: change.evidenceId, crop: cropFor(d, change) }).picture;
+    c.shown.push(shot); c.things.push({ assetId: change.assetId, box });
+    line(final ? 'This is all that changed.' : 'This is what changed.', t0 + 0.08, b.now - 0.05, change.evidenceId);
   } });
-  const adjust = (x: Beat) => add({ name: 'change', need: 1, sec: 2.2, least: 1.4, lay: (n) => { const t0 = b.now, dur = beats(2.2, x.t1 - x.t0)(n), span = Math.max(dur, Math.min(x.t1 - x.t0, dur * 1.5)), shot = b.videoClip(x.assetId, { from: x.t0, to: x.t0 + span, speed: span / dur, sound: 'none', transition: null, beat: 'The change', evidenceId: x.evidenceId, crop: x.box ? cropFor(d, x) : undefined }).picture; if (x.box) c.keepSeen(x.box, shot, t0, b.now); line('Then one thing is moved.', t0 + 0.1, b.now - 0.05, x.evidenceId); } });
-  const finale = (sec: number, brief = false) => {
-    // The moment itself lands on a bar line; the run before it gives up a little of its start for that.
-    const lay = (n: number) => {
-      const x = last, m = motionOf(x), t0 = b.now, near = nearer && dest !== 'shorts' ? (brief ? 1.2 : 1.7) : 0, want = Math.max(brief ? 1.8 : 2.4, n), bar = b.nextBar(t0 + want - 0.6), total = Math.min(bar - t0 > want + 1.2 ? want : bar - t0, paid.t0 - m.from + near), lead = brief ? 0 : Math.min(1.7, total * 0.35), rest = total - lead - near;
-      if (lead) c.shoot(x.assetId, m.from + 0.15, lead, follow, { beat: `${ORDINAL[x.attempt! - 1]} try`, evidenceId: x.evidenceId });
-      if (near) c.shoot(x.assetId, 0, near, { type: 'insert', insert: nearer, part: 'change' }, { beat: 'Closer', evidenceId: nearer.evidenceId });
-      c.shoot(x.assetId, paid.t0 - rest, rest, follow, { beat: `${ORDINAL[x.attempt! - 1]} try`, evidenceId: x.evidenceId });
-      line(`${ORDINAL[x.attempt! - 1]} try.`, t0 + 0.1, t0 + Math.max(1.2, lead), x.evidenceId);
-      const p = b.now, hold = Math.min(paid.t1 - paid.t0, 2.8);
-      const [shot] = c.shoot(paid.assetId, paid.t0, hold, at(paid.box), { beat: 'The result', evidenceId: paid.evidenceId });
-      if (paid.box) c.keepSeen(paid.box, shot, p, p + hold);
-      b.payoff({ at: p + 0.15, text: 'It gets further this time', evidenceId: paid.evidenceId });
-      if (stays) line('This part stayed still the first time.', p + 0.7, p + hold, paid.evidenceId);
-    };
-    add({ name: 'finale', need: 1, sec: sec + 2.8, least: brief ? 4 : 5.4, lay: (n) => lay(n - 2.8) });
-  };
+  /** The hit on a bar line, everything before it in one run without a jump, and a look at what it did. */
+  const finale = (x: Beat, sec: number) => add({ name: 'finale', need: 1, sec, least: 4.4, lay: (n) => {
+    const t0 = b.now, m = motionOf(x), most = hit - m.from - 0.05, goal = strong(b, t0 + Math.min(most, Math.max(2.4, n - 2.4)), t0 + most, t0 + 2), from = hit - (goal - t0), at = (t: number) => from + (t - t0);
+    const pre = Math.max(t0 + 0.7, b.snap(goal - 0.75)), close = nearer && dest !== 'shorts' && pre - t0 > 3 ? [b.snap(t0 + (pre - t0) * 0.42), b.snap(t0 + (pre - t0) * 0.42 + 1.3)] : null, shoot = (p: number, q: number, f: Framing) => { if (q - p > 0.05) c.shoot(x.assetId, at(p), q - p, f, { at: p, beat: name(x), evidenceId: x.evidenceId }); };
+    if (close && close[1] > close[0] + 0.5 && close[1] < pre - 0.4) { shoot(t0, close[0], follow); c.shoot(x.assetId, 0, close[1] - close[0], { type: 'insert', insert: nearer, part: 'change' }, { at: close[0], beat: 'Closer', evidenceId: nearer.evidenceId }); shoot(close[1], pre, follow); } else { const mid = b.snap((t0 + pre) / 2); shoot(t0, mid, follow); shoot(mid, pre, follow); }
+    line(`${name(x)}.`, t0 + 0.08, t0 + 1.5, x.evidenceId);
+    const end = Math.min(beat(goal + 2.2, goal + 1.6), goal + length(paid) - hit);
+    c.shoot(paid.assetId, at(pre), end - pre, near(paid.box), { at: pre, beat: 'The result', evidenceId: paid.evidenceId });
+    b.payoff({ at: goal, text: 'It gets further this time', evidenceId: paid.evidenceId });
+    d.hits = [...(d.hits ?? []), goal];
+    if (stays) line(`${name(prev)} never got here.`, goal + 0.5, end, paid.evidenceId);
+  } });
 
-  if (d.idea.archetype === 'comparison' && attempts.length >= 2) {
-    // The first try, the change, then both tries at once from the same start. The one that stops early waits.
-    run(attempts[attempts.length - 2], 3.4, 2);
-    for (const x of changes) adjust(x);
-    const a = attempts[attempts.length - 2], ma = motionOf(a), mz = motionOf(last), sec = Math.min(6.5, Math.max(ma.to - ma.from, 3)), path = [a, last].flatMap((x) => { const r = reel.get(x.assetId)!.analysis, m = motionOf(x), v = r.vision!; return pathOf(v, Math.floor((m.from + 1.2) * v.perSecond), Math.floor(m.to * v.perSecond)); }), wide = union([ma.box, mz.box]), y0 = Math.min(...path.map((q) => q[1])), y1 = Math.max(...path.map((q) => q[1])), area: Box = [wide[0], Math.max(0, y0 - 0.06), wide[2], Math.min(1, y1 + 0.06) - Math.max(0, y0 - 0.06)];
-    add({ name: 'both', need: 1, sec, least: 3.5, lay: (n) => { const t0 = b.now; c.compare({ assetId: a.assetId, from: ma.from + 0.15 }, { assetId: last.assetId, from: mz.from + 0.15 }, n, area, { beat: 'Both tries', evidenceId: last.evidenceId }); line('Both tries, from the same start.', t0 + 0.1, t0 + 2.6, last.evidenceId); } });
-    finale(1.2, true);
+  if (side) {
+    // One run without a break: the race that began in the opening goes on until the later try is done.
+    const goal = hit - motionOf(last).from - offset, end = Math.min(beat(goal + 1.9, goal + 1.4), length(last) - motionOf(last).from - offset);
+    add({ name: 'both', need: 1, sec: end - handoff, lay: () => { race(c, handoff, end - handoff, handoff); b.payoff({ at: goal, text: 'The second try gets further', evidenceId: paid.evidenceId }); d.hits = [goal]; } });
+    adjust(2.6, true);
+    d.ending = 'Ends on the one thing that was different, so a second viewing starts with the answer in mind.';
   } else {
-    if (dest === 'shorts') for (const x of setup) add({ name: 'setup', need: 3, sec: 1.4, lay: (n) => { c.shoot(x.assetId, x.t0, n, whole(x), { beat: 'Setting up', evidenceId: x.evidenceId }); } });
-    attempts.slice(0, -1).forEach((x, i) => { run(x, Math.min(4.6, done.to - done.from), i ? 2 : 1); });
-    for (const x of changes) adjust(x);
-    finale(5.2);
+    // The first try goes on from where the opening left it, until it has stopped and been seen to stop.
+    const first = attempts[0], m = motionOf(first), at0 = m.from + 0.1;
+    add({ name: 'try', need: 1, sec: Math.max(1.2, m.to - at0 - handoff + SEE), lay: () => {
+      const t0 = b.now, halt = t0 + Math.max(0.4, m.to - at0 - handoff), end = Math.min(beat(halt + SEE, t0 + 1), t0 + length(first) - at0 - handoff);
+      c.shoot(first.assetId, at0 + t0, end - t0, whole(first, at0 + t0, m.to), { beat: name(first), evidenceId: first.evidenceId });
+      line(`${name(first)}.`, t0 + 0.08, Math.max(t0 + 0.7, halt - 0.1), first.evidenceId);
+      line('It stops here.', halt, end, first.evidenceId);
+    } });
+    for (const x of attempts.slice(1, -1)) add({ name: 'try', need: 2, sec: 3, least: 2, lay: (n) => { const q = motionOf(x), t0 = b.now, end = beat(t0 + n); c.shoot(x.assetId, Math.max(q.from, q.to + 0.4 - (end - t0)), end - t0, whole(x, q.to - n, q.to), { beat: name(x), evidenceId: x.evidenceId }); line(`${name(x)}.`, t0 + 0.08, end - 0.05, x.evidenceId); } });
+    adjust(2.2);
+    finale(last, 8);
+    d.ending = 'Stays on the part that moved only in the last try.';
   }
   for (const x of fit(scenes, budgetFor(d) - handoff, mostFor(d) - handoff)) x.lay(x.sec);
   overLength(d);
-  d.ending = 'Holds on the part that only moved in the last try, on a bar line of the music.';
-  b.captionLines(lines);
+  b.captionLines(words);
+  c.placeLines();
+  d.ending += rhythm(d);
   d.warnings.push('These clips have no sound of their own. The music is made by CUT and nothing you hear was recorded.');
+  d.warnings.push('CUT can see what moves, not what it is for. Say in the brief what this shows and what should happen, then change the words on screen to match.');
   finishSound(d, null);
   return asSpecs(c, openers);
 }
+const near = (box?: Box): Framing => (box ? { type: 'one', subject: { type: 'boxes', boxes: [box] } } : { type: 'one', subject: { type: 'action' } });
+/** The bar line to put a hit on, or a beat when no bar line is close enough. */
+function strong(b: Directing['b'], want: number, most: number, least: number): number {
+  const bar = b.nextBar(want - 1.2);
+  if (bar <= most && bar >= least) return bar;
+  const t = b.snap(Math.min(want, most - 0.35));
+  return Math.min(most, Math.max(least, t));
+}
+/** Seconds to leave out of the start of a run, so that a hit `after` seconds in falls on a bar line, or else on a beat. */
+function late(bar: (t: number) => number, snap: (t: number) => number, after: number): number {
+  for (let skip = 0.1; skip <= 0.9; skip += 1 / 30) if (Math.abs(bar(after - skip - 0.03) - (after - skip)) < 0.018) return skip;
+  for (let skip = 0.1; skip <= 0.9; skip += 1 / 30) if (Math.abs(snap(after - skip) - (after - skip)) < 0.018) return skip;
+  return 0.1;
+}
+/** How many cuts really fall on the beat. The card repeats this, whatever the plan was. */
+function rhythm({ b, c, hits }: Directing): string {
+  const cuts = [...new Set(c.shown.map((x) => x.start))].filter((f) => f > 0).map((f) => b.sec(f)), on = cuts.filter((t) => Math.abs(b.snap(t) - t) < 0.05).length, struck = (hits ?? []).some((t) => Math.abs(b.nextBar(t - 0.05) - t) < 0.05);
+  return cuts.length ? ` ${on === cuts.length ? 'Every cut falls' : `${on} of ${cuts.length} cuts fall`} on the beat${struck ? ', and the hit on the first beat of a bar' : ''}.` : '';
+}
 function cropFor(d: Directing, x: Beat) {
-  const src = d.reel.get(x.assetId)!.asset.video!, [, , w, h] = d.b.layout.picture, sa = src.width / src.height, a = w / h, cw = a < sa ? a / sa : 1, ch = a < sa ? 1 : sa / a, cx = x.box![0] + x.box![2] / 2, cy = x.box![1] + x.box![3] / 2;
+  if (!x.box) return undefined;
+  const src = d.reel.get(x.assetId)!.asset.video!, [, , w, h] = d.b.layout.picture, sa = src.width / src.height, a = w / h, cw = a < sa ? a / sa : 1, ch = a < sa ? 1 : sa / a, cx = x.box[0] + x.box[2] / 2, cy = x.box[1] + x.box[3] / 2;
   return [Math.min(1 - cw, Math.max(0, cx - cw / 2)), Math.min(1 - ch, Math.max(0, cy - ch / 2)), cw, ch] as [number, number, number, number];
 }
 
@@ -94,6 +131,7 @@ function montage(d: Directing): OpeningSpec[] {
   b.openingUntil(handoff);
   const single = s.assetIds.length === 1, each = Math.max(1.1, Math.min(single ? 6 : 2.6, (d.recipe.targetSec[1] - handoff) / rest.length));
   for (const x of rest) { const from = b.now, n = Math.min(x.t1 - x.t0, Math.max(0.8, b.snap(from + each) - from)); c.shoot(x.assetId, x.t0, n, framing(x), { beat: x === paid ? 'The liveliest moment' : 'Clip', evidenceId: x.evidenceId }); if (x === paid) b.payoff({ at: from + 0.2, text: 'The liveliest moment', evidenceId: paid.evidenceId }); }
+  d.ending += rhythm(d);
   d.warnings.push('These clips have no sound of their own. The music is made by CUT and nothing you hear was recorded.');
   finishSound(d, null);
   return asSpecs(c, openers);

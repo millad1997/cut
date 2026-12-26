@@ -40,7 +40,7 @@ export interface ServiceModules {
   media: {
     tools: { ffmpeg: string; ffprobe: string };
     ffmpeg(args: string[], o?: { signal?: AbortSignal; input?: Buffer; capture?: 'stdout' }): Promise<Buffer>;
-    importAsset(file: string, o?: { origin?: Asset['origin']; name?: string; projectDir?: string }): Promise<Asset>;
+    importAsset(file: string, o?: { origin?: Asset['origin']; name?: string; projectDir?: string; signal?: AbortSignal }): Promise<Asset>;
     buildDerived(asset: Asset, projectDir: string, o: Job & { onProgress(p: { stage: string; label?: string; progress: number }): void }): Promise<Asset['derived']>;
     fingerprintFile(file: string): Promise<string>;
     frameAt(file: string, sec: number, o: { width?: number }): Promise<Buffer>;
@@ -54,12 +54,14 @@ export interface ServiceModules {
     transcribe(wav: string, o: Job & { assetId: string; lang?: string; diarize?: boolean; onProgress?: Progress }): Promise<Transcript>;
     createNarrator(): Promise<Narrator | null>;
     createWriter(): Promise<Writer | null>;
+    writerOptions(): Promise<{ id: string; detail: string }[]>;
   };
   assist: {
     propose(o: { project: Project; sequenceId: string; text: string; only?: number[]; writer?: Writer | null; env: { quietSpans(assetId: string): Promise<[number, number][] | null> } }): Promise<ChatProposal>;
     quietSpans(wave: { perSecond: number; min: number[]; max: number[] }, transcript?: Transcript): [number, number][];
   };
   insights: Pick<typeof import('@cut/insights'), 'InsightsStore' | 'previewImport' | 'parseRetention' | 'findDrops' | 'proposeAlternate' | 'planOutcome' | 'settleOutcome' | 'noteFrom' | 'assertMayApply' | 'creativeVersion' | 'KIND_LABEL'>;
+  director: Pick<typeof import('@cut/director'), 'editNotes'>;
   renderer: { FONTS: { family: string; weight: number; italic: boolean; pkg: string; file: string }[]; RENDERER_VERSION: string };
 }
 export type ServiceName = keyof ServiceModules;
@@ -77,6 +79,7 @@ const PACKAGES: Record<ServiceName, { spec: string; does: string }> = {
   speech: { spec: '@cut/speech', does: 'Speech and writing' },
   assist: { spec: '@cut/assist', does: 'Direction by chat' },
   insights: { spec: '@cut/insights', does: 'Learning from posts' },
+  director: { spec: '@cut/director', does: 'Checking an edit' },
   renderer: { spec: '@cut/renderer', does: 'Drawing frames' },
 };
 
@@ -111,8 +114,16 @@ export class Services {
     return mod as Pick<ServiceModules[K], P>;
   }
 
-  /** The local writer, or null when none is installed. Kept between jobs, because loading a model takes seconds. */
-  async writer(): Promise<Writer | null> {
+  /**
+   * The writer this project may use, or null. A confidential project never gets one that sends its words to another computer.
+   * Everything that hands project text to a writer has to ask here.
+   */
+  async writer(p: Pick<Project, 'brief'>): Promise<Writer | null> {
+    const w = await this.writerSetUp();
+    return w && (w.local || !p.brief.confidential) ? w : null;
+  }
+  /** The writer that is set up, whatever the project: to name it, never to give it words. Kept between jobs, because loading a model takes seconds. */
+  async writerSetUp(): Promise<Writer | null> {
     this.#writer ??= this.use('speech', 'createWriter').then((s) => s.createWriter()).catch((e) => { this.#log('No writer is available; wording falls back to rules.', e); this.#writer = undefined; return null; });
     return this.#writer;
   }

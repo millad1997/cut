@@ -54,8 +54,8 @@ describe('writeLines', () => {
 
 describe('post copy and test plan', () => {
   it('stays inside the facts and the limits', async () => {
-    const p = await postCopy({ project: project(), writer: null, signal, research: null }, idea(), 'shorts', facts, { voice: 'narration' });
-    expect(p.title.length).toBeLessThanOrEqual(100); expect(p.caption.length).toBeLessThanOrEqual(100); expect(p.searchPhrases).toEqual([]); expect(p.hashtags).toEqual([]); expect(p.disclosure).toMatch(/computer-generated/);
+    const p = await postCopy({ project: project(), writer: null, signal, research: null }, idea(), 'shorts', facts, {});
+    expect(p.title.length).toBeLessThanOrEqual(100); expect(p.caption.length).toBeLessThanOrEqual(100); expect(p.searchPhrases).toEqual([]); expect(p.hashtags).toEqual([]); expect(p.disclosure).toBeUndefined();
   });
   it('never runs separate topic words together into one tag', async () => {
     const p = project(); p.brief.topic = 'weekends, friends, group trips';

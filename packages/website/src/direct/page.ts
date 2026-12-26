@@ -53,10 +53,9 @@ export async function directPage(ctx: StudioContext, idea: StoryIdea, recipe: Re
   const size = async (rect: Rect) => { const lines = (await inkLines(dir, capture, 0, [rect[0] - 4, rect[1] - 4, rect[2] + 8, rect[3] + 8])).filter((l) => l.fill > 0.06 && l.fill < 0.62 && l.rect[3] > 5).map((l) => l.rect), near = f.close(rect, { ...at0, pad: 16, like: take ? shared : undefined }); return { lines, near, px: (Math.max(0, ...lines.map((l) => l[3])) * b.width) / near.view[2] / b.layout.k }; };
   const said: Said[] = [{ id: 'hook', text: idea.hook }], drafts: Omit<Panel, 'words'>[] = [], shown: string[][] = [];
   const count = Math.min(5, items?.length ?? 0), lined = items ? unionRect((await Promise.all(items.slice(0, 5).map((r) => typeIn(dir, capture, 0, [Math.max(0, r[0] - 26), r[1], r[2] + 26, r[3]])))).map((r, i) => r ?? items[i])) : null;
-  // Steps are read off the page itself when it can be brought close enough. Then our type only counts them.
-  const lens = lined ? f.shared(lined, { ...at0, pad: 12 }).view[2] : 0, readableThere = !!items && (17 * b.width) / lens / b.layout.k >= 52;
+  const whole = lined && f.shared(lined, { ...at0, pad: 12, like: take ? shared : undefined }), fits = !!lined && lined[3] < f.roomFor(lined, 0);
   if (items) for (const [i, r] of items.slice(0, 5).entries()) {
-    const { lines } = await size(r); drafts.push({ id: `line${i}`, rect: lines.length ? unionRect(lines) : r, lines, text: names[i], role: i === count - 1 ? 'payoff' : 'step', evidenceId: list.id, framing: f.shared([lined![0], r[1], lined![2], r[3]], { ...at0, pad: 12, like: take ? shared : undefined }), own: true }); shown.push([names[i]]);
+    const { lines } = await size(r); drafts.push({ id: `line${i}`, rect: lines.length ? unionRect(lines) : r, lines, text: names[i], role: i === count - 1 ? 'payoff' : 'step', evidenceId: list.id, framing: fits ? whole! : f.shared([lined![0], r[1], lined![2], r[3]], { ...at0, pad: 12, like: take ? shared : undefined, least: whole!.view[2] }), own: true }); shown.push([names[i]]);
   } else for (const [i, { x, block }] of beatsUsed.entries()) {
     const rect = block.labelRect ? unionRect([block.rect, block.labelRect]) : block.rect, { lines, near, px } = await size(rect), hook = !i, small = px < LEGIBLE, text = strip(block.text), full = block.label ? `${block.label}: ${text}` : text;
     const quotes = hook || !small ? [] : (x.role === 'setup' ? [opener(full)] : pieces(full)).map((q) => `“${q}”`), own = hook && (small || !same(idea.hook, text)) ? [idea.hook] : quotes;
@@ -66,6 +65,8 @@ export async function directPage(ctx: StudioContext, idea: StoryIdea, recipe: Re
     drafts.push({ id: `line${i}`, rect, lines, text, role: x.role, evidenceId: x.evidenceId, framing, own: !beside }); shown.push(own);
   }
   if (!drafts.length) throw new Error('None of the lines this idea quotes are on the page any more. Read the site again.');
+  // Steps are read off the page itself when it can be brought close enough. Then our type only counts them.
+  const readableThere = !!items && (Math.max(0, ...drafts.map((x) => Math.max(0, ...x.lines.map((l) => l[3])))) * (whole!.box ?? b.layout.picture)[2]) / whole!.view[2] / b.layout.k >= 44;
   const hookWords = items ? idea.hook : shown[0][0] ?? '', lead = items ? null : drafts[0], body = items ? drafts : drafts.slice(1), bodyWords = items ? shown : shown.slice(1);
   body.forEach((x, i) => (bodyWords[i].length ? bodyWords[i] : [x.text]).forEach((t, n) => said.push({ id: `${x.id}:${n}`, text: strip(t).replace(/…$/, '.') })));
   said.push({ id: 'button', text: button });
@@ -77,13 +78,13 @@ export async function directPage(ctx: StudioContext, idea: StoryIdea, recipe: Re
 
   // The opening that starts on the line itself: quoted when it is short enough, and never the words the body begins with.
   const paid = panels.find((x) => x.role === 'payoff') ?? panels[0], quote = panels.length > 1 ? paid.words[0] : paid.words.length > 1 ? paid.words.at(-1) : undefined, teaser = quote && readable(j, quote.text, true) < 2.3 ? quote.text : 'This is on their website.';
-  const handoff = handoffAt(j, Math.max(1.8, hookWords ? readable(j, idea.hook, true) : 0, readable(j, teaser, true), voice.spoken ? voice.sec('hook') + 0.08 : readingSec(lead?.text ?? '') * 0.8));
+  const handoff = handoffAt(j, Math.max(1.8, hookWords ? readable(j, idea.hook, true) : 0, readable(j, teaser, true) + 0.5, voice.spoken ? voice.sec('hook') + 0.08 : readingSec(lead?.text ?? '') * 0.8));
   b.openingUntil(handoff);
   const move = Math.min(0.7, recipe.look.motion.camera), line = pointerColour(cam.ground === '#ffffff' ? cam.ground : f.cam.at(0).rows[Math.round(drafts.at(-1)!.rect[1])]?.color ?? cam.ground, recipe.look), openFraming = lead?.framing ?? shared;
   let at = handoff;
   // A question gets a moment to be answered in the head before the page answers it.
   if (asks) { const go = nextBeat(j, at + Math.max(readable(j, idea.hook) - 0.5, j.beat * 2)); shoot(j, b, cam, openFraming, { at, spans: held(0, at, go), finger: false, beat: 'A guess', evidenceId: lead?.evidenceId }); if (hookWords) headline(j, b, hookWords, openFraming, { at, to: go, on: true }); for (let t = at; t < go - 0.05; t += j.beat) b.sfx('tick', { at: t, gain: 4 }); at = go; }
-  const began = at, times = panels.map((x) => { const from = at, read = x.words.length ? x.words.reduce((n, w) => n + w.sec, 0) : Math.max(readingSec(x.text) * 0.85, voice.spoken ? voice.sec(`${x.id}:0`) + 0.2 : 0), to = nextBeat(j, from + Math.max(1.3, read + (x.role === 'payoff' ? 0.35 : 0.05)) + (take ? move * 0.5 : 0), 0.5); at = to; return { from, to }; });
+  const began = at, times = panels.map((x) => { const from = at, read = x.words.length ? x.words.reduce((n, w) => n + w.sec, 0) : Math.max(readingSec(x.text) * 0.85, voice.spoken ? voice.sec(`${x.id}:0`) + 0.2 : 0), to = nextBeat(j, from + Math.max(1.3, read + (x.role === 'payoff' ? 0.35 : 0.05)) + (take && !fits ? move * 0.5 : 0), 0.5); at = to; return { from, to }; });
   /** When each piece of our type is up, so voice and marks can keep step with it. */
   const cues = (x: Panel, from: number, to: number) => { let t = from; return x.words.map((w, n) => { const start = t; t = n === x.words.length - 1 ? to : t + w.sec; return { text: w.text, at: start, to: t }; }); };
   /** A line under each sentence of the page as it is read; one stroke for a single line. */
@@ -97,7 +98,8 @@ export async function directPage(ctx: StudioContext, idea: StoryIdea, recipe: Re
     const ease = recipe.look.motion.ease, keys: ViewKey[] = [{ t: 0, view: openFraming.view }];
     panels.forEach((x, i) => { const t = times[i].from - began; keys.push({ t, view: keys.at(-1)!.view, ease }, { t: t + move, view: x.framing.view, ease: 'linear' }, { t: times[i].to - began - 0.01, view: slow(x.framing) }); });
     shoot(j, b, cam, shared, { at: began, spans: held(0, began, at), keys, finger: false, beat: 'Reading the page', evidenceId: panels.at(-1)!.evidenceId, highlights: panels.flatMap((x, i) => (x.own ? marks(x, times[i].from + move * 0.5, times[i].to, began) : [])) });
-  } else panels.forEach((x, i) => {
+  } else if (items && fits) shoot(j, b, cam, whole!, { at: began, spans: held(0, began, at), finger: false, beat: 'The steps', evidenceId: list.id, highlights: panels.flatMap((x, i) => marks(x, times[i].from, times[i].to, began)) });
+  else panels.forEach((x, i) => {
     const { from, to } = times[i];
     shoot(j, b, cam, x.framing, { at: from, spans: held(0, from, to), drift: 0.03, finger: false, transition: x.role === 'payoff' ? flourish(j, true) : i ? 'cut' : null, beat: x.role === 'payoff' ? 'The line' : 'Setting it up', evidenceId: x.evidenceId, highlights: x.own ? marks(x, from, to, from) : [] });
   });
@@ -131,7 +133,7 @@ export async function directPage(ctx: StudioContext, idea: StoryIdea, recipe: Re
     shots: `${take ? 'One camera that glides' : 'Cuts'} ${items ? 'from step to step of the real page, each one marked as it is read' : art ? 'between the page and the picture on it' : 'between the page and its own words, set large'}.`,
     text: quoted ? 'Lines the page sets small are quoted word for word, in quotation marks, and shown on the page itself at the end.' : 'The page does the talking. Our own words only point.',
     ending: `“${button}” over ${proof ? 'the line where the page says it' : 'the headline the story started from'}.`,
-  }), voice, built), cam);
+  }), voice, built), { answered: times[k].to });
 }
 /** Where a slow push into a framing has got to by its end. The lower edge stays put, so nothing new is cut there. */
 const slow = (fr: Framing): [number, number, number] => [fr.view[0], fr.view[1], fr.view[2] * 0.985];

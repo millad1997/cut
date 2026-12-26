@@ -1,4 +1,6 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import dns from 'node:dns';
+import { gzipSync } from 'node:zlib';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createHttp, FetchError, isPrivateHost } from '../src/http.ts';
 import { robotsAllow } from '../src/html.ts';
 import { headlineKey, readGkg, sampleTimes } from '../src/providers/gdelt.ts';
@@ -163,6 +165,28 @@ describe('the way out', () => {
     for (const h of ['example.com', '8.8.8.8', 'later.com']) expect(isPrivateHost(h)).toBe(false);
     const http = createHttp({ cacheDir: await folder('http'), fetch: (async () => new Response(null, { status: 302, headers: { location: 'http://169.254.169.254/latest' } })) as typeof fetch });
     await expect(http.get('https://example.com/', { gapMs: 0 })).rejects.toThrow(/private network/); await expect(http.get('file:///etc/passwd')).rejects.toBeInstanceOf(FetchError); await expect(http.get('https://a:b@example.com/')).rejects.toThrow(/sign-in/);
+  });
+  it('refuses a public name that leads to this computer or the private network', async () => {
+    fake = await serve(() => 'internal page');
+    const { port } = new URL(fake.base), real = dns.lookup;
+    const names: Record<string, string[]> = { 'reports.example': ['127.0.0.1'], 'both.example': ['93.184.216.34', '::1'], 'nas.example': ['192.168.1.20'] };
+    const spy = vi.spyOn(dns, 'lookup').mockImplementation(((host: string, o: dns.LookupAllOptions, done: (e: Error | null, a: dns.LookupAddress[]) => void) => (names[host] ? done(null, names[host].map((address) => ({ address, family: address.includes(':') ? 6 : 4 }))) : real(host, o, done))) as unknown as typeof dns.lookup);
+    try {
+      const out = createHttp({ cacheDir: await folder('http') });
+      for (const host of Object.keys(names)) await expect(out.get(`http://${host}:${port}/admin?restart=1`, { gapMs: 0 }), host).rejects.toMatchObject({ kind: 'refused', message: expect.stringContaining('private network') });
+      expect(fake.seen).toEqual([]);
+    } finally { spy.mockRestore(); }
+  });
+  it('reads packed answers and passes on what went wrong', async () => {
+    fake = await serve((p) => (p === '/packed' ? { status: 200, headers: { 'content-encoding': 'gzip', 'content-type': 'text/html' }, body: gzipSync('<p>é</p>') as unknown as string } : p === '/broken' ? { status: 200, headers: { 'content-encoding': 'gzip' }, body: 'not gzip' } : { status: 429 }));
+    const out = createHttp({ cacheDir: await folder('http'), allowPrivate: true });
+    const got = await out.get(`${fake.base}packed`);
+    expect([got.type, got.body.toString()]).toEqual(['text/html', '<p>é</p>']);
+    await expect(out.get(`${fake.base}broken`)).rejects.toMatchObject({ kind: 'offline' });
+    await expect(out.get(`${fake.base}busy`)).rejects.toMatchObject({ kind: 'blocked', status: 429 });
+    const { base } = fake;
+    await fake.close(); fake = undefined;
+    await expect(out.get(`${base}closed`)).rejects.toMatchObject({ kind: 'offline' });
   });
   it('spaces requests, limits size and falls back to a dated copy', async () => {
     let calls = 0, up = true; const at: number[] = [], cacheDir = await folder('http');

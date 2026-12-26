@@ -1,7 +1,8 @@
 import { stat } from 'node:fs/promises';
 
-import { collectDeps, FORMAT, sourceTimeAt, type Project, type Transcript } from '@cut/core';
+import { collectDeps, FORMAT, sourceTimeAt, type Asset, type Project, type Transcript } from '@cut/core';
 import { inProject, MediaError } from '@cut/media';
+import { withoutKeys } from './addresses.ts';
 import { writeZip, type ZipEntry } from './zip.ts';
 
 /**
@@ -29,16 +30,24 @@ export function projectForCut(p: Project, sequenceId: string): Project {
   const evidence = new Set<string>(ideas.flatMap((i) => i.evidence).concat(cuts.flatMap((c) => c.promise?.evidenceId ?? [])));
   for (const id of sequences) for (const t of p.sequences[id].tracks) for (const c of t.clips) if (c.evidenceId) evidence.add(c.evidenceId);
   const pick = <T>(r: Record<string, T>, ids: Iterable<string>) => Object.fromEntries([...ids].filter((i) => r[i]).map((i) => [i, r[i]]));
-  const kept = pick(p.assets, assets);
+  const kept = pick(p.assets, assets), looks = pick(p.looks, cuts.map((c) => c.look));
   return {
-    ...p, format: FORMAT, cuts, ideas, evidence: pick(p.evidence, evidence), captures: pick(p.captures, captures),
-    sequences: Object.fromEntries([...sequences].map((id) => { const { parent, ...s } = p.sequences[id]; return [id, parent && sequences.has(parent.sequenceId) ? { ...s, parent } : s]; })),
+    ...p, format: FORMAT, cuts, ideas, looks,
+    // What was meant for CUT alone: the things to leave out would otherwise be named in the very file that leaves them out.
+    brief: { ...p.brief, exclude: [], notes: '' }, brand: { ...p.brand, avoid: [] }, settings: {}, evidence: pick(p.evidence, evidence), captures: pick(p.captures, captures),
+    sequences: Object.fromEntries([...sequences].map((id) => { const { parent, ...s } = p.sequences[id]; return [id, { ...s, ...(parent && sequences.has(parent.sequenceId) && { parent }), markers: s.markers.filter((m) => !m.data?.removed) }]; })),
     // Working copies are rebuilt on opening, except cleaned-up sound, which belongs to the edit.
-    assets: Object.fromEntries(Object.entries(kept).map(([id, a]) => [id, { ...a, derived: a.derived.audioClean ? { audioClean: a.derived.audioClean } : {} }])),
+    assets: Object.fromEntries(Object.entries(kept).map(([id, a]) => [id, { ...a, ...withoutFolders(a), derived: a.derived.audioClean ? { audioClean: a.derived.audioClean } : {} }])),
     transcripts: Object.fromEntries(Object.entries(p.transcripts).filter(([, t]) => assets.has(t.assetId)).map(([id, t]) => [id, onlySpoken(t, usedRanges(p, sequences, t.assetId))])),
     sites: captures.size ? p.sites.map(({ modelFile: _m, ...s }) => s) : [],
     comments: p.comments.filter((c) => sequences.has(c.sequenceId)),
   };
+}
+
+/** Folder names say who somebody is and what else they work on. The file name and its fingerprint are enough to link the recording again. */
+function withoutFolders(a: Asset): Pick<Asset, 'file' | 'rights'> {
+  if (a.file.scope !== 'original') return { file: a.file, rights: a.rights };
+  return { file: { ...a.file, path: a.file.path.split(/[\\/]/).pop()! }, rights: { ...a.rights, provenance: a.rights.provenance.replace(/(^|\s)(?:[A-Za-z]:\\|\/).*[\\/]/, '$1') } };
 }
 
 /** Source seconds of one recording that the given sequences play or show. */
@@ -68,7 +77,8 @@ function onlySpoken(t: Transcript, ranges: [number, number][]): Transcript {
 
 /** Writes an editable `.cut` package: the project, the media CUT made for it, and the research it used. Originals are referenced, not included. */
 export async function writeCutPackage(o: { project: Project; projectDir: string; sequenceId: string; outFile: string; signal?: AbortSignal }): Promise<{ files: number; originals: string[] }> {
-  const p = projectForCut(o.project, o.sequenceId), names = new Set<string>();
+  const p = withoutKeys(projectForCut(o.project, o.sequenceId)), names = new Set<string>();
+  for (const [id, c] of Object.entries(p.captures)) if (c.url !== o.project.captures[id].url) c.issues.push('The rest of this page’s address was left out of this copy, because it can be a private key. Filming the page again may need it.');
   for (const a of Object.values(p.assets)) { if (a.file.scope === 'project') names.add(a.file.path); if (a.derived.audioClean) names.add(a.derived.audioClean); }
   for (const c of Object.values(p.captures)) { c.frames.forEach((f) => names.add(f.file)); c.layers.forEach((l) => names.add(l.file)); }
   if (p.research && await stat(inProject(o.projectDir, p.research.file)).catch(() => null)) names.add(p.research.file);

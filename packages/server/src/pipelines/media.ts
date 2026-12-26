@@ -103,7 +103,7 @@ export const mediaTask = (kit: Kit): TaskSpec => ({
           continue;
         }
         try {
-          const asset = await importAsset(file, owned ? { projectDir: dir } : {});
+          const asset = await importAsset(file, { signal: t.signal, ...(owned && { projectDir: dir }) });
           if (owned && asset.file.scope !== 'project') asset.file = { ...asset.file, scope: 'project', path: toRelative(dir, file) };
           await kit.store.change(t.projectId, `Add ${asset.name}`, (d) => { d.assets[asset.id] = asset; }, { origin: 'system', undoable: false });
           ids.add(asset.id);
@@ -153,7 +153,7 @@ export const mediaTask = (kit: Kit): TaskSpec => ({
         files.set(id, rel);
       }
       const heard = [...Object.values(project.transcripts).filter((x) => !r.transcripts.some((y) => y.assetId === x.assetId)), ...r.transcripts];
-      const draft = await nameTopic(await kit.services.writer(), heard.flatMap((x) => x.sentences.map((q) => q.text)).join(' '), draftFromTranscripts(heard), [], t.signal);
+      const draft = await nameTopic(await kit.services.writer(project), heard.flatMap((x) => x.sentences.map((q) => q.text)).join(' '), draftFromTranscripts(heard), [], t.signal);
       await kit.store.change(t.projectId, `Study ${plural(watchable.length, 'recording')}`, (d) => {
         const fresh = new Set(watchable.map((a) => a.id));
         for (const [id, e] of Object.entries(d.evidence)) if (e.studio === 'footage' && e.source.assetId && fresh.has(e.source.assetId)) delete d.evidence[id];
@@ -164,7 +164,7 @@ export const mediaTask = (kit: Kit): TaskSpec => ({
       }, { origin: 'system', undoable: false });
       t.result({ transcripts: r.transcripts.length, evidence: r.evidence.length });
     });
-    await refreshResearch(kit, t, 'research');
+    await refreshResearch(kit, t, 'research', false);
     await proposeIdeas(kit, t, 'ideas', ['footage', 'combined']);
   },
 });

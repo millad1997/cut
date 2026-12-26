@@ -1,5 +1,5 @@
 /** The text that goes with a post. What is changed here is saved in the project, one undoable step per field. */
-import { isPlatform, PLATFORMS, type Cut, type Destination, type PostCopy } from '@cut/core';
+import { disclosureOf, isPlatform, ownDisclosure, PLATFORMS, type Cut, type Destination, type PostCopy, type Project } from '@cut/core';
 import { Pencil, Plus, X } from 'lucide-react';
 import { useId, useState } from 'react';
 import { useProject } from '../state/project.ts';
@@ -18,18 +18,18 @@ export function roomFor(d: Destination, field: 'caption' | 'title', length: numb
   return limit ? { limit, over: length > limit } : null;
 }
 
-export function Post({ cut }: { cut: Cut }) {
+export function Post({ project, cut }: { project: Project; cut: Cut }) {
   const [editing, setEditing] = useState<boolean | null>(null); // null until it was opened once, so the focus is only moved for somebody who comes back
-  return editing ? <PostEditor cut={cut} onDone={() => setEditing(false)} /> : <PostText cut={cut} back={editing === false} onEdit={() => setEditing(true)} />;
+  return editing ? <PostEditor cut={cut} onDone={() => setEditing(false)} /> : <PostText project={project} cut={cut} back={editing === false} onEdit={() => setEditing(true)} />;
 }
 
-function PostText({ cut, back, onEdit }: { cut: Cut; back: boolean; onEdit(): void }) {
-  const { caption, title, searchPhrases, hashtags, disclosure } = cut.post, tags = showTags(hashtags);
+function PostText({ project, cut, back, onEdit }: { project: Project; cut: Cut; back: boolean; onEdit(): void }) {
+  const { caption, title, searchPhrases, hashtags } = cut.post, tags = showTags(hashtags), disclosure = disclosureOf(project, cut);
   return (
     <dl className="facts post">
       {title && <div><dt>Title</dt><dd>{title}</dd><CopyRow text={title} what="title" /></div>}
-      {caption && <div><dt>Caption</dt><dd className="pre">{caption}</dd><CopyRow text={[caption, disclosure].filter(Boolean).join('\n\n')} what="caption" /></div>}
-      {disclosure && <div><dt>Disclosure</dt><dd>{disclosure}</dd></div>}
+      {caption && <div><dt>Caption</dt><dd className="pre">{caption}</dd><CopyRow text={[caption, disclosure.text].filter(Boolean).join('\n\n')} what="caption" /></div>}
+      {disclosure.text && <div><dt>Disclosure</dt><dd>{disclosure.text}<small>{[caption && 'Copied with the caption.', disclosure.reminder].filter(Boolean).join(' ')}</small></dd></div>}
       <div><dt>Search phrases</dt><dd>{searchPhrases.length ? <ul>{searchPhrases.map((s) => <li key={s.phrase}><button type="button" className="link" title="Copy" onClick={() => void copyText(s.phrase, 'phrase')}>{s.phrase}</button><small>{s.why}</small></li>)}</ul> : 'None. Nothing in the source or research supports a specific phrase.'}</dd></div>
       {tags && <div><dt>Hashtags</dt><dd>{tags}</dd><CopyRow text={tags} what="hashtags" /></div>}
       <div><Button size="sm" className="post-edit" autoFocus={back} onClick={onEdit}><Pencil size={12} />Edit post text</Button></div>
@@ -49,7 +49,7 @@ function PostEditor({ cut, onDone }: { cut: Cut; onDone(): void }) {
       <PostField autoFocus label="Title" value={post.title} room={(n) => roomFor(cut.destination, 'title', n)} onSave={(title) => save('Change the title', { title })} />
       <PostField label="Caption" rows={4} value={post.caption} room={(n) => roomFor(cut.destination, 'caption', n)} onSave={(caption) => save('Change the caption', { caption })} />
       <PostField label="Hashtags" value={showTags(post.hashtags)} placeholder="#weekend #groupchat" onSave={(v) => save('Change the hashtags', { hashtags: parseTags(v) })} />
-      <PostField label="Disclosure" value={post.disclosure ?? ''} placeholder="Ad, gifted, or made with AI voices" onSave={(v) => save('Change the disclosure', { disclosure: v || undefined })} />
+      <PostField label="Disclosure" value={ownDisclosure(post)} placeholder="Ad, or gifted. A computer voice is added by itself." onSave={(v) => save('Change the disclosure', { disclosure: v || undefined })} />
       <fieldset>
         <legend>Search phrases</legend>
         <ul>

@@ -13,6 +13,8 @@ import { measuringHost } from './measure.ts';
 
 const PICTURES = new Set<Clip['kind']>(['video', 'image', 'capture', 'scene3d', 'sequence', 'particles']);
 const MAX_CPS = 20;
+/** A headline with this in front of its name is on screen while it is being said, so the voice decides how long it stays. */
+export const SAID = 'Said: ';
 
 const sequencesOf = (p: Project, cut: Cut): Sequence[] => {
   const main = p.sequences[cut.sequenceId];
@@ -52,7 +54,7 @@ export function checkCut(p: Project, cut: Cut): string[] {
       const sec = clip.duration / fps;
       if (clip.kind === 'caption') { const cps = clip.text.length / sec; if (cps > MAX_CPS) fast.push({ text: clip.text, cps }); } else {
         const need = readingSec(clip.text) * 0.85, shown = sec - ((clip.animIn?.frames ?? 0) / 2 + (clip.animOut?.frames ?? 0)) / fps;
-        if (shown < need && clip.text.length > 2 && longest.get(clip.text)! / fps < need + 0.25 && !saidThen(seq, clip)) say(`${where}${quote} at ${at(clip.start)} is readable for ${shown.toFixed(1)} s and needs about ${need.toFixed(1)} s.`);
+        if (shown < need && clip.text.length > 2 && longest.get(clip.text)! / fps < need && !clip.name.startsWith(SAID)) say(`${where}${quote} at ${at(clip.start)} is readable for ${shown.toFixed(1)} s and needs about ${need.toFixed(1)} s.`);
       }
       const rect = clipBounds(p, seq.id, clip.id, frame, measuringHost());
       if (rect) {
@@ -72,10 +74,13 @@ export function checkCut(p: Project, cut: Cut): string[] {
   if (speaks && !captioned) say('Someone speaks, but there are no subtitles, so this makes no sense with the sound off.');
   return out;
 }
-/** A line that is on screen while it is being said keeps up with the voice; how long it stays is not the edit's choice. */
-function saidThen(seq: Sequence, clip: TextClip): boolean {
-  const plain = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim(), text = plain(clip.text);
-  return seq.tracks.some((t) => t.kind === 'audio' && t.clips.some((c) => c.kind === 'audio' && c.start < clipEnd(clip) && clipEnd(c) > clip.start && plain(c.name).length > 6 && text.startsWith(plain(c.name.replace(/…$/, '')).slice(0, 30))));
+/**
+ * What is worth a look in this cut as it stands now: what was fixed drops out, what an edit broke comes in, and what the
+ * studio settled on purpose stays settled. Notes that no check can repeat, such as a word to listen to, are kept.
+ */
+export function editNotes(p: Project, cut: Cut): string[] {
+  const then = cut.checks ?? [], settled = new Set(then.filter((x) => !cut.warnings.includes(x)));
+  return [...new Set([...cut.warnings.filter((w) => !then.includes(w)), ...checkCut(p, cut).filter((x) => !settled.has(x))])];
 }
 const brief = (s: string) => { const t = s.replace(/\s+/g, ' '); return t.length > 46 ? `${t.slice(0, 44).trimEnd()}…` : t; };
 
@@ -126,7 +131,7 @@ function structure(p: Project, seq: Sequence, t: Track, say: (s: string) => void
     const allowed = next && 'in' in next && next.in ? next.in.frames : 0;
     if (next && clipEnd(c) - next.start > allowed) say(`Two clips overlap on “${t.name}” at ${at(next.start)}.`);
     if (clipEnd(c) > seq.duration) say(`A clip on “${t.name}” runs past the end of the cut.`);
-    if (c.kind === 'capture') { const cap = p.captures[c.captureId]; if (!cap) say(`A website shot at ${at(c.start)} is missing its capture.`); else if (cap.status !== 'ok') say(`The website shot “${cap.name}” at ${at(c.start)} is marked ${cap.status.replace('-', ' ')}. Film it again before publishing.`); }
+    if (c.kind === 'capture') { const cap = p.captures[c.captureId]; if (!cap) say(`A website shot at ${at(c.start)} is missing its capture.`); else if (cap.status !== 'ok') say(`The website shot “${cap.name}” at ${at(c.start)} is marked ${cap.status.replace('-', ' ')}.${cap.issues.length ? ` ${cap.issues.at(-1)}` : ''} Film it again before publishing.`); }
     if (c.kind === 'video' || c.kind === 'audio') {
       const a = p.assets[c.assetId];
       if (!a) { say(`Media used at ${at(c.start)} is not in the project.`); return; }

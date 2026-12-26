@@ -6,8 +6,8 @@ import { fingerprintFile, resolveFile } from './asset.ts';
 import { BT709_TAGS, toSdr } from './color.ts';
 import { encoderInfo, hardwareArgs } from './encoder.ts';
 import { abortError, isAbort, MediaError } from './errors.ts';
-import { ffmpeg } from './ffmpeg.ts';
-import { DIRECT_IMAGE_CODECS, heicToPng } from './images.ts';
+import { ffmpeg, runFfmpeg } from './ffmpeg.ts';
+import { DIRECT_IMAGE_CODECS, DISPUTED_IMAGE_CODECS, storedAs, uprightPng } from './images.ts';
 import { probeCached } from './probe.ts';
 
 export const PROXY_LONGEST = 1280;
@@ -39,8 +39,9 @@ export async function buildDerived(asset: Asset, projectDir: string, o: DerivedO
   await removeLeftovers(dir);
 
   if (p.kind === 'image') {
-    if (!DIRECT_IMAGE_CODECS.has(p.imageCodec ?? '') && want('proxy')) {
-      await atomic(join(dir, 'image.png'), (tmp) => p.imageCodec === 'heic' ? heicToPng(file, tmp, o.signal) : ffmpeg(['-i', file, '-frames:v', '1', '-f', 'image2', '-c:v', 'png', tmp], { signal: o.signal }));
+    const codec = p.imageCodec ?? '', direct = DIRECT_IMAGE_CODECS.has(codec) && !(DISPUTED_IMAGE_CODECS.has(codec) && (await storedAs(file)).orientation !== 1);
+    if (!direct && want('proxy')) {
+      await atomic(join(dir, 'image.png'), (tmp) => uprightPng(file, tmp, { heic: codec === 'heic', signal: o.signal }));
       out.proxy = rel('image.png');
       o.onProgress?.({ stage: 'image', label: 'Converting the picture', progress: 1 });
     }
@@ -120,14 +121,15 @@ async function makeProxy(file: string, p: Probed, wav: string | undefined, out: 
   const timing = `settb=AVTB,setpts=PTS-STARTPTS-2000,fps=${fps.num}/${fps.den}:round=up:start_time=0`;
   const filter = `${timing},${toSdr(v, { width: even(v.width), height: even(v.height) }, 'yuv420p', 'fast')}`;
   const gop = Math.max(6, Math.round(fps.num / fps.den / 2));
-  const build = (codec: string[], decode: string[]) => ffmpeg([
+  const build = (codec: string[], decode: string[]) => runFfmpeg([
     ...decode, '-i', file, ...(wav ? ['-i', wav] : []), '-map', `0:${p.videoIndex}`, ...(wav ? ['-map', '1:a', '-c:a', 'aac', '-b:a', '128k'] : []),
     '-vf', filter, ...codec, '-g', String(gop), ...BT709_TAGS, '-t', (v.durationSec + 0.0005).toFixed(4), '-video_track_timescale', String(fps.num * (fps.num < 1000 ? 512 : 1)), '-movflags', '+faststart', '-f', 'mp4', out,
-  ], { signal, onProgress });
+  ], { signal, onProgress, logLevel: 'error' });
   const software = ['-c:v', 'libx264', '-preset', 'veryfast', '-crf', '23', '-bf', '0', '-pix_fmt', 'yuv420p', ...(process.env.CUT_THREADS ? ['-threads', process.env.CUT_THREADS] : [])];
   const { hardware } = await encoderInfo();
-  if (hardware) {
-    try { return void (await build(hardwareArgs(55), process.env.CUT_HWDEC === '0' ? [] : ['-hwaccel', 'videotoolbox'])); } catch (e) { if (isAbort(e)) throw e; }
+  // A hardware decoder that is lost partway leaves pictures out and still ends well. Its error text gives it away; the copy is then made again without it.
+  if (hardware) for (const decode of process.env.CUT_HWDEC === '0' ? [[]] : [['-hwaccel', 'videotoolbox'], []]) {
+    try { if (!(await build(hardwareArgs(55), decode)).stderr.trim() || !decode.length) return; } catch (e) { if (isAbort(e)) throw e; }
   }
   await build(software, []);
 }

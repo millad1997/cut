@@ -33,6 +33,12 @@ export class Cam {
   }
   /** What stood on the page at the last measured moment before `sec`. */
   at(sec: number): Seen { return (this.seen.findLast((x) => x.t <= sec + 1e-3) ?? this.seen[0]).s; }
+  /** Everything that stands there at any of these moments: a row that is pale at first and dark once chosen may not be sliced then either. */
+  during(moments: number | number[]): Seen {
+    if (typeof moments === 'number') return this.at(moments);
+    const all = [...new Set(moments.map((t) => this.at(t)))];
+    return all.length === 1 ? all[0] : { ...all[0], things: all.flatMap((s) => s.things) };
+  }
   get ground(): string { return this.at(0).rows[2]?.color ?? '#ffffff'; }
   get foot(): string { return this.at(0).rows.at(-6)?.color ?? this.ground; }
 }
@@ -53,7 +59,7 @@ export function price(seen: Seen, [x0, y0, w, h]: Rect, k: Weights): number {
       if (out > 0.5) {
         const lost = out / tw;
         if (type) n += lost < 0.97 ? 9 * dim : 0;
-        else if (th > 4) n += dim * ((1 - lost) * tw < 12 ? 2 : lost < 0.3 ? 4 : tw / th > 6 && th < 50 ? 5 : 0.7);
+        else if (th > 4) n += dim * ((1 - lost) * tw < 12 ? 2 : lost < 0.32 ? 6 : tw / th > 6 && th < 50 ? 5 : 0.7);
       } else if (type && Math.min(x - x0, x1 - x - tw) < w * MARGIN) n += 1.5 * dim;
     }
     if (up > 0.5) n += k.top * (type ? (up / th < 0.97 ? 9 : 0) : th > 60 ? (up / th < 0.15 ? 1.2 : 0.6) : th > 4 ? 3 : 0);
@@ -66,7 +72,7 @@ const rectOf = (t: Rect | Rect[]): Rect => unionRect(Array.isArray(t[0]) ? (t as
 const steps = (from: number, to: number, by: number): number[] => { const out: number[] = []; for (let v = from; v <= to + 1e-6; v += by) out.push(v); return out.length ? out : [from]; };
 
 export interface ShareOptions {
-  /** Film second whose picture this is. */ sec: number;
+  /** Film second whose picture this is, or several when it changes while the shot is up. */ sec: number | number[];
   pad?: number;
   /** Keeps the box of another shot, so the camera can travel between the two. */ like?: Framing;
   /** A line or two of the page with our words as the main thing: the two meet in the middle of the frame instead of leaving its lower half empty. */ low?: boolean;
@@ -110,7 +116,7 @@ export class Framer {
 
   /** The subject under (or beside, or above) a clear area for words. */
   shared(target: Rect | Rect[], o: ShareOptions): Framing {
-    const { b, k } = this, r = rectOf(target), pad = o.pad ?? 7, all = this.cam.at(o.sec), seen: Seen = o.drawn ? { ...all, things: all.things.filter((t) => t.kind === 'type' && (t.rect[1] > r[1] + r[3] || t.rect[1] + t.rect[3] < r[1])) } : all, page = seen.width, W = b.width;
+    const { b, k } = this, r = rectOf(target), pad = o.pad ?? 7, all = this.cam.during(o.sec), seen: Seen = o.drawn ? { ...all, things: all.things.filter((t) => t.kind === 'type' && (t.rect[1] > r[1] + r[3] || t.rect[1] + t.rect[3] < r[1])) } : all, page = seen.width, W = b.width;
     let best: { cost: number; f: Framing } | null = null;
     const keep = (cost: number, f: () => Framing) => { if (!best || cost < best.cost - 1e-6) best = { cost, f: f() }; };
     const wider = (w: number, want: number) => (w > page ? 0.6 + (w / page - 1) * 9 : 0) + (Math.min(w, page) / want - 1) * 7;
@@ -146,7 +152,7 @@ export class Framer {
       const px = W / w;
       for (const gap of steps(pad, pad + 40, 2)) {
         const y = r[1] - gap, high = (r[3] + gap) * px, split = o.like?.box ? o.like.box[1] : Math.round(Math.min(most, Math.max(least, this.bottom - high - 20 * k))), over = Math.max(0, split + high - this.bottom), row = seen.rows[Math.max(0, Math.round(y))];
-        const cost = price(seen, [x, y, w, (b.height - split) / px], { top: 1, bottom: 0.1, covered: y + (this.bottom - split) / px }) + (1 - row.share) * 12 + wider(w, want) + aside(x, w) + over / 110 + (gap - pad) / 26 + (y < 0 ? 1 : 0);
+        const cost = price(seen, [x, y, w, (b.height - split) / px], { top: 1, bottom: 0.1, covered: y + (this.bottom - split) / px }) + (1 - row.share) * 12 + wider(w, want) + aside(x, w) + over / 110 + Math.max(0, split + high - b.height) / 12 + (gap - pad) / 26 + (y < 0 ? 1 : 0);
         keep(cost, () => { const box: Rect = [0, split, W, b.height - split]; return { box, view: this.view(x, y, w, box), words: [this.margin, this.safeTop + 40 * k, W - 2 * this.margin, split - this.safeTop - 64 * k], ground: row.color, matte: this.sideColour(seen, r[1]) }; });
       }
     }
@@ -157,7 +163,7 @@ export class Framer {
 
   /** Two parts of the page in one picture, the space between them left out when it would push one of them off the frame. */
   joined(one: Rect, two: Rect, o: ShareOptions): Framing {
-    const [a, z] = one[1] <= two[1] ? [one, two] : [two, one], both = unionRect([a, z]), room = this.roomFor(both, o.sec), seen = this.cam.at(o.sec);
+    const [a, z] = one[1] <= two[1] ? [one, two] : [two, one], both = unionRect([a, z]), seen = this.cam.during(o.sec), room = this.roomFor(both, Array.isArray(o.sec) ? o.sec[0] : o.sec);
     if (both[3] <= room || this.wide || !(this.bleed || this.page) || z[1] - (a[1] + a[3]) < 24) return this.shared(both, o);
     const { b, k } = this, W = b.width, w = seen.width, px = W / w, clear = (y: number, way: -1 | 1, reach: number): number => { for (let d = 0; d <= reach; d++) { const at = Math.round(y + way * d); if (at < 0 || at >= seen.rows.length) break; if (seen.rows[at].share > 0.985 && !seen.things.some(({ rect: t }) => t[3] > 3 && t[1] < at && t[1] + t[3] > at + 1)) return at; } return y; };
     const a0 = clear(a[1] - 6, -1, 36), a1 = clear(a[1] + a[3] + 8, 1, 14), z0 = Math.max(a1, clear(z[1] - 10, -1, 24)), high = (a1 - a0) * px, low = (z[1] + z[3] - z0) * px;
@@ -178,7 +184,7 @@ export class Framer {
     if (this.wide || !(this.bleed || this.page)) return this.shared(r, { ...o, low: true });
     const seen = this.cam.at(o.sec), px = W / seen.width, row = seen.rows[Math.max(0, Math.round(r[1] - 6))], pad = 14, matte = this.sideColour(seen, r[1]);
     if (this.page) { const box: Rect = o.like?.box ?? [0, 0, W, Math.round(b.height * 0.6)]; return { box, view: this.view(0, r[1] + r[3] + pad - box[3] / px, seen.width, box), words: this.wordsUnder(box[3]), ground: this.recipe.look.palette.ground, matte }; }
-    const box: Rect = [0, this.safeTop + 60 * k, W, Math.round((r[3] + 2 * pad) * px)], y = box[1] + box[3] + 30 * k;
+    const box: Rect = [0, Math.round(this.safeTop + (this.bottom - this.safeTop) * 0.17), W, Math.round((r[3] + 2 * pad) * px)], y = box[1] + box[3] + 30 * k;
     return { box, view: this.view(0, r[1] - pad, seen.width, box), words: [this.margin, y, rightLimit(b.destination, W, b.height, y, y + 560 * k, this.margin) - this.margin, 560 * k], ground: row.color, matte };
   }
 

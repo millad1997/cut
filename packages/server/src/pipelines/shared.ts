@@ -39,7 +39,7 @@ export async function saveResearch(kit: Kit, projectId: string, snapshot: Resear
   await kit.store.change(projectId, 'Update research', (d) => { d.research = { file: 'research.json', frozen: snapshot.frozen, mode: snapshot.mode, retrievedAt: snapshot.retrievedAt }; }, { origin: 'system', undoable: false });
 }
 /** Decides which trend, if any, suits which idea, and records why. Without research there is nothing to record. */
-async function linkResearch(kit: Kit, t: TaskContext): Promise<void> {
+export async function linkResearch(kit: Kit, t: TaskContext): Promise<void> {
   const { project, dir } = await kit.store.read(t.projectId);
   const known = project.brief.confidential ? null : await loadResearch(dir, project);
   if (!known || !project.ideas.length) return;
@@ -59,22 +59,29 @@ async function linkResearch(kit: Kit, t: TaskContext): Promise<void> {
 }
 
 const FRESH_MS = 12 * 3600_000;
-/** Runs research when it is on and due. A failure never stops the edit: the caller continues with what it had. */
-export async function refreshResearch(kit: Kit, t: TaskContext, stage: string): Promise<void> {
-  const { dir, project } = await kit.store.read(t.projectId);
-  if (project.brief.confidential) return t.skip(stage, 'Off for confidential projects');
-  if (!researchOn(project)) return t.skip(stage, 'Research is off');
+/**
+ * Runs research when it is on and due, and says whether it did. A failure never stops the edit: the caller continues with what it had.
+ * `asked` is false where work goes on by itself after a source was added. The topic was guessed a moment ago and nobody has seen the
+ * words that would be sent, so that waits until somebody presses a button on the page that shows them.
+ */
+export async function refreshResearch(kit: Kit, t: TaskContext, stage: string, asked: boolean): Promise<boolean> {
+  const { dir, project } = await kit.store.read(t.projectId), not = (why: string) => { t.skip(stage, why); return false; };
+  if (project.brief.confidential) return not('Off for confidential projects');
+  if (!researchOn(project)) return not('Research is off');
+  if (!asked) return not('Waits until you make cuts, so that you see first which words are sent');
   const known = await loadResearch(dir, project);
-  if (known?.frozen) return t.skip(stage, `Frozen on ${known.retrievedAt.slice(0, 10)}`);
-  if (known && Date.now() - Date.parse(known.retrievedAt) < FRESH_MS) return t.skip(stage, 'Checked earlier today');
+  if (known?.frozen) return not(`Frozen on ${known.retrievedAt.slice(0, 10)}`);
+  if (known && Date.now() - Date.parse(known.retrievedAt) < FRESH_MS) return not('Checked earlier today');
   try {
     await t.step(stage, async (onProgress) => {
       const { runResearch } = await kit.services.use('research', 'runResearch');
       await saveResearch(kit, t.projectId, await runResearch({ project, projectDir: dir, signal: t.signal, onProgress }));
     });
+    return true;
   } catch (e) {
     if (t.signal.aborted) throw e;
     t.warn(`Research did not finish, so ${known ? `the snapshot from ${known.retrievedAt.slice(0, 10)}` : 'evergreen storytelling'} is used: ${errorText(e)}`);
+    return false;
   }
 }
 
@@ -103,12 +110,9 @@ export function depsOf(p: Project, cut: Cut): Deps {
 const waits = new WeakMap<TaskContext, Writer>();
 export const studioContext = async (kit: Kit, t: TaskContext, onProgress: Progress): Promise<StudioContext> => {
   const { project, dir } = await kit.store.read(t.projectId);
-  const [writer, narrator, research] = await Promise.all([kit.services.writer(), kit.services.narrator(), loadResearch(dir, project)]);
-  // A confidential project may only use services that run on this computer.
-  const allowed = <T extends { local: boolean }>(s: T | null) => (s && (s.local || !project.brief.confidential) ? s : null);
-  const usable = allowed(writer);
-  if (usable && !waits.has(t)) waits.set(t, patient(usable));
-  return { project, projectDir: dir, writer: usable && waits.get(t)!, narrator: allowed(narrator), research: project.brief.confidential ? null : research, signal: t.signal, onProgress };
+  const [writer, narrator, research] = await Promise.all([kit.services.writer(project), kit.services.narrator(), loadResearch(dir, project)]);
+  if (writer && !waits.has(t)) waits.set(t, patient(writer));
+  return { project, projectDir: dir, writer: writer && waits.get(t)!, narrator: narrator && (narrator.local || !project.brief.confidential) ? narrator : null, research: project.brief.confidential ? null : research, signal: t.signal, onProgress };
 };
 export async function studioFor(kit: Kit, id: StudioId): Promise<Studio> { return (await kit.services.use(id, 'studio')).studio; }
 

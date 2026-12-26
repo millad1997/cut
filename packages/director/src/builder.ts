@@ -618,7 +618,7 @@ export class CutBuilder {
   private extend(c: Clip, frames: number, freeze: boolean): void {
     const old = c.duration;
     c.duration += frames;
-    if (c.kind === 'capture') { const last = c.timeMap[c.timeMap.length - 1]; if (last.f < old + frames) c.timeMap.push({ f: old + frames, s: last.s }); return; }
+    if (c.kind === 'capture') { const last = c.timeMap[c.timeMap.length - 1]; if (last.f < old + frames) c.timeMap.push({ f: old + frames, s: last.s }); for (const h of c.highlights) if (h.to === old) h.to = c.duration; return; }
     if (c.kind !== 'video') return;
     const end = c.sourceIn + this.sec(old) * c.speed;
     if (c.timeMap) { c.timeMap.push({ f: old + frames, s: c.timeMap[c.timeMap.length - 1].s }); return; }
@@ -707,6 +707,8 @@ export class CutBuilder {
       c.text = breakText(c.text.replace(/\s+/g, ' '), now, 2 * Math.min(right - this.width / 2, this.width / 2 - margin) - 2 * (now.box?.padX ?? 0));
     }
   }
+  /** Subtitles and lines laid out so far, for a studio that places them itself. */
+  get captions(): CaptionClip[] { return (this.lanes.get('captions') ?? []).flat().filter((c): c is CaptionClip => c.kind === 'caption'); }
   /** Where headlines, labels and steps are, in canvas pixels and seconds, for a studio that places its own subtitles. */
   get written(): { y0: number; y1: number; from: number; to: number }[] { return this.textAreas().map((a) => ({ ...a, from: this.sec(a.from), to: this.sec(a.to) })); }
   private textAreas(): Area[] {

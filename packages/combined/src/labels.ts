@@ -24,7 +24,7 @@ export const SIGN_SEC = 1.15;
 /** The product's name as the closing line, in the place the words had until then. */
 export function sign(j: Job, b: CutBuilder, at: number, to: number, kind: Kind): void {
   const { look } = j.recipe, k = b.layout.k, w = j.stage.words[kind], cap = b.layout.caption, hook = look.type.hook, centred = look.type.caption.align === 'center', x = centred ? b.width / 2 : j.stage.byline?.on === 'both' ? j.stage.byline.x : b.layout.hook.x - b.layout.hook.maxWidth * b.layout.hook.anchor[0];
-  const style: TextStyle = { ...hook, align: centred ? 'center' : 'left', size: Math.round(Math.min(hook.size, look.type.caption.size * 1.35)) };
+  const style: TextStyle = { ...hook, align: centred ? 'center' : 'left', size: Math.round(Math.min(hook.size, look.type.caption.size * 1.35)), ...(kind === 'face' && j.stage.shade && { shadow: { color: look.palette.ground, blur: 26 * k, x: 0, y: 0 } }) };
   b.text(j.bond.site, { at, to, role: 'credit', style, minSize: 44, spot: { x: Math.round(x), y: Math.round(w.y ?? cap.y), anchor: [centred ? 0.5 : 0, 0.5], align: style.align, maxWidth: Math.round(w.wrap ?? cap.wrap), maxHeight: Math.round(200 * k), maxLines: 1 }, animIn: look.motion.labelIn, animOut: STILL });
 }
 /** Quiet under the voice, and gone before the last dry line, which gets the room to itself. */
@@ -59,7 +59,7 @@ export function stamp(j: Job, b: CutBuilder, clips: CaptureClip[], at: number, u
   if (!coveredBy([place.x, place.y, w, h], b.destination, b.width, b.height)) b.text(text, { at, to, role: 'callout', style, spot: { x: Math.round(place.x), y: Math.round(place.y), anchor: [0, 0], align: 'left', maxWidth: Math.ceil(w) + 8, maxHeight: 200 * k, maxLines: 1 }, animIn: recipe.look.motion.labelIn, animOut: STILL });
 }
 /** Tracks are called what they hold. */
-export function name(s: Sequence): void { for (const t of s.tracks) if (t.kind === 'visual' && t.clips.length) { if (/^Picture/.test(t.name) && t.clips.every((c) => c.kind === 'video' || c.kind === 'sequence') && t.clips.some((c) => c.kind === 'video')) t.name = 'Person'; else if (/^(?:Picture|Detail)/.test(t.name) && t.clips.every((c) => c.kind === 'capture')) t.name = 'Page'; } }
+export function name(s: Sequence): void { for (const t of s.tracks) if (t.kind === 'visual' && t.clips.length) { if (/^Picture/.test(t.name) && t.clips.every((c) => c.kind === 'video' || c.kind === 'sequence') && t.clips.some((c) => c.kind === 'video')) t.name = 'Person'; else if (/^(?:Picture|Detail)/.test(t.name) && t.clips.every((c) => c.kind === 'capture')) t.name = 'Page'; else if (t.clips.every((c) => c.kind === 'texture' && c.name === t.clips[0].name)) t.name = t.clips[0].name; } }
 /** Lines that are set as headlines are not drawn twice, but the subtitle files still need them. */
 export function subtitleFile(b: CutBuilder, talk: Talk | undefined, s: Sequence): void {
   if (!talk?.unseen.length) return;

@@ -57,6 +57,8 @@ export function trim(t: Transcript, lines: Line[], analysis: FootageAnalysis, o:
     const w = words[i], p = kept[k - 1], prev = p === undefined ? null : words[p];
     if (prev) {
       const gap = w.t0 - prev.t1, skipped = i - p! > 1, protect = o.keepPauses?.some((x) => x >= prev.t1 - 0.05 && x <= w.t0 + 0.05);
+      // Two voices are two pieces, even when nothing is taken out between them: each is levelled and framed on its own.
+      if (prev.speaker !== w.speaker && !skipped && (gap <= limit.over || protect)) { const mid = quietest(sound, prev.t1, w.t0); close(mid); jump = 0; from = mid; own.push(w); return; }
       const over = skipped ? gap > 0.12 : gap > limit.over && !protect;
       if (over) {
         const keep = skipped ? Math.min(0.34, gap) : limit.keep, room = Math.max(0.06, keep / 2);

@@ -6,6 +6,28 @@ import { tools } from './tools.ts';
 
 const STDERR_KEEP = 256 * 1024;
 
+/**
+ * Every kind of file CUT opens. ffmpeg goes by a file's contents, not by its name, and it also knows playlists (DASH, HLS,
+ * ffconcat). Those make it read other files and addresses, or wait for ever for more, so only plain media gets through.
+ */
+const MEDIA_FORMATS = [
+  'mov', 'matroska', 'avi', 'mpegts', 'mpeg', 'mpegvideo', 'asf', 'mxf', 'flv', 'dv', 'nut', 'ivf', 'obu', 'av1', 'h264', 'hevc', 'm4v', 'mjpeg',
+  'wav', 'w64', 'mp3', 'aac', 'loas', 'flac', 'ogg', 'aiff', 'caf', 'ac3', 'eac3', 'dts', 'amr', 'au', 'wv', 'ape', 'tta',
+  'image2', 'png_pipe', 'apng', 'jpeg_pipe', 'webp', 'webp_pipe', 'gif', 'gif_pipe', 'tiff_pipe', 'bmp_pipe', 'jpegxl_pipe', 'jpegxl_anim', 'j2k_pipe', 'ico',
+].join(',');
+
+/** Holds every input file to that list, except where CUT itself says what the input is: generated sound, raw frames, its own join lists. */
+export function onlyMedia(args: string[]): string[] {
+  let named = false;
+  return args.flatMap((a) => {
+    if (a === '-f') named = true;
+    if (a !== '-i') return [a];
+    const guard = named ? [] : ['-format_whitelist', MEDIA_FORMATS];
+    named = false;
+    return [...guard, a];
+  });
+}
+
 export interface FfmpegOptions {
   signal?: AbortSignal;
   input?: Readable | Buffer;
@@ -21,7 +43,7 @@ export async function runFfmpeg(args: string[], o: RunOptions = {}): Promise<{ s
   if (o.signal?.aborted) throw abortError();
   // Progress uses its own descriptor so it can never mix with captured output or log lines.
   const stdio: StdioOptions = [o.input ? 'pipe' : 'ignore', o.capture ? 'pipe' : 'ignore', 'pipe', o.onProgress ? 'pipe' : 'ignore'];
-  const full = ['-hide_banner', '-nostats', '-loglevel', o.logLevel ?? 'warning', ...(o.input ? [] : ['-nostdin']), ...(o.onProgress ? ['-progress', 'pipe:3', '-stats_period', '0.25'] : []), '-y', ...args];
+  const full = ['-hide_banner', '-nostats', '-loglevel', o.logLevel ?? 'warning', ...(o.input ? [] : ['-nostdin']), ...(o.onProgress ? ['-progress', 'pipe:3', '-stats_period', '0.25'] : []), '-y', ...onlyMedia(args)];
   const child = spawn(tools.ffmpeg, full, { stdio });
   const done = waitFor(child, o.signal);
 
@@ -55,31 +77,40 @@ export async function ffmpeg(args: string[], o: FfmpegOptions = {}): Promise<Buf
   return (await runFfmpeg(args, o)).stdout;
 }
 
-export async function ffprobe(args: string[], o: { signal?: AbortSignal } = {}): Promise<{ stdout: string; stderr: string }> {
+export async function ffprobe(args: string[], o: { signal?: AbortSignal; /** Gives up after this long. */ limitMs?: number } = {}): Promise<{ stdout: string; stderr: string }> {
   if (o.signal?.aborted) throw abortError();
-  const child = spawn(tools.ffprobe, ['-hide_banner', '-v', 'error', ...args], { stdio: ['ignore', 'pipe', 'pipe'] });
-  const done = waitFor(child, o.signal);
+  const limit = o.limitMs ? AbortSignal.timeout(o.limitMs) : undefined;
+  const child = spawn(tools.ffprobe, ['-hide_banner', '-v', 'error', '-format_whitelist', MEDIA_FORMATS, ...args], { stdio: ['ignore', 'pipe', 'pipe'] });
+  const done = waitFor(child, o.signal && limit ? AbortSignal.any([o.signal, limit]) : o.signal ?? limit);
   const out: Buffer[] = [];
   let stderr = '';
   child.stdout.on('data', (b: Buffer) => out.push(b));
   child.stderr.setEncoding('utf8').on('data', (s: string) => { stderr = (stderr + s).slice(-STDERR_KEEP); });
   const { code, signal } = await done;
   if (o.signal?.aborted) throw abortError();
+  if (code !== 0 && limit?.aborted) throw new MediaError('Reading this file took too long, so CUT gave up on it.', { hint: 'If it is on a network drive or in iCloud, wait until all of it is on this computer, then add it again.' });
   if (code !== 0) throw explain(stderr, args, signal);
   return { stdout: Buffer.concat(out).toString('utf8'), stderr };
 }
 
+/** Helpers at work. None may outlive CUT, however CUT ends its own process. */
+const running = new Set<ChildProcess>();
+process.once('exit', () => { for (const c of running) c.kill('SIGKILL'); });
+
 /** Resolves once the process has gone. Aborting stops it, harder if it does not listen. */
 export function waitFor(child: ChildProcess, signal?: AbortSignal): Promise<{ code: number | null; signal: NodeJS.Signals | null }> {
+  running.add(child);
   return new Promise((resolve, reject) => {
     const stop = () => { child.kill('SIGTERM'); setTimeout(() => child.kill('SIGKILL'), 1500).unref(); };
+    const over = () => { running.delete(child); signal?.removeEventListener('abort', stop); };
     signal?.addEventListener('abort', stop, { once: true });
-    child.once('error', (e) => { signal?.removeEventListener('abort', stop); reject(new MediaError(`Could not start ${child.spawnfile}: ${e.message}`, { cause: e })); });
-    child.once('close', (code, sig) => { signal?.removeEventListener('abort', stop); resolve({ code, signal: sig }); });
+    child.once('error', (e) => { over(); reject(new MediaError(`Could not start ${child.spawnfile}: ${e.message}`, { cause: e })); });
+    child.once('close', (code, sig) => { over(); resolve({ code, signal: sig }); });
   });
 }
 
 const CAUSES: [RegExp, string, string?][] = [
+  [/not on whitelist/i, 'This is not a kind of video, sound or picture file CUT opens, whatever its name says.', 'A playlist that only points to other files cannot be added. Add the recording itself.'],
   [/moov atom not found/i, 'This recording was cut off before it was finished, so its index is missing.', 'Copy the file from the camera or phone again, or repair it before importing.'],
   [/No space left on device/i, 'The disk is full.', 'Free some space, then try again.'],
   [/Permission denied/i, 'CUT is not allowed to read or write this file.', 'Check the file permissions, or on macOS allow access in System Settings, Privacy & Security.'],

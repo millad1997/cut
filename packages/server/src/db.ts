@@ -1,4 +1,5 @@
-import { mkdirSync } from 'node:fs';
+import { chmodSync, mkdirSync, statSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { UserError } from './errors.ts';
@@ -9,6 +10,17 @@ const SCHEMA = [
    CREATE TABLE summaries (id TEXT PRIMARY KEY, mtime_ms REAL NOT NULL, summary TEXT NOT NULL);
    CREATE TABLE prefs (key TEXT PRIMARY KEY, value TEXT NOT NULL);`,
 ];
+
+export const defaultHome = (): string => join(homedir(), 'CUT');
+/**
+ * Recordings and transcripts are private, so other accounts on this computer are kept out of the folder that holds them all.
+ * One that already existed somewhere else keeps the permissions its owner gave it: it may be a shared drive.
+ */
+export function makeHome(home: string): void {
+  mkdirSync(home, { recursive: true, mode: 0o700 });
+  if (home !== defaultHome() || !(statSync(home).mode & 0o077)) return;
+  try { chmodSync(home, 0o700); } catch { /* a drive that knows no permissions, reached through a link */ }
+}
 
 export function openDatabase(home: string): DatabaseSync {
   const db = new DatabaseSync(join(home, 'cut.sqlite'));

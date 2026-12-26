@@ -32,7 +32,7 @@ export function stageFor(b: CutBuilder, recipe: Recipe, fill: Fill, /** Gives th
   if (wide) {
     if (bleed) {
       // Two panels side by side, and the words on a strip of their own below both.
-      const w = Math.round(W * 0.655), strip = Math.round(half(1) * 2 + 44 * k), top = H - strip, y = Math.round(top + strip / 2 - 4 * k), low = Math.round(bottom - half(2) - 6 * k);
+      const w = Math.round(W * 0.655), y = Math.round(bottom - half(1) - 4 * k), top = Math.round(y - half(1) - 14 * k), low = Math.round(bottom - half(2) - 6 * k);
       return { bleed, wide, shade: null, face: own([0, sy, W, low - half(2) - sy]), page: own([0, sy, W, low - half(2) - 20 * k - sy]), shared: { box: [0, 0, w, top], own: false, clear: [16 * k, 24 * k, w - 32 * k, top - 48 * k] },
         tile: { box: [w + Math.round(6 * k), 0, W - w - Math.round(6 * k), top], radius: 0, at: [0.5, 0.36], head: 0.26, where: 'beside it' }, words: { face: { y: low, lines: 2 }, both: { y, lines: 1 }, page: { y: low, lines: 2 } }, byline: { on: 'face', x: sx, y: low - half(2) - 34 * k, maxWidth: W * 0.4 } };
     }
@@ -56,11 +56,11 @@ export function stageFor(b: CutBuilder, recipe: Recipe, fill: Fill, /** Gives th
     // Lines to camera get the frame, with the words where the picture fades into the paper. While the page is up it takes three
     // fifths, and the words stand under it next to a portrait, like a quotation in a magazine.
     const head = Math.max(0, sy - 50 * k), foot = bottom, size = 1.16, faceWords: Words = { y: Math.round(foot - 26 * k - half(2, size)), lines: 2, style: { size: cap.size * size * k, shadow: { color: look.palette.ground, blur: 26 * k, x: 0, y: 0 } } };
-    const face: Place = { box: [0, 0, W, Math.round(foot)], own: false, clear: [0, sy, W, foot - sy - half(2, size) * 2 - 40 * k] }, shade: Rect = [0, Math.round(foot - half(2, size) * 2 - 330 * k), W, Math.round(half(2, size) * 2 + 330 * k)];
+    const face: Place = { box: [0, 0, W, Math.round(foot)], own: false, clear: [0, sy, W, foot - sy - half(2, size) * 2 - 40 * k] }, shade: Rect = [0, Math.round(foot - half(2, size) * 2 - 330 * k), W, Math.round(half(2, size) * 2 + 330 * k) + Math.ceil(4 * k)];
     const split = Math.round(Math.min(foot - 300 * k, Math.max(H * 0.56, head + tall))), page: Place = { box: [0, 0, W, split], own: false, clear: [0, head, W, split - head - 6 * k] };
     if (halves) return { bleed, wide, shade, face, page: stacked.shared, shared: stacked.shared, tile: stacked.tile, words: { face: faceWords, both: stacked.both, page: { ...stacked.both } }, byline: null };
-    const y = split + 34 * k, th = Math.round(foot - 10 * k - y), box: Rect = [Math.round(right - th * 0.88), Math.round(y), Math.round(th * 0.88), th], wrap = Math.round(box[0] - 34 * k - left), beside: Words = { y: Math.round(y + (th - 46 * k) / 2), lines: 3, wrap };
-    return { bleed, wide, shade, face, page, shared: page, tile: { box, radius: 0, at: [0.5, 0.45], head: 0.46, where: 'small beside the words' }, words: { face: faceWords, both: beside, page: { y: Math.round(split + (foot - split) / 2), lines: 2, style: { size: cap.size * size * k } } }, byline: { on: 'both', x: left, y: box[1] + box[3], maxWidth: wrap } };
+    const y = split + 34 * k, th = Math.round(foot - 10 * k - y), box: Rect = [Math.round(right - th * 0.88), Math.round(y), Math.round(th * 0.88), th], wrap = Math.round(box[0] - 34 * k - left), beside: Words = { y: Math.round(y + (th - 58 * k) / 2), lines: 3, wrap, style: { size: Math.round(cap.size * 0.86 * k) } };
+    return { bleed, wide, shade, face, page, shared: page, tile: { box, radius: 0, at: [0.5, 0.45], head: 0.46, where: 'small beside the words' }, words: { face: faceWords, both: beside, page: { y: Math.round(split + (foot - split) / 2), lines: 2, style: { size: cap.size * size * k } } }, byline: { on: 'both', x: left, y: box[1] + box[3] + 4 * k, maxWidth: wrap } };
   }
 
   // Words above, picture below: the person looks out from the corner next to what they are saying.

@@ -9,8 +9,8 @@ import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import type { Face, FaceOptions, FaceTrack } from './faces.ts';
 import type { Box } from './scan.ts';
+import { browserOptions } from '../browser.ts';
 import { ffmpeg } from '../ffmpeg.ts';
-
 
 const MODEL = () => join(process.env.CUT_MODELS || join(homedir(), '.cut', 'models'), 'face-blaze-short', 'blaze_face_short_range.tflite');
 const TYPES: Record<string, string> = { js: 'text/javascript', mjs: 'text/javascript', wasm: 'application/wasm', tflite: 'application/octet-stream', html: 'text/html', jpg: 'image/jpeg' };
@@ -28,7 +28,12 @@ export async function runFaces(file: string, durationSec: number, o: FaceOptions
   const stop = () => { void browser?.close().catch(() => undefined); };
   try {
     signal?.throwIfAborted();
-    browser = await playwright.chromium.launch().catch(() => playwright.chromium.launch({ channel: 'chrome' }));
+    const safe = browserOptions();
+    browser = await playwright.chromium.launch(safe).catch(() => playwright.chromium.launch({ ...safe, channel: 'chrome' })).catch((e) => {
+      // Some Linux systems forbid the sandbox to ordinary programs. Here it may be left out, because this browser opens nothing but CUT's own page.
+      if (process.platform !== 'linux') throw e;
+      return playwright.chromium.launch({ ...safe, chromiumSandbox: false });
+    });
     signal?.addEventListener('abort', stop, { once: true });
     const page = await browser.newPage();
     // Frames arrive in batches as one tall strip, so a long recording does not cost thousands of round trips.
@@ -54,7 +59,8 @@ export async function runFaces(file: string, durationSec: number, o: FaceOptions
     for (let i = 0; i < count; i += BATCH) {
       signal?.throwIfAborted();
       const n = Math.min(BATCH, count - i);
-      strip = await ffmpeg(['-ss', String(from + i / rate), '-i', file, '-an', '-vf', `fps=${rate}:round=down:start_time=0,scale=${W}:-2,setparams=range=tv,scale=out_range=pc,tile=1x${n}:nb_frames=${n}`, '-frames:v', '1', '-q:v', '3', '-f', 'image2pipe', '-c:v', 'mjpeg', 'pipe:1'], { signal, capture: 'stdout' });
+      // Rounded up, each picture is the one that is really on screen at its time. Rounded down it would be up to a whole step late.
+      strip = await ffmpeg(['-ss', String(from + i / rate), '-i', file, '-an', '-vf', `settb=AVTB,setpts=PTS-STARTPTS-2000,fps=${rate}:round=up:start_time=0,scale=${W}:-2,setparams=range=tv,scale=out_range=pc,tile=1x${n}:nb_frames=${n}`, '-frames:v', '1', '-q:v', '3', '-f', 'image2pipe', '-c:v', 'mjpeg', 'pipe:1'], { signal, capture: 'stdout' });
       if (!strip.length) break;
       const found = await page.evaluate(async ({ host, i, n }) => {
         const img = await createImageBitmap(await (await fetch(`${host}/strip${i}-${Math.random()}.jpg`)).blob()), h = Math.floor(img.height / n), w = img.width, res: { box: number[]; score: number }[][] = [];
