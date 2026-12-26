@@ -37,18 +37,20 @@ export function projectForCut(p: Project, sequenceId: string): Project {
     // What was meant for CUT alone: the things to leave out would otherwise be named in the very file that leaves them out.
     brief: { ...p.brief, exclude: [], notes: '' }, brand: { ...p.brand, avoid: [] }, settings: {}, evidence: pick(p.evidence, evidence), captures: pick(p.captures, captures),
     sequences: Object.fromEntries([...sequences].map((id) => { const { parent, ...s } = p.sequences[id]; return [id, { ...s, ...(parent && sequences.has(parent.sequenceId) && { parent }), markers: s.markers.filter((m) => !m.data?.removed) }]; })),
-    // Working copies are rebuilt on opening, except cleaned-up sound, which belongs to the edit.
-    assets: Object.fromEntries(Object.entries(kept).map(([id, a]) => [id, { ...a, ...withoutFolders(a), derived: a.derived.audioClean ? { audioClean: a.derived.audioClean } : {} }])),
+    // Working copies are made again on opening. The quieter copy of a recording holds everything that was said on it, so it stays here too.
+    assets: Object.fromEntries(Object.entries(kept).map(([id, a]) => [id, { ...a, ...withoutFolders(a), derived: a.derived.audioClean && !isRecording(a) ? { audioClean: a.derived.audioClean } : {} }])),
     transcripts: Object.fromEntries(Object.entries(p.transcripts).filter(([, t]) => assets.has(t.assetId)).map(([id, t]) => [id, onlySpoken(t, usedRanges(p, sequences, t.assetId))])),
     sites: captures.size ? p.sites.map(({ modelFile: _m, ...s }) => s) : [],
     comments: p.comments.filter((c) => sequences.has(c.sequenceId)),
   };
 }
 
+/** Somebody's own file, whether CUT uses it where it is or has a copy in the project. A voiceover spoken into CUT exists nowhere else, so it is not one. */
+const isRecording = (a: Asset): boolean => a.file.scope === 'original' || (a.origin === 'import' && a.kind !== 'image');
 /** Folder names say who somebody is and what else they work on. The file name and its fingerprint are enough to link the recording again. */
 function withoutFolders(a: Asset): Pick<Asset, 'file' | 'rights'> {
-  if (a.file.scope !== 'original') return { file: a.file, rights: a.rights };
-  return { file: { ...a.file, path: a.file.path.split(/[\\/]/).pop()! }, rights: { ...a.rights, provenance: a.rights.provenance.replace(/(^|\s)(?:[A-Za-z]:\\|\/).*[\\/]/, '$1') } };
+  if (!isRecording(a)) return { file: a.file, rights: a.rights };
+  return { file: { ...a.file, scope: 'original', path: a.file.path.split(/[\\/]/).pop()! }, rights: { ...a.rights, provenance: a.rights.provenance.replace(/(^|\s)(?:[A-Za-z]:\\|\/).*[\\/]/, '$1') } };
 }
 
 /** Source seconds of one recording that the given sequences play or show. */
@@ -84,7 +86,7 @@ function filesOf(p: Project): Set<string> {
   return names;
 }
 
-/** Writes an editable `.cut` package: the project, the media CUT made for it, and the research it used. Originals are referenced, not included. */
+/** Writes an editable `.cut` package: the project, the media CUT made for it, and the research it used. Recordings are named, not included: they hold more than the cut shows. */
 export async function writeCutPackage(o: { project: Project; projectDir: string; sequenceId: string; outFile: string; signal?: AbortSignal }): Promise<{ files: number; originals: string[] }> {
   const p = withoutKeys(projectForCut(o.project, o.sequenceId)), names = filesOf(p);
   for (const [id, c] of Object.entries(p.captures)) if (c.url !== o.project.captures[id].url) c.issues.push('The rest of this page’s address was left out of this copy, because it can be a private key. Filming the page again may need it.');

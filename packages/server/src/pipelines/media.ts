@@ -1,5 +1,5 @@
 import { readdir, realpath, stat, writeFile } from 'node:fs/promises';
-import { basename, isAbsolute, join } from 'node:path';
+import { basename, dirname, isAbsolute, join } from 'node:path';
 import { stableStringify, type Asset } from '@cut/core';
 import { applyDraft, draftFromTranscripts, nameTopic } from '../brief.ts';
 import { limiter } from '../cache.ts';
@@ -82,6 +82,26 @@ async function reopen(file: string): Promise<void> {
   if (x?.done) await writeAtomic(file, JSON.stringify({ ...x, skipped: [], done: { ...x.done, sound: undefined } }));
 }
 
+/** Up to 12 dB: enough for a fan or a street, little enough that a voice keeps its room. */
+const NOISE_STRENGTH = 0.5;
+/** A copy with less steady noise for speech from noisy rooms. Most recordings do not get one. It is a help, so nothing fails without it. */
+async function cleanVoices(kit: Kit, t: TaskContext, stage: string, assets: Asset[]): Promise<void> {
+  const { denoise, modelStatus } = await kit.services.use('speech', 'denoise', 'modelStatus');
+  if (modelStatus('denoise-gtcrn').state !== 'ready') { t.skip(stage, 'The noise reduction model is not installed'); return; }
+  const { dir } = await kit.store.read(t.projectId), done: string[] = [];
+  await t.step(stage, async (onProgress) => {
+    for (const [i, a] of assets.entries()) {
+      const to = `${dirname(a.derived.audio!)}/clean.wav`;
+      try {
+        const r = await denoise(join(dir, a.derived.audio!), join(dir, to), { strength: NOISE_STRENGTH, signal: t.signal, onProgress: (p) => onProgress({ stage, label: 'Lowering background noise', progress: (i + p) / assets.length, detail: a.name }) });
+        if (!r.applied) continue;
+        done.push(a.name);
+        await kit.store.change(t.projectId, `Lower the noise in ${a.name}`, (d) => { const now = d.assets[a.id]; if (now?.file.hash === a.file.hash) { now.derived.audioClean = to; now.meta.cleaned = r.reason; } }, { origin: 'system', undoable: false });
+      } catch (e) { if (t.signal.aborted) throw e; kit.log(`Lowering the noise in ${a.name} failed.`, e); }
+    }
+  });
+}
+
 export const mediaTask = (kit: Kit): TaskSpec => ({
   lane: 'analysis', resumable: true,
   async run(t) {
@@ -89,6 +109,7 @@ export const mediaTask = (kit: Kit): TaskSpec => ({
       { id: 'read', label: 'Reading the files', weight: 1 },
       { id: 'prepare', label: 'Preparing them for editing', weight: 4 },
       { id: 'understand', label: 'Finding what happens in them', weight: 4 },
+      { id: 'clean', label: 'Lowering background noise', weight: 1 },
       { id: 'research', label: 'Checking what is moving in this topic', weight: 1 },
       { id: 'ideas', label: 'Finding stories', weight: 2 },
     ]);
@@ -138,7 +159,7 @@ export const mediaTask = (kit: Kit): TaskSpec => ({
       return assets;
     });
     if (!added.length) {
-      for (const s of ['prepare', 'understand', 'research', 'ideas']) t.skip(s, 'These files are already in the project');
+      for (const s of ['prepare', 'understand', 'clean', 'research', 'ideas']) t.skip(s, 'These files are already in the project');
       return;
     }
 
@@ -151,7 +172,7 @@ export const mediaTask = (kit: Kit): TaskSpec => ({
     const { project: current } = await kit.store.read(t.projectId);
     if (current.sites.length && ready.every((a) => a.kind === 'image')) {
       // A logo or product picture added to a website project is material for the editor, not a recording to search for stories.
-      for (const s of ['understand', 'research', 'ideas']) t.skip(s, 'Pictures are ready to use as they are');
+      for (const s of ['understand', 'clean', 'research', 'ideas']) t.skip(s, 'Pictures are ready to use as they are');
       return;
     }
     const watchable = ready.filter((a) => a.kind !== 'image' || ready.every((x) => x.kind === 'image'));
@@ -187,6 +208,10 @@ export const mediaTask = (kit: Kit): TaskSpec => ({
       }, { origin: 'system', undoable: false });
       t.result({ transcripts: r.transcripts.length, evidence: r.evidence.length });
     });
+    // Where a noise is what the recording is about, a hum that somebody repairs, it has to stay as it was.
+    const heard = (await kit.store.read(t.projectId)).project, about = new Set(Object.values(heard.evidence).filter((e) => e.kind === 'sound').map((e) => e.source.assetId));
+    const talk = heard.brief.cleanup === 'none' ? [] : watchable.map((a) => heard.assets[a.id]).filter((a) => a?.derived.audio && !a.derived.audioClean && !about.has(a.id) && Object.values(heard.transcripts).some((x) => x.assetId === a.id && x.words.length));
+    if (talk.length) await cleanVoices(kit, t, 'clean', talk); else t.skip('clean', heard.brief.cleanup === 'none' ? 'The sound stays as it was recorded' : 'Nothing here needs it');
     await refreshResearch(kit, t, 'research', false);
     await proposeIdeas(kit, t, 'ideas', ['footage', 'combined']);
   },
@@ -196,7 +221,7 @@ export const mediaTask = (kit: Kit): TaskSpec => ({
 export const proxyTask = (kit: Kit): TaskSpec => ({
   lane: 'analysis', resumable: true,
   async run(t) {
-    t.stages([{ id: 'prepare', label: 'Preparing the files for editing' }]);
+    t.stages([{ id: 'prepare', label: 'Preparing the files for editing', weight: 4 }, { id: 'clean', label: 'Lowering background noise', weight: 1 }]);
     const { project } = await kit.store.read(t.projectId);
     const assets = (t.input.assetIds as string[]).map((id) => project.assets[id]).filter((a) => a !== undefined);
     if (!assets.length) throw new UserError('Those files are no longer in the project.', { retryable: false });
@@ -204,5 +229,9 @@ export const proxyTask = (kit: Kit): TaskSpec => ({
     await t.step('prepare', () => prepareAssets(kit, t, 'prepare', assets, failures));
     t.result({ failures });
     if (failures.length === assets.length) throw new UserError(failures[0].error);
+    // An edit that was opened from a file asks for the quieter copy without having it.
+    const { project: now } = await kit.store.read(t.projectId), wanted = new Set(Object.values(now.sequences).flatMap((s) => s.tracks.flatMap((k) => k.clips.flatMap((c) => (c.kind === 'audio' && c.clean ? [c.assetId] : [])))));
+    const quiet = assets.map((a) => now.assets[a.id]).filter((a) => a && wanted.has(a.id) && a.derived.audio && !a.derived.audioClean);
+    if (quiet.length) await cleanVoices(kit, t, 'clean', quiet); else t.skip('clean', 'Nothing here needs it');
   },
 });

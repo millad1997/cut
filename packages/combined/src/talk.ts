@@ -153,7 +153,7 @@ export class Talk {
     if (tone) for (let t = from; t < to - 0.1;) { const n = Math.min(tone[1] - tone[0], to - t); this.b.audioClip(this.reel.asset.id, { at: t, from: tone[0], to: tone[0] + n, bus: 'source', fadeIn: 0.06, fadeOut: 0.06, name: 'Room tone' }); t += Math.max(0.2, n - 0.05); }
   }
   /** The cleaned copy is for noisy rooms only, and only when one was made. */
-  private noisy(): boolean { const s = this.reel.analysis.sound; if (!this.reel.asset.derived.audioClean || !s) return false; const v = s.level.filter((x) => x > s.floor + 10).sort((p, q) => p - q); return (v[Math.floor(v.length * 0.7)] ?? 0) - s.floor < 32; }
+  private noisy(): boolean { const s = this.reel.analysis.sound; if (!this.reel.asset.derived.audioClean || !s || this.cleanup === 'none') return false; const v = s.level.filter((x) => x > s.floor + 10).sort((p, q) => p - q); return (v[Math.floor(v.length * 0.7)] ?? 0) - s.floor < 32; }
 }
 /** A little smaller, so that nothing of it shows at the edges of what lies on top. */
 const inside = ([x, y, w, h]: Rect, by: number): Rect => [x + w * by, y + w * by, w * (1 - 2 * by), h - 2 * w * by];

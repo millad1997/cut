@@ -1,8 +1,9 @@
-import { readdir, stat } from 'node:fs/promises';
+import { constants } from 'node:fs';
+import { copyFile, readdir, stat } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join } from 'node:path';
 import type { Asset, Project } from '@cut/core';
 import { notFound, UserError } from '../errors.ts';
-import { exists } from '../files.ts';
+import { claimName, exists, isInside, safeName, toRelative } from '../files.ts';
 import type { Kit } from './shared.ts';
 
 /** Marks imported files that are not where they used to be, or that another file has replaced, and clears the mark when they are back. */
@@ -77,14 +78,22 @@ export async function linkKnown(kit: Pick<Kit, 'store' | 'services'>, projectId:
     if (id === projectId || !open().length) continue;
     const other = await kit.store.peek(id);
     for (const b of Object.values(other?.assets ?? {})) for (const a of open()) {
-      if (b.file.scope !== 'original' || b.file.hash !== a.file.hash || !isAbsolute(b.file.path)) continue;
-      const s = await stat(b.file.path).catch(() => null);
-      if (s?.isFile() && (await (await kit.services.use('media', 'fingerprintFile')).fingerprintFile(b.file.path)) === a.file.hash) found.set(a.id, { ...b.file, size: s.size, mtimeMs: s.mtimeMs });
+      if (b.file.hash !== a.file.hash) continue;
+      // A dropped file lies in the project it was dropped into. This one gets a copy of its own, so that deleting either project leaves the other whole.
+      const own = b.file.scope === 'project', path = own ? inside(kit.store.dir(id), b.file.path) : b.file.path;
+      const s = path && isAbsolute(path) ? await stat(path).catch(() => null) : null;
+      if (!path || !s?.isFile() || (await (await kit.services.use('media', 'fingerprintFile')).fingerprintFile(path)) !== a.file.hash) continue;
+      if (!own) { found.set(a.id, { ...b.file, size: s.size, mtimeMs: s.mtimeMs }); continue; }
+      const dir = kit.store.dir(projectId), to = await claimName(join(dir, 'media', 'uploads'), safeName(basename(path)));
+      await copyFile(path, to, constants.COPYFILE_FICLONE);
+      const copy = await stat(to);
+      found.set(a.id, { path: toRelative(dir, to), scope: 'project', hash: a.file.hash, size: copy.size, mtimeMs: copy.mtimeMs });
     }
   }
   if (found.size) await kit.store.change(projectId, 'Link recordings', (d) => { for (const [id, file] of found) { d.assets[id].file = file; d.assets[id].offline = false; } }, { origin: 'system', undoable: false });
   return { found: [...found.keys()], missing: wanted.filter((a) => !found.has(a.id)).map((a) => a.id) };
 }
+const inside = (root: string, rel: string): string | null => { const file = join(root, rel); return isInside(root, file) ? file : null; };
 async function findIn(folder: string, asset: Asset): Promise<string> {
   const name = basename(asset.file.path);
   if ((await readdir(folder)).includes(name)) return join(folder, name);

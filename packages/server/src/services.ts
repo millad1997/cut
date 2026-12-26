@@ -54,6 +54,8 @@ export interface ServiceModules {
     ensureModel(id: string, o: Job & { onProgress?(p: { stage: string; bytes: number; total: number | null }): void }): Promise<string>;
     importTranscript(src: string, format: 'srt' | 'vtt' | 'txt' | 'json', assetId: string, durationSec: number): { transcript: Transcript; problems: string[] };
     transcribe(wav: string, o: Job & { assetId: string; lang?: string; diarize?: boolean; onProgress?: Progress }): Promise<Transcript>;
+    /** Lowers steady noise under speech in a copy. Declines when that would not help. */
+    denoise(wavIn: string, wavOut: string, o: Job & { strength: number; onProgress?(done: number): void }): Promise<{ applied: boolean; noiseFloorBefore: number; noiseFloorAfter: number; reason: string }>;
     createNarrator(): Promise<Narrator | null>;
     createWriter(): Promise<Writer | null>;
     writerOptions(): Promise<{ id: string; detail: string }[]>;

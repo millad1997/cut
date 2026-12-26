@@ -297,7 +297,7 @@ export class Cutter {
     return s.framing.zoom === undefined ? [{ from: s.from, to: mid.t, framing: { ...s.framing, step: 1 } }, { from: mid.t, to: s.to, framing: { ...s.framing, step: 0.8 } }] : [{ from: s.from, to: mid.t, framing: s.framing }, { from: mid.t, to: s.to, framing: { ...s.framing, zoom: s.framing.zoom > 0.9 ? 0.8 : 1 } }];
   }
   /** The cleaned copy is only for talk in a noisy room, and only when one was made. Passages that are the story never use it. */
-  private noisy(r: Reel): boolean { const s = r.analysis.sound; if (!r.asset.derived.audioClean || !s) return false; const voice = s.level.filter((v) => v > s.floor + 10).sort((a, b) => a - b); return (voice[Math.floor(voice.length * 0.7)] ?? 0) - s.floor < 32; }
+  private noisy(r: Reel): boolean { const s = r.analysis.sound; if (!r.asset.derived.audioClean || !s || this.cleanup === 'none') return false; const voice = s.level.filter((v) => v > s.floor + 10).sort((a, b) => a - b); return (voice[Math.floor(voice.length * 0.7)] ?? 0) - s.floor < 32; }
   private gainFor(r: Reel, speaker?: string): number {
     let g = this.gains.get(r.asset.id);
     if (!g) this.gains.set(r.asset.id, (g = levelVoices(r.transcript, r.analysis.sound)));

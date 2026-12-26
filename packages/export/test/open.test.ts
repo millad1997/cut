@@ -47,6 +47,18 @@ describe('opening a .cut file', () => {
     expect(r.project.settings).toEqual({});
   });
 
+  it('names a dropped recording and its quieter copy without including them, because they hold more than the cut shows', async () => {
+    const p = sample(), projectDir = await fresh(), outFile = join(dir, 'dropped.cut');
+    await mkdir(join(projectDir, 'media/uploads'), { recursive: true });
+    await writeFile(join(projectDir, 'media/uploads/own.png'), 'PIXELS');
+    Object.assign(p.assets.ast_far, { file: { path: 'media/uploads/hull.mov', scope: 'project', hash: 'h2' }, derived: { audio: 'derived/ast_far/audio.wav', audioClean: 'derived/ast_far/clean.wav' } });
+    await writeCutPackage({ project: p, projectDir, sequenceId: Object.keys(p.sequences)[0], outFile });
+    const zip = await openZip(outFile);
+    try { expect([...zip.items.keys()].sort()).toEqual(['media/uploads/own.png', 'project.cut']); } finally { await zip.close(); }
+    const r = await readCutPackage({ file: outFile, outDir: await fresh() });
+    expect(r.project.assets.ast_far).toMatchObject({ offline: true, derived: {}, file: { scope: 'original', path: 'hull.mov', hash: 'h2' } });
+  });
+
   it('takes a path to a file on this computer for a name only', async () => {
     const r = await readCutPackage({ file: await forged((p) => { p.assets.ast_far.file.path = '/etc/passwd'; }), outDir: await fresh() });
     expect(r.project.assets.ast_far).toMatchObject({ offline: true, file: { path: 'passwd' } });

@@ -60,6 +60,18 @@ it('opens an exported cut on another computer, says what is missing, and plays i
   expect(Object.values(again.body.project.assets)[0]).toMatchObject({ offline: false, file: { path: join(elsewhere, 'renamed.mp4') } });
 }, 120_000);
 
+it('gives the opened project its own copy of a recording that was dropped into another project', async () => {
+  const form = new FormData(), { project: { id } } = (await there.call<ProjectPayload>('POST', '/api/projects', { name: 'Dropped' })).body;
+  form.append('files', new Blob([new Uint8Array(await readFile(join(films, 'hull.mp4')))]), 'hull.mp4');
+  await there.finish(await (await fetch(`${base}/api/projects/${id}/media`, { method: 'POST', body: form })).json() as Job);
+  for (const p of (await there.call<{ id: string }[]>('GET', '/api/projects')).body) if (p.id !== id) await there.call('DELETE', `/api/projects/${p.id}`);
+  const r = await open(base, await exported()), [a] = Object.values(r.body.project.assets);
+  expect(r.body.missing).toEqual([]);
+  expect(a).toMatchObject({ offline: false, file: { scope: 'project' } });
+  await there.call('DELETE', `/api/projects/${id}`);
+  expect((await stat(join(there.home, 'projects', r.body.project.id, a.file.path))).size).toBeGreaterThan(1000);
+}, 120_000);
+
 it('leaves nothing behind when a file cannot be opened', async () => {
   const before = await readdir(join(there.home, 'projects')), r = await open(base, Buffer.from('no project'), 'notes.cut');
   expect(r.status).toBeGreaterThanOrEqual(400);
