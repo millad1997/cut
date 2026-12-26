@@ -59,7 +59,7 @@ CUT never posts for you.
 
 ## A film people can take over
 
-**Make it interactive** on a cut or film that shows your page makes a version for the web, called CUT Live. At a moment you choose, the film stops, the real page takes its place, and the viewer tries it. Then the film goes on. CUT compares the page with the filmed picture first. If they differ, or the page cannot be reached, viewers get a guided recording that is labelled as one. The MP4 stays an ordinary video.
+**Make it interactive** on a cut or film that shows your page makes a version for the web, called CUT Live. At a moment you choose, the film stops, the real page takes its place, and the viewer tries it. Then the film goes on. Somebody who has already done what the film shows next does not have to watch it: the film goes on from the result. CUT compares the page with the filmed picture first. If they differ, or the page cannot be reached, viewers get a guided recording that is labelled as one. The MP4 stays an ordinary video.
 
 The page has to be reachable for your viewers and has to allow being shown inside another page. For a page on your own computer, the live version works only there.
 

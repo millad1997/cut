@@ -74,10 +74,10 @@ async function analyzeOne(a: Asset, project: Project, dir: string, signal: Abort
     /** Where people talk. Needed by two stages and looked for once. */
     const spoken = async () => (speech ??= await soft(() => detectSpeech(wav, { signal, pieces, onProgress: (p) => { if (share.get('speech')! < 1) say('speech', 'finding speech', p); } }), (e) => note(`Speech was placed from the transcript only: ${message(e)}`), signal));
     if (!transcript) {
-      say('speech', 'listening to what is said');
       try {
         // Written down before a pause or a restart: the project does not know about it yet, but it is all there.
         const cached = stale('heard') && stale('sound') ? null : await readFile(written, 'utf8').then((s) => JSON.parse(s) as Transcript, () => null);
+        if (!cached) say('speech', 'listening to what is said');
         const t = cached ?? { ...(await transcribe(wav, { assetId: a.id, signal, pieces, beside, speech: (await spoken()) ?? undefined, onProgress: (p) => say(p.stage === 'speakers' ? 'speakers' : p.stage === 'words' ? 'words' : 'speech', (p.label ?? 'listening').toLowerCase(), p.progress) })), id: `tr_${a.id.replace(/^ast_/, '')}` };
         if (t.words.length) transcript = colour(t);
         if (!cached) { await writeFile(written, JSON.stringify(transcript ?? t)); await finish('heard'); }

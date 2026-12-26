@@ -58,8 +58,9 @@ export async function check(o: { id: 'vertical' | 'film'; file: string; project:
   for (const c of await inspectExport(file, { width: o.expect.width, height: o.expect.height, fps: 30, durationSec: sec, audio: true, audible: true, loudness: { lufs: -14, truePeak: -1 }, container: 'mp4' })) add(c.label, c.status !== 'fail', `${c.status}. ${c.detail}`);
   add('Length asked for', sec >= o.expect.from && sec <= o.expect.to, `${sec.toFixed(2)} s, ${o.expect.from} to ${o.expect.to} s was asked for`);
 
-  const pcm = await soundOf(file), phone = await soundOf(file, 500), peak = loudness(pcm).truePeak, asked = q.master.truePeak, clips = q.tracks.flatMap((t) => t.clips), named = (x: RegExp) => clips.find((c): c is AudioClip => c.kind === 'audio' && x.test(c.name))!;
-  add('The peak is as low as was asked for', peak <= asked + 0.5, `${peak.toFixed(1)} dBTP, ${asked} was asked for before the sound was compressed`);
+  const pcm = await soundOf(file), phone = await soundOf(file, 500), peak = loudness(pcm).truePeak, held = q.master.truePeak, clips = q.tracks.flatMap((t) => t.clips), named = (x: RegExp) => clips.find((c): c is AudioClip => c.kind === 'audio' && x.test(c.name))!;
+  // Compressing the sound raises peaks, so the mix is held lower than what is asked of the file.
+  add('The peak stays below −1 dBTP', peak <= -1, `${peak.toFixed(1)} dBTP in the finished file, from a mix held at ${held}`);
   const level = (c: AudioClip, p = pcm) => loudness(part(p, c.start / 30 + 0.15, clipEnd(c) / 30 - 0.15)).integrated, a = level(named(/^Before/)), b = level(named(/^After/)), a1 = level(named(/^Before/), phone), b1 = level(named(/^After/), phone);
   add('Before and after are equally loud', Math.abs(a - b) <= 1, `${a.toFixed(2)} and ${b.toFixed(2)} LUFS in the finished file, ${Math.abs(a - b).toFixed(2)} LU apart`);
   add('… and on the speaker of a phone', Math.abs(a1 - b1) <= 2, `above 500 Hz ${a1.toFixed(2)} and ${b1.toFixed(2)} LUFS, ${Math.abs(a1 - b1).toFixed(2)} LU apart`);

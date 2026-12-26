@@ -164,12 +164,12 @@ export function vertical(s: Stuff): { cut: Cut; sequences: Sequence[] } {
   t.put('Background', { kind: 'texture', texture: 'solid', colors: [COLOR.ground], box: full, start: 0, duration: end, name: 'Ground', transform: { x: W / 2, y: H / 2 } });
   for (const [name, q] of [['A video from a page', 0], ['A video from a recording', two.at], ['Both go in', inputs], ['One button', press0], ['It arrives and plays', start5], ['The page as a video', whole], ['Three openings', open], ['Before', at7], ['After', at7 + bLen + sLen], ['The last line', line], ['CUT', end8]] as const) t.mark(q, name);
   t.mark(press5, 'The first finished video plays', 'payoff');
-  const q = t.done(end, { background: COLOR.ground, master: { lufs: -14, truePeak: -1.5, normalize: true } });
+  const q = t.done(end, { background: COLOR.ground, master: { lufs: -14, truePeak: -2, normalize: true } });
   const cut = Cut.parse({
     id: 'cut_launch_vertical', ideaId: 'idea_launch_cut', destination: 'reels', sequenceId: q.id, name: 'From this', look: 'premium-minimal',
     direction: { opening: 'A finished video and the words “CUT made this video”. The splice peels it back to the page it was made from, at the same moment of the same page. Then the same with the recording, from its false start.', shots: 'One visit to CUT in a window of the film’s own shape: address, folder, button, first video. The rest is finished files.', sound: 'The finished files and the recording with their own sound. Before and after come from one finished file, at one level. The bed is away while they are heard.', text: 'Short lines above the picture, with the name of the file or the address under them.', ending: 'The last line of a finished video, then the two halves close and are CUT’s mark.', voice: 'source' },
     post: { caption: 'An address and a folder went in. These videos came out.\n\nMade in CUT, a video studio that runs on your own computer. The page, the recording and the person are invented for testing.', title: 'CUT made this video from this web page', searchPhrases: [], hashtags: [], disclosure: NOTE },
-    covers: [{ frame: 20, label: 'CUT made this video' }, { frame: whole + 4, label: 'The finished video' }],
+    covers: [{ frame: 20, label: 'CUT made this video' }, { frame: one.sweep + 12, label: 'The video and the page it came from' }],
     testPlan: ['Compare with an opening that shows both sources first and the finished videos second.', 'Look at how many people are still watching when the address is typed. If they leave before it, shorten the second pair.', 'Watch once without sound: the lines above the pictures should tell the story alone.'],
     promise: { text: 'An address and a folder become videos that play', paidAtFrame: press5, evidenceId: 'ev_first' }, createdAt: '2026-12-26T00:00:00.000Z',
   });

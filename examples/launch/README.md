@@ -25,7 +25,7 @@ It needs what CUT needs: the browser, ffmpeg and the speech models (`./cut setup
 
 - Every interface on screen is the studio of this checkout, doing what it shows. The address goes through the real form, the folder through a real drop, and the cuts are made by the jobs those start.
 - Finished videos on screen are the files CUT exported in that run, with their own sound and under their own file names.
-- Where the splice crosses a finished video, what lies behind it is the page or the recording at the very moment the video shows, placed by the numbers in CUT's own edit (`under` in `material.ts`).
+- Where the splice crosses a finished video, what lies behind it is the page or the recording at the very moment the video shows, placed by the numbers in CUT's own edit (`under` in `material.ts`). One exception: in the opening of the vertical film the finished Reel gives way to the first seconds of the recording, her false start, with her head where it was.
 - The person in the recording repairs her speaker. CUT did not clean the sound; it found the hum, its cause and the clean result in a minute of footage and put them next to each other. Both films say so. Before and after come from one file and are not levelled against each other for the films; `check.ts` measures them, also through the band a phone speaker plays.
 - The splice, the room, the camera, and the picture of the folder that is carried to the drop field are staging.
 

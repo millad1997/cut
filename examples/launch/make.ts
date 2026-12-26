@@ -57,10 +57,10 @@ async function main(): Promise<void> {
     // Every spoken line of the film is already in the pictures of the finished videos. As a file of its own it also serves the live player.
     const film = await finish(cut, project, stuff.dir, b.cut, 'cut-launch-film', 'none');
     const findings: Finding[] = [
-      ...await check({ id: 'vertical', file: join(stuff.dir, short.file), project, projectDir: stuff.dir, sequence: project.sequences[a.cut.sequenceId], expect: { width: 1080, height: 1920, from: 20, to: 30 }, words: [/let me start again/i, /does one work/i, /february/i, /so clean/i, /one loose screw/i] }),
-      ...await check({ id: 'film', file: join(stuff.dir, film.file), project, projectDir: stuff.dir, sequence: project.sequences[b.cut.sequenceId], expect: { width: 1920, height: 1080, from: 40, to: 60 }, words: [/let me start again/i, /so clean/i, /one loose screw/i] }),
+      ...await check({ id: 'vertical', file: join(stuff.dir, short.file), project, projectDir: stuff.dir, sequence: project.sequences[a.cut.sequenceId], expect: { width: 1080, height: 1920, from: 20, to: 30 }, words: [/let me start again/i, /six friends, eight weekends/i, /who.s booking it/i, /on cables/i, /one loose screw/i] }),
+      ...await check({ id: 'film', file: join(stuff.dir, film.file), project, projectDir: stuff.dir, sequence: project.sequences[b.cut.sequenceId], expect: { width: 1920, height: 1080, from: 40, to: 60 }, words: [/let me start again/i, /so clean/i, /on cables/i, /one loose screw/i] }),
     ];
-    const live = await makeLive(cut, project.id, b.cut.sequenceId, undefined, b.handover, site.url), handed = b.handover / 30, length = project.sequences[b.cut.sequenceId].duration / 30, same = (x: string, y: string) => x.replace(/\s/g, '') === y.replace(/\s/g, '');
+    const live = await makeLive(cut, project.id, b.cut.sequenceId, undefined, b.handover, site.url), handed = b.handover / 30, length = project.sequences[b.cut.sequenceId].duration / 30, same = (x: string, y: string) => x.replace(/[\s·]/g, '') === y.replace(/[\s·]/g, '');
     const now = (await cut.project(project.id)).project, chose = await drive(cut, live, now, b.cut.sequenceId, 'choose'), looked = await drive(cut, live, now, b.cut.sequenceId, 'continue');
     findings.push(
       { what: 'live: the page takes over where the film has it', ok: live.match.verdict === 'matched', found: `${live.match.verdict}, ${live.match.note || `${Math.round((live.match.swap ?? 0) * 1000) / 10}% of the picture changes`}` },

@@ -12,7 +12,7 @@ import { cornersOf, holdAll, onPage, ROOM, shoot, Space, travel, ASPECT, type Pl
 const W = 1920, H = 1080, BAR = 60;
 const DESK: Vec2 = [1280, 720], EDIT: Vec2 = [1440, 810];
 /** First frame of every part, on the beats of the bed. */
-export const PARTS = { open: 0, meet: BAR, home: 2 * BAR, project: 4.5 * BAR, page: 5.5 * BAR, stories: 8.5 * BAR, button: 10.5 * BAR, results: 11.5 * BAR, splice: 14 * BAR, hear: 17 * BAR, editor: 20.5 * BAR, end: 23.5 * BAR, over: 23.5 * BAR + 330 } as const;
+export const PARTS = { open: 0, meet: BAR, home: 2 * BAR, project: 4.5 * BAR, page: 5.5 * BAR, stories: 8.5 * BAR, button: 10.5 * BAR, results: 11.5 * BAR, splice: 14 * BAR, hear: 17 * BAR, editor: 21 * BAR, end: 24 * BAR, over: 24 * BAR + 330 } as const;
 
 /** Frame of the editor scene on which its tracks are back in the screen. */
 export const SHUT = 134;
@@ -50,12 +50,12 @@ export function horizontal(s: Stuff): { cut: Cut; sequences: Sequence[]; /** Fra
   t.put('Music', { kind: 'synth', generator: 'bed', start: P.editor, duration: P.over - P.editor, name: 'Bed in A minor, last part', gain: 1, params: { ...bed, energy: 0.72, offset: 22, length: 38.8 }, seed: 5, bus: 'music' });
 
   for (const [name, at] of [['A page and a recording', 0], ['Both go in', P.home], ['CUT reads both', P.project], ['Your turn on the page', P.page], ['Three stories', P.stories], ['One button', P.button], ['Three videos', P.results], ['Through the splice', P.splice], ['Hear it', P.hear], ['The edit, open', P.editor], ['Playing', P.end]] as const) t.mark(at, name);
-  const q = t.done(P.over, { background: ROOM, role: 'film', buses: undefined as never, master: { lufs: -14, truePeak: -1.5, normalize: true } }), sequence = { ...q, buses: q.buses.map((b) => (b.id === 'music' ? { ...b, duck: { by: 'voice', amount: -9, attackMs: 60, releaseMs: 350, threshold: -38, holdMs: 150 } } : b)) };
+  const q = t.done(P.over, { background: ROOM, role: 'film', buses: undefined as never, master: { lufs: -14, truePeak: -2.2, normalize: true } }), sequence = { ...q, buses: q.buses.map((b) => (b.id === 'music' ? { ...b, duck: { by: 'voice', amount: -9, attackMs: 60, releaseMs: 350, threshold: -38, holdMs: 150 } } : b)) };
   const cut = Cut.parse({
     id: 'cut_launch_film', ideaId: 'idea_launch_film', destination: 'web', sequenceId: q.id, name: 'The splice', look: 'premium-minimal',
     direction: { opening: 'A web page and a raw recording, named, on either side of a gap. She stumbles, they meet, she starts again.', shots: 'Eleven scenes in one room. Every surface is the studio, the sample page, the recording or a finished file.', sound: 'Her false start, then a bed in A minor at the speed of the recorded phrase. It leaves while before and after are heard, and returns with the edit.', text: 'One short line a scene, beside the picture. The interface names its own parts.', ending: 'The last line of a finished video, then the phones gather on both sides of the splice.', voice: 'source' },
     post: { caption: 'A web page and a raw recording go in. Finished videos come out.\n\nMade in CUT, a video studio that runs on your own computer. The page, the recording and the person are invented for testing.', title: 'The splice', searchPhrases: [], hashtags: [], disclosure: NOTE },
-    covers: [{ frame: P.meet + 6, label: 'A page and a recording meet' }, { frame: P.splice + 40, label: 'Through the splice' }], testPlan: ['Ask three people who have never seen CUT what goes in and what comes out, after one viewing.', 'In the live version, count how many people tap the last friend and how many press Continue.'],
+    covers: [{ frame: P.meet + 6, label: 'A page and a recording meet' }, { frame: P.splice + 80, label: 'Through the splice' }], testPlan: ['Ask three people who have never seen CUT what goes in and what comes out, after one viewing.', 'In the live version, count how many people tap the last friend and how many press Continue.'],
     promise: { text: 'Three finished videos play in CUT', paidAtFrame: P.results + 100, evidenceId: 'ev_made' }, createdAt: '2026-12-26T00:00:00.000Z',
   });
   return { cut, sequences: [...t.nested, sequence], handover };
@@ -143,7 +143,7 @@ function page(t: Table, room: Space, s: Stuff): number {
   const result = c.anchors.find((a) => a.id === 'result')?.track.findLast((k) => k.rect)?.rect ?? [260, 520, 760, 120], point = onPage(v, result[0] + result[2] / 2, result[1] + result[3] / 2, 0, scale);
   const rest = holdAll(all, { yaw: 0, pitch: 0 }, ASPECT, 0.03);
   room.scene('Scene', start, n, 'CUT uses the page', [screen], [{ f: 0, at: [-150, 60, 0], see: 760, yaw: 17, pitch: 9, lens: 10, focus: [-220, 60, 0] }, { f: 62, at: [-60, 20, 0], see: 1010, yaw: 8, pitch: 5, lens: 6, focus: [-160, 20, 0] }, { f: 98, ...rest, stop: true, lens: 0 }, { f: hit + 6, ...rest, stop: true, lens: 0 }, { f: hit + 58, at: [point[0] - 40, point[1] + 50, 0], see: 760, yaw: -10, pitch: 6, lens: 10, focus: point, slow: 0.3 }, { f: n, at: [point[0] - 30, point[1] + 50, 0], see: 720, yaw: -7, pitch: 5, lens: 10, focus: point }], { floorY: -404, evidenceId: 'ev_web', beat: 'The page is used' });
-  words(t, 'CUT uses\nthe page.', start + 4, 72, [70, 560], { size: 84, color: '#14211c' });
+  words(t, 'CUT uses\nthe page.', start + 4, 72, [97, 560], { size: 80, color: '#14211c' });
   list.forEach((e, i) => t.fx('click', start + (i === list.length - 1 ? hit : first + i * gap), { gain: i === list.length - 1 ? 5 : 2, pan: -0.1, params: { pitch: i } }));
   t.fx('success', start + hit + 8, { gain: -2 });
   return start + hit - 16;
@@ -175,12 +175,12 @@ function button(t: Table, room: Space, s: Stuff): void {
 /** The results as they arrive, told faster and labelled so, and then all three are played. */
 function results(t: Table, room: Space, s: Stuff): void {
   const r = s.rushes, T = r.times, start = PARTS.results, n = PARTS.splice - start, play = r.takes.studio.events.find((e) => e.label === 'Play all')!.t, hit = 88, phones = [0, 1, 2].map((i) => r.spots[`phone${i}`]);
-  // Only the row of phones, with what stands over and under them. A few pictures after each arrival, so that everything on it has loaded.
-  const x = phones[0][0] - 22, w = phones[2][0] + phones[2][2] + 22 - x, y = phones[0][1] - 62, area: Rect = [x, y, w, phones[0][3] + 104], ready = (q: number) => q + 0.3;
+  // Only the row of phones, with the bar over it where they are all started, and what stands under them. A few pictures after each arrival, so that everything on it has loaded.
+  const x = phones[0][0] - 22, w = phones[2][0] + phones[2][2] + 22 - x, y = phones[0][1] - 102, area: Rect = [x, y, w, phones[0][3] + 144], ready = (q: number) => q + 0.3;
   const map: TimeMap = [{ f: 0, s: T.firstCut }, { f: 22, s: T.done0 - 0.02 }, { f: 23, s: ready(T.done0) }, { f: 42, s: Math.max(ready(T.done0) + 0.02, T.done1 - 0.02) }, { f: 43, s: Math.max(ready(T.done0) + 0.04, ready(T.done1)) }, { f: 62, s: T.done2 - 0.02 }, { f: 63, s: T.made - 0.04 }, { f: hit - 20, s: play - 20 / FPS }, { f: hit, s: play }, { f: n, s: play + (n - hit) / FPS }];
-  const screen = room.page('studio', area, n, map, { name: 'Three finished videos', radius: 10, density: 3, pointer: { style: 'arrow', size: 1.1, travel: 14 } }), side = -w * 0.235;
+  const screen = room.page('studio', area, n, map, { name: 'Three finished videos', radius: 10, density: 3, pointer: { style: 'arrow', size: 1.1, travel: 14 } }), side = -w * 0.25;
   room.scene('Scene', start, n, 'Three finished videos', [screen], [{ f: 0, at: [side, 6, 0], see: 1480, yaw: -9, pitch: 3, lens: 0 }, { f: hit, at: [side, 4, 0], see: 1420, yaw: -4, pitch: 2, lens: 0, slow: 0.5 }, { f: n, at: [side, 2, 0], see: 1380, yaw: 0, pitch: 2, lens: 0 }], { floorY: -area[3] / 2 - 26, evidenceId: 'ev_made', beat: 'Three videos' });
-  words(t, 'And makes\nthe videos.', start + 6, n - 14, [118, 470], { size: 92 }); small(t, `${about(r.desk.minutes.making)} on this computer,\nshortened here.`, start + 16, n - 26, [120, 640], { size: 32 });
+  words(t, 'And makes\nthe videos.', start + 6, n - 14, [96, 470], { size: 86 }); small(t, `${about(r.desk.minutes.making)} on this computer,\nshortened here.`, start + 16, n - 26, [98, 632], { size: 30 });
   for (const q of [23, 43, 63]) t.fx('pop', start + q, { gain: -2, params: { pitch: (q - 23) / 10 } });
   t.fx('click', start + hit, { gain: 5 });
 }
@@ -211,7 +211,7 @@ function splice(t: Table, room: Space, s: Stuff): void {
   planes.push(...room.splice([0, 0, 2], 980, LEAN, { width: 7, gap: 9 }));
   const name = (text: string, at: number, anchor: number) => room.sign(text, n, { size: 46, at: [at, tall / 2 + 44, 0], anchor: [anchor, 0.5], style: { align: anchor ? 'right' : 'left' } }).plane;
   planes.push(name('Your page and recording', -76, 1), name('Your videos', 128, 0));
-  room.scene('Scene', start, n, 'Through the splice', planes, [{ f: 0, at: [-90, 26, 0], see: 1360, yaw: -10, pitch: 2, lens: 0, focus: [0, 0, 0] }, { f: 90, at: [0, 26, 0], see: 1330, yaw: 0, pitch: 2, lens: 0, focus: [0, 0, 0] }, { f: n, at: [70, 26, 0], see: 1290, yaw: 8, pitch: 2, lens: 0, focus: [0, 0, 0] }], { floorY: -tall / 2 - 22, evidenceId: 'ev_desk_web', beat: 'In on one side, out on the other' });
+  room.scene('Scene', start, n, 'Through the splice', planes, [{ f: 0, at: [-90, 26, 0], see: 1360, yaw: -10, pitch: 2, lens: 0, focus: [0, 0, 0] }, { f: 90, at: [0, 26, 0], see: 1330, yaw: 0, pitch: 2, lens: 0, focus: [0, 0, 0] }, { f: n, at: [40, 26, 0], see: 1300, yaw: 7, pitch: 2, lens: 0, focus: [0, 0, 0] }], { floorY: -tall / 2 - 22, evidenceId: 'ev_desk_web', beat: 'In on one side, out on the other' });
   for (const i of [0, 1]) t.fx('whoosh', start + Math.round((-first + i * apart) / speed), { gain: -6, length: 34, lead: 18, params: { travel: 0.8, pitch: i ? -3 : 0 } });
 }
 
@@ -271,7 +271,7 @@ function editor(t: Table, room: Space, s: Stuff): void {
 
 /** One finished video says its last line; then the others light up, the camera draws back, and it is one of many on both sides of the splice. */
 function ending(t: Table, room: Space, s: Stuff): void {
-  const start = PARTS.end, n = PARTS.over - start, chord = 240, h = 440, w = (h * 9) / 16, bare = s.bare, line = bare.cues.findLast((c) => /loose screw/i.test(c.text))!, spent = bare.cues.findLast((c) => /forty|40/.test(c.text)) ?? line, from = spent.t0 - 0.08, done = f(line.t1 - from) + 3;
+  const start = PARTS.end, n = PARTS.over - start, chord = 240, h = 440, w = (h * 9) / 16, bare = s.bare, line = bare.cues.findLast((c) => /loose screw/i.test(c.text))!, spent = bare.cues.findLast((c) => /forty|40/.test(c.text)) ?? line, from = spent.t0 - 0.08, done = f(line.t1 - from) + 8;
   const { web, film, others } = s.desk, webs = [web, ...others.filter((o) => o.made.cut.id === web.made.cut.id)].slice(0, 3), films = [film, ...others.filter((o) => o.made.cut.id === film.made.cut.id)].slice(0, 2), planes: Plane[] = [], cueAt = (x: Film, name: string) => (x.source.sequences[x.made.cut.sequenceId].tracks.flatMap((c) => c.clips).find((c) => c.name === name)?.start ?? 0) / FPS;
   // The lights go on when her line is over, and out from the outside in, one pair after the other, just before the last chord.
   const light = (rank: number, first = false) => keys(...(first ? [[0, 1, 'linear']] : [[0, 0, 'linear'], [done - 2 + rank * 4, 0, 'linear'], [done + 14 + rank * 4, 1, 'linear']]) as [number, number, 'linear'][], [chord - 13 - rank * 11, 1, LEAVE], [chord - 4 - rank * 11, 0, 'linear']) as never;
