@@ -32,7 +32,7 @@ If the page needs a login, CUT stops and says so.
 
 When nobody speaks in your clips, CUT asks one question: what are we looking at, and what should happen? You can leave it. If you answer, titles, words on screen and post text use your own words.
 
-An hour of footage takes a while. You can pause it, or quit CUT: it goes on where it stopped. When a long recording has more unclear passages than there is time for, CUT says how many are left. **Listen again** on the recording takes them up.
+An hour of footage takes a while. You can pause it, or quit CUT: it goes on where it stopped. When a long recording has more unclear passages than there is time for, CUT says how many are left. **Study again** on the recording takes them up.
 
 Your originals are never changed.
 
