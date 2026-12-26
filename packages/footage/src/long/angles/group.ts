@@ -4,6 +4,7 @@ import { hashString, newId, type Asset, type Progress, type Project, type Transc
 import { hann, Fft } from '@cut/audio/fft.ts';
 import { Wav, type Span } from '../../listen.ts';
 import { faceAt, matchVoices } from '../../people.ts';
+export { realVoices } from '../../people.ts';
 import type { FootageAnalysis } from '../../types.ts';
 import { align, coarse, onsetCurve, type Alignment } from './align.ts';
 import type { Angle, AngleGroup } from '../model.ts';
@@ -61,18 +62,12 @@ async function build(p: Project, dir: string, analyses: Record<string, FootageAn
 }
 export const newGroupId = () => newId('grp');
 
-/** Speaker separation sometimes invents somebody who says two words. Such a voice may not claim a face, or the person it belongs to loses their camera. */
-export function realVoices(turns: Map<string, Span[]>): Map<string, Span[]> {
-  const sec = (v: Span[]) => v.reduce((n, [a, z]) => n + z - a, 0), all = [...turns.values()].reduce((n, v) => n + sec(v), 0), kept = [...turns].filter(([, v]) => sec(v) >= Math.min(3, all * 0.1) && sec(v) >= all * 0.02);
-  return new Map(kept.length ? kept : turns);
-}
-
 /** Which voices of the event have a face in this angle: a mouth that moves while they are heard, on the event's clock. */
 function shown(a: FootageAnalysis | undefined, t: Transcript | null, clock: { rate: number; offset: number }): { shows: Record<string, number> } {
   if (!a?.people.length || !t) return { shows: {} };
   const turns = new Map<string, Span[]>();
   for (const s of t.sentences) { const f = s.t0 * clock.rate + clock.offset, z = s.t1 * clock.rate + clock.offset; if (s.speaker && f > 0 && z < a.durationSec && z - f > 0.6) turns.set(s.speaker, [...(turns.get(s.speaker) ?? []), [f, z]]); }
-  const people = matchVoices(a.people.filter((x) => x.seen > 0.25).map(({ speaker: _, ...x }) => x), realVoices(turns), a.vision), shows: Record<string, number> = {};
+  const people = matchVoices(a.people.filter((x) => x.seen > 0.25).map(({ speaker: _, ...x }) => x), turns, a.vision), shows: Record<string, number> = {};
   for (const x of people) if (x.speaker) shows[x.speaker] = Math.max(shows[x.speaker] ?? 0, Math.round(faceAt(x, a.durationSec / 2)[3] * 100) / 100);
   return { shows };
 }

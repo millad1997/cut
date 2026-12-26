@@ -28,10 +28,18 @@ export function faceAt(p: Person, t: number): Box {
 /** Seconds between a moment and the nearest sighting. */
 export const unseen = (p: Person, t: number): number => Math.min(...p.path.map((k) => Math.abs(k.t - t)));
 
+/** Speaker separation sometimes invents somebody who says two words. Such a voice may not claim a face, or the person it belongs to is never found. */
+export function realVoices(turns: Map<string, Span[]>): Map<string, Span[]> {
+  const sec = (v: Span[]) => v.reduce((n, [a, z]) => n + z - a, 0), all = [...turns.values()].reduce((n, v) => n + sec(v), 0);
+  // In an hour of talk one guest may only have half a minute, so the share that is asked for stops growing.
+  const kept = [...turns].filter(([, v]) => sec(v) >= Math.min(3, all * 0.1) && sec(v) >= Math.min(6, all * 0.02));
+  return new Map(kept.length ? kept : turns);
+}
+
 /** Matches voices to people. `turns` are the stretches each speaker talks. Leaves a person without a voice when the picture does not tell. */
-export function matchVoices(people: Person[], turns: Map<string, Span[]>, scan: VisionScan | null): Person[] {
-  if (!scan || !people.length || !turns.size) return people;
-  const voices = [...turns.keys()];
+export function matchVoices(people: Person[], heard: Map<string, Span[]>, scan: VisionScan | null): Person[] {
+  if (!scan || !people.length || !heard.size) return people;
+  const turns = realVoices(heard), voices = [...turns.keys()];
   if (voices.length === 1 && people.length === 1) return [{ ...people[0], speaker: voices[0] }];
   // For every voice: how much more does each mouth move while that voice is heard than while the others are?
   const energy = (p: Person, spans: Span[]) => { let e = 0, n = 0; for (const [a, b] of spans.slice(0, 80)) { const [x, y, w, h] = faceAt(p, (a + b) / 2), cells = cellsIn([x, y + h * 0.35, w, h * 1.1], scan), g = activity(scan, a, b); cells.forEach((on, i) => { if (on) e += g[i] * (b - a); }); n += b - a; } return n ? e / n : 0; };

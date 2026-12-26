@@ -58,7 +58,36 @@ const REACTION = /^(?:(?:oh|ah|wow|whoa|ooh|ha|haha|yes|yeah|no|what|really|seri
 const EMOTIVE = /\b(?:wow|whoa|ooh|haha|oh)\b|^(?:no way|oh my|yes)\b/;
 const VERBS = 'add|ask|avoid|bake|bend|bring|buy|call|check|choose|clean|click|close|cook|cover|cut|dip|drag|drop|dry|feed|fill|find|flip|fold|give|go|heat|hold|keep|knock|leave|let|lift|listen|loosen|make|mark|measure|mix|move|never|open|pick|place|plug|point|pour|press|pull|push|put|remove|replace|rinse|roll|rub|run|save|scrape|set|shake|slide|slow|soak|sprinkle|stand|start|stir|stop|swap|switch|take|tap|tighten|tilt|touch|try|turn|twist|unplug|use|wait|warm|wash|weigh|wipe|wrap|write';
 const INSTRUCTION = new RegExp(`^(?:(?:so|then|now|first|next|and|okay|just|always|don't|do not|never|please),? )*(?:${VERBS})\\b(?! (?:you|me|is|was|are)\\b)`);
-const OFF = /\b(?:leave (?:that|this|it|me) out|(?:cut|edit|take|keep) (?:that|this|it) (?:bit |part )?out|(?:please|can (?:you|we)|let's)[^.?!]{0,20}\b(?:not|don't) (?:use|include|put|publish|share|air|quote|say|mention|record)\b|(?:don't|do not|not) (?:use|include|publish|air|quote|share|mention) (?:that|this|it)(?: (?:part|bit|one|name|story))|off the record|(?:just )?between (?:you and me|us|the two of us)|strike that|(?:that|this) stays (?:here|between)|not for (?:the )?(?:camera|recording|broadcast|publication)|stop recording|turn (?:that|the camera) off)\b/;
+// ── asking for something to stay out of the film ──
+/** Words that mean the film itself: "out of the episode" is a request, "out of the oven" is not. */
+const FILM = '(?:(?:final|finished|whole|full|actual) )?(?:episode|video|edit|cut|film|movie|recording|interview|show|podcast|program(?:me)?|version|clip|story|piece|post|tape|transcript|article|broadcast)';
+/** What may stand between the start of a clause and the request itself. Anything else, such as "what is left if I", means that somebody is telling something. */
+const POLITE = '(?:can|could|would|will) (?:you|we)|if (?:you|we) (?:can|could|would)|(?:would|do) you mind(?: if (?:you|we))?|let\'s|let us|(?:i|we)(?:\'d| would) (?:like|love|prefer|want|rather)(?: for)?(?: (?:you|we))?(?: to)?|(?:i|we) (?:want|need|ask) you to|(?:i|we)(?:\'m| am|\'re| are) asking you to|make sure (?:you|we|to)|remember to|please';
+const ALLOWED = '(?:we|you)(?:\'ll| will| can| could| should| might| must|\'d better| better| have to| need to| may)(?: want to)?', SMALL = '(?:no|yes|yeah|okay|ok|oh|well|sorry|actually|hey|wait|hang on|hold on|look|and|so|but|then|um|uh|maybe|perhaps|just|also|probably|please)';
+const asking = (frames: string): RegExp => new RegExp(`(?:^|[,;:.!?] ?)(?:${SMALL},? )*(?:(?:${frames}) )?(?:${SMALL},? )*$`), PLAINLY = asking(`${POLITE}|${ALLOWED}`), KINDLY = new RegExp(`(?:^|[,;:.!?] ?)(?:${SMALL},? )*(?:${POLITE}) (?:${SMALL},? )*$`);
+/** What follows when a thing is taken out of a place, or left out for a while. */
+const PLACE = new RegExp(`^ (?:of (?!(?:(?:this|the|your|our|that|any) )?${FILM}\\b|(?:this|it|that|there)(?:[.,!?]|$))|in the (?!${FILM}|edit)|on (?:the|a|your)\\b|at (?:room|night|the)\\b|overnight|for (?!me\\b|us\\b|now\\b|obvious)|to (?!be safe)|until\\b|till\\b|before (?!(?:you|we|this|it) (?:post|publish|air|cut|edit|goes|gets|share))|and (?:put|let|look|clean|wipe|dry|check|see|wash|turn|place|set|rinse|cool|measure|try|start|have|you)\\b|with (?:a|the|your|my)\\b|by (?:hand|the)\\b|slowly|carefully|gently|first\\b|if (?:it|the|there)\\b|when (?:it|the)\\b|once\\b|as soon\\b|on purpose)`);
+const OUT = /\b(leav(?:e|ing)|left|cut(?:ting)?|edit(?:ed|ing)?|tak(?:e|ing)|took|keep(?:ing)?|kept) (that|this|it|me|him|her|us)( (?:(?:last|whole|little) )?(?:bit|part|name|story|line|section|answer|question|thing))? out\b/g;
+/** Somebody wants a part kept out of the film. The same words also describe ovens, engines and recipes, so how they are said decides. */
+export function wantsOut(text: string): boolean {
+  const s = norm(text);
+  for (const m of s.matchAll(OUT)) {
+    const before = s.slice(0, m.index), after = s.slice(m.index + m[0].length);
+    if (PLACE.test(after)) continue;
+    // "Take it out" and "cut it out" on their own are about things or about teasing. "That" and "that part" point at what was just said.
+    if ((/^(?:leav|left|edit)/.test(m[1]) || m[2] !== 'it' || m[3] || new RegExp(`^ of (?:(?:this|the|your|our) )?${FILM}\\b`).test(after) ? PLAINLY : KINDLY).test(before)) return true;
+  }
+  const passive = new RegExp(`\\b(?:that|this|it)(?: (?:bit|part|name|story))? (?:should|has to|must|needs to|had better) (?:stay|be (?:left|cut|edited|kept)) out\\b|\\b(?:want|need|like|prefer) (?:that|this|it)(?: (?:bit|part|name|story))? (?:left|cut|edited|taken|kept) out\\b`).exec(s);
+  if (passive && !PLACE.test(s.slice(passive.index + passive[0].length)) && !/\b(?:if|when|why|who|did)\b/.test(s.slice(0, passive.index))) return true;
+  const not = /\b(?:don't|do not|not) (?:use|include|publish|air|quote|share|mention) (?:that|this|it) (?:part|bit|one|name|story)\b|\bstop recording\b|\bturn the camera off\b|\bturn that (?:camera|thing|mic\w*|recorder) off\b/.exec(s);
+  if (not && PLAINLY.test(s.slice(0, not.index))) return true;
+  return OFF.test(s);
+}
+const OFF = new RegExp([
+  `\\b(?:please|can (?:you|we)|let's)[^.?!]{0,20}\\b(?:not|don't) (?:(?:include|publish|share|air|quote|say|mention|record)\\b|use (?:that|this|it|any of|my|his|her|their|the (?:name|part|bit|last|first))\\b|put (?:that|this|it|any of (?:that|this)|(?:my|his|her|their|the) \\w+) (?:in (?:the|your|this) ${FILM}|online|out there|on (?:air|tape|the internet|\\w*tube|tiktok|instagram)))`,
+  '\\boff the record\\b', '(?:^|[,;.] ?|\\b(?:just|strictly|stays?|keep (?:this|that|it)|this is|that is|that\'s|and|but|so) )between (?:you and me|us|the two of us)\\b', '^(?:(?:no|wait|actually|sorry|okay),? )*strike that\\b(?! (?:with|on|against|hard|again))',
+  '\\b(?:that|this|it) (?:stays|has to stay|should stay|must stay) (?:between|in this room|off (?:the )?(?:camera|air|tape))', '\\bthat stays here[.!]?$', '\\bnot for (?:the )?(?:camera|recording|broadcast|publication)\\b', '\\bplease turn that off\\b',
+].join('|'));
 const RESTART = /\b(?:(?:let me|i'll|can i|i'm gonna|i'm going to) (?:start|begin|do|say|try|redo) (?:that |this |it )?(?:again|over)|start(?:ing)? (?:again|over)|from the top|scratch that|let me (?:redo|rephrase) (?:that|this)|take (?:two|three|four)|sorry,? (?:again|one more time))\b/;
 const THING = "(?:the|this|that|a|an|my|our|your) (?:[\\p{L}\\p{N}'-]+ ){0,2}?[\\p{L}\\p{N}'-]+(?=[.,!?;]|$| (?:so|and|but|that|which|because|then|again|all)\\b)";
 
@@ -94,7 +123,7 @@ export function readLines(t: Transcript, exclude: string[] = []): Line[] {
   markTakes(out);
   const banned = exclude.map(norm).filter(Boolean);
   for (const l of out) {
-    if (OFF.test(norm(l.text))) l.off = { kind: 'asked', why: `The speaker asked to leave this out: “${l.text}”` };
+    if (wantsOut(l.text)) l.off = { kind: 'asked', why: `The speaker asked to leave this out: “${l.text}”` };
     const hit = banned.find((b) => mentions(l, b));
     if (hit) l.off = { kind: 'excluded', why: `You asked to leave out “${hit}”.` };
   }
