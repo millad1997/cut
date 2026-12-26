@@ -71,6 +71,7 @@ export interface ShareOptions {
   /** Keeps the box of another shot, so the camera can travel between the two. */ like?: Framing;
   /** A line or two of the page with our words as the main thing: the two meet in the middle of the frame instead of leaving its lower half empty. */ low?: boolean;
   /** Never closer than this many CSS pixels across. */ least?: number;
+  /** The subject is an illustration: a crop may go through what is drawn in it, but still not through type. */ drawn?: boolean;
 }
 
 export class Framer {
@@ -109,7 +110,7 @@ export class Framer {
 
   /** The subject under (or beside, or above) a clear area for words. */
   shared(target: Rect | Rect[], o: ShareOptions): Framing {
-    const { b, k } = this, r = rectOf(target), pad = o.pad ?? 7, seen = this.cam.at(o.sec), page = seen.width, W = b.width;
+    const { b, k } = this, r = rectOf(target), pad = o.pad ?? 7, all = this.cam.at(o.sec), seen: Seen = o.drawn ? { ...all, things: all.things.filter((t) => t.kind === 'type' && (t.rect[1] > r[1] + r[3] || t.rect[1] + t.rect[3] < r[1])) } : all, page = seen.width, W = b.width;
     let best: { cost: number; f: Framing } | null = null;
     const keep = (cost: number, f: () => Framing) => { if (!best || cost < best.cost - 1e-6) best = { cost, f: f() }; };
     const wider = (w: number, want: number) => (w > page ? 0.6 + (w / page - 1) * 9 : 0) + (Math.min(w, page) / want - 1) * 7;
@@ -169,6 +170,16 @@ export class Framer {
     }
     const least = this.safeTop + 340 * k, split = Math.round(Math.min(this.safeTop + 500 * k, Math.max(least, this.bottom - high - low - 20 * k))), first: Rect = [0, split, W, Math.round(high)], y2 = split + first[3], second: Rect = [0, y2, W, b.height - y2];
     return { box: first, view: this.view(0, a0, w, first), words: [this.margin, this.safeTop + 40 * k, W - 2 * this.margin, split - this.safeTop - 64 * k], ground: seen.rows[a0].color, matte: this.sideColour(seen, a0), under: { box: second, view: this.view(0, z0, w, second) } };
+  }
+
+  /** A heading of the page at the end of the picture, with our words right under it: the page asks, and what follows answers. */
+  headed(r: Rect, o: { sec: number; like?: Framing }): Framing {
+    const { b, k } = this, W = b.width;
+    if (this.wide || !(this.bleed || this.page)) return this.shared(r, { ...o, low: true });
+    const seen = this.cam.at(o.sec), px = W / seen.width, row = seen.rows[Math.max(0, Math.round(r[1] - 6))], pad = 14, matte = this.sideColour(seen, r[1]);
+    if (this.page) { const box: Rect = o.like?.box ?? [0, 0, W, Math.round(b.height * 0.6)]; return { box, view: this.view(0, r[1] + r[3] + pad - box[3] / px, seen.width, box), words: this.wordsUnder(box[3]), ground: this.recipe.look.palette.ground, matte }; }
+    const box: Rect = [0, this.safeTop + 60 * k, W, Math.round((r[3] + 2 * pad) * px)], y = box[1] + box[3] + 30 * k;
+    return { box, view: this.view(0, r[1] - pad, seen.width, box), words: [this.margin, y, rightLimit(b.destination, W, b.height, y, y + 560 * k, this.margin) - this.margin, 560 * k], ground: row.color, matte };
   }
 
   /** The same picture in two parts that meet at a page row nothing crosses, so that each can run in its own time. Null where the look rounds its picture. */

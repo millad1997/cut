@@ -435,7 +435,8 @@ export function keepPart(d: Project, seqId: string, part: ExcerptPart, on: boole
     const id = `lock_${k}_${seq.id}`;
     seq.locks = seq.locks.filter((l) => l.id !== id && !(!on && l.what.length === 1 && l.what[0] === k));
     const trackIds = tracksOf(seq, k);
-    if (on && trackIds.length) seq.locks.push({ id, from: 0, to: seq.duration, trackIds, what: [k], reason: `${PART_NAME[k].toLowerCase()} approved` });
+    // Approving a cut without music means that none may be added, which a lock on every track says.
+    if (on && (trackIds.length || (k === 'music' && seq === main))) seq.locks.push({ id, from: 0, to: seq.duration, trackIds, what: [k], reason: `${PART_NAME[k].toLowerCase()} approved` });
   }
 }
 

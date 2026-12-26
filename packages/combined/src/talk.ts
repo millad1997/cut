@@ -31,8 +31,10 @@ export class Talk {
   private readonly cleanup: 'none' | 'light' | 'tight';
   private readonly gains: Map<string, number>;
   private end = 0;
+  /** Where this timeline starts: before the first word the person is already there. */
+  private readonly begins: number;
   constructor(b: CutBuilder, bond: Bond, recipe: Recipe, stage: Stage, cleanup: 'none' | 'light' | 'tight', from = 0, removed: Removed[] = []) {
-    this.b = b; this.bond = bond; this.recipe = recipe; this.stage = stage; this.cleanup = cleanup; this.end = from; this.removed = removed;
+    this.b = b; this.bond = bond; this.recipe = recipe; this.stage = stage; this.cleanup = cleanup; this.end = this.begins = from; this.removed = removed;
     this.gains = levelVoices(bond.transcript, bond.reel.analysis.sound);
   }
   get now(): number { return this.end; }
@@ -53,7 +55,7 @@ export class Talk {
     const { b, reel } = this, { pieces, removed } = this.pieces(s, o), start = this.end, id = reel.asset.id, len = reel.asset.audio!.durationSec, times = new Map<number, { t0: number; t1: number }>();
     this.removed.push(...removed);
     // The picture may come before the voice, as far as the recording is quiet there. Lips and sound stay together.
-    const p0 = pieces[0], prior = p0 ? this.bond.transcript.words.findLast((w) => w.t1 <= p0.from + 0.02)?.t1 ?? 0 : 0, last = this.laid.at(-1), runsOn = !!last && !!p0 && Math.abs(p0.from - last.piece.to) < 0.06, room = p0 && last && !runsOn ? Math.max(0, Math.min(0.24, p0.from - prior - 0.05, last.dur * 0.4)) : 0, early = b.sec(Math.floor(room * 30));
+    const p0 = pieces[0], prior = p0 ? this.bond.transcript.words.findLast((w) => w.t1 <= p0.from + 0.02)?.t1 ?? 0 : 0, last = this.laid.at(-1), runsOn = !!last && !!p0 && Math.abs(p0.from - last.piece.to) < 0.06, room = !p0 || runsOn ? 0 : Math.max(0, Math.min(last ? Math.min(0.24, last.dur * 0.4) : start - this.begins, p0.from - prior - 0.05)), early = b.sec(Math.floor(room * 30));
     let at = start, begins = true;
     for (const p of pieces) {
       const dur = b.sec(Math.max(1, b.frame(p.to - p.from))), lead = at > 0 ? Math.min(FADE, p.from) : 0, a = p.from - lead;

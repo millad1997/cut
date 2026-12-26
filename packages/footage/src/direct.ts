@@ -152,13 +152,14 @@ export function wayOpener(d: Directing, w: WayIn, o: { framing?: (c: Cutter, l: 
       const last = w.lines[w.lines.length - 1], first = w.lines[0];
       let extra = Math.max(0, s - w.min);
       const take = (most: number) => { const n = Math.min(extra, most); extra -= n; return n; }, tail = take(spare(last, 'after', o.listener ? 0.9 : 0.4)), pause = w.tease ? take(spare(w.tease, 'after', PAUSE.after)) : 0, breath = w.tease ? take(spare(first, 'gap', PAUSE.before)) : 0;
-      const all = [...(w.tease ? [w.tease] : []), ...w.lines], big = all.filter((l, i) => headed(c, all, i)), laid: Placed[] = [], say = (lines: Line[], at: number, from: number, more: Partial<Parameters<Cutter['talk']>[1]>) => { const f = lines.map((l, i) => o.framing?.(c, l, from + i)); laid.push(c.talk(lines, { at, reactions: false, unsaid: big, ...(f.some(Boolean) && { framing: (p) => f[Math.max(0, lines.findLastIndex((l) => l.t0 <= p.from + 0.3))] ?? { type: 'one', subject: { type: 'person', speaker: p.speaker } } }), ...more })); };
+      if (w.written && c.recipe.look.framing.layout !== 'bleed') c.onPicture = true;
+      const all = [...(w.tease ? [w.tease] : []), ...w.lines], big = all.filter((l, i) => headed(c, all, i) && !(w.written && !i)), laid: Placed[] = [], say = (lines: Line[], at: number, from: number, more: Partial<Parameters<Cutter['talk']>[1]>) => { const f = lines.map((l, i) => o.framing?.(c, l, from + i)); laid.push(c.talk(lines, { at, reactions: false, unsaid: big, ...(f.some(Boolean) && { framing: (p) => f[Math.max(0, lines.findLastIndex((l) => l.t0 <= p.from + 0.3))] ?? { type: 'one', subject: { type: 'person', speaker: p.speaker } } }), ...more })); };
       if (w.tease) say([w.tease], 0, 0, { head: HEAR.head, tail: HEAR.tail + pause });
       const at = laid.at(-1)?.to ?? 0, quiet = HEAR.tail + tail - 0.1;
       say(w.lines, at, w.tease ? 1 : 0, { head: HEAR.head + breath, tail: HEAR.tail + tail, ...(o.listener && quiet >= 0.6 && { close: { sec: quiet, framing: { type: 'one', subject: { type: 'person', not: o.listener }, full: true } } }) });
       const end = laid[laid.length - 1].to;
       if (end > s) c.b.endAt(s); else c.holdTo(end, s);
-      headlines(c, d, all, laid, s);
+      headlines(c, d, all, laid, s, w.written);
     },
   };
 }
@@ -166,12 +167,12 @@ const asks = (l?: Line): boolean => !!l && (l.tags.has('question') || l.tags.has
 /** Short sentences are headlines. On a full picture a question stays up while it is answered, and the answer is a subtitle like any other line. */
 const headed = (c: Cutter, all: Line[], i: number): boolean => all[i].text.length <= 76 && !(c.recipe.look.framing.layout === 'bleed' && i > 0 && asks(all[i - 1]) && all[i - 1].speaker !== all[i].speaker);
 /** Each headline stays from the moment its sentence starts until the next one; a question stays while it is answered. */
-function headlines(c: Cutter, d: Directing, all: Line[], laid: Placed[], end: number): void {
+function headlines(c: Cutter, d: Directing, all: Line[], laid: Placed[], end: number, written?: Line): void {
   const pieces = laid.flatMap((p) => p.pieces), at = all.map((l) => { const p = pieces.find((x) => l.t0 >= x.piece.from - 0.02 && l.t0 < x.piece.to); return p ? p.at + l.t0 - p.piece.from : 0; });
   all.forEach((l, i) => {
     if (!headed(c, all, i)) return;
     const next = all.findIndex((_, k) => k > i && headed(c, all, k));
-    hookOn(c, d, asks(l) ? l.text : quote(l.text), next < 0 ? end : at[next] - 0.04, { at: i ? at[i] - 0.04 : 0, still: i > 0 });
+    hookOn(c, d, written && !i ? quote(written.text) : asks(l) ? l.text : quote(l.text), next < 0 ? end : at[next] - 0.04, { at: i ? at[i] - 0.04 : 0, still: i > 0 });
   });
 }
 /** Text for the first seconds. A line that goes beyond the evidence is not shown. */

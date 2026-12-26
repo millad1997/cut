@@ -65,7 +65,7 @@ function labelIn(cam: Cam, r: Rect): Rect {
   return named ? [r[0], r[1], Math.max(40, end - r[0] + 6), r[3]] : r;
 }
 /** Choices with everything that stands in the same rows: a list gives the rows themselves, chips give the whole line of them. */
-const rowsOf = (s: Scene, taps: Tap[]): Rect => { const r = unionRect(taps.map((t) => t.label)); return unionRect(s.taps.map((t) => t.label).filter((t) => t[1] < r[1] + r[3] - 4 && t[1] + t[3] > r[1] + 4)); };
+const rowsOf = (s: Scene, taps: Tap[]): Rect => { const own = (t: Tap): Rect => unionRect([t.label, [t.point[0] - 22, t.label[1], 44, t.label[3]]]), r = unionRect(taps.map(own)); return unionRect(s.taps.map(own).filter((t) => t[1] < r[1] + r[3] - 4 && t[1] + t[3] > r[1] + 4)); };
 /** Those rows close up, together with what the page says about them so far when the two fit one picture. */
 function near(s: Scene, taps: Tap[], o: { like?: Framing; low?: boolean } = {}): Framing {
   const r = rowsOf(s, taps), w = s.waiting, both = w && w[1] > r[1] ? unionRect([r, w]) : null;
@@ -330,7 +330,7 @@ function steps(j: Job, s: Scene, wide: Framing, handoff: number): number {
   const need = (id: string, least: number) => Math.max(least, voice.spoken ? voice.sec(id) + 0.35 : 0, readable(j, voice.text(id)));
   const step = (n: number, at: number, to: number, fr: Framing) => { numbered(j, b, n, voice.text(`step${n}`), at, to, fr); voice.say(b, `step${n}`, at + 0.12); b.beat(`Step ${n}`, at); if (n > 1) b.accent('move', at); };
   // Step one: the first choices, close enough to read the names. The finger is on its way when the opening ends.
-  const one = s.f.shared(rowsOf(s, s.taps.slice(0, 3)), { sec: s.start, pad: 6, like: wide }), at1 = Array.from({ length: split }, (_, i) => handoff + (j.b.opening?.duration === b.frame(handoff) ? 0 : 0.45) + i * g), end1 = nextBeat(j, Math.max(at1.at(-1)! + 0.6, handoff + need('step1', 1.4)), 0.5);
+  const rows = rowsOf(s, s.taps.slice(0, 3)), head = s.offered && s.offered[1] < rows[1] && rows[1] - s.offered[1] < 60 ? s.offered[1] : rows[1], one = s.f.shared([rows[0], head, rows[2], rows[1] + rows[3] - head], { sec: s.start, pad: 6, like: wide }), at1 = Array.from({ length: split }, (_, i) => handoff + (j.b.opening?.duration === b.frame(handoff) ? 0 : 0.45) + i * g), end1 = nextBeat(j, Math.max(at1.at(-1)! + 0.6, handoff + need('step1', 1.4)), 0.5);
   shoot(j, b, s.cam, one, { at: handoff, beat: 'Step 1', evidenceId: evidenceOf(j.idea, 'step'), highlights: before.slice(0, split).flatMap((t, i) => touched(j, s, t, at1[i], handoff)), spans: playPins(c, [{ src: Math.min(s.start, before[0].t0 - 0.4), at: handoff }, ...before.slice(0, split).map((t, i): Pin => ({ src: t.t0, at: at1[i] })), { src: before[split - 1].rest, at: end1 }].filter((p, i, all) => !i || p.at > all[i - 1].at - 1e-6)) });
   step(1, handoff, end1, one);
   // Step two: the rest at a steady pace, with the whole board and the last one included.
@@ -411,7 +411,7 @@ const backFor = (s: Scene, late: boolean): number => (late ? 0.3 : Math.min(0.72
 /** Every opening ends on the same picture: the one the body picks up, a moment before the next tap. */
 function opening(j: Job, s: Scene, wide: Framing, start: Start, id: OpeningId, said: string): OpeningSpec {
   const [label, hypothesis] = HYPOTHESIS[id], { framing } = start, ease = j.recipe.look.motion.ease, late = start.at >= s.ready, text = j.voice.text(said), lead = start.coming ? LEAD : 0;
-  const spans = (from: number, to: number) => (start.coming ? arriving(start.at, from, to) : held(start.at, from, to));
+  const spans = (from: number, to: number) => (start.coming ? arriving(s.cam.capture, start.at, from, to) : held(start.at, from, to));
   /** Marks what a word names while it is said, or one thing after another in a silent cut. */
   const named = (marks: { word: RegExp; rect: Rect }[], sec: number): HighlightSpec[] => {
     const words = j.voice.words(said), color = pointerColour(framing.matte, j.recipe.look);

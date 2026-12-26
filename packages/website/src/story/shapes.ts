@@ -212,7 +212,7 @@ export function answerStories(s: Shown, asked: Asked | null): Draft[] {
     beats: change(s.contrast ?? s.main, flip), evidence: ids(s.contrast, s.main, ...s.trials), bonus: 0.05, ...unread, ...small, ...(!differs || trials.length < 2 ? { reject: 'Only one result was seen, so there is nothing to compare.' } : what === null ? { reject: 'The page does not name what is being changed.' } : {}) });
 
   if (end) out.push({ ...base, payoff: paid, shape: 'outcome', archetype: 'outcome-first', title: until ? bare(until).replace('. Until', ', until') : paid, hook: until ? until : o && last.left !== undefined ? `${bare(end)} out of ${say(o.count)}.` : sentence(paid), firstFrame: 'The answer, full screen', shareLine: lastWith, whyWatch: 'The answer comes first. The rest shows what it depends on.',
-    beats: change(s.main, until ?? sentence(paid)), evidence: ids(s.main, s.setup, ...s.trials), bonus: until ? 0.06 : 0, ...small });
+    beats: change(s.main, until ?? sentence(paid)), evidence: ids(s.main, s.setup, ...s.trials), bonus: until ? 0.12 : 0, ...small });
 
   if (asked || o) {
     const from = o && last.left !== undefined ? `From ${many(o.count, o)} to ${say(first.left ?? last.left)}` : '', hook = asked?.asks ? sentence(asked.text) : from ? `${from}. Here is how.` : sentence(asked!.text);

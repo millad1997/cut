@@ -93,7 +93,9 @@ function describe(c: Candidate, [lo, hi]: [number, number], idf: (w: string) => 
   // ── ending ──
   const quiet = last.after, ends = /[.!…]["”’)]?$/.test(last.text) && !last.tags.has('question');
   const closing = Math.max(0, Math.min(1, 0.35 + punch(pays) * 0.4 + Math.min(0.25, quiet * 0.12) - (ends ? 0 : 0.3)));
-  if (ends) why.push(`It ends on “${pays.text}”${quiet >= 0.9 ? `, followed by ${quiet.toFixed(1)} seconds of silence` : ''}.`.replace(/([.!?])”([.,])/, '$1”').replace(/”\.$/, '”')); else cautions.push(last.tags.has('question') ? 'It ends on a question that is not answered here.' : 'The last sentence is not finished.');
+  const quoted = (t: string) => `“${t}”`, after = quiet >= 0.9 && ends ? ` ${quiet.toFixed(1)} seconds of silence follow.` : '';
+  if (pays !== last && pays.t0 - first.t0 > 4) why.push(`It comes to a point: ${quoted(pays.text)}`);
+  if (ends) why.push(`It ends on a finished sentence: ${quoted(last.text)}${after}`); else cautions.push(last.tags.has('question') ? 'It ends on a question that is not answered here.' : 'The last sentence is not finished.');
   // ── sound and words ──
   const unsure = lines.flatMap((l) => l.unsure), bad = r.analysis.unusable.filter((u) => Math.min(u.t1, last.t1) - Math.max(u.t0, first.t0) > 0.2);
   if (unsure.length) cautions.push(`${unsure.length === 1 ? 'One word was' : `${unsure.length} words were`} heard less clearly: ${unsure.slice(0, 4).map((w) => `“${w}”`).join(', ')}.`);

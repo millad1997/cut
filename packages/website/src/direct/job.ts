@@ -55,7 +55,9 @@ export interface Shot {
 }
 /** Films one framing: the picture, its second part when it has one, a finger that stands out from this page, and the ground above. */
 export function shoot(j: Job, b: CutBuilder, cam: Cam, fr: Framing, o: Shot): CaptureClip {
-  const { at, spans, beat, evidenceId, highlights } = o, look = { matte: fr.matte, sounds: false, beat, evidenceId, at, spans, pointer: o.finger === false ? { style: 'none' as const } : { color: pointerColour(fr.matte, j.recipe.look) } };
+  // The finger is drawn in proportion to its picture; in a picture that is only a strip it keeps the size it has elsewhere.
+  const strip = fr.box ? Math.min(b.width, b.height) / Math.min(fr.box[2], fr.box[3], Math.min(b.width, b.height)) : 1, size = Math.min(6, strip);
+  const { at, spans, beat, evidenceId, highlights } = o, look = { matte: fr.matte, sounds: false, beat, evidenceId, at, spans, pointer: o.finger === false ? { style: 'none' as const } : { color: pointerColour(fr.matte, j.recipe.look), size } };
   const clip = b.captureClip(cam.capture.id, { ...look, box: fr.box, ...(o.keys ? { viewKeys: o.keys } : { view: fr.view, drift: fr.under ? 0 : o.drift }), highlights, transition: o.transition ?? null });
   if (fr.under) b.captureClip(cam.capture.id, { ...look, ...(o.underSpans && { spans: o.underSpans, pointer: { style: 'none' as const } }), role: 'detail', box: fr.under.box, view: fr.under.view, transition: null });
   band(j, b, at, at + spans.reduce((n, s) => n + (s.dur ?? s.to - s.from), 0), fr.ground);
@@ -130,9 +132,9 @@ const CREDIT_AT = 0.45, creditSec = (j: Job): number => (j.site ? readingSec(j.s
 /** How long the closing picture has to stand for its line and the name under it to be read. */
 export const closingSec = (j: Job): number => Math.max((j.voice.spoken ? j.voice.sec('button') : 0) + 0.35, readable(j, j.voice.text('button')) + 0.35, j.site ? CREDIT_AT + creditSec(j) + 0.05 : 0);
 /** The closing line with the product's name under it. */
-export function signOff(j: Job, at: number, to: number, fr: Framing): void {
+export function signOff(j: Job, at: number, to: number, fr: Framing, /** Right above the picture instead of at the top of the space for words. */ low = false): void {
   const { b } = j, [x, y, w, h] = fr.words;
-  headline(j, b, j.voice.text('button'), { ...fr, words: [x, y, w, h - 84 * b.layout.k] }, { at: at + 0.05, to, lines: 2, v: 0 });
+  headline(j, b, j.voice.text('button'), { ...fr, words: [x, y, w, h - 84 * b.layout.k] }, { at: at + 0.05, to, lines: 2, v: low ? 1 : 0 });
   credit(j, b, at + CREDIT_AT, to, fr);
 }
 

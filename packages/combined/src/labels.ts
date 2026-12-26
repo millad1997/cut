@@ -1,34 +1,38 @@
 /** What is written around the picture, the music under it, and the names of things: who is talking, what was checked, the first line on screen. */
-import type { CaptureClip, Sequence, TextAnim, TextStyle } from '@cut/core';
+import type { CaptureClip, Rect, Sequence, TextAnim, TextStyle } from '@cut/core';
 import { coveredBy, guardLine, measureText, readingSec, rightLimit, scaleStyle, type CutBuilder, type TextSpot } from '@cut/director';
 import { matchesOf } from './bond.ts';
 import type { Act } from './page.ts';
 import type { Item } from './script.ts';
 import { kinds, type Job } from './shots.ts';
+import type { Kind } from './stage.ts';
 import type { Heard, Shot, Talk } from './talk.ts';
 
 const STILL: TextAnim = { type: 'none', frames: 0, stagger: 0, by: 'block' };
 
-/** Who is talking, once, where the look has a place for it. */
-export function byline(j: Job, b: CutBuilder, s: Shot | undefined): void {
+/** Who is talking, once, where the look has a place for it. Returns the seconds for which the product's name can be read there. */
+export function byline(j: Job, b: CutBuilder, shots: Shot[], /** Second at which the last dry line begins: nothing competes with it. */ stop: number): number {
   const who = j.bond.roles.who, at = j.stage.byline, look = j.recipe.look, k = b.layout.k;
-  if (!who || !at || !s || !guardLine(who, [...j.facts, ...j.bond.speech.slice(0, 6).map((x) => x.text), who.split(',')[0]]).ok) return;
-  const from = s.from + 0.25, to = Math.min(s.to, s.from + (j.stage.bleed ? 3 : 60)), lines = j.stage.bleed ? who : who.replace(', who ', ' ');
-  if (to - from < readingSec(who) * 0.86 + 0.6) return;
-  b.text(lines, { at: from, to, role: 'label', style: { ...look.type.label, size: Math.max(38, look.type.label.size * 0.9), align: 'left' }, spot: { x: Math.round(at.x), y: Math.round(at.y), anchor: [0, 1], align: 'left', maxWidth: Math.round(at.maxWidth), maxHeight: Math.round(150 * k), maxLines: 2 }, animIn: look.motion.labelIn, animOut: look.motion.labelOut });
+  if (!who || !at || !guardLine(who, [...j.facts, ...j.bond.speech.slice(0, 6).map((x) => x.text), who.split(',')[0]]).ok) return 0;
+  const need = readingSec(who) * 0.86 + 0.6, s = shots.map((x) => ({ from: x.from + 0.25, to: Math.min(x.to, stop, x.from + (at.on === 'face' ? 3 : 60)), kind: x.kind })).find((x) => x.kind === at.on && x.to - x.from >= need);
+  if (!s) return 0;
+  b.text(at.on === 'face' ? who : who.replace(', who ', ' '), { at: s.from, to: s.to, role: 'label', style: { ...look.type.label, size: Math.max(38, look.type.label.size * 0.9), align: 'left' }, spot: { x: Math.round(at.x), y: Math.round(at.y), anchor: [0, 1], align: 'left', maxWidth: Math.round(at.maxWidth), maxHeight: Math.round(150 * k), maxLines: 2 }, animIn: look.motion.labelIn, animOut: look.motion.labelOut });
+  return who.includes(j.bond.site) ? s.to - s.from : 0;
 }
-/** The product's name while its answer is held. */
-export function credit(j: Job, b: CutBuilder, at: number, to: number): void {
-  const { bond, stage, recipe } = j, look = recipe.look;
-  if (to - at < readingSec(bond.site) * 0.8 || stage.byline && !stage.bleed) return;
-  b.label(bond.site, { at, to, role: 'credit', style: { size: Math.max(46, look.type.label.size) }, animOut: STILL });
+/** Seconds the product's name stays up when it is the last thing in a cut. */
+export const SIGN_SEC = 1.15;
+/** The product's name as the closing line, in the place the words had until then. */
+export function sign(j: Job, b: CutBuilder, at: number, to: number, kind: Kind): void {
+  const { look } = j.recipe, k = b.layout.k, w = j.stage.words[kind], cap = b.layout.caption, hook = look.type.hook, centred = look.type.caption.align === 'center', x = centred ? b.width / 2 : j.stage.byline?.on === 'both' ? j.stage.byline.x : b.layout.hook.x - b.layout.hook.maxWidth * b.layout.hook.anchor[0];
+  const style: TextStyle = { ...hook, align: centred ? 'center' : 'left', size: Math.round(Math.min(hook.size, look.type.caption.size * 1.35)) };
+  b.text(j.bond.site, { at, to, role: 'credit', style, minSize: 44, spot: { x: Math.round(x), y: Math.round(w.y ?? cap.y), anchor: [centred ? 0.5 : 0, 0.5], align: style.align, maxWidth: Math.round(w.wrap ?? cap.wrap), maxHeight: Math.round(200 * k), maxLines: 1 }, animIn: look.motion.labelIn, animOut: STILL });
 }
 /** Quiet under the voice, and gone before the last dry line, which gets the room to itself. */
 export function music(j: Job, b: CutBuilder, from: number, until: number, punch: Heard | null): void {
   if (!j.recipe.bed) return;
   const base = (j.recipe.look.sound.bedGain ?? -3) - 5, bed = b.bed({ gain: base });
   if (!bed || !punch) return;
-  const f = (t: number) => b.frame(t), stop = Math.max(from + 0.5, punch.from - 0.35);
+  const f = (t: number) => b.frame(t), stop = Math.max(from + 0.5, Math.min(punch.first - 0.35, punch.from + 0.1));
   bed.gain = { keys: [{ f: 0, v: base, ease: 'linear' }, { f: f(stop - 0.5), v: base, ease: 'linear' }, { f: f(stop), v: base - 34, ease: 'linear' }, { f: f(until), v: base - 34 }] };
 }
 /** What was said, held against the page: a small label once the page has settled it, beside the answer and never on it. */
@@ -62,17 +66,25 @@ export function subtitleFile(b: CutBuilder, talk: Talk | undefined, s: Sequence)
   const w = talk.unseen, start = b.frame(w[0].t0), end = Math.min(s.duration, b.frame(w[w.length - 1].t1) + 6);
   s.tracks.push({ id: b.id('trk'), kind: 'caption', name: 'Subtitle file only', locked: false, hidden: false, muted: false, solo: false, height: 44, lang: 'en', burnIn: false, clips: [{ id: b.id('cap'), kind: 'caption', name: '', start, duration: Math.max(1, end - start), locked: false, enabled: true, text: w.map((x) => x.text).join(' '), words: w.map((x) => ({ text: x.text, f0: b.frame(x.t0) - start, f1: Math.max(b.frame(x.t0) - start + 1, b.frame(x.t1) - start) })) }] });
 }
-/** Text for the first seconds, in the place the look keeps for headlines. A line that goes beyond the evidence is not shown. */
-export function headline(j: Job, b: CutBuilder, text: string, at: number, to: number, /** Given when the person fills the picture: the words stay off the face. */ talk?: Talk): void {
-  const g = guardLine(text, [...j.facts, ...j.bond.speech.map((s) => s.text)]), { stage } = j, l = b.layout, k = l.k;
+/** Text for the first seconds. A line that goes beyond the evidence is not shown. */
+export function headline(j: Job, b: CutBuilder, text: string, at: number, to: number, o: { /** The clear area next to a picture of the page. */ words?: Rect; /** Given when the person fills the picture: the words stay off the face. */ talk?: Talk; /** What the line is about, small above it, when the line does not say so. */ about?: string | null }): void {
+  const facts = [...j.facts, ...j.bond.speech.map((s) => s.text)], g = guardLine(text, facts), { stage, film } = j, l = b.layout, k = l.k, look = j.recipe.look;
   if (!g.ok) { j.warnings.push(`The opening text “${text}” was left out: ${g.problems[0]}`); return; }
-  let spot: Partial<TextSpot> | undefined = talk ? undefined : stage.titled.words, style: Partial<TextStyle> = {};
-  const face = talk && stage.bleed ? talk.faceOn(at + 0.2) : null;
+  let spot: Partial<TextSpot> | undefined = o.words && film.framer.spot(o.words, { lines: stage.wide ? 6 : 3 }), style: Partial<TextStyle> = {};
+  const face = o.talk && stage.bleed ? o.talk.faceOn(at + 0.2) : null;
   if (face) {
     // Between chin and subtitles when there is no clear space above the hair.
-    const top = l.safe[1] + 24 * k, above = face.top - top - 16 * k, low = Math.round(face.chin + face.high * 0.3), caption = l.caption.y - 90 * k, wide = (y: number) => Math.round(2 * Math.min(rightLimit(b.destination, b.width, b.height, y, y + 260 * k, 60 * k) - b.width / 2, b.width / 2 - 60 * k)), left = l.hook.align === 'left';
-    spot = above > 210 * k ? { y: Math.round(top), anchor: [l.hook.anchor[0], 0], maxHeight: Math.round(above), maxLines: 2 } : { x: left ? l.hook.x : Math.round(b.width / 2), y: Math.round(Math.min(low, caption - 210 * k)), anchor: [left ? 0 : 0.5, 0], maxWidth: wide(low), maxHeight: Math.round(Math.max(200 * k, caption - low)), maxLines: 3 };
-    style = { size: Math.round(j.recipe.look.type.hook.size * 0.92) };
+    const top = l.safe[1] + 24 * k, above = face.top - top - 16 * k, low = Math.round(face.chin + face.high * 0.3), end = l.caption.y + 60 * k, wide = (y: number) => Math.round(2 * Math.min(rightLimit(b.destination, b.width, b.height, y, y + 260 * k, 60 * k) - b.width / 2, b.width / 2 - 60 * k)), left = l.hook.align === 'left';
+    spot = above > 210 * k ? { y: Math.round(top), anchor: [l.hook.anchor[0], 0], maxHeight: Math.round(above), maxLines: 2 } : { x: left ? l.hook.x : Math.round(b.width / 2), y: Math.round(Math.min(low, end - 300 * k)), anchor: [left ? 0 : 0.5, 0], maxWidth: wide(low), maxHeight: Math.round(Math.max(300 * k, end - low)), maxLines: 3 };
+  } else if (o.talk && stage.shade) {
+    // Over the picture, where it has faded into the look's ground.
+    const foot = l.safe[1] + l.safe[3];
+    spot = { y: Math.round(foot - 30 * k), anchor: [l.hook.anchor[0], 1], maxHeight: Math.round(stage.shade[3] * 0.86), maxLines: 3 };
+    style = { size: Math.round(look.type.hook.size * 0.86), shadow: { color: look.palette.ground, blur: 26 * k, x: 0, y: 0 } };
   }
-  b.hook(text, { at, to, animOut: STILL, minSize: 56, ...(spot && { spot }), ...(style.size && { style }) });
+  const about = o.about && guardLine(o.about, facts).ok ? o.about : null, small: TextStyle = { ...look.type.label, size: Math.max(50, look.type.label.size * 1.15), align: look.type.hook.align }, high = about ? (small.size * small.lineHeight + 2 * (small.box?.padY ?? 0)) * k + 22 * k : 0;
+  const at0 = { ...l.hook, ...spot }, v = at0.anchor[1], first = b.hook(text, { at, to, animOut: STILL, minSize: 56, spot: { ...spot, y: at0.y + (v === 0 ? high : v === 0.5 ? high / 2 : 0), maxHeight: at0.maxHeight - high }, ...(Object.keys(style).length && { style }) });
+  if (!about) return;
+  const size = measureText(first.text, first.style, first.maxWidth, first.maxLines).height, top = (first.transform.y as number) - size * v - (first.style.box?.padY ?? 0);
+  b.text(about, { at, to, role: 'label', style: small, spot: { x: at0.x, y: Math.round(top - 22 * k), anchor: [at0.anchor[0], 1], align: at0.align, maxWidth: at0.maxWidth, maxHeight: Math.round(120 * k), maxLines: 1 }, minSize: 36, animOut: STILL });
 }

@@ -34,7 +34,7 @@ export function stageFor(b: CutBuilder, recipe: Recipe, fill: Fill, /** Gives th
       // Two panels side by side, and the words on a strip of their own below both.
       const w = Math.round(W * 0.655), strip = Math.round(half(1) * 2 + 44 * k), top = H - strip, y = Math.round(top + strip / 2 - 4 * k), low = Math.round(bottom - half(2) - 6 * k);
       return { bleed, wide, shade: null, face: own([0, sy, W, low - half(2) - sy]), page: own([0, sy, W, low - half(2) - 20 * k - sy]), shared: { box: [0, 0, w, top], own: false, clear: [16 * k, 24 * k, w - 32 * k, top - 48 * k] },
-        tile: { box: [w + Math.round(6 * k), 0, W - w - Math.round(6 * k), top], radius: 0, at: [0.5, 0.36], head: 0.26, where: 'beside it' }, words: { face: { y: low, lines: 2 }, both: { y, lines: 1 }, page: { y: low, lines: 2 } }, byline: { on: 'face', x: sx, y: sy + sh * 0.12, maxWidth: W * 0.4 } };
+        tile: { box: [w + Math.round(6 * k), 0, W - w - Math.round(6 * k), top], radius: 0, at: [0.5, 0.36], head: 0.26, where: 'beside it' }, words: { face: { y: low, lines: 2 }, both: { y, lines: 1 }, page: { y: low, lines: 2 } }, byline: { on: 'face', x: sx, y: low - half(2) - 34 * k, maxWidth: W * 0.4 } };
     }
     const x = l.hook.x, col = l.hook.maxWidth, th = Math.round(H * 0.3), tile: Rect = [x, Math.round(bottom - th), Math.round(th * 0.95), th], y = Math.round((sy + tile[1]) / 2);
     const words: Words = { y, lines: 4, wrap: col, style: { align: 'left' } };
@@ -46,7 +46,7 @@ export function stageFor(b: CutBuilder, recipe: Recipe, fill: Fill, /** Gives th
   const rows = l.caption.maxLines, scale = bleed ? (rows > 1 ? 0.92 : 0.84) : 1, band = Math.round(half(rows, scale) * 2 + 40 * k), y0 = Math.round(sy + Math.min(sh * (rows > 1 ? 0.58 : 0.62), Math.max(sh * 0.5, tall))), y1 = y0 + band, seen = bottom - y1;
   const stacked = {
     shared: { box: [0, 0, W, y0] as Rect, own: false, clear: [0, sy, W, y0 - sy - 12 * k] as Rect },
-    tile: { box: [0, y1, W, H - y1] as Rect, radius: 0, at: [0.5, Math.min(0.42, (seen * 0.52) / (H - y1))] as [number, number], head: Math.min(0.4, (seen * 0.56) / (H - y1)), where: 'below it' },
+    tile: { box: [0, y1, W, H - y1] as Rect, radius: 0, at: [0.5, Math.min(0.42, (seen * 0.56) / (H - y1))] as [number, number], head: Math.min(0.4, (seen * 0.46) / (H - y1)), where: 'below it' },
     both: { y: Math.round((y0 + y1) / 2), lines: rows, style: { size: cap.size * scale * k } } as Words,
   };
   if (bleed) return { bleed, wide, shade: null, face: whole, page: own([0, sy, W, l.caption.y - half(2) - 24 * k - sy]), shared: stacked.shared, tile: stacked.tile, words: { face: { lines: rows }, both: stacked.both, page: { y: l.caption.y, lines: rows } }, byline: { on: 'face', x: sx + 28 * k, y: bottom - 18 * k, maxWidth: sw * 0.8 } };

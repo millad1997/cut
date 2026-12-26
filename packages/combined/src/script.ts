@@ -57,7 +57,8 @@ function finish(list: Item[], punch: Speech | null): Item[] {
     if (next.role === 'punch' && punch) { const own = punch.line.gap - 0.06, tail = Math.min(x.say.tail ?? 0.2, 0.3, Math.max(0.12, own - BEAT_SEC)); x.say.tail = tail; next.say.head = Math.min(1.2, Math.max(0.08, own - (next.speech.line.index === x.speech.line.index + 1 ? tail : Math.max(0, tail - 0.1)))); }
   });
   const last = list.at(-1);
-  if (last) last.say.tail = last.role === 'punch' || last.role === 'after' ? 1.2 : 0.8;
+  // Nobody states the result: then the wait that was recorded is kept, for the page to say it.
+  if (last && last.role !== 'turn') last.say.tail = last.role === 'punch' || last.role === 'after' ? 1.2 : 0.8;
   return list;
 }
 /** A sentence that names nothing only stays where the one it leans on was just heard. On the page, the page says what "it" is. */
@@ -107,7 +108,7 @@ export function switchesOf(b: Bond, items: Item[], heard: Heard[], cover: Cover,
   return out.sort((x, y) => x.at - y.at);
 }
 /** Sentences that were set aside or put together, in words for the user. */
-export function warningsOf(b: Bond, used: Speech[]): string[] {
+export function warningsOf(b: Bond, used: Speech[], /** This kind of cut would have counted what is on the page. */ wants: boolean): string[] {
   const clock = (t: number) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`, at = (s: Speech) => clock(s.line.t0), out: string[] = [], quote = (w: { text: string }[]) => `“${w.map((x) => x.text).join(' ')}”`;
   for (const t of troublesOf(b, 'contradicts')) out.push(`At ${at(t.speech)} the recording says “${t.speech.text}” ${b.site} now shows ${t.shown}, so CUT left that sentence out. Record it again, or use the recording on its own.`);
   for (const t of troublesOf(b, 'unshown')) out.push(`“${t.speech.text}” (${at(t.speech)}) was left out. ${t.why}`);
@@ -115,7 +116,7 @@ export function warningsOf(b: Bond, used: Speech[]): string[] {
     const said = `At ${at(t.speech)} the speaker says ${t.wrong} and then corrects it to ${t.right}.`, c = t.speech.correction!, w = t.speech.words;
     if (t.joined && used.includes(t.joined)) out.push(`${said} CUT took the mistake out and joined ${quote(w.slice(0, c.from))} (${clock(w[0].t0)}) and ${quote(w.slice(c.to))} (${clock(w[c.to].t0)}). Listen to that join before you post.`);
     else if (used.some((s) => s.line === t.speech.line)) out.push(`${said} The sentence is used whole, with the correction in it.`);
-    else if (t.why) out.push(`${said} ${t.why === 'close' ? 'The words are too close together to cut' : `Without the mistake it would no longer say what there are ${t.right.split(' ')[0]} of`}, so this cut leaves the sentence out.`);
+    else if (t.why && wants) out.push(`${said} ${t.why === 'close' ? 'The words are too close together to cut' : `Without the mistake it would no longer say what there are ${t.right.split(' ')[0]} of`}, so this cut leaves the sentence out.`);
   }
   for (const x of b.spellings) if (used.some((s) => s.words.some((w) => Math.abs(w.t0 - x.t) < 1e-3))) out.push(`The subtitles spell “${x.heard}” (${clock(x.t)}) the way the site does: “${x.site}”. Correct the transcript if that is wrong.`);
   return out;

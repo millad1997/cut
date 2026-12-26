@@ -2,8 +2,8 @@
 import type { Capture, CutPlan, DirectOptions, StoryIdea, StudioContext } from '@cut/core';
 import { checkCut, contrast, CutBuilder, cutScope, finishCut, luminance, parseHex, recipeFor, withGround, type OpeningSpec, type Recipe } from '@cut/director';
 import { shownFor, shownIn, trialsOf } from '../story/demo.ts';
-import { askedOn, lookFor, shapeOf, siteName } from '../story/propose.ts';
-import type { Shape } from '../story/shapes.ts';
+import { askedOn, headlineOn, lookFor, shapeOf, siteName } from '../story/propose.ts';
+import { postNotes, type Shape } from '../story/shapes.ts';
 import { answerLines, answerMoments, directAnswers } from './answers.ts';
 import { Cam, Framer } from './frame.ts';
 import { breath, ground, lengthOf, type Job, type Laid } from './job.ts';
@@ -33,7 +33,7 @@ export async function direct(ctx: StudioContext, idea: StoryIdea, o: DirectOptio
   const asked = o.targetSec?.[0] ?? 0, runs = Math.round(b.now), warnings = length === 'long' && runs < asked - 1 ? [`The filmed material carries about ${runs} seconds. CUT did not stretch it to ${asked}.`] : [];
   // Openings are laid out by the assembler on timelines of their own; their words belong in the subtitle files too.
   const openings = laid.openings.map((x) => ({ ...x, build: (q: CutBuilder, sec: number) => { built.push(q); x.build(q, sec); ground(j, q, sec); } }));
-  const plan = await finishCut(ctx, { idea, recipe, builder: b, openings, warnings, evidence: j.evidence, covers: [{ at: 0, label: 'First frame' }, ...j.covers] });
+  const plan = await finishCut(ctx, { idea, recipe, builder: b, openings, warnings, evidence: j.evidence, post: { productName: j.site, ...postNotes(shown, headlineOn(p)) }, covers: [{ at: 0, label: 'First frame' }, ...j.covers] });
   return reviewed(ctx, withSubtitles(ctx, described(plan, recipe, openings[0], laid), voice, built), cam, { loops: laid.loops });
 }
 

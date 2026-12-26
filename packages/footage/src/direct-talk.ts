@@ -27,12 +27,12 @@ export function directTalk(d: Directing): OpeningSpec[] {
   };
 
   // ── where the body starts, and the ways to get there ──
-  const entry = waysIn({ lines: told, asked: told.filter((l) => asked.includes(l)), premise, paid, archetype: s.archetype, measure: (l) => c.measure(l, HEAR), words: r.transcript?.words ?? [], listener: talkers > 1 && !!r.analysis.people.length, worth: punch, needed: (l) => beats.some((x) => x.need === 1 && x.lines.includes(l)) });
+  const entry = waysIn({ lines: told, asked: told.filter((l) => asked.includes(l)), premise, paid, archetype: s.archetype, measure: (l) => c.measure(l, HEAR), words: r.transcript?.words ?? [], listener: talkers > 1 && !!r.analysis.people.length, worth: punch, needed: (l) => paid.lines.includes(l) || (s.archetype === 'disagreement' && beats.some((x) => x.need === 1 && x.lines.includes(l))) });
   const lead = new Set(entry ? told.slice(0, entry.from) : []);
   const openers: Opener[] = (entry?.ways ?? []).map((w, n) => wayOpener(d, w, {
     ...(talkers > 1 && w.lines.at(-1)!.speaker && { listener: w.lines.at(-1)!.speaker }),
     // Each way in looks different from its first picture on: both people, the speaker close, the speaker from further away.
-    framing: (_c, l, i) => (i ? undefined : talkers > 1 && (n === 0 ? l.speaker === host && dest !== 'tiktok' : n === 2) ? pair(l.t0) : { type: 'one', subject: one(l.speaker), zoom: n === 1 ? 0.74 : n === 2 ? 1 : undefined }),
+    framing: (_c, l, i) => (i ? undefined : w.written ? { type: 'one', subject: { type: 'person', not: l.speaker }, zoom: 0.8 } : talkers > 1 && (n === 0 ? l.speaker === host && dest !== 'tiktok' : n === 2) ? pair(l.t0) : { type: 'one', subject: one(l.speaker), zoom: n === 1 ? 0.74 : n === 2 ? 1 : undefined }),
   }));
   if (entry) {
     b.openingUntil(entry.seconds);

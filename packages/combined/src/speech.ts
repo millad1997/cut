@@ -120,11 +120,19 @@ function distance(a: string, b: string): number {
   for (let i = 1; i <= a.length; i++) { let diag = d[0]; d[0] = i; for (let j = 1; j <= b.length; j++) { const up = d[j]; d[j] = Math.min(d[j] + 1, d[j - 1] + 1, diag + (a[i - 1] === b[j - 1] ? 0 : 1)); diag = up; } }
   return d[b.length];
 }
+export interface Loudness { /** dB, a hundred a second. */ level: number[]; floor: number }
+/** Seconds of quiet between two words. The recogniser gives a word's end late, so the sound itself is asked when there is one. */
+function pauseBetween(a: Word, b: Word, sound?: Loudness | null): number {
+  if (!sound?.level.length) return b.t0 - a.t1;
+  let best = 0, run = 0;
+  for (let i = Math.ceil((a.t0 + 0.08) * 100); i <= Math.ceil((b.t0 + 0.05) * 100); i++) { run = (sound.level[i] ?? 0) < sound.floor + 22 ? run + 1 : 0; best = Math.max(best, run); }
+  return Math.max(best / 100, b.t0 - a.t1);
+}
 /**
  * A copy of the transcript for cutting. The site knows how its own names are written, so a name that was nearly heard is
  * spelled that way; a repeated word that answers a question ("One. One weekend left") is emphasis and not a stumble.
  */
-export function mend(t: Transcript, names: string[]): { transcript: Transcript; spellings: Spelling[] } {
+export function mend(t: Transcript, names: string[], sound?: Loudness | null): { transcript: Transcript; spellings: Spelling[] } {
   const known = [...new Set(names.flatMap((n) => n.split(/\s+/)))].filter((n) => /^\p{Lu}[\p{L}]{4,}$/u.test(n)), spellings: Spelling[] = [];
   const words = t.words.map((w, i): Word => {
     const x: Word = { ...w, ...(w.flags && { flags: [...w.flags] }) }, m = /^([^\p{L}]*)([\p{L}]+)((?:['’]s)?[^\p{L}]*)$/u.exec(w.text);
@@ -139,7 +147,7 @@ export function mend(t: Transcript, names: string[]): { transcript: Transcript; 
   // The answer alone, a beat, and then the whole of it. The recogniser hears a comma; the voice made a full stop.
   words.forEach((w, i) => {
     const next = words[i + 1], alone = !words[i - 1] || w.t0 - words[i - 1].t1 > 0.25 || /[.!?]$/.test(words[i - 1].text);
-    if (!next || !alone || numberOf(w.text) === null || numberOf(next.text) !== numberOf(w.text) || next.t0 - w.t1 < 0.18 || w.flags?.includes('repeat')) return;
+    if (!next || !alone || numberOf(w.text) === null || numberOf(next.text) !== numberOf(w.text) || pauseBetween(w, next, sound) < 0.18 || w.flags?.includes('repeat')) return;
     const cap = (x: string) => x.charAt(0).toUpperCase() + x.slice(1);
     if (!/[.!?]$/.test(w.text)) { w.original ??= w.text; w.text = `${cap(w.text.replace(/[,;:]+$/, ''))}.`; }
     if (cap(next.text) !== next.text) { next.original ??= next.text; next.text = cap(next.text); }

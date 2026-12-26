@@ -51,8 +51,9 @@ export const held = (src: number, from: number, to: number): SourceSpan[] => [{ 
 /** Seconds before the body in which the finger is already on its way. */
 export const LEAD = 0.4;
 /** Holds the picture before a tap, then plays into it, so that the finger arrives by the time the tap is due. */
-export function arriving(src: number, from: number, to: number): SourceSpan[] {
-  const run = Math.floor(Math.min(LEAD, src, to - from - 1 / FPS) * FPS + EPS) / FPS, wait = (Math.round(to * FPS) - Math.round(from * FPS)) / FPS - run;
+export function arriving(c: Capture, src: number, from: number, to: number): SourceSpan[] {
+  // Not further back than the last change on the page: a value half typed would be seen being finished.
+  const rest = c.frames.findLast((f) => f.t <= src + EPS)?.t ?? 0, run = Math.floor(Math.min(LEAD, src - rest - 0.01, to - from - 1 / FPS) * FPS + EPS) / FPS, wait = (Math.round(to * FPS) - Math.round(from * FPS)) / FPS - run;
   return run < 0.1 ? held(src, from, to) : [{ from: src - run, to: src - run, dur: wait }, { from: src - run, to: src, dur: run }];
 }
 /** The film run backwards as a row of stills, newest first: how a result came undone, in a flash. */
