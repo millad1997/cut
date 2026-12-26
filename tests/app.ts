@@ -19,9 +19,9 @@ export async function recording(name: 'repair' | 'marbles' | 'interview' | 'foun
   return (await readdir(dir)).filter((f) => f.endsWith('.mp4')).sort().map((f) => join(dir, f));
 }
 
-export async function startApp(name: string) {
+export async function startApp(name: string, o: { keep?: boolean } = {}) {
   const home = join(root, '.cut-test/acceptance', name);
-  await rm(home, { recursive: true, force: true });
+  if (!o.keep) await rm(home, { recursive: true, force: true });
   await mkdir(home, { recursive: true });
   const server = await createServer({ home, port: 0 }), base = await server.listen();
   const call = async <T>(method: string, path: string, body?: unknown): Promise<T> => {
