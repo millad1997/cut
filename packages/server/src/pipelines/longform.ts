@@ -14,16 +14,16 @@ import { errorText, plural, publishExport, renderProgress, studioContext, type K
 
 export type Long = typeof import('@cut/footage/long/index.ts');
 export const long = (): Promise<Long> => import('@cut/footage/long/index.ts');
-type Material = Awaited<ReturnType<Long['readFor']>>;
+type Read = Awaited<ReturnType<Long['readFor']>>;
 
 /** Errors made for people arrive from the package as plain errors. */
 export async function told<T>(fn: () => T | Promise<T>): Promise<T> {
   try { return await fn(); } catch (e) { if (e instanceof Error && e.constructor === Error) throw new UserError(e.message, { status: 409, retryable: false, cause: e }); throw e; }
 }
 
-const kept = new Map<string, { key: string; made: Promise<Material>; used: number }>();
+const kept = new Map<string, { key: string; made: Promise<Read>; used: number }>();
 /** What the analysis of a project says, read once and kept while somebody works with it. A hour of footage takes a moment to read, and every new length or topic starts here. */
-export async function reading(kit: Kit, projectId: string): Promise<{ project: Project; dir: string; read: Material }> {
+export async function reading(kit: Kit, projectId: string): Promise<{ project: Project; dir: string; read: Read }> {
   const { project, dir } = await kit.store.read(projectId), files = await Promise.all(Object.values(project.assets).filter((a) => a.origin === 'import' && a.kind !== 'image').map(async (a) => { const s = await stat(join(dir, 'derived', a.id, 'analysis.json')).catch(() => null); return `${a.id}:${s?.mtimeMs ?? 0}:${a.transcriptId ?? ''}:${a.transcriptId ? wordsKey(project, a.transcriptId) : ''}`; }));
   const key = [...files, ...project.brief.exclude].join('|'), old = kept.get(projectId);
   if (old?.key === key) { old.used = Date.now(); return { project, dir, read: await old.made }; }

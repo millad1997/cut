@@ -17,7 +17,8 @@ function alike(a: Map<string, number>, b: Map<string, number>): number { let dot
 const HOUSEKEEPING = /\b(?:recording|microphone|is that better|one second|just a moment|let me (?:check|move|just)|sorry about that|delivery|shall we go|can you hear)\b/;
 export const housekeeping = (l: Line): boolean => HOUSEKEEPING.test(norm(l.text));
 
-export function chaptersOf(all: Line[], units: Unit[], durationSec: number): Chapter[] {
+/** `scenes` are seconds at which another conversation begins, when that is known. */
+export function chaptersOf(all: Line[], units: Unit[], durationSec: number, scenes: number[] = []): Chapter[] {
   const lines = all.filter((l) => !l.off);
   if (!lines.length) return [];
   const idf = rarity(lines), usual = Math.min(240, Math.max(20, durationSec / 8)), least = Math.min(130, Math.max(12, usual * 0.55)), most = Math.min(18, Math.max(1, Math.round(durationSec / usual)));
@@ -25,12 +26,12 @@ export function chaptersOf(all: Line[], units: Unit[], durationSec: number): Cha
   const heard = new Map<string, number>();
   for (const l of lines) if (l.speaker && !heard.has(l.speaker)) heard.set(l.speaker, l.t0);
   const spots = lines.flatMap((l, i) => {
-    if (!i || !(starts.has(l.id) || l.gap > 2.5)) return [];
+    if (!i || !(starts.has(l.id) || l.gap > 2.5 || scenes.some((t) => Math.abs(t - l.t0) < 0.5))) return [];
     const before = lines.filter((x) => x.t1 <= l.t0 + 0.01 && x.t0 > l.t0 - usual * 0.7), after = lines.filter((x) => x.t0 >= l.t0 && x.t0 < l.t0 + usual * 0.7);
     // Somebody new joining, or a different pair of voices, is a change of scene whatever the words are.
     const voices = (x: Line[]) => new Set(x.map((y) => y.speaker)), a = voices(before), z = voices(after), changed = [...z].some((v) => v && !a.has(v)) && [...a].some((v) => v && !z.has(v));
     const s = norm(l.text), cue = (l.tags.has('greeting') ? 0.5 : 0) + (/\b(?:next (?:question|guest|conversation|topic)|last guest|let's talk about|moving on|another thing|today)\b/.test(s) ? 0.35 : 0);
-    return [{ i, t: l.t0, v: 1 - alike(bag(before, idf), bag(after, idf)) + Math.min(0.35, l.gap * 0.1) + (l.tags.has('question') ? 0.12 : 0) + cue + (changed ? 0.9 : 0) + (lines[i - 1].tags.has('farewell') || lines[i - 2]?.tags.has('farewell') ? 0.35 : 0) - (housekeeping(l) || l.tags.has('farewell') ? 0.6 : 0) - (/^(?:and|but|because|or)\b/.test(s) ? 0.3 : 0) }];
+    return [{ i, t: l.t0, v: 1 - alike(bag(before, idf), bag(after, idf)) + Math.min(0.35, l.gap * 0.1) + (l.gap > 4 ? 0.4 : 0) + (scenes.some((t) => Math.abs(t - l.t0) < 0.5) ? 3 : 0) + (l.tags.has('question') ? 0.12 : 0) + cue + (changed ? 0.9 : 0) + (lines[i - 1].tags.has('farewell') || lines[i - 2]?.tags.has('farewell') ? 0.35 : 0) - (housekeeping(l) || l.tags.has('farewell') ? 0.6 : 0) - (/^(?:and|but|because|or)\b/.test(s) ? 0.3 : 0) }];
   });
   const picked: typeof spots = [], end = lines[lines.length - 1].t1, usable = spots.sort((a, b) => b.v - a.v);
   const free = (t: number, gap: number) => t - lines[0].t0 >= gap && end - t >= gap && picked.every((p) => Math.abs(p.t - t) >= gap);

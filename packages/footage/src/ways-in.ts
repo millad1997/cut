@@ -56,7 +56,6 @@ export function waysIn(o: WaysOptions): Entry | null {
   /** The opening CUT would post loses nothing; only the request for advice may go, and an earlier way of putting the same claim. */
   const whole = (w: WayIn, lead: Line[]): boolean => lead.every((l) => w.lines.includes(l) || (taught && asked.includes(l)) || (o.archetype === 'disagreement' && asked.includes(l) && w.lines.some((x) => asked.includes(x) && overlap(x.stems, l.stems) > 0)));
   const cache = new Map<string, number>(), measure = (l: Line[], pauses = false) => { const k = `${pauses}${l.map((x) => `${x.w0}-${x.w1}`).join()}`; let v = cache.get(k); if (v === undefined) cache.set(k, (v = o.measure(l, pauses))); return v; };
-  const debug: { from: number; sec: number; score: number; t: string }[] = [];
   let best: (Entry & { score: number }) | null = null;
   for (let from = 1; from <= Math.min(4, lines.length - 2); from++) {
     const lead = lines.slice(0, from), next = lines[from];
@@ -105,12 +104,10 @@ export function waysIn(o: WaysOptions): Entry | null {
       const picked = [main], said = new Set([norm(firstWords(main))]);
       for (const w of fit) if (picked.length < 3 && !said.has(norm(firstWords(w))) && !picked.some((p) => (p.tease ?? p.written) && (w.tease ?? w.written) && (p.tease ?? p.written)!.index === (w.tease ?? w.written)!.index)) { picked.push(w); said.add(norm(firstWords(w))); }
       const score = main.value * 1.6 + picked.slice(1).reduce((n, w) => n + 0.55 + w.value, 0) - (sec > 4.2 ? (sec - 4.2) * 0.22 : sec < 2.6 ? (2.6 - sec) * 0.4 : 0) - (from - asked.length > 1 ? 0.1 * (from - asked.length - 1) : 0);
-      debug.push({ from, sec, score, t: picked.map((w) => `${w.value.toFixed(2)} ${firstWords(w)}`).join(' | ') });
       if (!best || score > best.score) best = { from, seconds: sec, ways: picked, score };
     }
   }
   if (best) best.ways = best.ways.map((w, i, all) => (all.findIndex((x) => x.label === w.label) < i ? { ...w, label: 'Another strong line first', hypothesis: 'A different sentence reaches different people. If this one keeps more of them, more stories should start this way.' } : w));
-  if (process.env.WAYS) console.log(debug.sort((p, q) => q.score - p.score).slice(0, 6).map((x) => `${x.from} ${x.sec.toFixed(1)} ${x.score.toFixed(2)} ${x.t}`).join('\n'));
   return best;
 }
 /** Said faster than it can be read, a line loses the people who watch without sound. */

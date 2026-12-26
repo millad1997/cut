@@ -9,9 +9,10 @@ import { sameSetup } from '@cut/media';
 import { Cutter, STILL, type Framing } from '../cutter.ts';
 import { finishSound, type Directing } from '../direct.ts';
 import { norm, overlap, type Line } from '../lines.ts';
-import { clock, evidence, materialOf, plain, reels, type Material, type Reel } from '../material.ts';
-import { punch } from '../stories.ts';
+import { clock, evidence, materialOf, plain, type Material, type Reel } from '../material.ts';
+import { punch, type Story } from '../stories.ts';
 import { housekeeping } from './chapters.ts';
+import { readAll } from './scenes.ts';
 import { chronological, dayOf, recordedAt, sameDay, type Recorded } from './when.ts';
 
 export type TaleRole = 'beginning' | 'development' | 'turn' | 'end';
@@ -50,7 +51,7 @@ function blocksOf(r: Reel, order: number): Block[] {
 }
 
 export function planTale(m: Material, o: TaleOptions, when: Record<string, Recorded>): Tale {
-  const wanted = o.assetIds?.length ? new Set(o.assetIds) : null, all = reels(m).filter((r) => !wanted || wanted.has(r.asset.id)), { list, because } = chronological(all, when), spoken = list.filter((r) => r.lines.some((l) => !l.off)), silent = list.filter((r) => !spoken.includes(r) && r.asset.video), [lo, hi] = o.targetSec, notes: string[] = [];
+  const wanted = o.assetIds?.length ? new Set(o.assetIds) : null, all = [...readAll(m).reels.values()].filter((r) => !wanted || wanted.has(r.asset.id)), { list, because } = chronological(all, when), spoken = list.filter((r) => r.lines.some((l) => !l.off)), silent = list.filter((r) => !spoken.includes(r) && r.asset.video), [lo, hi] = o.targetSec, notes: string[] = [];
   if (!spoken.length) throw new Error('Nobody speaks in these recordings, so there is no story to put in order from their words. Clips without speech can be made into short cuts instead.');
   const blocks = spoken.flatMap((r, i) => blocksOf(r, i));
   // What the recordings have in common is what the story is about.
@@ -132,7 +133,7 @@ export async function directTale(ctx: StudioContext, o: TaleOptions): Promise<Ta
   };
   const facts = { ...Object.fromEntries(found.map((e) => [e.id, e])), ...ctx.project.evidence }, known: StudioContext = { ...ctx, project: { ...ctx.project, evidence: facts } }, look = o.look ?? (ctx.project.brief.look !== 'auto' ? ctx.project.brief.look : 'documentary');
   const base = recipeFor(dest, idea, known, { look, targetSec: o.targetSec, size, destination: dest }), recipe = { ...base, pace: o.targetSec[1] > 100 ? 'calm' as const : base.pace, shotSec: Math.max(base.shotSec, 4.5), captionPreset: 'subtitle' as const, look: { ...base.look, motion: { ...base.look.motion, cut: null, accent: { type: 'dissolve' as const, frames: 14 } } } };
-  const b = new CutBuilder({ project: known.project, recipe, name: idea.title, scope: cutScope(known, idea, `tale${size.width}x${size.height}${Math.round(o.targetSec[1])}`, o.variation ?? 0), size }), byId = new Map(reels(m).map((r) => [r.asset.id, r])), c = new Cutter(b, recipe, byId, ctx.project.brief.cleanup), talk = new Map<string, number>();
+  const b = new CutBuilder({ project: known.project, recipe, name: idea.title, scope: cutScope(known, idea, `tale${size.width}x${size.height}${Math.round(o.targetSec[1])}`, o.variation ?? 0), size }), byId = readAll(m).reels, c = new Cutter(b, recipe, byId, ctx.project.brief.cleanup), talk = new Map<string, number>();
   for (const t of told) for (const l of t.block.lines) if (l.speaker) talk.set(`${t.block.reel.asset.id}/${l.speaker}`, (talk.get(`${t.block.reel.asset.id}/${l.speaker}`) ?? 0) + l.t1 - l.t0);
 
   // ── laying it out ──
@@ -158,19 +159,20 @@ export async function directTale(ctx: StudioContext, o: TaleOptions): Promise<Ta
   }
   leadWithSound(b, joins);
   c.subtitles();
-  const d = { ctx: known, story: { shape: 'exchange', beats: [] }, idea, recipe: { ...recipe, bed: base.bed ?? base.look.sound.beds[0] ?? null }, b, c } as unknown as Directing;
+  const story: Story = { key, shape: 'exchange', archetype: 'anecdote', assetIds: [...new Set(told.map((t) => t.block.reel.asset.id))], title: idea.title, premise: lead.text, suspects: [], inserts: [], payoffId: ids[ids.length - 1], strength: 0.8, beats: told.map(({ block: k, role }, i) => ({ role: role === 'beginning' ? 'setup' : role === 'end' ? 'payoff' : role === 'turn' ? 'turn' : 'problem', kind: 'say', assetId: k.reel.asset.id, t0: k.lines[0].t0, t1: k.lines[k.lines.length - 1].t1, lines: k.lines, evidenceId: ids[i], need: 1 })) };
+  const d: Directing = { ctx: known, story, idea, recipe, b, c, reel: byId, warnings: [], facts: [], ending: '' };
   finishSound(d, told[0].block.reel.asset.id);
   c.recordRemoved();
   ctx.onProgress({ stage: 'plan', label: 'Checking it', progress: 0.85 });
   const plan = await finishCut(known, { idea, recipe, builder: b, evidence: found, covers: [{ at: 1, label: 'Beginning' }, { at: b.sec(b.promise?.paidAtFrame ?? 0) + 0.4, label: 'End' }], name: idea.title, warnings: [...tale.notes, ...(tale.because.includes('Check') ? [tale.because] : [])] });
   const main = plan.sequences[0], shots = new Set(main.tracks.flatMap((t) => t.clips.filter((x) => x.kind === 'video').map((x) => x.start))).size;
-  plan.cut.direction = { ...plan.cut.direction, opening: `Begins with “${lead.text}”`, shots: `${shots} shots from ${new Set(told.map((t) => t.block.reel.asset.id)).size + shown} recordings. ${tale.because}`, sound: `${plan.cut.direction.sound} The next voice is heard a moment before its picture.`, ending: `Ends on “${last.block.lines[last.block.lines.length - 1].text}”` };
+  plan.cut.direction = { ...plan.cut.direction, text: `Complete subtitles${dated.size ? ', and the date wherever a new day begins' : ''}.`, opening: `Begins with “${lead.text}”`, shots: `${shots} shots from ${new Set(told.map((t) => t.block.reel.asset.id)).size + shown} recordings. ${tale.because}`, sound: `${plan.cut.direction.sound} The next voice is heard a moment before its picture.`, ending: `Ends on “${last.block.lines[last.block.lines.length - 1].text}”` };
   return { ...plan, idea, tale };
 }
 
 function dateLabel(b: CutBuilder, text: string, at: number, to: number): void {
   const l = b.layout, k = l.k;
-  if (to - at > 1) b.label(text, { at, to, animIn: { type: 'fade', frames: 8, stagger: 0, by: 'block' }, animOut: STILL, spot: { x: l.safe[0] + 24 * k, y: l.safe[1] + 24 * k, anchor: [0, 0], align: 'left', maxWidth: 700 * k, maxHeight: 90 * k, maxLines: 1 } });
+  if (to - at > 1) b.label(text, { at, to, style: { size: 50 }, animIn: { type: 'fade', frames: 8, stagger: 0, by: 'block' }, animOut: STILL, spot: { x: l.safe[0] + 24 * k, y: l.safe[1] + 24 * k, anchor: [0, 0], align: 'left', maxWidth: 700 * k, maxHeight: 110 * k, maxLines: 1 } });
 }
 /** The next recording is heard first and seen a third of a second later: the picture edit moves, the sound stays. */
 function leadWithSound(b: CutBuilder, joins: { prev: VideoClip; next: VideoClip }[]): void {

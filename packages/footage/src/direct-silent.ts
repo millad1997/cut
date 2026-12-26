@@ -85,7 +85,9 @@ export function directTries(d: Directing): OpeningSpec[] {
     // The first try goes on from where the opening left it, until it has stopped and been seen to stop.
     const first = attempts[0], m = motionOf(first), at0 = m.from + 0.1;
     add({ name: 'try', need: 1, sec: Math.max(1.2, m.to - at0 - handoff + SEE), lay: () => {
-      const t0 = b.now, halt = t0 + Math.max(0.4, m.to - at0 - handoff), end = Math.min(beat(halt + SEE, t0 + 1), t0 + length(first) - at0 - handoff);
+      const t0 = b.now, halt = t0 + Math.max(0.4, m.to - at0 - handoff), out = length(first) - at0, fall = beat(halt + SEE, t0 + 1);
+      // Where the clip runs out first, the last beat it reaches is used; a few frames of its last picture do no harm, nobody is in it.
+      const end = fall <= out + 0.2 ? fall : Math.max(t0 + 0.6, b.snap(out - 0.2) <= out + 0.2 ? b.snap(out - 0.2) : out);
       c.shoot(first.assetId, at0 + t0, end - t0, whole(first, at0 + t0, m.to), { beat: name(first), evidenceId: first.evidenceId });
       line(`${name(first)}.`, t0 + 0.08, Math.max(t0 + 0.7, halt - 0.1), first.evidenceId);
       line('It stops here.', halt, end, first.evidenceId);

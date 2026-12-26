@@ -51,7 +51,7 @@ Open a cut in the editor. The timeline works like other editors; press `?` for e
 
 - **Say what to change**: write a request such as *Put the payoff first and leave the next ten seconds alone*. CUT shows the changes first. One undo takes them all back.
 - **Transcript**: click a sentence to jump to it; select words to add or remove them from the cut.
-- **Locks**: select a part and lock its trims, captions, music or framing. Nothing changes it until you unlock it, including CUT itself.
+- **Locks**: select a part and lock its trims, captions, music or framing. Nothing changes it until you unlock it, including CUT itself: not chat, not a card laid over it, not a page that is filmed again. That goes for the opening inside it too. You can still mute, solo or hide tracks to listen or look.
 - **Versions**: CUT saves one before each big change. Compare any version with the current cut.
 
 ## Research

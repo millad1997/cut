@@ -66,6 +66,8 @@ export function price(seen: Seen, [x0, y0, w, h]: Rect, k: Weights): number {
     if (up > 0.5) n += k.top * (type ? 9 : th > 60 ? (up / th < 0.15 ? 1.2 : 0.6) : th > 4 ? 3 : 0);
     if (down > 0.5) n += k.bottom * (type ? (down / th < 0.985 ? 6 : 0) : th > 60 ? 0.4 : th > 4 ? 2 : 0);
   }
+  // Type that only just fits looks as if it did not.
+  for (const { rect: [x, y, tw, th], kind } of seen.things) if (kind === 'type' && x + tw > x0 && x < x1) { const under = y1 - y - th, over = y - y0; if (under >= -0.5 && under < 6) n += 2.5 * k.bottom; if (over >= -0.5 && over < 4) n += 2 * k.top; }
   for (const [from, to] of seen.joins) { if (y1 > from && y1 < to + 1) n += 3 * k.bottom; if (y0 > from - 1 && y0 < to) n += 2 * k.top; }
   return n;
 }

@@ -57,7 +57,7 @@ export interface Shot {
 export function shoot(j: Job, b: CutBuilder, cam: Cam, fr: Framing, o: Shot): CaptureClip {
   // The finger is drawn in proportion to its picture; in a picture that is only a strip it keeps the size it has elsewhere.
   const strip = fr.box ? Math.min(b.width, b.height) / Math.min(fr.box[2], fr.box[3], Math.min(b.width, b.height)) : 1, size = Math.min(6, strip);
-  const { at, spans, beat, evidenceId, highlights } = o, look = { matte: fr.matte, sounds: false, beat, evidenceId, at, spans, pointer: o.finger === false ? { style: 'none' as const } : { color: pointerColour(fr.matte, j.recipe.look), size } };
+  const { at, spans, beat, evidenceId, highlights } = o, look = { matte: fr.matte, sounds: false, beat, evidenceId, at, spans, pointer: o.finger === false ? { style: 'none' as const } : { color: pointerColour(fr.matte, j.recipe.look), size, ...(fr.under && { travel: 6 }) } };
   const clip = b.captureClip(cam.capture.id, { ...look, box: fr.box, ...(o.keys ? { viewKeys: o.keys } : { view: fr.view, drift: fr.under ? 0 : o.drift }), highlights, transition: o.transition ?? null });
   if (fr.under) b.captureClip(cam.capture.id, { ...look, ...(o.underSpans && { spans: o.underSpans, pointer: { style: 'none' as const } }), role: 'detail', box: fr.under.box, view: fr.under.view, transition: null });
   band(j, b, at, at + spans.reduce((n, s) => n + (s.dur ?? s.to - s.from), 0), fr.ground);

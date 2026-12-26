@@ -94,7 +94,7 @@ describe('on a cut of a page', () => {
   it('keeps covers and the payoff on their shots when it takes time out or adds some', async () => {
     const p = pageCut();
     p.cuts[0].covers = [{ frame: 210, label: 'The answer' }];
-    const shorter = await ask(p, 'Remove the second shot'), n = 300 - shorter.q.sequences.m.duration;
+    const shorter = await ask(p, 'Remove the first shot'), n = 300 - shorter.q.sequences.m.duration;
     expect(n).toBeGreaterThan(0);
     expect([shorter.q.cuts[0].promise!.paidAtFrame, shorter.q.cuts[0].covers[0].frame]).toEqual([203 - n, 210 - n]);
     expect(shorter.q.sequences.m.markers).toEqual([]);

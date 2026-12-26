@@ -266,7 +266,7 @@ function opening(j: Job, states: Round[], main: Round, first: Framing, start: nu
         home(b, cut, sec);
         headline(j, b, text, first, { at: 0, to: sec });
       } else {
-        const marks = main.asks.length > 1 ? main.asks : [];
+        const marks = main.asks;
         home(b, 0, sec, first.under || wash ? undefined : f.arrive(first, sec, start), marks.map((a, i) => ({ rect: a.area, style: 'box' as const, color, from: 0.25 + i * 0.75, to: Math.min(sec - 0.2, 1.05 + i * 0.75), pad: 5 })));
         headline(j, b, text, first, { at: 0, to: sec });
       }

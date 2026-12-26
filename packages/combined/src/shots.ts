@@ -47,7 +47,7 @@ export function pages(j: Job, b: CutBuilder, sw: Switch[], acts: Act[], from: nu
     out.push(clip);
     kinds.set(clip, s.kind);
     sounds(j, b, clip, taps, at, end);
-    if (role === 'detail' && pl.own && stage.tile && s.kind === 'both') mount(j, b, at, end);
+    if (role === 'detail' && pl.own) mount(j, b, at, end);
     if (!pl.own && pl.clear[1] > 60) roof(b, film, clip, pl);
     i += group.length;
   }
@@ -80,6 +80,7 @@ export function titled(j: Job, b: CutBuilder, scene: Scene, until: number, role:
   if (fr.box && film.framer.bleed) b.add(role === 'detail' ? 'detail' : 'ground', { kind: 'texture', at: 0, dur: until, name: 'Page ground', texture: 'solid', colors: [film.framer.wide ? fr.matte : fr.ground], ...at([0, 0, b.width, b.height]) });
   const clip = b.captureClip(film.c.id, { ...look, role, box: fr.box, viewKeys: settling(film, fr, scene === 'answer' ? film.done : 0, until), highlights: o.count && film.options ? [{ rect: film.options, style: 'box', pad: 4, from: 0.7, to: until }] : [] });
   if (fr.under) b.captureClip(film.c.id, { ...look, role: 'detail', box: fr.under.box, view: fr.under.view });
+  if (role === 'detail' && !fr.box) mount(j, b, 0, until);
   if (acts.length) sounds(j, b, clip, acts[0].taps, 0, until);
   return { clip, words: fr.words };
 }

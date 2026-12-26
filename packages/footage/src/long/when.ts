@@ -13,10 +13,12 @@ export function dateInName(name: string): number | null {
   return plausible(ms) ? ms : null;
 }
 export async function recordedAt(a: Asset, projectDir: string): Promise<Recorded> {
-  try {
-    const out = JSON.parse((await ffprobe(['-v', 'error', '-print_format', 'json', '-show_entries', 'format_tags:stream_tags', resolveFile(a.file, projectDir)])).toString()) as { format?: { tags?: Record<string, string> }; streams?: { tags?: Record<string, string> }[] };
+  // A file that is offline or damaged has no date to read; that is said through `basis`, never guessed.
+  const read = await ffprobe(['-print_format', 'json', '-show_entries', 'format_tags:stream_tags', resolveFile(a.file, projectDir)]).then((r) => r.stdout, () => '');
+  if (read) {
+    const out = JSON.parse(read) as { format?: { tags?: Record<string, string> }; streams?: { tags?: Record<string, string> }[] };
     for (const tags of [out.format?.tags, ...(out.streams ?? []).map((s) => s.tags)]) for (const [k, v] of Object.entries(tags ?? {})) if (/^(?:com\.apple\.quicktime\.creationdate|creation_time|date_utc|datetimeoriginal)$/i.test(k)) { const ms = Date.parse(v); if (plausible(ms)) return { ms, basis: 'camera' }; }
-  } catch { /* an unreadable tag is the same as none */ }
+  }
   const named = dateInName(a.name);
   return named !== null ? { ms: named, basis: 'name' } : { ms: a.file.mtimeMs ?? 0, basis: 'file' };
 }

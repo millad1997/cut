@@ -3,6 +3,7 @@ import { chaptersOf } from '../../src/long/chapters.ts';
 import { storyOf } from '../../src/long/excerpt.ts';
 import type { SelectRequest } from '../../src/long/model.ts';
 import { findSelects, topicWords } from '../../src/long/selects.ts';
+import { readAll } from '../../src/long/scenes.ts';
 import { planTale } from '../../src/long/tale.ts';
 import { chronological, dateInName } from '../../src/long/when.ts';
 import { reels, type Material } from '../../src/material.ts';
@@ -20,18 +21,18 @@ const ask = (o: Partial<SelectRequest> = {}): SelectRequest => ({ count: 5, targ
 
 describe('selects', () => {
   test('are complete passages with reasons, and fewer than asked for is explained', () => {
-    const l = findSelects(talk(TALK), ask());
+    const l = findSelects(readAll(talk(TALK)), ask());
     expect(l.items.length).toBeGreaterThanOrEqual(2); expect(l.items.length).toBeLessThan(5);
     const cake = l.items.find((s) => /wedding/.test(s.title))!; expect(cake.why.join(' ')).toMatch(/complete question/); expect(cake.pays).toMatch(/already cut|apology/); expect(cake.t1).toBeGreaterThan(cake.t0);
     expect(l.note[0]).toMatch(/You asked for 5\./); expect(l.note.join(' ')).toMatch(/What is missing|Left out/);
     expect(l.aside.some((a) => a.kind === 'asked')).toBe(true); expect([...l.items, ...l.bench].some((s) => /sister/.test(s.opens))).toBe(false);
   });
-  test('a topic keeps out passages that never say its name', () => { expect(topicWords('money')).toContain('owes'); const l = findSelects(talk(TALK), ask({ exclude: ['money'] })); expect([...l.items, ...l.bench].some((s) => /partner/.test(s.opens))).toBe(false); expect(l.aside.find((a) => a.why.includes('money'))!.kind).toBe('excluded'); });
-  test('a marked stretch is never used', () => { const m = talk(TALK), l = reels(m)[0].lines, q = findSelects(m, ask({ avoid: [{ assetId: 'a', t0: l[6].t0, t1: l[7].t1 }] })); expect([...q.items, ...q.bench].some((s) => /wedding/.test(s.title))).toBe(false); });
+  test('a topic keeps out passages that never say its name', () => { expect(topicWords('money')).toContain('owes'); const l = findSelects(readAll(talk(TALK)), ask({ exclude: ['money'] })); expect([...l.items, ...l.bench].some((s) => /partner/.test(s.opens))).toBe(false); expect(l.aside.find((a) => a.why.includes('money'))!.kind).toBe('excluded'); });
+  test('a marked stretch is never used', () => { const m = talk(TALK), l = reels(m)[0].lines, q = findSelects(readAll(m), ask({ avoid: [{ assetId: 'a', t0: l[6].t0, t1: l[7].t1 }] })); expect([...q.items, ...q.bench].some((s) => /wedding/.test(s.title))).toBe(false); });
   test('chapters begin at zero and carry somebody’s own words', () => { const r = reels(talk(TALK))[0], c = chaptersOf(r.lines, r.units, 100); expect(c[0].t).toBe(0); expect(c.length).toBeGreaterThanOrEqual(3); for (const x of c) expect(TALK.some(([, t]) => t.includes(x.title.replace(/\?$/, '').slice(4)))).toBe(true); });
 });
 describe('a select as a story', () => {
-  const m = talk(TALK), all = findStories(m).stories, r = reels(m)[0], line = (re: RegExp) => r.lines.find((l) => re.test(l.text))!, s = findSelects(m, ask()).items.find((x) => /wedding/.test(x.title))!;
+  const m = talk(TALK), all = findStories(m).stories, r = reels(m)[0], line = (re: RegExp) => r.lines.find((l) => re.test(l.text))!, s = findSelects(readAll(m), ask()).items.find((x) => /wedding/.test(x.title))!;
   test('untouched, it is the story that was found', () => { const { story } = storyOf(s, r, all); expect(story.beats.length).toBe(all.find((x) => x.key === s.key)!.beats.length); });
   test('a sentence that was cut off is gone, one that was added stays for certain', () => {
     const shorter = storyOf({ ...s, t1: line(/already cut/).t1 + 0.1 }, r, all).story; expect(shorter.beats.flatMap((b) => b.lines).at(-1)!.text).toMatch(/already cut/); expect(shorter.beats.some((b) => b.evidenceId === shorter.payoffId)).toBe(true);

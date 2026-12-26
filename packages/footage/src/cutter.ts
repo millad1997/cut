@@ -154,11 +154,6 @@ export class Cutter {
     const { rgb } = lookAt(v, from), row = (r: number) => { const m = [0, 1, 2].map((k) => { let n = 0; for (let c = 0; c < v.cols; c++) n += rgb[(r * v.cols + c) * 3 + k]; return Math.round(n / v.cols); }); return `#${m.map((x) => x.toString(16).padStart(2, '0')).join('')}`; };
     b.add('ground', { kind: 'texture', at, dur, name: 'Matching surround', texture: 'gradient', colors: [row(0), row(v.rows - 1)], box: [b.width, b.height] });
   }
-  /** Where part of the source lands on the canvas, for keeping words off it. */
-  keepSeen(area: Box, clip: VideoClip | undefined, at: number, to: number): void {
-    const r = clip && onCanvas(area, clip, Infinity);
-    if (r) this.b.keepClear(r, at, to);
-  }
   /** Where faces are on the canvas during a stretch of the cut, looked up four times a second. */
   faces(from: number, to: number): Rect[] {
     const { b } = this, out: Rect[] = [];
@@ -392,7 +387,7 @@ export class Cutter {
       const from = b.sec(own[0].start), to = b.sec(Math.max(...own.map((c) => c.start + c.duration))), sizes = own.map((c) => { const st = { ...base, ...c.style }, m = measureText(c.text, st, l.caption.maxWidth); return { h: m.height / 2 + (st.box?.padY ?? 8 * k), w: m.width / 2 + (st.box?.padX ?? 8 * k) }; }), h = Math.max(...sizes.map((x) => x.h)), w = Math.max(...sizes.map((x) => x.w));
       const usual = own[0].y ?? l.caption.y;
       const area = full || !framed ? [l.safe[1], l.safe[1] + l.safe[3]] : [Math.max(l.picture[1], l.safe[1]) + 20 * k, Math.min(l.picture[1] + l.picture[3], l.safe[1] + l.safe[3])];
-      const busy: { r: Rect; weight: number }[] = [...b.written.filter((a) => a.from < to && a.to > from).map((a) => ({ r: [0, a.y0 - 12 * k, b.width, a.y1 - a.y0 + 24 * k] as Rect, weight: 6 })), ...this.faces(from, to).map(([x, y, w, h]) => ({ r: [x, y, w, h * 1.16] as Rect, weight: 2 / Math.max(1, (to - from) * 4) })), ...this.thingsOn(from, to)];
+      const busy: { r: Rect; weight: number }[] = [...b.written.filter((a) => a.from < to && a.to > from).map((a) => ({ r: [0, a.y0 - 12 * k, b.width, a.y1 - a.y0 + 24 * k] as Rect, weight: 6 })), ...this.faces(from, to).map(([x, y, w, h]) => ({ r: [x, y - h * 0.32, w, h * 1.45] as Rect, weight: 2 / Math.max(1, (to - from) * 4) })), ...this.thingsOn(from, to)];
       const cost = (y: number) => busy.reduce((n, { r, weight }) => { const x = Math.min(b.width / 2 + w, r[0] + r[2]) - Math.max(b.width / 2 - w, r[0]), v = Math.min(y + h, r[1] + r[3]) - Math.max(y - h, r[1]); return n + (x > 0 && v > 0 ? (weight * x * v) / Math.min(4 * w * h, r[2] * r[3]) : 0); }, 0) + (Math.abs(y - usual) / b.height) * 0.12 + (Math.abs(y - before) / b.height) * 0.06;
       let best = usual, low = cost(usual);
       if (low > 0.02) for (let y = area[0] + h + 20 * k; y <= area[1] - h; y += 24 * k) { const c = cost(y); if (c < low - 0.03) { low = c; best = Math.round(y); } }

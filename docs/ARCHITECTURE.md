@@ -52,7 +52,8 @@ projects/<id>/
   research.json        research snapshot in force; research/ holds older ones
   media/               narration, voiceover, uploads
   captures/<id>/       state PNGs, layers
-  derived/<assetId>/   proxy.mp4, audio.wav, audio-clean.wav, waveform.json, thumbs/, analysis.json
+  derived/<assetId>/   proxy.mp4, audio.wav, audio-clean.wav, waveform.json, thumbs/, analysis.json;
+                       a recording put behind the asset later has its own folder in here, named after its fingerprint
   cache/               render chunks, preview mixes, frames (safe to delete)
   exports/<cut>/       finished files and sidecars
 ```
@@ -179,7 +180,7 @@ GET    /api/projects/:id                             ProjectPayload
 PATCH  /api/projects/:id                             { name?, brief?, brand? } → ProjectPayload
 DELETE /api/projects/:id                             moves to trash
 POST   /api/projects/:id/duplicate
-POST   /api/projects/:id/patch                       PatchRequest → { rev }        409 when baseRev is stale
+POST   /api/projects/:id/patch                       PatchRequest → { rev, known? }   409 when baseRev is stale; an edit id that was seen before is not applied again
 POST   /api/projects/:id/undo | redo                 → ProjectPayload
 GET    /api/projects/:id/versions                    VersionInfo[]     POST { label } creates one
 POST   /api/projects/:id/versions/:v/restore         → ProjectPayload
@@ -222,6 +223,13 @@ GET    /fonts/:family/:weight/:style                 the font files listed in FO
 ## Capture timing
 
 The website studio films in virtual time: page timers, `requestAnimationFrame`, CSS and Web Animations advance only when CUT steps them, so every shot is frame-accurate, repeatable and sharp at 3× density. A capture stores only frames that differ. Cursor, touch rings, camera moves and highlights are composition data, not pixels in the capture, so they stay editable.
+
+## Keeping projects whole
+
+- **Locks** are checked twice: the edit functions refuse to touch locked clips, and `assertLocksKept` (`@cut/core`) compares what a locked part shows and plays before and after, through nested timelines, captures, files, tracks and buses. The page runs it before showing an edit, the server before saving one. Only a person may take a lock off, and may mute, solo or hide things without doing so.
+- **Links**: cutting a shot in two gives the right half, with its sound, a link of its own. A track never has two clips of one link, unless a person linked them.
+- **Unsaved edits** wait in the page and in the browser's storage. After a conflict an edit is replayed only if the same things still stand in the places it counts on; otherwise its recipe runs again on the new project, so recipes look things up by id.
+- **Originals that change on disk** are marked `changed`. Previews and drafts keep using the working copies; other renders are refused until a person chooses a version, because picture and sound would come from different files.
 
 ## Testing
 

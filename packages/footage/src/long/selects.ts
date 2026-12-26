@@ -4,9 +4,10 @@
  */
 import { hashString, type Project } from '@cut/core';
 import { norm, overlap, stems, type Line } from '../lines.ts';
-import { clock, plain, reels, type Material, type Reel } from '../material.ts';
-import { findStories, punch, type Story } from '../stories.ts';
+import { clock, plain, type Reel } from '../material.ts';
+import { punch, type Story } from '../stories.ts';
 import { housekeeping, rarity, topWords } from './chapters.ts';
+import type { Reading } from './scenes.ts';
 import { inBefore, outAfter, STRONG, type LeftOut, type Select, type SelectList, type SelectRequest } from './model.ts';
 
 /** Words that usually belong to a topic somebody asks to leave out. A help, not an understanding: the passages are shown so they can be checked. */
@@ -27,13 +28,13 @@ interface Candidate { key: string; reel: Reel; story: Story; lines: Line[] }
 const linesOf = (s: Story) => s.beats.flatMap((b) => b.lines).sort((a, b) => a.t0 - b.t0);
 
 /** `story` ids and times come from the finder, so the cut that is made later rests on the same evidence. */
-export function findSelects(m: Material, request: SelectRequest, made: { assetId: string; t0: number; t1: number; cutId: string }[] = [], now = new Date().toISOString()): SelectList {
+export function findSelects(read: Reading, request: SelectRequest, made: { assetId: string; t0: number; t1: number; cutId: string }[] = [], now = new Date().toISOString()): SelectList {
   const [lo, hi] = request.targetSec, wanted = new Set(request.assetIds), aside: LeftOut[] = [], pool: Candidate[] = [];
-  const all = reels(m).filter((r) => !wanted.size || wanted.has(r.asset.id)), found = findStories({ ...m, assets: Object.fromEntries(all.map((r) => [r.asset.id, r.asset])) });
-  for (const a of found.aside) aside.push({ ...a, kind: a.why.startsWith('The speaker') ? 'asked' : 'excluded' });
+  const all = [...read.reels.values()].filter((r) => !wanted.size || wanted.has(r.asset.id));
+  for (const a of read.aside) if (all.some((r) => r.asset.id === a.assetId)) aside.push({ ...a, kind: a.why.startsWith('The speaker') ? 'asked' : 'excluded' });
   const used = new Set<string>();
   for (const r of all) {
-    const own = found.stories.filter((s) => s.assetIds[0] === r.asset.id && s.shape !== 'tries'), rare = rarity(r.lines.filter((l) => !l.off));
+    const own = read.stories.filter((s) => s.assetIds[0] === r.asset.id && s.shape !== 'tries'), rare = rarity(r.lines.filter((l) => !l.off));
     const span = (s: Story) => s.beats[s.beats.length - 1].t1 - s.beats[0].t0;
     for (const s of [...own].sort((a, b) => Number(!!a.weak) - Number(!!b.weak) || span(b) - span(a))) {
       let lines = linesOf(s);
@@ -120,7 +121,7 @@ function describe(c: Candidate, [lo, hi]: [number, number], idf: (w: string) => 
   if (pays !== last && pays.t0 - first.t0 > 4) why.push(`It comes to a point: ${quoted(pays.text)}`);
   if (ends) why.push(`It ends on a finished sentence: ${quoted(last.text)}${after}`); else cautions.push(last.tags.has('question') ? 'It ends on a question that is not answered here.' : 'The last sentence is not finished.');
   // ── sound and words ──
-  const unsure = lines.flatMap((l) => l.unsure), bad = r.analysis.unusable.filter((u) => Math.min(u.t1, last.t1) - Math.max(u.t0, first.t0) > 0.2);
+  const unsure = lines.flatMap((l) => l.unsure).filter((w) => stems(w).size > 0), bad = r.analysis.unusable.filter((u) => Math.min(u.t1, last.t1) - Math.max(u.t0, first.t0) > 0.2);
   if (unsure.length) cautions.push(`${unsure.length === 1 ? 'One word was' : `${unsure.length} words were`} heard less clearly: ${unsure.slice(0, 4).map((w) => `“${w}”`).join(', ')}.`);
   for (const b of bad.slice(0, 2)) cautions.push(`${b.why} (${clock(b.t0)})`);
   const reaction = r.analysis.sound?.events.find((e) => ['laughter', 'applause', 'cheering'].includes(e.label) && e.t0 > first.t0 && e.t0 < last.t1 + 1.5);
@@ -134,7 +135,8 @@ function describe(c: Candidate, [lo, hi]: [number, number], idf: (w: string) => 
   const raw = 0.44 * s.strength + 0.16 * Math.min(1, opens) + 0.16 * closing + 0.16 * fit + 0.08 * Math.max(0, 1 - unsure.length * 0.12 - bad.length * 0.4) + (reaction ? 0.03 : 0), off = len < lo * 0.85 || leans || !ends;
   // What misses the length that was asked for, or hangs on something outside it, is never called strong.
   const strength = Math.max(0.05, Math.min(off ? STRONG - 0.04 : 1, (raw - 0.5) / 0.44));
-  const title = asks && asks.w1 - asks.w0 >= 4 && asks.text.length <= 80 ? asks.text.replace(/^(?:So|And|Okay|But),? (\p{L})/u, (_, x: string) => x.toUpperCase()) : plain(strongest.text.length <= 80 ? strongest.text : s.title);
+  // A title names the subject: "Do you want to talk about that?" does not.
+  const naming = lines.find((l) => l.tags.has('question') && l.t0 - first.t0 < 14 && stems(l.text).size >= 2 && l.w1 - l.w0 >= 4 && l.text.length <= 84), title = naming ? naming.text.replace(/^(?:So|And|Okay|But),? (\p{L})/u, (_, x: string) => x.toUpperCase()) : plain(strongest.text.length <= 80 ? strongest.text : s.title);
   return { id: `sel_${hashString(c.key).slice(0, 8)}`, key: c.key, assetId: r.asset.id, t0: r3(t0), t1: r3(t1), found: [r3(t0), r3(t1)], title, opens: first.text, pays: pays.text, why, cautions, strength: Math.round(strength * 100) / 100, status: 'proposed', about: topWords(lines, idf, 8), cutIds: [] };
 }
 const r3 = (x: number) => Math.round(x * 1000) / 1000;

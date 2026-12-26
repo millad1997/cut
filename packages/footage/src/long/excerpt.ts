@@ -8,10 +8,11 @@ import {
 } from '@cut/core';
 import { direct } from '../direct.ts';
 import type { Line } from '../lines.ts';
-import { evidence, materialOf, reels, type Material, type Reel } from '../material.ts';
+import { evidence, type Reel } from '../material.ts';
 import { frame, personFor } from '../reframe.ts';
-import { findStories, punch, type Beat, type Story } from '../stories.ts';
+import { punch, type Beat, type Story } from '../stories.ts';
 import { ideasFrom } from '../studio.ts';
+import { readFor, type Reading } from './scenes.ts';
 import { compareExcerpt, EXCERPT_PARTS, frameNear, keptParts, longform, masterFor, PART_NAME, sourceSpan, toAngle, toEvent, type ExcerptPart, type Select } from './model.ts';
 
 const within = (l: Pick<Line, 't0' | 't1'>, t0: number, t1: number) => (l.t0 + l.t1) / 2 >= t0 && (l.t0 + l.t1) / 2 <= t1;
@@ -45,10 +46,6 @@ export function storyOf(s: Pick<Select, 'key' | 'assetId' | 't0' | 't1' | 'own'>
   const shape: Story['shape'] = 'exchange', keep = base?.shape === 'exchange';
   return { story: { key: s.key, shape, archetype: keep ? base!.archetype : 'moment', assetIds: [s.assetId], title: keep ? base!.title : strongest.text.replace(/[.!?]$/, ''), beats, premise: base && texts.includes(base.premise) && base.beats[0].t0 <= lines[0].t0 + 0.1 ? base.premise : (lines.find((l) => l.tags.has('question') && l.t0 - lines[0].t0 < 10) ?? lines[0]).text, suspects: [], inserts: base?.inserts ?? [], payoffId: paid.evidenceId, strength: base?.strength ?? 0.6, ...(base?.who && { who: base.who }) }, evidence: extra };
 }
-
-/** What is read once for a whole batch. */
-export interface Reading { material: Material; stories: Story[]; evidence: Record<string, Evidence>; reels: Map<string, Reel> }
-export async function readFor(ctx: Pick<StudioContext, 'project' | 'projectDir'>): Promise<Reading> { const material = await materialOf(ctx), found = findStories(material); return { material, stories: found.stories, evidence: Object.fromEntries(found.evidence.map((e) => [e.id, e])), reels: new Map(reels(material).map((r) => [r.asset.id, r])) }; }
 
 export interface ExcerptPlan extends CutPlan { idea: StoryIdea }
 export async function directSelect(ctx: StudioContext, s: Select, o: { destination: Destination; targetSec: [number, number]; variation: number; look?: string }, reading?: Reading): Promise<ExcerptPlan> {

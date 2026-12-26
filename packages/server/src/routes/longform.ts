@@ -29,7 +29,7 @@ export function longformRoutes(app: App): void {
     const b = read(z.object({ count: z.number().int().min(1).max(24).default(5), targetSec: Range.default([25, 60]), exclude: z.array(z.string().trim().min(1).max(80)).max(30).default([]), avoid: z.array(z.object({ assetId: z.string(), t0: z.number().nonnegative(), t1: z.number().positive() })).max(100).default([]), assetIds: z.array(z.string()).max(400).default([]), keepApproved: z.boolean().default(true) }), req.body), began = performance.now();
     const { project, read: r } = await reading(app, req.params.id), l = await long();
     if (!spoken(project).length) throw new UserError('There is no talk to choose from yet.', { status: 409, hint: 'Add a recording with speech, or wait until CUT has listened to it.' });
-    const { keepApproved, ...request } = b, list = await told(() => l.findSelects(r.material, request, l.madeFrom(project)));
+    const { keepApproved, ...request } = b, list = await told(() => l.findSelects(r, request, l.madeFrom(project)));
     await store.change(project.id, 'Find selects', (d) => {
       const f = l.editLongform(d), before = keepApproved ? (f.selects?.items ?? []).filter((s) => s.status === 'approved' && (!request.assetIds.length || request.assetIds.includes(s.assetId))) : [];
       // What was approved stays, with its nudged ends; the new list fills up around it.
@@ -61,7 +61,7 @@ export function longformRoutes(app: App): void {
     const old = l.mastersOf(project).find((m) => (group ? m.info.groupId === group.id : m.info.assetId === assetId && !m.info.groupId));
     if (old) return { ...(await store.payload(project.id)), sequenceId: old.sequence.id };
     const { made } = await told(async () => {
-      const reel = r.reels.get(assetId), chapters = reel ? l.chaptersOf(reel.lines, reel.units, asset.audio?.durationSec ?? 0) : [];
+      const reel = r.reels.get(assetId), chapters = reel ? l.chaptersOf(reel.lines, reel.units, asset.audio?.durationSec ?? 0, r.scenes[assetId]) : [];
       const plan = group ? l.planAngles(project, group, chapters) : l.planMaster(asset, asset.transcriptId ? project.transcripts[asset.transcriptId] ?? null : null, chapters), id = plan.sequence.id, laughs = l.reactionsOf(r.material.analyses[assetId]);
       await store.change(project.id, group ? `Open ${plural(group.angles.length, 'angle')} as one master` : `Open “${asset.name}” as a master`, (d) => {
         l.insertMaster(d, plan, { shots: group ? 'The picture follows whoever talks, with the listener now and then.' : 'One picture all the way through.', sound: `The sound of “${asset.name}”.` });
