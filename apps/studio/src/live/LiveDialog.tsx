@@ -54,7 +54,7 @@ export function LiveDialog({ project, r, onClose }: { project: Project; r: Resul
         {made ? <><Button onClick={onClose}>Done</Button><Button onClick={() => setStarted('')}>Change something</Button></> : <><Button onClick={onClose}>{working ? 'Close' : 'Cancel'}</Button><Button tone="light" disabled={!ready} busy={!!working} onClick={() => void make()}>{working ? 'Making it' : lives.length ? 'Make it again' : 'Make the player'}</Button></>}
       </>}>
       {working ? <Working job={job} /> : made ? (
-        <div className="live-made"><h3>The player is ready.</h3><p>This is how the real page compared with the film at each moment.</p><LiveList project={project} lives={[made]} />{warnings(job).map((w) => <Note key={w} tone="warn">{w}</Note>)}</div>
+        <div className="live-made"><h3>The player is ready.</h3><p>This is how the real page compared with the film at each moment.</p><LiveList project={project} lives={[made]} />{warnings(job).filter((w) => !made.checkpoints.some((c) => w.startsWith(`${c.label}: `))).map((w) => <Note key={w} tone="warn">{w}</Note>)}</div>
       ) : (
         <>
           {job?.state === 'failed' && job.error && <Note tone="error">{job.error.message}{job.error.hint && <small>{job.error.hint}</small>}</Note>}
@@ -73,7 +73,7 @@ export function LiveDialog({ project, r, onClose }: { project: Project; r: Resul
                 {moments.length > 1 && <Button size="sm" tone="plain" onClick={() => { setMoments((l) => l.toSpliced(at, 1)); setOpen(0); }}><X size={12} />Remove this moment</Button>}
               </div>
               <div className="live-edit" key={moment.key}>
-                <Finder project={project} sequenceId={sequence.id} moment={moment} d={described[at]} all={moments} why={hints?.find((h) => h.frame === moment.frame)?.why} onMove={(frame) => change({ frame, clipId: undefined, ...(moment.id ? {} : { label: undefined }) })} />
+                <Finder project={project} sequenceId={sequence.id} moment={moment} d={described[at]} all={moments} why={hints?.find((h) => h.frame === moment.frame)?.why} onMove={(frame) => { const h = hints?.find((x) => x.frame === frame); change({ frame, clipId: h?.clipId, ...(moment.id ? {} : { label: h?.label }) }); }} />
                 <Settings moment={moment} d={described[at]} publicDemo={publicDemo} onPublicDemo={setPublicDemo} onChange={(own) => change({ own: { ...moment.own, ...own } })} onLabel={(label) => change({ label: label || undefined })} />
               </div>
               {clash && <Note tone="warn">Two moments are on the same frame. Move or remove one.</Note>}

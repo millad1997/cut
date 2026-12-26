@@ -43,7 +43,7 @@ function Checkpoint({ c, at }: { c: Live['checkpoints'][number]; at: string }) {
   return (
     <li>
       <p><span className="mono">{at}</span> {c.label}<span className={cx('tag', v.tone)}>{v.label}</span></p>
-      <small>{live ? [c.match.note, c.match.score !== null && `${Math.round(c.match.score * 100)}% alike where the camera looks.`].filter(Boolean).join(' ') : `${c.whyNotLive} ${c.guided ? 'Viewers repeat the filmed steps in pictures, and are told it is a recording.' : 'There is no recording to show instead, so the film does not stop there.'}`}</small>
+      <small>{live ? [c.match.note, c.match.score !== null && !c.match.note.includes('%') && `${Math.round(c.match.score * 100)}% alike where the camera looks.`, c.match.swap !== null && c.match.swap > 0.03 && `About ${Math.round(c.match.swap * 100)}% of the picture changes when the page takes over, because the film shows something on or over the page there.`].filter(Boolean).join(' ') : `${c.whyNotLive} ${c.guided ? 'Viewers repeat the filmed steps in pictures, and are told it is a recording.' : 'There is no recording to show instead, so the film does not stop there.'}`}</small>
     </li>
   );
 }

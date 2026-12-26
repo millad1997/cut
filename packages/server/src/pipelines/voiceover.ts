@@ -114,7 +114,7 @@ export function inOnePiece(script: ScriptLine[], words: TimedWord[], length: num
 
 export type Original = 'keep' | 'lower' | 'off';
 export interface Placing { cutId: string; asset: Asset; transcript: Transcript | null; pieces: Piece[]; gain: number; original: Original }
-export interface Placed { /** Seconds of speech that did not fit before the end of the cut. */ spill: number; removed: number; notes: string[] }
+export interface Placed { /** Seconds of speech that did not fit before the end of the cut. */ spill: number; removed: number; /** Whether the subtitles now say what was recorded: everywhere, only where it is heard, or not at all. */ subtitles: 'all' | 'there' | 'none'; notes: string[] }
 
 const TRACK = 'Your voice';
 /** Puts the pieces into the cut: the part before the handoff into the opening that is switched on, the rest into the body. */
@@ -123,7 +123,7 @@ export function placeVoice(d: Project, o: Placing): Placed {
   if (!cut || !main) throw notFound('That cut');
   const fps = fpsNumber(main.fps), open = main.openings, opening = open ? d.sequences[open.variants.find((v) => v.id === open.active)?.sequenceId ?? ''] : undefined, handoff = opening ? open!.handoff : 0;
   const homes = [{ seq: main, from: handoff, to: main.duration }, ...(opening ? [{ seq: opening, from: 0, to: handoff }] : [])], notes: string[] = [];
-  let removed = 0, spill = 0, translated = false;
+  let removed = 0, spill = 0, translated = false, subtitles: Placed['subtitles'] = 'none';
 
   for (const { seq, from, to } of homes) {
     let speech = 0;
@@ -149,12 +149,13 @@ export function placeVoice(d: Project, o: Placing): Placed {
     cues.sort((x, y) => x.start - y.start).forEach((c, i) => { const stop = Math.min(to, cues[i + 1]?.start ?? Infinity); if (clipEnd(c) > stop) c.duration = Math.max(1, stop - c.start); });
     if (clips.length) seq.tracks.push(makeTrack('audio', TRACK, clips));
 
-    // Subtitles follow whatever is heard. Where the original speech still leads, its own captions stay.
-    const old = seq.tracks.filter((t) => t.kind === 'caption'), follows = speech > 0 || o.original === 'off' || !old.some((t) => t.clips.length);
-    if (!o.pieces.some((p) => p.words.length) || !follows) continue;
-    const lang = o.transcript?.lang.slice(0, 2) ?? 'en', target = old.find((t) => (t.lang ?? 'en') === lang) ?? old[0];
-    if (old.some((t) => t !== target && t.clips.length)) translated = true;
-    if (target) { target.clips = cues; target.lang = lang; for (const t of old) if (t !== target) t.clips = []; } else if (cues.length) seq.tracks.push(makeTrack('caption', 'Subtitle file only', cues, { lang, burnIn: false }));
+    // Subtitles follow whatever leads. Speech that was turned down keeps its own wherever the new voice is silent.
+    const old = seq.tracks.filter((t) => t.kind === 'caption'), alone = speech > 0 || o.original === 'off' || !old.some((t) => t.clips.length);
+    if (!o.pieces.some((p) => p.words.length) || (!alone && o.original === 'keep')) continue;
+    const lang = o.transcript?.lang.slice(0, 2) ?? 'en', target = old.find((t) => (t.lang ?? 'en') === lang) ?? old[0], over = (c: CaptionClip) => clips.some((v) => c.start < clipEnd(v) && clipEnd(c) > v.start);
+    if (alone) { if (old.some((t) => t !== target && t.clips.length)) translated = true; for (const t of old) if (t !== target) t.clips = []; }
+    if (target) { target.clips = [...(alone ? [] : target.clips.filter((c) => !over(c as CaptionClip))), ...cues].sort((a, b) => a.start - b.start); if (alone) target.lang = lang; } else if (cues.length) seq.tracks.push(makeTrack('caption', 'Subtitle file only', cues, { lang, burnIn: false }));
+    if (cues.length) subtitles = alone ? 'all' : 'there';
   }
 
   d.assets[o.asset.id] = o.asset;
@@ -166,7 +167,7 @@ export function placeVoice(d: Project, o: Placing): Placed {
   if (removed && disclosed) cut.post.disclosure = cut.post.disclosure!.replace(label, '').trim() || undefined;
   if (translated) notes.push('Translated subtitles belonged to the narration, so they were taken out.');
   if (open && open.variants.length > 1 && o.pieces.some((p) => p.at < handoff)) notes.push(`Your voice is in the opening that is switched on. ${open.variants.length === 2 ? 'The other opening still sounds' : `The other ${open.variants.length - 1} openings still sound`} as before.${removed && disclosed ? ' The note about a computer voice was taken out of the post text, so add it again if you switch.' : ''}`);
-  return { spill, removed, notes };
+  return { spill, removed, subtitles, notes };
 }
 
 // ───────────────────────────── the job ─────────────────────────────
@@ -225,7 +226,7 @@ export const voiceoverTask = (kit: Kit): TaskSpec => ({
       if (used.late) t.warn(`${plural(used.late, 'line')} ${used.late === 1 ? 'starts' : 'start'} later than the narration did, because you took longer over the one before.`);
       if (placed!.spill > 0.15) t.warn(`Your recording is ${placed!.spill.toFixed(1)} seconds longer than the cut, so its end is not heard. Record it faster, or make the cut longer in the editor.`);
       if (words.length && used.agreement < 0.6 && script.some((l) => !l.spoken)) t.warn('The words on screen still follow the original script.');
-      t.result({ cutId: cut.id, sequenceId: cut.sequenceId, assetId: asset.id, placed: how, pieces: used.pieces.length, words: words.length, agreement: Math.round(used.agreement * 100) / 100, replaced: placed!.removed });
+      t.result({ cutId: cut.id, sequenceId: cut.sequenceId, assetId: asset.id, placed: how, pieces: used.pieces.length, words: words.length, agreement: Math.round(used.agreement * 100) / 100, replaced: placed!.removed, subtitles: placed!.subtitles });
     });
   },
 });

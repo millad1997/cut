@@ -21,11 +21,14 @@ const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 export function VoiceDialog({ project, r, onClose }: { project: Project; r: Result; onClose(): void }) {
   const { cut, sequence, file } = r, wide = sequence.width > sequence.height;
   const [script, setScript] = useState<Script | null>(null), [phase, setPhase] = useState<Phase>('ready'), [count, setCount] = useState(3), [problem, setProblem] = useState(''), [now, setNow] = useState(0);
-  const [take, setTake] = useState<Take | null>(null), [place, setPlace] = useState<VoiceoverRequest['place']>('lines'), [original, setOriginal] = useState<VoiceoverRequest['original']>('lower'), [jobId, setJobId] = useState(''), [playing, setPlaying] = useState(false);
+  const [take, setTake] = useState<Take | null>(null), [picked, setPicked] = useState<VoiceoverRequest['place'] | null>(null), [original, setOriginal] = useState<VoiceoverRequest['original']>('lower'), [jobId, setJobId] = useState(''), [playing, setPlaying] = useState(false);
   const video = useRef<HTMLVideoElement>(null), audio = useRef<HTMLAudioElement>(null), meter = useRef<HTMLElement>(null), picker = useRef<HTMLInputElement>(null), recording = useRef<Recording | null>(null), lines = useRef<HTMLOListElement>(null), alive = useRef(true);
   const job = useJobs((s) => (jobId ? s.jobs[jobId] : undefined));
   /** Somebody already talks in this cut, so it has to be decided what happens to them. */
-  const speech = useMemo(() => { const ids = [sequence.id, ...(sequence.openings?.variants.map((v) => v.sequenceId) ?? [])]; return ids.some((id) => project.sequences[id]?.tracks.some((t) => t.clips.some((c) => c.kind === 'audio' && c.enabled && project.assets[c.assetId]?.origin === 'import'))); }, [project, sequence]);
+  const heard = useMemo(() => new Set([sequence.id, ...(sequence.openings?.variants.map((v) => v.sequenceId) ?? [])].flatMap((id) => project.sequences[id]?.tracks.flatMap((t) => t.clips.flatMap((c) => (c.kind === 'audio' && c.enabled ? [project.assets[c.assetId]?.origin] : []))) ?? [])), [project, sequence]);
+  const speech = heard.has('import'), narrated = heard.has('narration') || heard.has('voiceover');
+  /** Spoken along with the picture, a take already has its timing. Anything else is laid out by the script, when there is one. */
+  const place = picked ?? (take?.recorded && file ? 'whole' : script?.lines.length ? 'lines' : 'whole');
 
   useEffect(() => { api.script(project.id, cut.id).then(setScript, (e) => { setScript({ lines: [], seconds: 0 }); toastError(e, 'The script could not be read.'); }); }, [project.id, cut.id]);
   useEffect(() => { alive.current = true; return () => { alive.current = false; recording.current?.cancel(); }; }, []);
@@ -68,9 +71,9 @@ export function VoiceDialog({ project, r, onClose }: { project: Project; r: Resu
     video.current?.pause();
     const t = await rec.stop();
     if (!alive.current) return;
-    setTake(t); setPlace(file ? 'whole' : 'lines'); setPhase('review'); setNow(0);
+    setTake(t); setPicked(null); setPhase('review'); setNow(0);
   };
-  const choose = (f: File | undefined) => { if (!f) return; setProblem(''); setTake(fromFile(f)); setPlace(script?.lines.length ? 'lines' : 'whole'); setPhase('review'); setNow(0); };
+  const choose = (f: File | undefined) => { if (!f) return; setProblem(''); setTake(fromFile(f)); setPicked(null); setPhase('review'); setNow(0); };
   const listen = () => {
     const a = audio.current, v = video.current;
     if (!a) return;
@@ -130,9 +133,9 @@ export function VoiceDialog({ project, r, onClose }: { project: Project; r: Resu
                 <div className="voice-review">
                   <audio ref={audio} src={take.url} preload="auto" onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)} onEnded={() => setPlaying(false)} />
                   <Button onClick={listen}>{playing ? <Square size={13} fill="currentColor" /> : <Play size={13} fill="currentColor" />}{playing ? 'Stop' : take.recorded && file ? 'Play it with the picture' : `Play ${take.name}`}</Button>
-                  {!!script?.lines.length && <Field label="Where it goes" hint={place === 'lines' ? 'Each line starts at the moment the script has it. CUT listens for the words to find them.' : take.recorded ? 'Exactly as you spoke it while the picture played.' : 'As one piece from the first frame.'}>{() => <Segmented label="Where it goes" value={place} options={[{ value: 'whole', label: take.recorded ? 'Keep my timing' : 'In one piece' }, { value: 'lines', label: 'Line by line' }]} onChange={setPlace} />}</Field>}
+                  {!!script?.lines.length && <Field label="Where it goes" hint={place === 'lines' ? 'Each line starts at the moment the script has it. CUT listens for the words to find them.' : take.recorded ? 'Exactly as you spoke it while the picture played.' : 'As one piece from the first frame.'}>{() => <Segmented label="Where it goes" value={place} options={[{ value: 'whole', label: take.recorded ? 'Keep my timing' : 'In one piece' }, { value: 'lines', label: 'Line by line' }]} onChange={setPicked} />}</Field>}
                   {speech && <Field label="People already talking in this cut">{() => <Segmented label="People already talking in this cut" value={original} options={[{ value: 'keep', label: 'As they are' }, { value: 'lower', label: 'Quieter' }, { value: 'off', label: 'Left out' }]} onChange={setOriginal} />}</Field>}
-                  <p className="quiet">It takes the place of the narration, and the subtitles follow what you say. You can undo it.</p>
+                  <p className="quiet">{narrated ? 'It takes the place of the narration.' : 'It gets its own track.'} {speech && original === 'keep' ? 'The subtitles stay with the people in the cut.' : 'The subtitles follow what you say.'} You can undo it.</p>
                 </div>
               )}
             </>
@@ -148,11 +151,12 @@ function Placing({ job }: { job?: Job }) {
   return <div className="voice-wait" role="status"><h3>{doing?.label ?? 'Sending your recording'}</h3><ProgressBar value={job?.progress ?? null} label={doing?.label ?? 'Sending your recording'} /></div>;
 }
 function Placed({ job }: { job?: Job }) {
-  const r = (job?.result ?? {}) as { placed?: string; pieces?: number; words?: number; warnings?: string[] };
+  const r = (job?.result ?? {}) as { placed?: string; pieces?: number; words?: number; subtitles?: 'all' | 'there' | 'none'; warnings?: string[] };
+  const subtitles = r.subtitles === 'all' ? ' The subtitles now say what you said.' : r.subtitles === 'there' ? ' Where you speak, the subtitles say what you said.' : '';
   return (
     <div className="voice-wait">
       <h3>Your voice is in the cut.</h3>
-      <p>{r.placed === 'lines' ? `${r.pieces === 1 ? 'One line was' : `${r.pieces} lines were`} placed where the script had them.` : 'It was placed as one piece.'}{r.words ? ' The subtitles now say what you said.' : ''} The finished video still has the old sound until you make it again.</p>
+      <p>{r.placed === 'lines' ? `${r.pieces === 1 ? 'One line was' : `${r.pieces} lines were`} placed where the script had them.` : 'It was placed as one piece.'}{subtitles} The finished video still has the old sound until you make it again.</p>
       {(r.warnings ?? []).map((w) => <Note key={w} tone="warn">{w}</Note>)}
     </div>
   );

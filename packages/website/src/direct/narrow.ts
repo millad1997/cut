@@ -80,7 +80,7 @@ const across = (s: Scene, t: Tap) => t.point[0] / s.cam.capture.viewport.width;
 
 // ───────────────────────────── lines ─────────────────────────────
 
-/** Splits "One. Ramen." so the count lands on the change and the names on the close-up. */
+/** Splits "One. Harbour." so the count lands on the change and the names on the close-up. */
 const parts = (payoff: string): [string, string] => { const m = /^([\p{L}\d-]+[.])\s+(.+)$/su.exec(payoff); return m ? [m[1], m[2]] : [payoff, '']; };
 type OpeningId = 'how' | 'dare' | 'plan' | 'answer' | 'last' | 'everyone';
 /** Three ways in. The first one carries the idea's own line. */

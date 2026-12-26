@@ -101,7 +101,10 @@ test('over real speech, the original is lowered or left out as asked, and its ca
   const pieces: Piece[] = [{ t0: 0, t1: 1, at: 40, words: speak(0, 'hello there') }];
   const low = build(); placeVoice(low.p, { cutId: low.cut.id, asset: sound('m', 'voiceover'), transcript: null, pieces, gain: 0, original: 'lower' });
   expect(low.main.tracks.find((t) => t.name === 'Voice')!.clips.map((c) => (c as AudioClip).gain)).toEqual([-14, -14]);
-  expect(flattenCaptions(low.p, low.cut.sequenceId).map((c) => c.clip.text)).toContain('Two left.');
+  // The voice covers the first line of the body, so only that one gives way.
+  expect(flattenCaptions(low.p, low.cut.sequenceId).map((c) => c.clip.text)).toEqual(['Six friends. One weekend.', 'hello there', 'Then Sam taps in.']);
+  const keep = build(), kept = placeVoice(keep.p, { cutId: keep.cut.id, asset: sound('m', 'voiceover'), transcript: null, pieces, gain: 0, original: 'keep' });
+  expect([kept.subtitles, flattenCaptions(keep.p, keep.cut.sequenceId).map((c) => c.clip.text).includes('Two left.')]).toEqual(['none', true]);
   const off = build(); placeVoice(off.p, { cutId: off.cut.id, asset: sound('m', 'voiceover'), transcript: null, pieces, gain: 0, original: 'off' });
   expect(flattenAudio(off.p, off.cut.sequenceId)).toHaveLength(1);
   expect(flattenCaptions(off.p, off.cut.sequenceId).map((c) => c.clip.text)).toEqual(['hello there']);

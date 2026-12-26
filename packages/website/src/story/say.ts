@@ -4,7 +4,7 @@ import { cap, numberWord } from '../words.ts';
 
 /** "six", "24". Small numbers read better as words in a sentence. */
 export const say = (n: number): string => (n <= 12 ? numberWord(n) : String(n));
-/** "six friends", "one weekend", "24 options". */
+/** "four guests", "one route", "24 options". */
 export const many = (n: number, s: CountedSet | null, fallback: [string, string] = ['option', 'options']): string => {
   const [one, more] = s?.sure ? [s.one, s.many] : fallback;
   return `${say(n)} ${n === 1 ? one : more}`;
@@ -13,7 +13,7 @@ export const Many = (n: number, s: CountedSet | null, fallback?: [string, string
 export const oneOf = (s: CountedSet | null, fallback = 'option'): string => (s?.sure ? s.one : fallback);
 export const allOf = (s: CountedSet | null, fallback = 'options'): string => (s?.sure ? s.many : fallback);
 
-/** "an evening", "a weekend", "an Ines". */
+/** "an evening", "a route", "an Olga". */
 export const aOr = (w: string): string => `${/^(?:[aeio]|u(?!ni|se|sa))/i.test(w) ? 'an' : 'a'} ${w}`;
 /** What kind of thing the options are, for the closing remark only. */
 type Domain = 'time' | 'food' | 'place' | 'watch' | 'other';
@@ -25,7 +25,7 @@ const DOMAIN: [Domain, RegExp][] = [
 ];
 const domainOf = (s: CountedSet | null): Domain => (s?.sure ? DOMAIN.find(([, re]) => re.test(s.one))?.[0] ?? 'other' : 'other');
 
-/** "Ramen", "Falafel and Tacos". Long names are left on screen instead of being said. */
+/** "Harbour", "Harbour and Old town". Long names are left on screen instead of being said. */
 export function namesOf(names: string[], max = 3): string | null {
   if (!names.length || names.length > max || names.some((n) => n.length > 28)) return null;
   return names.length === 1 ? names[0] : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;

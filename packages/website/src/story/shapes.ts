@@ -34,7 +34,7 @@ export function narrowingOf(s: Shown): Narrowing | null {
   if (!s.narrows || !f.inputs || !f.options || !last) return null;
   return { inputs: f.inputs, options: f.options, steps, last, people: arePeople(f.inputs), prev: steps.at(-2)?.left ?? f.options.count, left: last.left!, of: f.options.count, names: namesOf(f.outcome.names) };
 }
-/** "One. Ramen." / "None." / "Two. Ramen and Paella." */
+/** "One. Harbour." / "None." / "Two. Harbour and Old town." */
 export const resultLine = (n: Narrowing): string => (n.left === 0 ? 'None.' : `${cap(say(n.left))}.${n.names ? ` ${sentence(n.names)}` : ''}`);
 const FALLBACK: [string, string] = ['choice', 'choices'];
 
@@ -91,7 +91,7 @@ export function narrowingStories(s: Shown): Draft[] {
 // ───────────────────────────── asking the page something ─────────────────────────────
 
 const NUMERIC = /^[\d.,:%\s-]+$/;
-/** "Price (Small pack)" is the price of the small pack when several fields share that box; "Temperature (°F)" just has a unit. */
+/** "Rate (Plan A)" is the rate of plan A when several fields share that box; "Distance (km)" just has a unit. */
 function field(st: FactStep, all: FactStep[]): { label: string; box: string; unit: string } {
   const m = /^(.*?)\s*\(([^)]+)\)\s*$/.exec(st.name);
   if (!m) return { label: st.name.trim(), box: '', unit: '' };
@@ -106,7 +106,7 @@ const choice = (st: FactStep): string => /^Choos(?:e|ing) (.+) in .+$/.exec(st.l
 /** "250 grams", "temperature 425 °F". Inside a named box the bare value will do: the field's own caption is on screen. */
 const valued = (st: FactStep, all: FactStep[]): string => { const f = field(st, all), v = st.value ?? ''; return f.unit ? `${lower(f.label)} ${v} ${f.unit}` : /^[a-z]{2,}[^su]s$/i.test(f.label) && NUMERIC.test(v) ? `${v} ${lower(f.label)}` : f.box ? v : `${lower(f.label)} ${v}`; };
 
-/** What is being asked of the page, one line per box of fields: "Small pack: price 2.40, 250 grams." */
+/** What is being asked of the page, one line per box of fields: "Plan A: rate 12, 30 days." */
 export function askParts(t: Trial, index: number, all: FactStep[]): { text: string; steps: FactStep[] }[] {
   const st = t.last, one = (text: string) => [{ text, steps: t.steps }];
   if (st.action === 'type' && !NUMERIC.test(st.value ?? '')) return one(`Type ${quoted(st.value ?? '')}.`);
@@ -131,7 +131,7 @@ export function answerLine(t: Trial, s: Shown): string | null {
 }
 const THING: Record<string, string> = { select: 'setting', slide: 'slider', tap: 'tap', press: 'key', hover: 'spot' };
 const HIDDEN = new Set(['keyboard', 'hover']);
-/** What someone changes, in the page's own words: "the small pack price", "your oven". Null when the page does not name it. */
+/** What someone changes, in the page's own words: "the plan A rate", "your city". Null when the page does not name it. */
 function changed(st: FactStep, all: FactStep[], group: string): string | null {
   const f = field(st, all), name = st.action === 'tap' ? group : `${f.box ? `${lower(f.box)} ` : ''}${lower(f.label)}`;
   if (st.action === 'slide') return 'the slider';
@@ -148,7 +148,7 @@ export function answerStories(s: Shown, asked: Asked | null): Draft[] {
   // Two different answers in one film: neither may stand for the whole. Sentences are set against each other, and the first one opens.
   const depends = differs && trials.length > 1 && !!heads[0] && !!end && heads[0] !== end, apart = what && what !== 'the slider' ? what.split(' ').at(-1)! : thing;
   const until = depends && / is\b/.test(heads[0]!) ? `${heads[0]} Until it isn't.` : depends && / are\b/.test(heads[0]!) ? `${heads[0]} Until they aren't.` : null;
-  // An answer means nothing without what was asked: "16 buns: 960 g flour". A whole sentence already says it.
+  // An answer means nothing without what was asked: "12 guests: 1.2 kg rice". A whole sentence already says it.
   const asking = bare(askParts(last, trials.length - 1, steps).at(-1)!.text).replace(/^(?:Now|Set it to|Tap|Type) /, ''), says = !!end && / (?:is|are|was|were|has|have|costs?|needs?|takes?|works?) /.test(end);
   const paid = until ? `${bare(heads[0]!)}, until ${/^(?:tap|key|spot)$/.test(apart) ? `the next ${apart}` : `the ${apart} changes`}` : !end ? 'The page answers on screen' : says ? bare(end) : `${cap(asking)}: ${last.left !== undefined ? lower(bare(end)) : asking.includes('“') ? quoted(bare(end)) : bare(end)}`;
   const each: Beat[] = trials.flatMap((t, i) => { const e = i === trials.length - 1 ? s.main : s.trials[i] ?? s.main; return [beat(i ? 'turn' : 'attempt', e, askLine(t, i, steps)), beat(i === trials.length - 1 ? 'payoff' : 'proof', e, heads[i] ?? '')]; });

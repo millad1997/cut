@@ -66,7 +66,7 @@ export function headline(j: Job, b: CutBuilder, text: string, fr: Framing, o: { 
   b.hook(text, { at: o.at, to: o.to, emphasis: o.emphasis, spot: j.f.spot(fr.words, { lines: o.lines, v: j.f.wide ? 0.5 : o.v }), style: { size: whole, ...o.style }, minSize: 60, animIn: o.on ? NONE : o.at > 0 ? arrival(j) : undefined, animOut: NONE });
 }
 
-/** "6 weekends left", with only the number changing. Each value stays until the next one lands. */
+/** "6 routes left", with only the number changing. Each value stays until the next one lands. */
 export function counter(j: Job, b: CutBuilder, values: { at: number; n: number }[], to: number, label: string, fr: Framing): void {
   const { look } = j.recipe, k = b.layout.k, num = { ...look.type.number, size: Math.min(look.type.number.size * (look.framing.layout === 'bleed' ? 1.3 : 1), (fr.words[3] / k) * 0.74), align: 'left' as const };
   const pad = num.box?.padX ?? 0, digits = Math.max(...values.map((v) => measureText(String(v.n), scaleStyle(num, k), 1e6).width)) + 2 * pad * k, gap = (num.box ? 26 : 34) * k;

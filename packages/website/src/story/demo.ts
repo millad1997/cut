@@ -64,7 +64,7 @@ export function trialsOf(f: DemoFacts): Trial[] {
   if (steps.length && out.length) out[out.length - 1].steps.push(...steps);
   return out;
 }
-/** "220 °C 425 °F in a regular oven" answers "220 °C": the page repeats what was typed, and what comes before it is the answer. */
+/** "16 km 10 miles on foot" answers "16 km": the page repeats what was typed, and what comes before it is the answer. */
 export function headOf(said: string, f: DemoFacts): string | null {
   const s = said.replace(/\s+/g, ' ').trim();
   if (!s) return null;
