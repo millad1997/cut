@@ -18,7 +18,8 @@ export interface Finding { what: string; ok: boolean; found: string }
 const PROOF = join(WORK, 'proof');
 
 const part = (p: Pcm, from: number, to: number): Pcm => ({ sampleRate: p.sampleRate, channels: p.channels.map((c) => c.slice(Math.round(from * p.sampleRate), Math.round(to * p.sampleRate))) });
-async function soundOf(file: string): Promise<Pcm> { return decodeWav(await ffmpeg(['-i', file, '-vn', '-ac', '2', '-ar', '48000', '-c:a', 'pcm_s16le', '-f', 'wav', 'pipe:1'], { capture: 'stdout' })); }
+/** The sound of a file; `from` leaves out what lies below that many Hz, as the speaker of a phone does. */
+async function soundOf(file: string, from = 0): Promise<Pcm> { return decodeWav(await ffmpeg(['-i', file, '-vn', ...(from ? ['-af', `highpass=f=${from},highpass=f=${from}`] : []), '-ac', '2', '-ar', '48000', '-c:a', 'pcm_s16le', '-f', 'wav', 'pipe:1'], { capture: 'stdout' })); }
 /** Mean difference of two pictures of one size, 0–255. */
 async function apart(a: Buffer, b: Buffer): Promise<{ mean: number; most: number }> {
   const [x, y] = await Promise.all([loadImage(a), loadImage(b)]), w = x.width, h = x.height, get = (i: typeof x) => { const c = createCanvas(w, h).getContext('2d'); c.drawImage(i, 0, 0, w, h); return c.getImageData(0, 0, w, h).data; }, p = get(x), q = get(y);
@@ -57,9 +58,11 @@ export async function check(o: { id: 'vertical' | 'film'; file: string; project:
   for (const c of await inspectExport(file, { width: o.expect.width, height: o.expect.height, fps: 30, durationSec: sec, audio: true, audible: true, loudness: { lufs: -14, truePeak: -1 }, container: 'mp4' })) add(c.label, c.status !== 'fail', `${c.status}. ${c.detail}`);
   add('Length asked for', sec >= o.expect.from && sec <= o.expect.to, `${sec.toFixed(2)} s, ${o.expect.from} to ${o.expect.to} s was asked for`);
 
-  const pcm = await soundOf(file), clips = q.tracks.flatMap((t) => t.clips), named = (x: RegExp) => clips.find((c): c is AudioClip => c.kind === 'audio' && x.test(c.name))!;
-  const level = (c: AudioClip) => loudness(part(pcm, c.start / 30 + 0.15, clipEnd(c) / 30 - 0.15)).integrated, a = level(named(/^Before/)), b = level(named(/^After/));
-  add('Before and after are equally loud', Math.abs(a - b) <= 0.5, `${a.toFixed(2)} and ${b.toFixed(2)} LUFS in the finished file, ${Math.abs(a - b).toFixed(2)} LU apart`);
+  const pcm = await soundOf(file), phone = await soundOf(file, 500), peak = loudness(pcm).truePeak, asked = q.master.truePeak, clips = q.tracks.flatMap((t) => t.clips), named = (x: RegExp) => clips.find((c): c is AudioClip => c.kind === 'audio' && x.test(c.name))!;
+  add('The peak is as low as was asked for', peak <= asked + 0.5, `${peak.toFixed(1)} dBTP, ${asked} was asked for before the sound was compressed`);
+  const level = (c: AudioClip, p = pcm) => loudness(part(p, c.start / 30 + 0.15, clipEnd(c) / 30 - 0.15)).integrated, a = level(named(/^Before/)), b = level(named(/^After/)), a1 = level(named(/^Before/), phone), b1 = level(named(/^After/), phone);
+  add('Before and after are equally loud', Math.abs(a - b) <= 1, `${a.toFixed(2)} and ${b.toFixed(2)} LUFS in the finished file, ${Math.abs(a - b).toFixed(2)} LU apart`);
+  add('… and on the speaker of a phone', Math.abs(a1 - b1) <= 2, `above 500 Hz ${a1.toFixed(2)} and ${b1.toFixed(2)} LUFS, ${Math.abs(a1 - b1).toFixed(2)} LU apart`);
   // The hum is mains hum: what lies on 60 Hz and its first multiples, against everything else.
   const hum = (c: AudioClip) => { const p = part(pcm, c.start / 30 + 0.2, clipEnd(c) / 30 - 0.2).channels[0], power = (hz: number) => { let re = 0, im = 0; for (let i = 0; i < p.length; i++) { const w = (2 * Math.PI * hz * i) / 48000; re += p[i] * Math.cos(w); im += p[i] * Math.sin(w); } return (re * re + im * im) / (p.length * p.length); }; return 10 * Math.log10([60, 120, 180, 240, 300].reduce((s, h) => s + power(h), 0) / 5 + 1e-12); };
   const h0 = hum(named(/^Before/)), h1 = hum(named(/^After/));

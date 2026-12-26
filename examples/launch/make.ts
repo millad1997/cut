@@ -7,7 +7,7 @@
  * Starts the real server and studio on a clean home, films somebody using them, cuts a vertical and a horizontal film from that and
  * from the files CUT exported on the way, makes the live version, and checks what came out. See README.md.
  */
-import { copyFile, mkdir, readdir, rm, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { checkCut } from '@cut/director';
 import type { Cut as CutRecord, ExportRecord, Project } from '@cut/core';
@@ -46,8 +46,7 @@ async function main(): Promise<void> {
       await rm(RUSHES, { recursive: true, force: true }); await rm(join(WORK, 'home'), { recursive: true, force: true });
     }
     cut = films ? await Cut.use() : await Cut.start();
-    const folder = join(WORK, 'footage/repair'), footage = (await readdir(folder)).filter((f) => f.endsWith('.mp4')).sort().map((f) => join(folder, f));
-    const rushes = films ? await readRushes() : await shoot(cut, { siteUrl: site.url, footage });
+    const rushes = films ? await readRushes() : await shoot(cut, { siteUrl: site.url });
     if (!rushes) throw new Error('There is no shoot to cut from yet. Run without --films first.');
     const stuff = await gather(cut, rushes), a = vertical(stuff), b = horizontal(stuff);
     await remember(stuff);
@@ -58,15 +57,18 @@ async function main(): Promise<void> {
     // Every spoken line of the film is already in the pictures of the finished videos. As a file of its own it also serves the live player.
     const film = await finish(cut, project, stuff.dir, b.cut, 'cut-launch-film', 'none');
     const findings: Finding[] = [
-      ...await check({ id: 'vertical', file: join(stuff.dir, short.file), project, projectDir: stuff.dir, sequence: project.sequences[a.cut.sequenceId], expect: { width: 1080, height: 1920, from: 20, to: 30 }, words: [/listen/i, /does one work/i, /february/i, /so clean/i, /one loose screw/i] }),
-      ...await check({ id: 'film', file: join(stuff.dir, film.file), project, projectDir: stuff.dir, sequence: project.sequences[b.cut.sequenceId], expect: { width: 1920, height: 1080, from: 40, to: 60 }, words: [/so clean/i, /one loose screw/i] }),
+      ...await check({ id: 'vertical', file: join(stuff.dir, short.file), project, projectDir: stuff.dir, sequence: project.sequences[a.cut.sequenceId], expect: { width: 1080, height: 1920, from: 20, to: 30 }, words: [/let me start again/i, /does one work/i, /february/i, /so clean/i, /one loose screw/i] }),
+      ...await check({ id: 'film', file: join(stuff.dir, film.file), project, projectDir: stuff.dir, sequence: project.sequences[b.cut.sequenceId], expect: { width: 1920, height: 1080, from: 40, to: 60 }, words: [/let me start again/i, /so clean/i, /one loose screw/i] }),
     ];
-    const live = await makeLive(cut, project.id, b.cut.sequenceId, undefined, b.handover, site.url), d = await drive(cut, live);
+    const live = await makeLive(cut, project.id, b.cut.sequenceId, undefined, b.handover, site.url), handed = b.handover / 30, length = project.sequences[b.cut.sequenceId].duration / 30, same = (x: string, y: string) => x.replace(/\s/g, '') === y.replace(/\s/g, '');
+    const now = (await cut.project(project.id)).project, chose = await drive(cut, live, now, b.cut.sequenceId, 'choose'), looked = await drive(cut, live, now, b.cut.sequenceId, 'continue');
     findings.push(
-      { what: 'live: the page takes over where the film has it', ok: d.match.verdict === 'matched', found: `${d.match.verdict}, ${d.match.note || `${Math.round((d.match.swap ?? 0) * 1000) / 10}% of the picture changes`}` },
-      { what: 'live: the page really answers', ok: /2 weekends/.test(d.before) && /1 weekend works/.test(d.after), found: `“${d.before}” before, “${d.after}” after` },
-      { what: 'live: the film goes on where it stopped, and ends', ok: Math.abs(d.resumedAt - b.handover / 30) < 1 && d.ended > project.sequences[b.cut.sequenceId].duration / 30 - 0.5, found: `stopped at ${(b.handover / 30).toFixed(2)} s, went on at ${d.resumedAt.toFixed(2)} s, ended at ${d.ended.toFixed(2)} s. ${d.phases.map((p) => p.phase).join(', ')}` },
-      { what: 'live: nothing broke in the player', ok: !d.problems.length, found: d.problems.join(' ') || 'no errors' },
+      { what: 'live: the page takes over where the film has it', ok: live.match.verdict === 'matched', found: `${live.match.verdict}, ${live.match.note || `${Math.round((live.match.swap ?? 0) * 1000) / 10}% of the picture changes`}` },
+      { what: 'live: the page really answers', ok: /2 weekends/.test(chose.before) && /1 weekend works/.test(chose.after), found: `“${chose.before}” before, “${chose.after}” after` },
+      { what: 'live: whoever chose Sam does not see it undone', ok: chose.resumedAt > handed && same(chose.after, chose.shows), found: `handed over at ${handed.toFixed(2)} s, back at ${chose.resumedAt.toFixed(2)} s, where the film shows “${chose.shows}”` },
+      { what: 'live: whoever did not sees the film choose him', ok: Math.abs(looked.resumedAt - handed) < 0.2 && same(looked.before, looked.shows), found: `left with “${looked.after}”, back at ${looked.resumedAt.toFixed(2)} s, where the film shows “${looked.shows}”` },
+      { what: 'live: the film plays to its end', ok: (chose.ended ?? 0) > length - 0.5, found: `ended at ${chose.ended?.toFixed(2)} s of ${length.toFixed(2)} s. ${chose.phases.map((p) => p.phase).join(', ')}` },
+      { what: 'live: nothing broke in the player', ok: !chose.problems.length && !looked.problems.length, found: [...chose.problems, ...looked.problems].join(' ') || 'no errors' },
     );
     await writeFile(join(FINAL, 'checks.txt'), `${readable(findings)}\n`);
     console.log(`\n${readable(findings)}\n`);

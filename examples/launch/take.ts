@@ -124,14 +124,14 @@ export class Take {
     }
     await this.sp.mouse.up();
   }
-  /** Drops files from this computer the way a person does: Chromium itself carries them over the page and lets go. */
+  /** Drops files or a folder from this computer the way a person does: Chromium itself carries them over the page and lets go. */
   async carry(files: string[], path: [number, number][], hold: number): Promise<void> {
     const data = { items: [], files, dragOperationsMask: 1 }, send = (type: 'dragEnter' | 'dragOver' | 'drop', [x, y]: [number, number]) => this.sp.cdp.send('Input.dispatchDragEvent', { type, x, y, data });
     await send('dragEnter', path[0]);
     for (const p of path) { await send('dragOver', p); await this.roll(1 / FPS); }
     await this.roll(hold);
     const last = path.at(-1)!;
-    this.event({ type: 'slide', point: last, label: 'Drop the recording' });
+    this.event({ type: 'slide', point: last, label: 'Drop the folder' });
     await send('drop', last);
   }
 

@@ -111,8 +111,10 @@ export async function runFaces(file: string, durationSec: number, o: RunOptions 
     else out.push(...await look(evenTimes(0, durationSec, rate), rate, durationSec, (d) => o.onProgress?.(d * 0.85)));
     out.sort((p, q) => p.t - q.t);
     // Where a face travels between two pictures, the way there is looked at closely, so a camera can walk along with it.
-    // Every face is compared with the nearest one in the next picture: which of two people scores higher changes all the time and means nothing.
-    const walks: [number, number][] = [], went = (a: Face[], b: Face[]) => a.filter((x) => x.score > 0.6).some((x) => { const d = Math.min(...b.filter((y) => y.score > 0.6).map((y) => Math.hypot(y.box[0] - x.box[0], y.box[1] - x.box[1]))); return d > 0.025 && d < 1; });
+    const walks: [number, number][] = [], best = (f: Face[]) => f.find((x) => x.score > 0.6)?.box, far = (p: number[], n: number[]) => Math.hypot(n[0] - p[0], n[1] - p[1]), centre = ([x, y, w, h]: Box) => [x + w / 2, y + h / 2];
+    // In a long recording every face is compared with the nearest one in the next picture. Which of two people scores higher changes
+    // all the time; taking that for a walk costs a short clip a few seconds, and an episode as much again as everything else.
+    const went = (a: Face[], b: Face[]): boolean => { if (o.rounds) return a.some((x) => { const d = x.score > 0.6 ? Math.min(...b.filter((y) => y.score > 0.6).map((y) => far(centre(x.box), centre(y.box)))) : 0; return d > 0.025 && d < 1; }); const p = best(a), n = best(b); return !!p && !!n && far(p, n) > 0.025; };
     for (let i = 1; i < out.length; i++) if (out[i].t - out[i - 1].t < 1.6 / rate && went(out[i - 1].faces, out[i].faces)) { const last = walks.at(-1); if (last && out[i - 1].t - last[1] < 0.6) last[1] = out[i].t; else walks.push([out[i - 1].t, out[i].t]); }
     for (const [p, q] of walks.slice(0, 40)) { const near = await look(evenTimes(p, q, 8), 8, q); out.push(...near.filter((x) => !out.some((y) => Math.abs(y.t - x.t) < 0.02))); }
     out.sort((p, q) => p.t - q.t);

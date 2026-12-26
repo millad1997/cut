@@ -5,11 +5,11 @@ import { envelope, fade, film, hum, limb, OUT, person, rms, scaleTo, seeded, son
 
 const VOICE = 3, W = 1920, H = 1080, FPS = 30;
 
-function build() {
+export function build(buzz = 0) {
   const voice = new Track(), amp = new Track(), fx = new Track(), cue = {};
   let t = 0.5;
   const say = (id, text, after = 0.35, speed = 1) => { const x = scaleTo(speak(text, VOICE, speed), 0.075); cue[id] = [t, t + x.length / SR]; voice.add(fade(x), t); t += x.length / SR + after; };
-  const LEN = 3.2, phrase = song(LEN), hiss = hum(LEN), level = 0.085;
+  const LEN = 3.2, phrase = song(LEN), hiss = hum(LEN, buzz), level = 0.085;
   const dirty = fade(scaleTo(Float32Array.from(phrase, (v, i) => v * 0.55 + hiss[i] * 0.95), level), 0.02, 0.08), clean = fade(scaleTo(phrase, level), 0.02, 0.25);
   const play = (id, x, after) => { cue[id] = [t, t + x.length / SR]; amp.add(x, t); t += x.length / SR + after; };
   const r = seeded(11);
@@ -40,8 +40,9 @@ function build() {
 
 const skin = { base: '#c98a62', dark: '#a86d49' }, hair = '#2a1c1a';
 
-export async function repair(dir = join(OUT, 'repair')) {
-  const { cue, total, all, voice, amp, loud } = build();
+/** `buzz`: see `hum` in lib.mjs. Without it the hum lies almost wholly below what a phone can play. */
+export async function repair(dir = join(OUT, 'repair'), { buzz = 0 } = {}) {
+  const { cue, total, all, voice, amp, loud } = build(buzz);
   const env = envelope(voice, FPS), on = (id, t) => t >= cue[id][0] && t < cue[id][1];
   const fixed = (t) => t > cue.turn[1] - 0.3;
   // She begins at the left, goes behind the speaker to the right for the wire, then comes back to the front.

@@ -45,6 +45,10 @@ describe('faces from looks that are far apart', () => {
     expect(faceAt(p, 9)[0]).toBeCloseTo(0.41, 2);
     expect(p.seen).toBeCloseTo(17 / 22, 1);
   });
+  it('does not lose somebody because one hard moment was looked at many times', () => {
+    const f = (score: number) => [{ box: [0.4, 0.3, 0.1, 0.2] as Box, score }], calm = Array.from({ length: 20 }, (_, i) => ({ t: i * 6, faces: f(0.8) })), walk = Array.from({ length: 48 }, (_, i) => ({ t: 60.1 + i / 8, faces: f(0.6) }));
+    expect(followFaces({ faces: [...calm, ...walk].sort((a, b) => a.t - b.t) })).toHaveLength(1);
+  });
   it('leaves an even track as it was', () => {
     const [p] = followFaces({ faces: Array.from({ length: 10 }, (_, i) => ({ t: i / 2, faces: i < 8 ? at(0.4) : [] })) });
     expect(p.path).toHaveLength(8); expect(p.seen).toBe(0.8);

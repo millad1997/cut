@@ -42,10 +42,13 @@ export function song(seconds) {
   }
   return out;
 }
-/** Mains hum with harmonics plus hiss: what a floating ground really sounds like. */
-export function hum(seconds) {
-  const r = seeded(3), n = Math.floor(seconds * SR), out = new Float32Array(n);
-  for (let i = 0; i < n; i++) { const t = i / SR; let v = 0; for (const [h, a] of [[1, 0.5], [2, 1], [3, 0.7], [4, 0.45], [5, 0.4], [7, 0.3], [9, 0.22], [12, 0.12]]) v += a * Math.sin(2 * Math.PI * 60 * h * t + h); out[i] = v * 0.25 + (r() - 0.5) * 0.22; }
+/**
+ * Mains hum with harmonics plus hiss: what a floating ground really sounds like. `buzz` adds the upper harmonics of a rectifier,
+ * so that small speakers, which play next to nothing below 300 Hz, carry it as loudly as large ones do.
+ */
+export function hum(seconds, buzz = 0) {
+  const r = seeded(3), n = Math.floor(seconds * SR), out = new Float32Array(n), upper = buzz ? Array.from({ length: 29 }, (_, k) => 14 + k * 2) : [];
+  for (let i = 0; i < n; i++) { const t = i / SR; let v = 0; for (const [h, a] of [[1, 0.5], [2, 1], [3, 0.7], [4, 0.45], [5, 0.4], [7, 0.3], [9, 0.22], [12, 0.12]]) v += a * Math.sin(2 * Math.PI * 60 * h * t + h); for (const h of upper) v += buzz * Math.sin(2 * Math.PI * 60 * h * t + h * h * 0.7); out[i] = v * 0.25 + (r() - 0.5) * 0.22; }
   return out;
 }
 export class Track {

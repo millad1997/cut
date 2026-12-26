@@ -16,7 +16,7 @@ export function followFaces(f: FaceTrack): Person[] {
   }
   // A long recording is looked at more often where something happens, so there a look counts for the time it stands for.
   const times = f.faces.map((x) => x.t), sparse = times.some((t, i) => i > 0 && t - times[i - 1] > FILL), weight = times.map((t, i) => (sparse ? Math.max(1e-3, ((times[i + 1] ?? t) - (times[i - 1] ?? t)) / 2) : 1)), all = weight.reduce((a, b) => a + b, 0) || 1;
-  const share = (k: (typeof tracks)[number]) => k.path.reduce((s, p) => s + weight[p.look], 0) / all, mean = (k: (typeof tracks)[number]) => k.path.reduce((s, p) => s + p.score, 0) / k.path.length, best = Math.max(0, ...tracks.map(mean));
+  const share = (k: (typeof tracks)[number]) => k.path.reduce((s, p) => s + weight[p.look], 0) / all, mean = (k: (typeof tracks)[number]) => k.path.reduce((s, p) => s + p.score * weight[p.look], 0) / k.path.reduce((s, p) => s + weight[p.look], 0), best = Math.max(0, ...tracks.map(mean));
   return tracks.filter((k) => k.path.length >= Math.max(2, sparse ? 0 : n * 0.04) && share(k) >= (sparse ? 0.02 : 0) && (mean(k) >= 0.72 || (best < 0.72 && mean(k) >= 0.6)))
     .sort((a, b) => share(b) - share(a)).slice(0, 6).map((k, i) => ({ id: `p${i + 1}`, seen: Math.round(share(k) * 100) / 100, path: filled(k.path) }));
 }

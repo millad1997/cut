@@ -1,148 +1,193 @@
 /**
- * The vertical launch cut. One idea: two things nobody can post, side by side, and the same two a little later, when they can.
- * The hum in the recording is the thread: it starts at once, nobody explains it, and the edit is what makes it stop.
+ * The vertical launch cut. One idea: a finished video, peeled back by the splice to what it was made from. Twice, because there are
+ * two ways in. Then the whole way there in one window, with one button, and the two videos themselves.
  *
- * Everything sits on a grid of 120 beats a minute, because that is how fast the phrase in the recording is played.
+ * What the film gives CUT credit for is what CUT did. The person in the recording repaired her speaker; CUT found the moments.
  */
-import { Cut, keys, type Sequence, type TextAnim } from '@cut/core';
-import { COLOR, display, f, FPS, GLIDE, LAND, LEAVE, plain, seam, span, Table, TILT, viewOf } from './cutting.ts';
-import type { Stuff } from './material.ts';
-import { NOTE } from './material.ts';
+import { Cut, keys, type Anim, type Sequence, type TextAnim, type TextClip, type TextStyle, type Vec2, type VisualClip } from '@cut/core';
+import { COLOR, display, f, FPS, GLIDE, LAND, LEAVE, plain, seam, span, Table, type Look, type Seam } from './cutting.ts';
+import { about, NOTE, pauseIn, under, type Film, type Stuff } from './material.ts';
 
-const W = 1080, H = 1920, BEAT = 15;
-const b = (beats: number) => Math.round(beats * BEAT);
-const POP: TextAnim = { type: 'pop', frames: 7, by: 'block', stagger: 0 }, CUTIN: TextAnim = { type: 'none', frames: 0, by: 'block', stagger: 0 };
+const W = 1080, H = 1920, BEAT = 15, full: Vec2 = [W, H];
+/** A finished video stands on the dark ground like a phone on a table, with room above it for words. */
+const CARD = { k: 0.726, x: 540, y: 1121 }, SMALL: Vec2 = [W * CARD.k, H * CARD.k], LEFT = CARD.x - SMALL[0] / 2;
+/** From a pixel of the finished video to a pixel of the film. */
+const onCard = (x: number, y: number): Vec2 => [CARD.x + (x - W / 2) * CARD.k, CARD.y + (y - H / 2) * CARD.k];
+const RISE: TextAnim = { type: 'rise', frames: 7, by: 'line', stagger: 2 }, NOW: TextAnim = { type: 'none', frames: 0, by: 'block', stagger: 0 };
 
-/** Frames at which the parts begin. Where somebody speaks, the sentence decides how long a part is. */
-const PRESS = 174, PAGE = PRESS + b(1), TAKE = PAGE + 174, PHONES = TAKE + 264;
-export const PLAN = { split: 0, inputs: b(5), press: PRESS, page: PAGE, take: TAKE, phones: PHONES, both: PHONES + b(5) } as const;
-
-/** CUT's mark and name on a dark plate. The two shapes are those of apps/studio/src/ui/mark.svg. */
-function mark(t: Table, start: number, duration: number, x: number, y: number, size: number): void {
-  const plate: [number, number] = [size * 4.75, size * 1.7], box: [number, number] = [size * 1.25, size * 1.25], left = x - plate[0] / 2 + size * 0.45, enter = { type: 'zoom' as const, frames: 7, dir: 'in' as const };
-  t.rect('Detail', { start, duration, name: 'Plate', box: plate, fill: COLOR.well, radius: size * 0.24, at: { x, y }, in: enter });
-  for (const [name, path, color] of [['Mark, website', 'M4 4h16.5L12 24H4z', COLOR.web], ['Mark, footage', 'M20 8h8v20H11.5z', COLOR.film]] as const) t.put('Detail', { kind: 'shape', shape: 'path', start, duration, name, path, viewBox: [0, 0, 32, 32], box, fill: color, transform: { x: left + box[0] / 2, y, anchor: [0.5, 0.5] }, in: enter });
-  t.type('Type', 'CUT', { start, duration, style: display(size * 1.28), at: { x: left + box[0] + size * 0.28, y: y + size * 0.02, anchor: [0, 0.5] }, maxWidth: plate[0], enter: { type: 'fade', frames: 5, by: 'block', stagger: 0 }, role: 'title' });
-}
+type Say = [text: string, accent?: { word: string; color: string }];
 
 export function vertical(s: Stuff): { cut: Cut; sequences: Sequence[] } {
   const t = new Table({
-    name: 'Now you can', scope: 'vert', width: W, height: H,
-    tracks: [['Background', 'visual'], ['Picture', 'visual'], ['Splice', 'visual'], ['Detail', 'visual'], ['Type', 'visual'], ['Subtitles', 'caption', { captionStyle: { ...plain(54, { weight: 700, align: 'center', color: '#ffffff' }), box: { color: COLOR.well, padX: 22, padY: 10, radius: 12, mode: 'line' } }, captionY: 1010, captionMaxWidth: 860, lang: 'en' }], ['Subtitle file only', 'caption', { burnIn: false, lang: 'en' }], ['Matte', 'visual', { hidden: true }],
+    name: 'From this', scope: 'vert', width: W, height: H,
+    tracks: [['Background', 'visual'], ['Finished', 'visual'], ['Source ground', 'visual'], ['Source', 'visual'], ['Interface', 'visual'], ['Carried', 'visual'], ['Type', 'visual'], ['Splice', 'visual'], ['End', 'visual'],
+      ['Subtitles', 'caption', { captionStyle: { ...plain(52, { weight: 700, align: 'center', color: '#ffffff' }), box: { color: COLOR.well, padX: 22, padY: 10, radius: 12, mode: 'line' } }, captionY: 1330, captionMaxWidth: 860, lang: 'en' }], ['Subtitle file only', 'caption', { burnIn: false, lang: 'en' }], ['Matte', 'visual', { hidden: true }],
       ['Original sound', 'audio'], ['Voice', 'audio'], ['Effects', 'audio'], ['Music', 'audio']],
   });
-  const { rushes: r } = s, at = (k: keyof typeof PLAN) => PLAN[k], full: [number, number] = [W, H];
-  // The film ends when the last video does.
-  const short = s.bare, last = short.cues.findLast((c) => /loose screw/i.test(c.text))!, spent = short.cues.findLast((c) => /forty|40/.test(c.text))!, offset = spent.t0 - 0.5, over = at('both') + f(short.asset.video!.durationSec - offset) - 1, end = over + 10;
-  const said = (from: number, to: number) => s.words.words.filter((w) => w.t0 >= from - 0.02 && w.t1 <= to + 0.02);
-  const listen = s.words.words.find((w) => /^listen/i.test(w.text))!;
+  const { rushes: r } = s, T = r.times, web = s.narrow.web, reel = s.narrow.film, short = s.bare, rounded = { type: 'rounded' as const, params: { radius: 34 } };
 
-  t.put('Background', { kind: 'texture', texture: 'solid', colors: [COLOR.ground], box: full, start: 0, duration: end, name: 'Ground', transform: { x: W / 2, y: H / 2 } });
+  // ── words ──
+  const say = (text: Say, start: number, duration: number, o: Partial<Look> & { enter?: TextAnim; y?: number; size?: number; at?: number } = {}): TextClip => {
+    const [words, accent] = text, i = accent ? words.indexOf(accent.word) : -1;
+    return t.type('Type', words, { start, duration, style: display(o.size ?? 104, { lineHeight: 1.04 }), at: { x: o.at ?? LEFT, y: o.y ?? 256, anchor: [0, 0.5] }, maxWidth: W - 2 * LEFT + 80, maxLines: 2, enter: o.enter ?? NOW, role: 'hook', mask: o.mask, ...(accent && { spans: [{ from: i, to: i + accent.word.length, color: accent.color }] }) });
+  };
+  const fine = (text: string, start: number, duration: number, o: Partial<Look> & { x?: number; y?: number; size?: number; color?: string; enter?: TextAnim; style?: Partial<TextStyle> } = {}): TextClip =>
+    t.type('Type', text, { start, duration, style: plain(o.size ?? 34, { family: 'Geist Mono', color: o.color ?? COLOR.soft, ...o.style }), at: { x: o.x ?? LEFT + 3, y: o.y ?? 391, anchor: [0, 0.5] }, maxWidth: W - LEFT - 40, maxLines: 3, enter: o.enter ?? NOW, role: 'label', mask: o.mask });
+  /** What a finished file shows as subtitles goes into the subtitle files, and is not drawn twice. */
+  const heard = (film: Film, from: number, start: number, duration: number): void => { for (const c of film.cues) if (c.t1 > from + 0.12 && c.t0 < from + duration / FPS - 0.12) { const a = Math.max(0, f(c.t0 - from)), z = Math.min(duration, f(c.t1 - from)); if (z - a > 3) t.cue('Subtitle file only', c.text.replace(/\s+/g, ' '), start + a, z - a); } };
+  /** A stretch of a finished file, picture and sound, on the card or filling the picture. */
+  const play = (film: Film, from: number, start: number, duration: number, o: { name: string; beat: string; evidenceId: string; card?: boolean; bus?: string; gain?: number; silent?: boolean; scale?: Anim<number>; fadeOut?: number }): VisualClip => {
+    if (!o.silent) { t.sound(o.bus ? 'Voice' : 'Original sound', film.asset.id, { start, duration, name: o.name, from, bus: o.bus ?? 'source', gain: o.gain ?? 0, fadeIn: 1, fadeOut: o.fadeOut ?? 1, evidenceId: o.evidenceId }); heard(film, from, start, duration); }
+    return t.video('Finished', film.asset.id, { start, duration, name: o.name, from, box: o.card ? SMALL : full, at: { x: CARD.x, y: o.card ? CARD.y : H / 2, scale: o.scale }, evidenceId: o.evidenceId, beat: o.beat, ...(o.card && { effects: [rounded] }) });
+  };
+  /**
+   * The splice crosses a finished video from left to right and leaves behind it what the video was made from. `draw` puts the source
+   * on its side of the lines; it is called once for the crossing, with a mask, and once for what follows, without.
+   */
+  const SWEEP = 22;
+  const peel = (at: number, end: number, name: { from: number; words: Say; file: string }, said: Say, tag: string, draw: (start: number, duration: number, side: Pick<Look, 'mask'>) => void): void => {
+    const lines: Seam = seam(t, { start: at, duration: SWEEP, line: 16, gap: 12 }, [{ f: 0, x: -340, y: H / 2, ease: { bezier: [0.3, 0, 0.6, 0.9] } }, { f: 8, x: W * 0.4, y: H / 2, ease: 'linear' }, { f: 14, x: W * 0.6, y: H / 2, ease: { bezier: [0.4, 0.1, 0.7, 1] } }, { f: SWEEP, x: W + 340, y: H / 2 }]);
+    for (const [start, duration, mask] of [[at, SWEEP, lines.web], [at + SWEEP, end - at - SWEEP, undefined]] as const) {
+      t.rect('Source ground', { start, duration, name: 'Ground', box: full, fill: COLOR.ground, at: { x: W / 2, y: H / 2 }, mask });
+      draw(start, duration, { mask }); say(said, start, duration, { mask }); fine(tag, start, duration, { mask });
+    }
+    // The words over the finished video leave with it.
+    for (const [start, duration, mask] of [[name.from, at - name.from, undefined], [at, SWEEP, lines.film]] as const) { say(name.words, start, duration, { mask }); fine(name.file, start, duration, { mask }); }
+    t.fx('whoosh', at + 11, { gain: -5, length: 24, lead: 12 });
+  };
 
-  // ── 1. Neither of these can be posted ──────────────────────────────────────────────────────────────────────────
-  const turn = at('inputs'), home = turn + 10, shown = home + 11, rawIn = listen.t0 - 0.05;
-  // In the tall window the seam lies flat. The camera holds it in the middle of the picture, so the splice only has to turn.
-  const zoom = 600, seamY = (r.spots.tallWeb[1] + r.spots.tallWeb[3] + r.spots.tallFilm[1]) / 2, slant = { x: 520, y: H / 2 };
-  const lines = seam(t, { start: 0, duration: shown, line: 16, gap: 12 }, [{ f: 0, x: slant.x + 26, y: slant.y, rot: TILT, ease: 'linear' }, { f: turn - 8, x: slant.x, y: slant.y, rot: TILT, ease: GLIDE }, { f: home, x: W / 2, y: H / 2, rot: 90 }]);
-  // The page is used while it waits: five friends, one after the other, on the beat of the recording.
-  const taps = s.phone.events.filter((e) => e.type === 'tap'), page = 540;
-  // The seam turns first. Then the two pictures leave like doors, and the real halves of CUT stand behind them on the same line.
-  const away = (y: number) => ({ x: W / 2, y: keys([0, H / 2, 'linear'], [turn + 4, H / 2, { bezier: [0.45, 0, 0.8, 0.85] }], [shown, H / 2 + y, 'linear']) });
-  t.capture('Picture', s.phone.id, { start: 0, duration: shown, name: 'The page', map: span(Math.max(0, taps[0].t - 0.55), taps[0].t - 0.55 + shown / FPS, shown), box: full, view: keys([0, [page / 2, (page * H) / W / 2 - 262, page], 'linear'], [shown, [page / 2, (page * H) / W / 2 - 250, page], 'linear']), pointer: { style: 'touch', color: '#ffffff', size: 1.15, travel: 9 }, mask: lines.web, at: away(-1960), evidenceId: 'ev_in', beat: 'Neither can be posted' });
-  t.video('Picture', s.raw.id, { start: 0, duration: shown, name: 'The recording', from: rawIn, box: full, crop: keys([0, [0.03, 0, 0.3164, 1], 'linear'], [shown, [0.045, 0.02, 0.3007, 0.95], 'linear']), mask: lines.film, at: away(1960), evidenceId: 'ev_raw', beat: 'Neither can be posted' });
-  const label = (text: string, side: 'web' | 'film', y: number, start: number, end: number, first = false) => t.type('Type', text, {
-    start, duration: end - start, style: display(118, { color: COLOR.on, align: side === 'web' ? 'left' : 'right', lineHeight: 1.1, box: { color: COLOR[side], padX: 26, padY: 6, radius: 14, mode: 'line' } }),
-    at: { x: side === 'web' ? 60 + 26 : 944 - 26, y, anchor: [side === 'web' ? 0 : 1, 0.5] }, maxWidth: 880, maxLines: 2, enter: first ? CUTIN : POP, leave: { type: 'fade', frames: 4, by: 'block', stagger: 0 }, role: 'hook',
+  // ── 1. CUT made this video from this web page ────────────────────────────────────────────────────────────────
+  // The liveliest stretch of the finished file: the friends come in one by one. Behind it lies the page at the very same moment.
+  const body = web.source.sequences[web.made.cut.sequenceId].openings?.handoff ?? 0, one = { from: body + 2, at: 0, sweep: 30, end: 72 };
+  play(web, one.from / FPS, 0, one.sweep + SWEEP, { name: 'The finished TikTok', beat: 'A video and the page it came from', evidenceId: 'ev_web', card: true });
+  // Its sound goes on over the page, because the page goes on too.
+  t.sound('Original sound', web.asset.id, { start: one.sweep + SWEEP, duration: one.end - one.sweep - SWEEP, name: 'The finished TikTok', from: (one.from + one.sweep + SWEEP) / FPS, bus: 'source', fadeOut: 3, evidenceId: 'ev_web' });
+  const size: Vec2 = [s.page.viewport.width, s.page.viewport.height], moment = (q: number) => under(web, one.from + q, size);
+  peel(one.sweep, one.end, { from: 0, words: ['CUT made\nthis video'], file: web.file }, ['from this\nweb page.', { word: 'web page.', color: COLOR.web }], new URL(r.siteUrl).host, (start, duration, side) => {
+    const u = moment(start), v = under(web, one.from + start + duration - 1, size), w = W / u.scale;
+    t.capture('Source', s.page.id, { start, duration, name: 'The page itself, at the same moment', map: span(u.sec, v.sec + 0.001, duration), box: SMALL, at: { x: CARD.x, y: CARD.y }, view: [(W / 2 - u.x) / u.scale, (H / 2 - u.y) / u.scale, w], radius: 34, matte: '#f3f5ef', pointer: { style: 'touch', color: '#111214', size: 0.8, travel: 10 }, evidenceId: 'ev_web', ...side });
   });
-  const humIn = f(0.78);
-  label('You can’t\npost this.', 'web', 382, 0, turn, true);
-  label('You shouldn’t\npost this.', 'film', 1300, humIn, turn);
-  // The hum carries on under the next shots until the button is pressed. It is the recording's own sound, both times it plays there.
-  const press = at('press'), hum2 = s.words.words.findLast((w) => w.t1 < 19)!.t1 + 0.28;
-  t.sound('Original sound', s.raw.id, { start: 0, duration: Math.min(press, f(3.98)), name: 'The recording, as it was dropped in', from: rawIn, bus: 'source', gain: keys([0, 6, 'linear'], [turn, 6, 'linear'], [home + 6, 2, 'linear']), fadeOut: 3, evidenceId: 'ev_raw' });
-  if (press > f(3.98)) t.sound('Original sound', s.raw.id, { start: f(3.98) - 3, duration: press - f(3.98) + 3, name: 'The recording, second try', from: hum2, bus: 'source', gain: 2, fadeIn: 3, fadeOut: 1, evidenceId: 'ev_raw' });
-  t.captions('Subtitles', said(listen.t0, listen.t1).map((w) => ({ text: w.text, t0: 0.05, t1: 0.05 + w.t1 - w.t0 })));
 
-  // ── 2. Both go in ──────────────────────────────────────────────────────────────────────────────────────────────
-  // The interface stands ready behind the two pictures; its clock starts when they open.
-  const k = W / zoom, typed = r.times.tallTyping - 0.1, dropped = r.times.tallDropped, clock = shown - 8, when = (sec: number) => clock + f(sec - typed);
-  t.capture('Background', 'inputs', { start: turn, duration: press - turn, name: 'Both go into CUT', map: [{ f: 0, s: typed }, { f: clock - turn, s: typed }, { f: press - turn, s: typed + (press - clock) / FPS }], box: full, view: keys([0, [310, seamY, zoom], 'linear'], [when(dropped) - turn + 3, [310, seamY, zoom], GLIDE], [when(dropped) - turn + 20, [310, 540, 620]]), evidenceId: 'ev_in', beat: 'Both go in' });
-  for (const e of r.takes.inputs.events.filter((x) => x.type === 'type')) t.fx('key', when(e.t), { gain: -7 });
-  const drop = r.spots.tallDrop, dx = W / 2 + (drop[0] + drop[2] * 0.4 - 310) * k, dy = H / 2 + (drop[1] + drop[3] / 2 - seamY) * k, carry = when(r.times.tallCarry), let0 = when(dropped);
-  t.video('Detail', s.raw.id, {
-    start: carry - 5, duration: let0 - carry + 9, name: 'The recording, carried', from: 9.5, box: [430, 242], effects: [{ type: 'rounded', params: { radius: 18 } }, { type: 'drop-shadow', params: { color: '#000000', opacity: 0.5, blur: 60, y: 24, x: 0 } }],
-    at: { x: keys([0, W + 320, LAND], [16, dx + 90, 'linear'], [let0 - carry + 5, dx + 90, LEAVE], [let0 - carry + 9, dx - 120, 'linear']), y: keys([0, dy + 760, LAND], [16, dy + 36, 'linear'], [let0 - carry + 5, dy + 36, LEAVE], [let0 - carry + 9, dy, 'linear']), rotation: keys([0, 14, LAND], [16, -3, 'linear'], [let0 - carry + 5, -3, 'linear'], [let0 - carry + 9, 0, 'linear']), scale: keys([0, 1.15, LAND], [16, 1, 'linear'], [let0 - carry + 5, 1, LEAVE], [let0 - carry + 9, 0.18, 'linear']) }, evidenceId: 'ev_in',
+  // ── 2. and this one from a minute of this ──────────────────────────────────────────────────────────────────
+  const glad = reel.source.sequences[reel.made.cut.sequenceId].tracks.flatMap((x) => x.clips).find((c) => c.name === 'Reaction')!, two = { at: one.end, sweep: one.end + 26 };
+  play(reel, (glad.start + 2) / FPS, two.at, two.sweep - two.at + SWEEP, { name: 'The finished Reel', beat: 'A video and the recording it came from', evidenceId: 'ev_compare', card: true, bus: 'voice', fadeOut: 8 });
+  // The recording from its first try on. Her head stands where it stood in the finished video; then the whole picture comes into view.
+  const words = s.words.words, um = words.find((x) => /^um/i.test(x.text))!, sorry = words.find((x) => /^sorry/i.test(x.text))!, again = words.find((x) => x.t0 > sorry.t0 && /^again/i.test(x.text))!;
+  const rawFrom = um.t0 - 0.24, rawAt = two.sweep + 4, rawSec = (frame: number) => rawFrom + (frame - rawAt) / FPS;
+  const raw = s.raw.video!, u2 = under(reel, glad.start + 20, [raw.width, raw.height]), big: Vec2 = [raw.width * u2.scale * CARD.k, raw.height * u2.scale * CARD.k], headNow = 1420, headThen = 526;
+  const [rx, ry] = onCard(u2.x + (headNow - headThen + raw.width / 2) * u2.scale, u2.y + (raw.height / 2) * u2.scale), wide = W / big[0], hand = 430 / big[0];
+  const lift = rawAt + f(again.t0 - rawFrom) - 5, shown = two.sweep + SWEEP;
+  // Both files in the folder are in that video, so both count.
+  const files = [s.raw, s.close], total = files.reduce((n, x) => n + x.video!.durationSec, 0), long = Math.abs(total - 60) < 4 ? 'a minute' : `${Math.round(total)} seconds`;
+  peel(two.sweep, lift, { from: two.at, words: ['And\nthis one'], file: reel.file }, [`from ${long}\nof this.`, { word: 'this.', color: COLOR.film }], files.map((x) => x.file.path.split('/').pop()).join(', '), (start, duration, side) => {
+    const q = (at: number) => at - start;
+    t.video('Source', s.raw.id, { start, duration, name: 'The recording, first try', from: Math.max(0, rawSec(start)), box: big, at: side.mask ? { x: rx, y: ry } : { x: keys([q(shown + 4), rx, GLIDE], [q(shown + 20), W / 2, 'linear']), y: keys([q(shown + 4), ry, GLIDE], [q(shown + 20), 930, 'linear']), scale: keys([q(shown + 4), 1, GLIDE], [q(shown + 20), wide, 'linear']) }, evidenceId: 'ev_raw', beat: 'A video and the recording it came from', ...side });
   });
-  t.fx('whoosh', carry + 6, { gain: -6, length: 16, lead: 8 }); t.fx('pop', let0 + 2, { gain: 2, params: { pitch: -5 } });
+  const rawEnd = rawAt + f(again.t1 + 0.12 - rawFrom);
+  t.sound('Voice', s.raw.id, { start: rawAt, duration: rawEnd - rawAt, name: 'The recording, first try', from: rawFrom, bus: 'voice', gain: 5, fadeIn: 2, fadeOut: 4, evidenceId: 'ev_raw' });
+  t.captions('Subtitles', words.filter((x) => x.t0 >= um.t0 - 0.02 && x.t1 <= again.t1 + 0.02).map((x) => ({ text: x.text, t0: x.t0 - rawFrom + rawAt / FPS, t1: x.t1 - rawFrom + rawAt / FPS })));
 
-  // ── 3. One button ──────────────────────────────────────────────────────────────────────────────────────────────
-  const page0 = at('page'), mk = r.spots.make, tap = r.takes.studio.events.find((e) => e.type === 'tap' && Math.abs(e.t - r.times.press) < 0.2)!.t, hit = press + 9;
-  t.capture('Picture', 'studio', { start: press, duration: page0 - press, name: 'The button', map: [{ f: 0, s: tap - 9 / FPS }, { f: 9, s: tap }, { f: 12, s: tap + 0.1 }, { f: page0 - press, s: tap + 0.101 }], box: full, view: keys([0, viewOf([mk[0] - 20, mk[1], mk[2] + 40, mk[3]], full, 0.1), GLIDE], [page0 - press, viewOf(mk, full, 0.06)]), pointer: { style: 'arrow', color: '#ffffff', size: 1.3, travel: 8 }, evidenceId: 'ev_choose', beat: 'One button' });
+  // ── 3. An address, a folder ──────────────────────────────────────────────────────────────────────────────────
+  // The recording itself shrinks into the folder it lies in, and is carried to CUT while she starts again.
+  const events = r.takes.narrow.events, narrow = [200, 356, 400] as [number, number, number], px = W / 400, inputs = lift + 2, typing = lift + 13, typed = typing + f(T.narrowTyped - T.narrowTyping), carry = typed + 5, let0 = carry + f(T.narrowDropped - T.narrowCarry), project = let0 + 2;
+  const inputsEnd = project + 11;
+  t.capture('Interface', 'narrow', { start: inputs, duration: inputsEnd - inputs, name: 'An address and a folder go into CUT', in: { type: 'dissolve', frames: 8 }, box: full, view: narrow, map: [{ f: 0, s: T.narrowTyping - 0.12 }, { f: typing - inputs, s: T.narrowTyping }, { f: typed - inputs, s: T.narrowTyped }, { f: carry - inputs, s: T.narrowCarry }, { f: let0 - inputs, s: T.narrowDropped - 0.01 }, { f: project - inputs, s: T.narrowProject }, { f: inputsEnd - inputs, s: T.narrowProject + 9 / FPS }], evidenceId: 'ev_in', beat: 'Both go in' });
+  for (const e of events.filter((x) => x.type === 'type')) t.fx('key', typing + f(e.t - T.narrowTyping), { gain: -8 });
+  const d = r.spots.narrowDrop, goal: Vec2 = [(d[0] + d[2] * 0.4) * px, (d[1] + d[3] / 2) * px], wait: Vec2 = [W * 0.6, 1560], over: Vec2 = [goal[0] + 90, goal[1] + 40];
+  const dur = let0 - lift + 5, k = (at: number) => at - lift, cardPath = <V>(a: V, w: V, o: V, z: V) => keys([0, a, GLIDE], [k(typing) + 4, w, 'linear'], [k(carry), w, LAND], [k(carry) + 16, o, 'linear'], [k(let0), o, LEAVE], [k(let0) + 5, z, 'linear']);
+  const [hw, hh] = [430, 242], ride = (dx: number, dy: number, w: number, h: number, extra: { tilt?: number; opacity?: Anim<number> } = {}) => ({ anchor: [0.5 - dx / w, 0.5 - dy / h] as Vec2, x: cardPath(W / 2, wait[0], over[0], goal[0] - 40), y: cardPath(930, wait[1], over[1], goal[1]), rotation: cardPath(0 + (extra.tilt ?? 0), 4 + (extra.tilt ?? 0), -3 + (extra.tilt ?? 0), extra.tilt ?? 0), scale: cardPath(W / hw, 1, 1, 0.2), opacity: extra.opacity });
+  const soon = keys([0, 0, 'linear'], [k(typing) - 4, 0, 'linear'], [k(typing) + 3, 1, 'linear']), shadow = { type: 'drop-shadow' as const, params: { color: '#000000', opacity: 0.55, blur: 60, y: 24, x: 0 } };
+  t.video('Carried', s.close.id, { start: lift, duration: dur, name: 'The second file in the folder', from: 1, box: [hw, hh], crop: [0, 0.2, 1, 0.3164], at: ride(26, -30, hw, hh, { tilt: 5, opacity: soon }), effects: [{ type: 'rounded', params: { radius: 18 } }, shadow], evidenceId: 'ev_in' });
+  t.video('Carried', s.raw.id, { start: lift, duration: dur, name: 'The recording, carried', from: rawSec(lift), box: [hw, hh], at: ride(0, 0, hw, hh), effects: [{ type: 'rounded', params: { radius: keys([0, 0, 'linear'], [k(typing), 18, 'linear']) } }, shadow], evidenceId: 'ev_in' });
+  t.type('Carried', 'speaker-repair', { start: lift, duration: dur, style: plain(30, { family: 'Geist Mono', weight: 500, color: COLOR.on, box: { color: COLOR.film, padX: 16, padY: 8, radius: 8, mode: 'line' } }), at: ride(-(hw - 284) / 2, hh / 2 + 6, 284, 54, { opacity: soon }), maxWidth: 600, maxLines: 1, role: 'label', evidenceId: 'ev_in' });
+  t.fx('whoosh', carry + 6, { gain: -6, length: 16, lead: 8 }); t.fx('pop', let0 + 3, { gain: 2, params: { pitch: -5 } });
+
+  // ── 4. One button ────────────────────────────────────────────────────────────────────────────────────────────
+  const tap = (label: string) => events.find((e) => e.type === 'tap' && e.label === label)!.t, press0 = inputsEnd, hit = press0 + 15, work = hit + 16, pressed = tap('Make my cuts');
+  t.capture('Interface', 'narrow', { start: press0, duration: work - press0, name: 'One button', box: full, view: narrow, map: [{ f: 0, s: pressed - 15 / FPS }, { f: 15, s: pressed }, { f: work - press0, s: pressed + (work - hit) / FPS }], pointer: { style: 'arrow', color: '#ffffff', size: 1.25, travel: 12 }, evidenceId: 'ev_press', beat: 'One button' });
   t.fx('click', hit, { gain: 5 });
 
-  // ── 4. The page becomes a video ────────────────────────────────────────────────────────────────────────────────
-  // ── 5. The recording becomes a video, and the hum goes ─────────────────────────────────────────────────────────
-  const splice = (start: number, sweep: number, dir: 1 | -1) => seam(t, { start, duration: sweep, line: 16, gap: 12 }, [{ f: 0, x: dir > 0 ? -330 : W + 330, y: H / 2, ease: GLIDE }, { f: sweep, x: dir > 0 ? W + 330 : -330, y: H / 2 }]);
-  const cutUp = (film: typeof s.web, start: number, parts: { from: number; dur: number; name: string; gain?: number }[], o: { mask?: Sequence['tracks'][number]['clips'][number]; evidenceId: string; beat: string; bus: string }) => {
-    let q = start;
-    for (const p of parts) {
-      t.video('Picture', film.asset.id, { start: q, duration: p.dur, name: p.name, from: p.from, box: full, evidenceId: o.evidenceId, beat: o.beat });
-      t.sound(o.bus === 'voice' ? 'Voice' : 'Original sound', film.asset.id, { start: q, duration: p.dur, name: p.name, from: p.from, bus: o.bus, gain: p.gain ?? 0, fadeIn: 1, fadeOut: 1, evidenceId: o.evidenceId });
-      // What the finished file already shows as subtitles goes into the subtitle files and is not drawn twice.
-      for (const c of film.cues) if (c.t1 > p.from + 0.15 && c.t0 < p.from + p.dur / FPS - 0.15) { const a = Math.max(0, f(c.t0 - p.from)), z = Math.min(p.dur, f(c.t1 - p.from)); if (z - a > 3) t.cue('Subtitle file only', c.text, q + a, z - a); }
-      q += p.dur;
-    }
-    return q;
-  };
-  const sweep = 14, take0 = at('take'), web = s.web, reel = s.film, paidWeb = web.made.cut.promise!.paidAtFrame / FPS, one = web.cues.findLast((c) => c.t1 < paidWeb + 0.1)!, answer = one.t0 - 0.35;
-  cutUp(web, page0, [{ from: 0, dur: 81, name: 'The finished TikTok: its question' }, { from: answer, dur: take0 - page0 - 81, name: 'The finished TikTok: its answer' }], { evidenceId: 'ev_web', beat: 'The page is a video', bus: 'source' });
-  { const m = splice(page0, sweep, 1); t.capture('Picture', s.phone.id, { start: page0, duration: sweep, name: 'The page, before', map: span(0, sweep / FPS, sweep), box: full, view: [201, 330, 402], mask: m.film }); }
-  t.fx('whoosh', page0 + 6, { gain: -3, length: 18, lead: 9 });
+  // ── 5. The first finished video, played where it appears ─────────────────────────────────────────────────────
+  // The work itself, told faster; that it is told faster is written on the picture.
+  const start5 = work, ready = start5 + 42, hear = ready + 8, press5 = hear + 13, grow = press5 + 7, whole = grow + 14, played = tap('Play it');
+  t.capture('Interface', 'narrow', { start: start5, duration: whole - start5, name: 'The first finished video arrives', box: full, view: narrow, map: [{ f: 0, s: T.narrowWork - 0.62 }, { f: 13, s: T.narrowWork }, { f: 26, s: T.narrowFirst }, { f: ready - start5, s: T.narrowReady }, { f: hear - start5, s: tap('Sound on') }, { f: press5 - start5, s: played }, { f: whole - start5, s: played + (whole - press5) / FPS }], pointer: { style: 'arrow', color: '#ffffff', size: 1.25, travel: 10 }, evidenceId: 'ev_first', beat: 'The first video plays' });
+  fine(`${about(r.narrow.minutes.first)}\non this computer,\nshortened here.`, start5 + 26, grow - start5 - 26, { x: 716, y: 520, size: 38, color: COLOR.ink, style: { family: 'Geist', lineHeight: 1.3 }, enter: { type: 'fade', frames: 6, by: 'block', stagger: 0 } });
+  t.fx('click', hear, { gain: 0 }); t.fx('click', press5, { gain: 5 });
+  // From here on the file itself is on screen, at the moment the player in the picture has reached.
+  const phone = r.spots.narrowPhone, lag = T.narrowEnd - T.narrowPlayed - played, inFile = (frame: number) => (frame - press5) / FPS - lag, sx = (phone[2] * px) / W;
+  t.video('Interface', web.asset.id, { start: grow, duration: whole - grow, name: 'The finished TikTok opens', from: inFile(grow), box: full, at: { x: keys([0, (phone[0] + phone[2] / 2) * px, GLIDE], [whole - grow, W / 2, 'linear']), y: keys([0, (phone[1] + phone[3] / 2) * px, GLIDE], [whole - grow, H / 2, 'linear']), scale: keys([0, sx, GLIDE], [whole - grow, 1, 'linear']) }, effects: [{ type: 'rounded', params: { radius: keys([0, 14 * px / sx, 'linear'], [whole - grow, 0, 'linear']) } }], evidenceId: 'ev_web' });
+  // “Six friends, eight weekends.” Then straight to how many are left.
+  const askedEnd = Math.round(pauseIn(s.dir, web.asset, 1.2, 2.1) * FPS), start6 = press5 + askedEnd + f(lag);
+  t.sound('Original sound', web.asset.id, { start: press5 + f(Math.max(0, lag)), duration: start6 - press5 - f(Math.max(0, lag)), name: 'The finished TikTok: its question', from: 0, bus: 'source', fadeIn: 1, fadeOut: 2, evidenceId: 'ev_web' });
+  heard(web, 0, press5, start6 - press5);
+  play(web, inFile(whole), whole, start6 - whole, { name: 'The finished TikTok: its question', beat: 'The page as a video', evidenceId: 'ev_web', silent: true });
+  const clips = web.source.sequences[web.made.cut.sequenceId].tracks.flatMap((x) => x.clips), change = clips.find((c) => c.name === 'What changes')!, booking = clips.find((c) => c.name === 'Last line')!, left = start6 + change.duration, open = left + 45;
+  play(web, change.start / FPS, start6, change.duration, { name: 'The finished TikTok: one weekend left', beat: 'The page as a video', evidenceId: 'ev_web' });
+  play(web, booking.start / FPS, left, open - left, { name: 'The finished TikTok: its last line', beat: 'The page as a video', evidenceId: 'ev_web', fadeOut: 3 });
 
-  const cue = (text: RegExp) => reel.cues.find((c) => text.test(c.text)), before = cue(/hum\]/)!, after = cue(/no hum/)!, wow = cue(/clean/)!, screw = cue(/loose screw/) ?? null;
-  const beforeLen = 72, screwLen = screw ? 28 : 0, afterLen = 78, rest = at('phones') - take0 - beforeLen - screwLen - afterLen;
-  cutUp(reel, take0, [{ from: before.t0 - 0.02, dur: beforeLen, name: 'Before' }, ...(screw ? [{ from: screw.t0 + 0.02, dur: screwLen, name: 'One loose screw' }] : []), { from: after.t0 + 0.05, dur: afterLen, name: 'After, at the same volume' }, { from: wow.t0 - 0.12, dur: rest, name: 'The reaction' }], { evidenceId: 'ev_compare', beat: 'The hum is gone', bus: 'source' });
-  { const m = splice(take0, sweep, -1); t.video('Picture', s.raw.id, { start: take0, duration: sweep, name: 'The recording, before', from: 9.2, box: full, crop: [0.2, 0, 0.3164, 1], mask: m.web }); }
-  t.fx('whoosh', take0 + 6, { gain: -3, length: 18, lead: 9, params: { travel: -0.6 } });
+  // ── 6. Three openings of it, on phones ───────────────────────────────────────────────────────────────────────
+  // The dialog stands on the ground like everything else that is shown whole; then the one that is taken comes close.
+  const use = r.takes.openings.events.find((e) => e.label === 'Use this one')!.t, o6 = 40, take = open + 64, dlg = r.spots.dialog, near = r.spots.openingsNext, dw = 1010, zoom = dw / dlg[2], dbox: Vec2 = [dw, dlg[3] * zoom], closer = 1500 / (near[3] * zoom);
+  const spotX = (near[0] + near[2] / 2 - dlg[0] - dlg[2] / 2) * zoom, spotY = (near[1] + near[3] / 2 - dlg[1] - dlg[3] / 2) * zoom, dy = 1040;
+  t.capture('Interface', 'openings', {
+    start: open, duration: take - open, name: 'Three openings on phones in CUT', box: dbox, view: [dlg[0] + dlg[2] / 2, dlg[1] + dlg[3] / 2, dlg[2]], radius: 26, map: [{ f: 0, s: use - o6 / FPS }, { f: o6, s: use }, { f: take - open, s: use + (take - open - o6) / FPS }], pointer: { style: 'arrow', color: '#ffffff', size: 1.1, travel: 12 }, evidenceId: 'ev_openings', beat: 'Three openings, one choice',
+    at: { x: keys([20, W / 2, GLIDE], [36, W / 2 - spotX * closer, 'linear']), y: keys([20, dy, GLIDE], [36, H / 2 + 60 - spotY * closer, 'linear']), scale: keys([0, 1, 'linear'], [20, 1.015, GLIDE], [36, closer, 'linear'], [take - open, closer * 1.02, 'linear']) },
+  });
+  say(['Three openings.\nPick one.'], open, 22, { y: 390, at: 60 });
+  t.fx('whoosh', open + 29, { gain: -9, length: 14, lead: 7 }); t.fx('click', open + o6, { gain: 5 });
 
-  // ── 6. On phones, in CUT: three openings of one cut, played from one clock ─────────────────────────────────────
-  const phones = at('phones'), both = at('both'), o3 = [0, 1, 2].map((i) => r.spots[`openings${i}`]), near = (i: number, room: number) => { const v = viewOf(o3[i], full, room); return [v[0], v[1] + 16, v[2]] as [number, number, number]; };
-  const played = r.takes.openings.events.find((e) => e.type === 'tap')!.t + 0.15;
-  t.capture('Picture', 'openings', { start: phones, duration: both - phones, name: 'Three openings on phones in CUT', map: span(played, played + (both - phones) / FPS, both - phones), box: full, view: keys([0, near(2, 0.1), 'linear'], [19, near(2, 0.12), GLIDE], [27, near(1, 0.1), 'linear'], [44, near(1, 0.12), GLIDE], [52, near(0, 0.1), 'linear'], [both - phones, near(0, 0.13)]), evidenceId: 'ev_openings', beat: 'Look at it on a phone', effects: [{ type: 'motion-blur', params: { shutter: 160 } }] });
-  for (const q of [23, 48]) t.fx('whoosh', phones + q, { gain: -9, length: 12, lead: 6, params: { travel: -0.8 } });
+  // ── 7. The recording as a video. She did the repair; CUT did the finding ─────────────────────────────────────
+  const at7 = take, part = (name: string) => reel.source.sequences[reel.made.cut.sequenceId].tracks.flatMap((x) => x.clips).filter((c) => c.kind === 'video' && c.name === name), before = part('Before')[0], after = part('After')[0], screw = reel.cues.find((c) => /loose screw/i.test(c.text))!, bLen = 54, sLen = 27, aLen = 57, line = at7 + bLen + sLen + aLen;
+  play(reel, (before.start + 1) / FPS, at7, bLen, { name: 'Before', beat: 'She repaired it', evidenceId: 'ev_compare', card: true, bus: 'voice' });
+  play(reel, screw.t0 - 0.02, at7 + bLen, sLen, { name: 'One loose screw', beat: 'She repaired it', evidenceId: 'ev_compare', card: true, bus: 'voice' });
+  play(reel, (after.start + 1) / FPS, at7 + bLen + sLen, aLen, { name: 'After, at the same volume', beat: 'CUT found it', evidenceId: 'ev_compare', card: true, bus: 'voice' });
+  say(['She fixed\nthe speaker.'], at7, bLen + sLen, { enter: RISE }); say(['CUT found\nthe story.'], at7 + bLen + sLen, aLen, { enter: RISE }); fine(reel.file, at7, line - at7);
 
-  // ── 7. The same two, finished ──────────────────────────────────────────────────────────────────────────────────
-  const single = both + f(last.t0 - offset) - 6;
-  const two = seam(t, { start: both, duration: end - both, line: 16, gap: 12 }, [{ f: 0, x: slant.x + 26, y: H / 2, ease: 'linear' }, { f: single - both, x: slant.x, y: H / 2, ease: GLIDE }, { f: single - both + 14, x: -420, y: H / 2 }]);
-  // The finished page a little smaller, so that its answer fits its side; the ground behind it is the page's own.
-  t.rect('Picture', { start: both, duration: single - both + 14, name: 'Page ground', box: full, fill: '#f3f5ef', at: { x: W / 2, y: H / 2 }, mask: two.web });
-  t.video('Picture', web.asset.id, { start: both, duration: single - both + 14, name: web.asset.name, from: web.asset.video!.durationSec - (single - both + 15) / FPS, box: [W * 0.68, H * 0.68], at: { x: W * 0.34, y: H * 0.6 }, mask: two.web, evidenceId: 'ev_web', beat: 'Now you can' });
-  // Her face stays a moment longer than the file does.
-  t.video('Picture', short.asset.id, { start: both, duration: end - both, timeMap: [{ f: 0, s: offset }, { f: over - both, s: offset + (over - both) / FPS }, { f: end - both, s: offset + (over - both) / FPS }], name: short.asset.name, from: offset, box: full, at: { x: keys([0, 740, 'linear'], [single - both - 7, 730, GLIDE], [single - both + 6, W / 2, 'linear']), y: H / 2 }, mask: two.film, evidenceId: 'ev_files', beat: 'Now you can' });
-  t.sound('Voice', short.asset.id, { start: both, duration: over - both, name: short.asset.name, from: offset, bus: 'voice', fadeIn: 2, fadeOut: 4, evidenceId: 'ev_files' });
-  for (const c of short.cues) if (c.t0 >= offset) t.cue('Subtitles', c.text.replace(/\s+/g, ' '), both + f(c.t0 - offset), Math.max(6, Math.min(f(c.t1 - c.t0), end - both - f(c.t0 - offset))), 1446);
-  label('Now you\ncan.', 'web', 382, both, single, true);
-  label('Now you\nshould.', 'film', 1010, both + b(1), single);
-  t.fx('whoosh', single + 6, { gain: -5, length: 18, lead: 9, params: { travel: -0.6 } });
-  const signed = both + b(8);
-  mark(t, signed, end - signed, W / 2, 1010, 104);
-  t.fx('pop', signed + 1, { gain: -2, params: { pitch: -7 } });
+  // ── 8. The last line of the third, whole ─────────────────────────────────────────────────────────────────────
+  const last = short.cues.findLast((c) => /loose screw/i.test(c.text))!, spent = short.cues.findLast((c) => /forty|40/.test(c.text)) ?? last, offset = spent.t0 - 0.06, end8 = line + f(last.t1 - offset) + 7;
+  play(short, offset, line, end8 + 8 - line, { name: short.asset.name, beat: 'The last line', evidenceId: 'ev_files', bus: 'voice', silent: true });
+  t.sound('Voice', short.asset.id, { start: line, duration: end8 - line, name: short.asset.name, from: offset, bus: 'voice', fadeIn: 1, fadeOut: 4, evidenceId: 'ev_files' });
+  for (const c of short.cues) if (c.t0 >= offset) t.cue('Subtitles', c.text.replace(/\s+/g, ' '), line + f(c.t0 - offset), Math.max(6, f(c.t1 - c.t0)), 1330);
 
-  // ── music: joins when the hum has gone, in the key and at the speed of the phrase that was hummed over ─────────
-  // Four bars, laid so that the last chord falls on the sign.
-  const bars = 4, bed0 = signed - bars * b(4);
-  t.put('Music', { kind: 'synth', generator: 'bed', start: bed0, duration: end - bed0, name: 'Bed in A minor, 120 beats a minute', gain: keys([0, -20, 'linear'], [phones - bed0 - 3, -9, 'linear'], [phones - bed0, 2, 'linear']), params: { style: 'runner', bpm: 120, key: 'A', energy: 0.6, bars }, seed: 5, bus: 'music', fadeIn: 8, fadeOut: 12 });
+  // ── 9. The two halves close, and are CUT's mark ──────────────────────────────────────────────────────────────
+  const end = end8 + 84;
+  sign(t, end8, end - end8);
 
-  for (const [name, q] of [['Neither can be posted', 0], ['Both go in', turn], ['One button', press], ['The page is a video', page0], ['Before', take0], ['After', take0 + beforeLen + screwLen], ['On the phone', phones], ['Now you can', both]] as const) t.mark(q, name);
-  t.mark(take0 + beforeLen + screwLen, 'The hum is gone', 'payoff');
-  const q = t.done(end, { background: COLOR.ground, master: { lufs: -14, truePeak: -1, normalize: true } });
+  // ── music ────────────────────────────────────────────────────────────────────────────────────────────────────
+  // It comes in with the interface and leaves before the comparison. Its last chord is the two halves closing.
+  const bed = { style: 'runner', bpm: 120, key: 'A', energy: 0.55 }, slam = end8 + 6, bars = Math.max(1, Math.floor((slam - line) / (4 * BEAT)));
+  t.put('Music', { kind: 'synth', generator: 'bed', start: inputs, duration: at7 - inputs, name: 'Bed in A minor, 120 beats a minute', gain: keys([0, 3, 'linear'], [press5 - inputs - 4, 3, 'linear'], [grow - inputs, -11, 'linear'], [open - inputs - 5, -11, 'linear'], [open - inputs, 4, 'linear'], [at7 - inputs - 14, 2, 'linear'], [at7 - inputs, -40, 'linear']), params: { ...bed, length: (at7 - inputs) / FPS + 8 }, seed: 5, bus: 'music', fadeIn: 10, fadeOut: 4 });
+  t.put('Music', { kind: 'synth', generator: 'bed', start: slam - bars * 4 * BEAT, duration: end - slam + bars * 4 * BEAT, name: 'Bed in A minor, its end', gain: keys([0, -17, 'linear'], [bars * 4 * BEAT - 6, -11, 'linear'], [bars * 4 * BEAT, 3, 'linear']), params: { ...bed, bars }, seed: 5, bus: 'music', fadeIn: 14, fadeOut: 14 });
+
+  t.put('Background', { kind: 'texture', texture: 'solid', colors: [COLOR.ground], box: full, start: 0, duration: end, name: 'Ground', transform: { x: W / 2, y: H / 2 } });
+  for (const [name, q] of [['A video from a page', 0], ['A video from a recording', two.at], ['Both go in', inputs], ['One button', press0], ['It arrives and plays', start5], ['The page as a video', whole], ['Three openings', open], ['Before', at7], ['After', at7 + bLen + sLen], ['The last line', line], ['CUT', end8]] as const) t.mark(q, name);
+  t.mark(press5, 'The first finished video plays', 'payoff');
+  const q = t.done(end, { background: COLOR.ground, master: { lufs: -14, truePeak: -1.5, normalize: true } });
   const cut = Cut.parse({
-    id: 'cut_launch_vertical', ideaId: 'idea_launch_cut', destination: 'reels', sequenceId: q.id, name: 'Now you can', look: 'premium-minimal',
-    direction: { opening: 'A page and a raw recording on either side of a splice. The first thing heard is “Listen.”, then the hum.', shots: 'The real interface once, for the paste, the drop and the button. The rest is finished files.', sound: 'The recording’s own hum until the button is pressed. Before and after come from one finished file, at one level. The bed joins in the key of the repaired phrase.', text: 'Four short labels. Everything else on screen belongs to the page, the interface or the finished videos.', ending: 'The same two halves, finished, then the last line of the real video, with her face held.', voice: 'source' },
-    post: { caption: 'A web page and a raw recording went in. These came out.\n\nMade in CUT, a video studio that runs on your own computer. The page, the speaker and the person are invented for testing.', title: 'You can’t post this. Now you can.', searchPhrases: [], hashtags: [], disclosure: NOTE },
-    covers: [{ frame: 40, label: 'Neither can be posted' }, { frame: both + 40, label: 'Now you can' }],
-    testPlan: ['Compare with an opening that starts on the repaired sound and shows both raw inputs second.', 'Look at how many people are still watching when the hum stops. If they leave before it, move the button forward.', 'Watch once without sound: the two pairs of labels should tell the story alone.'],
-    promise: { text: 'The hum is gone and both inputs are videos', paidAtFrame: take0 + beforeLen + screwLen + 12, evidenceId: 'ev_compare' }, createdAt: '2026-12-26T00:00:00.000Z',
+    id: 'cut_launch_vertical', ideaId: 'idea_launch_cut', destination: 'reels', sequenceId: q.id, name: 'From this', look: 'premium-minimal',
+    direction: { opening: 'A finished video and the words “CUT made this video”. The splice peels it back to the page it was made from, at the same moment of the same page. Then the same with the recording, from its false start.', shots: 'One visit to CUT in a window of the film’s own shape: address, folder, button, first video. The rest is finished files.', sound: 'The finished files and the recording with their own sound. Before and after come from one finished file, at one level. The bed is away while they are heard.', text: 'Short lines above the picture, with the name of the file or the address under them.', ending: 'The last line of a finished video, then the two halves close and are CUT’s mark.', voice: 'source' },
+    post: { caption: 'An address and a folder went in. These videos came out.\n\nMade in CUT, a video studio that runs on your own computer. The page, the recording and the person are invented for testing.', title: 'CUT made this video from this web page', searchPhrases: [], hashtags: [], disclosure: NOTE },
+    covers: [{ frame: 20, label: 'CUT made this video' }, { frame: whole + 4, label: 'The finished video' }],
+    testPlan: ['Compare with an opening that shows both sources first and the finished videos second.', 'Look at how many people are still watching when the address is typed. If they leave before it, shorten the second pair.', 'Watch once without sound: the lines above the pictures should tell the story alone.'],
+    promise: { text: 'An address and a folder become videos that play', paidAtFrame: press5, evidenceId: 'ev_first' }, createdAt: '2026-12-26T00:00:00.000Z',
   });
   return { cut, sequences: [...t.nested, q] };
+}
+
+/** Two flat halves in the colours of the two inputs close like doors, and drawn back they are the mark of apps/studio/src/ui/mark.svg. */
+function sign(t: Table, start: number, duration: number): void {
+  const shut = 6, back = 9, small = 15, size = 250, view = 32, unit = size / view, far = 125 / unit;
+  t.rect('End', { start: start + shut, duration: duration - shut, name: 'Ground', box: full, fill: COLOR.ground, at: { x: W / 2, y: H / 2 } });
+  // The middle of the gap in the mark stays in the middle of the picture; evenly drawn back means evenly in powers.
+  const mid: Vec2 = [16.35, 16], steps: [number, number, 'linear'][] = [];
+  for (let q = 0; q <= small; q++) { const u = 1 - (1 - q / small) ** 3; steps.push([back + q, far ** (1 - u), 'linear']); }
+  const scale = keys([0, far, 'linear'], ...steps);
+  for (const [name, path, color, from] of [['Mark, website', 'M4 4h16.5L12 24H4z', COLOR.web, -1], ['Mark, footage', 'M20 8h8v20H11.5z', COLOR.film, 1]] as const) {
+    t.put('End', { kind: 'shape', shape: 'path', start, duration, name, path, viewBox: [0, 0, view, view], box: [size, size], fill: color, transform: { x: keys([0, W / 2 + from * W * 0.9, { bezier: [0.5, 0, 0.9, 0.6] }], [shut, W / 2, 'linear']), y: H * 0.42, scale, anchor: [mid[0] / view, mid[1] / view] } });
+  }
+  t.fx('impact', start + shut, { gain: -4, length: 50 });
+  const type = start + back + small - 5, rest = duration - back - small + 5, fade: TextAnim = { type: 'fade', frames: 6, by: 'block', stagger: 0 };
+  t.type('End', 'CUT', { start: type, duration: rest, style: display(210, { align: 'center' }), at: { x: W / 2, y: H * 0.42 + 250, anchor: [0.5, 0.5] }, maxWidth: W, enter: fade, role: 'title' });
+  t.type('End', 'A video studio on\nyour own computer.', { start: type, duration: rest, style: display(74, { align: 'center', weight: 700, lineHeight: 1.16 }), at: { x: W / 2, y: H * 0.42 + 440, anchor: [0.5, 0.5] }, maxWidth: 940, maxLines: 2, enter: fade, role: 'title' });
+  t.type('End', 'Sample page and recording made for testing.', { start: type, duration: rest, style: plain(38, { align: 'center', color: COLOR.soft, weight: 400 }), at: { x: W / 2, y: H * 0.42 + 610, anchor: [0.5, 0.5] }, maxWidth: 940, maxLines: 1, enter: fade, role: 'credit' });
 }

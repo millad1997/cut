@@ -34,8 +34,13 @@ async function node(args: string[], env: Record<string, string> = {}): Promise<v
 export async function buildApps(): Promise<void> {
   for (const [app, dir] of [['studio', 'studio'], ['live', 'live-player']]) await node(['node_modules/vite/bin/vite.js', 'build', `apps/${app}`, '--outDir', join(WORK, dir), '--emptyOutDir', '--logLevel', 'error']);
 }
-/** The repair recording of the fixtures, made again from its script. */
-export const makeFootage = (): Promise<void> => node(['fixtures/footage/make.mjs', 'repair'], { CUT_FIXTURE_DIR: join(WORK, 'footage') });
+/** The folder that is dropped into CUT. */
+export const FOLDER = join(WORK, 'footage/speaker-repair');
+/**
+ * The repair recording of the fixtures, made again from its script, with a hum that small speakers can play too. The recording is
+ * where the before and the after come from, so this is the place to make them comparable on a phone; nothing is levelled later.
+ */
+export const makeFootage = (): Promise<void> => node(['--input-type=module', '-e', `await (await import(${JSON.stringify(new URL('../../fixtures/footage/repair.mjs', import.meta.url).href)})).repair(${JSON.stringify(FOLDER)}, { buzz: 0.25 })`]);
 
 export class Cut {
   readonly url: string;

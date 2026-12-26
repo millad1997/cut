@@ -31,9 +31,9 @@ export class Space {
    * Part of a filmed page as a surface. `mask` is a path in shares of the part, for cutting it along a line; `scale` is world
    * units per CSS px. The picture keeps the density it was filmed at.
    */
-  page(captureId: string, area: Rect, duration: number, map: TimeMap, o: Partial<Plane> & { mask?: string; maskAt?: Anim<Vec4>; pointer?: Partial<Pointer>; density?: number; scale?: number; name?: string } = {}): Plane {
-    const { mask, maskAt, pointer, density = 2, scale = 1, name, ...rest } = o, W = area[2] * density, H = area[3] * density;
-    const s = this.nest(name ?? 'Interface', W, H, duration, [{ kind: 'capture', captureId, timeMap: map, box: [Math.round(W), Math.round(H)], view: [area[0] + area[2] / 2, area[1] + area[3] / 2, area[2]], pointer: { style: 'none', color: '#ffffff', size: 1, travel: 12, ...pointer }, device: 'none', radius: 0, highlights: [], ...(mask && { mask: { type: 'path', path: mask, ...(maskAt && { rect: maskAt }), channel: 'alpha', feather: 0, invert: false } }) }]);
+  page(captureId: string, area: Rect, duration: number, map: TimeMap, o: Partial<Plane> & { mask?: string; maskAt?: Anim<Vec4>; pointer?: Partial<Pointer>; density?: number; scale?: number; name?: string; matte?: string; /** Moves the picture over the page, for a part whose place changes. The size stays that of `area`. */ view?: Anim<Vec3> } = {}): Plane {
+    const { mask, maskAt, pointer, density = 2, scale = 1, name, matte, view, ...rest } = o, W = area[2] * density, H = area[3] * density;
+    const s = this.nest(name ?? 'Interface', W, H, duration, [{ kind: 'capture', captureId, timeMap: map, box: [Math.round(W), Math.round(H)], view: view ?? [area[0] + area[2] / 2, area[1] + area[3] / 2, area[2]], pointer: { style: 'none', color: '#ffffff', size: 1, travel: 12, ...pointer }, device: 'none', radius: 0, highlights: [], ...(matte && { matte }), ...(mask && { mask: { type: 'path', path: mask, ...(maskAt && { rect: maskAt }), channel: 'alpha', feather: 0, invert: false } }) }]);
     return this.plane('page', { type: 'sequence', sequenceId: s.id }, [area[2] * scale, area[3] * scale], rest);
   }
   /** A file playing on a surface, cropped if asked. */
