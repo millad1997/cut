@@ -1,0 +1,94 @@
+#!/usr/bin/env bash
+# Starts CUT from anywhere: finds a suitable Node, then hands over to scripts/start.mjs. Works with the bash 3.2 that macOS ships.
+set -euo pipefail
+
+src="${BASH_SOURCE[0]}"
+while [ -h "$src" ]; do
+  dir="$(cd -P "$(dirname "$src")" && pwd)"
+  src="$(readlink "$src")"
+  case "$src" in /*) ;; *) src="$dir/$src" ;; esac
+done
+ROOT="$(cd -P "$(dirname "$src")" && pwd)"
+
+usage() {
+  cat <<'TEXT'
+Usage: ./cut [command] [options]
+
+  start      Start CUT and open it in the browser. This is the default.
+  setup      Install or update everything CUT needs. Add --writer for the local writer.
+  doctor     Show what is ready and what is missing. Changes nothing.
+  test       Run the quick tests. Also: test integration, test acceptance, test all.
+  help       Show this text. Add --help to start or setup for their options.
+TEXT
+}
+
+# Node 22.18, 23.6 and later run TypeScript directly.
+good_node() {
+  [ -n "$1" ] && [ -x "$1" ] && "$1" -e 'const [a,b]=process.versions.node.split(".").map(Number);process.exit(a>=24||(a===23&&b>=6)||(a===22&&b>=18)?0:1)' 2>/dev/null
+}
+find_node() {
+  local n
+  for n in "${CUT_NODE:-}" "$(command -v node || true)" \
+    /opt/homebrew/bin/node /opt/homebrew/opt/node@2[2-9]/bin/node /usr/local/bin/node /usr/local/opt/node@2[2-9]/bin/node \
+    "$HOME"/.nvm/versions/node/*/bin/node "$HOME"/.local/share/fnm/node-versions/*/installation/bin/node \
+    "$HOME/Library/Application Support"/fnm/node-versions/*/installation/bin/node "$HOME"/.local/share/mise/installs/node/*/bin/node "$HOME/.volta/bin/node"; do
+    if good_node "$n"; then echo "$n"; return 0; fi
+  done
+  return 1
+}
+get_node() {
+  local brew=""
+  for b in "$(command -v brew || true)" /opt/homebrew/bin/brew /usr/local/bin/brew; do [ -n "$b" ] && [ -x "$b" ] && brew="$b" && break; done
+  echo "CUT needs Node 22.18 or newer, and none was found on this computer." >&2
+  if [ "$(uname)" = Darwin ] && [ -n "$brew" ]; then
+    if [ -t 0 ]; then
+      printf 'Install it now with Homebrew (brew install node@24)? [Y/n] ' >&2
+      read -r answer
+      case "$answer" in [Nn]*) return 1 ;; esac
+    else
+      echo "Installing it with Homebrew: brew install node@24" >&2
+    fi
+    "$brew" install node@24 >&2 || return 1
+    return 0
+  fi
+  if [ "$(uname)" = Darwin ]; then
+    cat >&2 <<'TEXT'
+Choose one, then run ./cut again:
+  1. Open https://nodejs.org/en/download, download the macOS installer (LTS) and run it.
+  2. Or install Homebrew by following https://brew.sh, then run: brew install node@24
+TEXT
+  else
+    echo "Install it from https://nodejs.org/en/download or with your package manager, then run ./cut again." >&2
+  fi
+  return 1
+}
+
+command="${1:-start}"
+case "$command" in
+  help|-h|--help) usage; exit 0 ;;
+  -*) command=start ;;
+  start|setup|doctor|test) [ $# -gt 0 ] && shift ;;
+  *) echo "Unknown command: $command" >&2; usage >&2; exit 2 ;;
+esac
+
+NODE="$(find_node)" || { get_node || exit 1; NODE="$(find_node)" || { echo "Node was installed but could not be found. Open a new terminal window and run ./cut again." >&2; exit 1; }; }
+PATH="$(dirname "$NODE"):$PATH"
+# Windows opened from Finder do not know Homebrew's folder.
+if [ -d /opt/homebrew/bin ]; then PATH="$PATH:/opt/homebrew/bin"; fi
+export PATH
+# Node ignores proxy settings unless asked.
+if [ -n "${HTTPS_PROXY:-${https_proxy:-}}" ]; then export NODE_USE_ENV_PROXY=1; fi
+
+case "$command" in
+  start) exec "$NODE" --disable-warning=ExperimentalWarning --disable-warning=UNDICI-EHPA "$ROOT/scripts/start.mjs" "$@" ;;
+  setup) exec "$NODE" --disable-warning=ExperimentalWarning --disable-warning=UNDICI-EHPA "$ROOT/scripts/setup.mjs" "$@" ;;
+  doctor) exec "$NODE" --disable-warning=ExperimentalWarning --disable-warning=UNDICI-EHPA "$ROOT/scripts/setup.mjs" --check "$@" ;;
+  test)
+    cd "$ROOT"
+    kind="${1:-unit}"; [ $# -gt 0 ] && shift
+    case "$kind" in
+      unit|integration|acceptance) exec "$NODE" node_modules/vitest/vitest.mjs run --project "$kind" "$@" ;;
+      all) exec "$NODE" node_modules/vitest/vitest.mjs run "$@" ;;
+      *) exec "$NODE" node_modules/vitest/vitest.mjs run --project unit "$kind" "$@" ;;
+    esac ;;
+esac

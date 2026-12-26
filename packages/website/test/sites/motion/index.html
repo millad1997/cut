@@ -1,0 +1,12 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Pace Clock</title><meta name="description" content="Set a pace and watch the lap fill.">
+<style>
+body{margin:0;font:17px/1.4 system-ui,sans-serif;background:#fff;color:#111}main{padding:34px 20px}h1{font-size:30px;margin:0 0 18px}
+/* The box moves 300 px in exactly 600 ms, linearly: position proves the time of every captured frame. */
+#box{width:60px;height:60px;border-radius:12px;background:#4338ca;transition:transform 600ms linear}#box.go{transform:translateX(300px)}
+#ring{margin-top:26px;height:26px;border-radius:13px;background:#e5e7eb;overflow:hidden}#fill{height:100%;width:0;background:#e11d48}
+button{font:inherit;font-size:20px;margin-top:26px;padding:14px 26px;border:0;border-radius:14px;background:#111;color:#fff}button:active{background:#4338ca}#count{font-size:54px;font-weight:700;margin-top:18px;font-variant-numeric:tabular-nums}
+</style></head><body><main><h1>Run one lap</h1><div id="box"></div><div id="ring"><div id="fill"></div></div><div id="count" aria-live="polite">0 m</div><button type="button">Start lap</button></main>
+<script>
+const box=document.getElementById('box'),fill=document.getElementById('fill'),count=document.getElementById('count');
+document.querySelector('button').onclick=()=>{box.classList.add('go');const t0=performance.now();(function step(now){const p=Math.min(1,(performance.now()-t0)/1000);fill.style.width=p*100+'%';count.textContent=Math.round(p*400)+' m';if(p<1)requestAnimationFrame(step)})()};
+</script></body></html>

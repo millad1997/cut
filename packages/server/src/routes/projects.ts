@@ -1,0 +1,122 @@
+import { activateOpening, Brief, BrandKit, Word, type PatchRequest, type Project, type Sentence, type Transcript } from '@cut/core';
+import { z } from 'zod';
+import { read, type App, type Params } from '../app.ts';
+import { chosenFields } from '../brief.ts';
+import { notFound, UserError } from '../errors.ts';
+import { exists } from '../files.ts';
+import { checkOffline } from '../pipelines/relink.ts';
+import type { Summaries } from '../summaries.ts';
+
+const Name = z.string().trim().min(1, 'A name is needed.').max(200);
+const ImmerPatch = z.object({ op: z.enum(['add', 'replace', 'remove']), path: z.array(z.union([z.string(), z.number().int()])).max(64), value: z.unknown().optional() });
+const PatchBody = z.object({ baseRev: z.number().int(), label: z.string().max(200).default('Edit'), patches: z.array(ImmerPatch).min(1).max(20_000), inverse: z.array(ImmerPatch).default([]), origin: z.enum(['user', 'chat', 'insights']).default('user') });
+const ProjectChange = z.object({ name: Name.optional(), brief: z.record(z.string(), z.unknown()).optional(), brand: z.record(z.string(), z.unknown()).optional() }).strict();
+
+export function projectRoutes(app: App, summaries: Summaries): void {
+  const { http, store } = app;
+  const checked = new Map<string, number>();
+
+  http.get('/api/projects', () => summaries.list());
+  http.post('/api/projects', async (req) => {
+    const { name } = read(z.object({ name: Name.optional() }), req.body);
+    return store.create(name ?? 'Untitled', {}, (p) => { p.settings.research = app.prefs.get('research', 'off'); });
+  });
+  http.get<Params<'id'>>('/api/projects/:id', async (req) => {
+    const { id } = req.params, opening = !store.isOpen(id);
+    const payload = await store.payload(id);
+    // Disks come and go while CUT is running, so this is looked at again whenever the project is loaded.
+    if (Date.now() - (checked.get(id) ?? 0) > 10_000) {
+      checked.set(id, Date.now());
+      void checkOffline(app, id).catch((e) => app.log('Checking for missing files failed.', e));
+    }
+    if (opening) void app.cache.tidy(store.dir(id)).catch((e) => app.log('Tidying the cache failed.', e));
+    return payload;
+  });
+  http.patch<Params<'id'>>('/api/projects/:id', async (req) => {
+    const { name, brief, brand } = read(ProjectChange, req.body);
+    const label = name && !brief && !brand ? 'Rename project' : brand && !brief ? 'Change brand' : 'Change brief';
+    await store.change(req.params.id, label, (d) => {
+      if (name) d.name = name;
+      if (brief) {
+        const next = Brief.parse({ ...d.brief, ...brief });
+        const set = Object.keys(brief).filter((k) => k !== 'assumed');
+        // What a person typed is no longer an assumption, and CUT will not replace it later.
+        Object.assign(d.brief, next, { assumed: next.assumed.filter((k) => !set.includes(k)) });
+        d.settings.briefChosen = [...new Set([...chosenFields(d), ...set])];
+      }
+      if (brand) d.brand = BrandKit.parse({ ...d.brand, ...brand });
+    }, { origin: 'user' });
+    return store.payload(req.params.id);
+  });
+  http.delete<Params<'id'>>('/api/projects/:id', async (req) => {
+    if (!(await exists(store.dir(req.params.id)))) throw notFound('That project');
+    await app.jobs.cancelProject(req.params.id);
+    return { trashed: await store.moveToTrash(req.params.id) };
+  });
+  http.post<Params<'id'>>('/api/projects/:id/duplicate', (req) => store.duplicate(req.params.id));
+  http.get('/api/trash', () => store.listTrash());
+  http.post<Params<'entry'>>('/api/trash/:entry/restore', (req) => store.restoreFromTrash(req.params.entry));
+
+  http.post<Params<'id'>>('/api/projects/:id/patch', async (req) => ({ rev: await store.patch(req.params.id, read(PatchBody, req.body) as PatchRequest) }));
+  http.post<Params<'id'>>('/api/projects/:id/undo', (req) => store.step(req.params.id, 'undo'));
+  http.post<Params<'id'>>('/api/projects/:id/redo', (req) => store.step(req.params.id, 'redo'));
+
+  http.get<Params<'id'>>('/api/projects/:id/versions', (req) => store.versions(req.params.id));
+  http.post<Params<'id'>>('/api/projects/:id/versions', (req) => store.addVersion(req.params.id, read(z.object({ label: Name }), req.body).label, false));
+  http.get<Params<'id' | 'v'>>('/api/projects/:id/versions/:v', async (req) => ({ project: await store.version(req.params.id, req.params.v) }));
+  http.post<Params<'id' | 'v'>>('/api/projects/:id/versions/:v/restore', (req) => store.restore(req.params.id, req.params.v));
+
+  http.post<Params<'id' | 'c'>>('/api/projects/:id/cuts/:c/opening', async (req) => {
+    const { variantId } = read(z.object({ variantId: z.string() }), req.body);
+    await store.change(req.params.id, 'Switch opening', (d) => {
+      const cut = d.cuts.find((c) => c.id === req.params.c);
+      if (!cut) throw notFound('That cut');
+      if (!d.sequences[cut.sequenceId]?.openings?.variants.some((v) => v.id === variantId)) throw new UserError('That opening is not part of this cut.', { status: 404 });
+      activateOpening(d, cut.sequenceId, variantId);
+    }, { origin: 'user' });
+    return store.payload(req.params.id);
+  });
+
+  const TranscriptBody = z.union([
+    z.object({ words: z.array(Word).max(500_000) }).strict(),
+    z.object({ import: z.object({ format: z.enum(['srt', 'vtt', 'txt', 'json']), text: z.string().min(1, 'The file is empty.') }) }).strict(),
+  ]);
+  http.post<Params<'id' | 't'>>('/api/projects/:id/transcripts/:t', async (req) => {
+    const body = read(TranscriptBody, req.body), { id, t } = req.params;
+    const { project } = await store.read(id);
+    const known: Transcript | undefined = project.transcripts[t] ?? project.transcripts[project.assets[t]?.transcriptId ?? ''];
+    if ('words' in body) {
+      if (!known) throw notFound('That transcript');
+      const next: Transcript = { ...known, words: body.words, sentences: sentencesOf(body.words, known.sentences) };
+      await store.change(id, 'Correct transcript', (d) => { d.transcripts[known.id] = next; }, { origin: 'user' });
+      return next;
+    }
+    // Without a speech model there is no transcript yet, so the address may name the recording instead.
+    const asset = project.assets[known?.assetId ?? t];
+    if (!asset) throw notFound('That recording');
+    const { importTranscript } = await app.services.use('speech', 'importTranscript');
+    const { transcript, problems } = importTranscript(body.import.text, body.import.format, asset.id, asset.video?.durationSec ?? asset.audio?.durationSec ?? 0);
+    await store.change(id, `Import transcript for ${asset.name}`, (d: Project) => {
+      if (known && known.id !== transcript.id) delete d.transcripts[known.id];
+      d.transcripts[transcript.id] = transcript;
+      d.assets[asset.id].transcriptId = transcript.id;
+    }, { origin: 'user' });
+    return { ...transcript, problems };
+  });
+}
+
+/** Rebuilds sentences after words were corrected. Ids are kept where a sentence still starts at the same moment, because evidence quotes them. */
+export function sentencesOf(words: Word[], old: Sentence[]): Sentence[] {
+  const out: Sentence[] = [];
+  let from = 0;
+  words.forEach((w, i) => {
+    const next = words[i + 1];
+    const ends = !next || /[.!?…。！？]["'”’)]*$/.test(w.text) || next.t0 - w.t1 > 0.9 || next.speaker !== w.speaker;
+    if (!ends) return;
+    const first = words[from];
+    const same = old.find((s) => Math.abs(s.t0 - first.t0) < 0.02 && !out.some((o) => o.id === s.id));
+    out.push({ id: same?.id ?? `s${from}_${Math.round(first.t0 * 1000)}`, w0: from, w1: i + 1, t0: first.t0, t1: w.t1, text: words.slice(from, i + 1).map((x) => x.text).join(' '), ...(first.speaker && { speaker: first.speaker }) });
+    from = i + 1;
+  });
+  return out;
+}

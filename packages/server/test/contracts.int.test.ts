@@ -1,0 +1,18 @@
+/** The other packages are loaded by name while CUT runs, so the compiler cannot notice a missing export. This does. */
+import { expect, test } from 'vitest';
+import { Services, type ServiceName } from '../src/services.ts';
+
+const NEEDED: Record<ServiceName, string[]> = {
+  website: ['studio', 'analyzeSite', 'recapture'],
+  footage: ['studio', 'analyzeFootage'],
+  director: ['studio'],
+  research: ['runResearch', 'importResearch', 'applyToIdeas'],
+  exporter: ['exportKit', 'renderStill', 'mixHash', 'cachedMix', 'encoderInfo'],
+  media: ['tools', 'ffmpeg', 'importAsset', 'buildDerived', 'fingerprintFile', 'frameAt'],
+  speech: ['MODELS', 'modelStatus', 'ensureModel', 'importTranscript', 'createNarrator', 'createWriter'],
+  renderer: ['FONTS', 'RENDERER_VERSION'],
+};
+for (const [name, parts] of Object.entries(NEEDED)) test(`${name} has what the server calls`, async () => {
+  const services = new Services({}, () => undefined);
+  await expect(services.use(name as 'media', ...(parts as 'ffmpeg'[]))).resolves.toBeDefined();
+});

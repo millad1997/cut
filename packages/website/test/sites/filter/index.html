@@ -1,0 +1,19 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Trailhead Finder</title><meta name="description" content="Short walks near town, sorted by the time you have.">
+<style>
+*{box-sizing:border-box}body{margin:0;font:16px/1.45 system-ui,sans-serif;background:#f1f5ef;color:#16241a}header{padding:28px 20px 8px}h1{margin:0 0 6px;font-size:30px}
+.tabs{display:flex;gap:8px;padding:12px 20px}.tabs button{font:inherit;padding:10px 16px;border-radius:99px;border:1px solid #b9c9bc;background:#fff;color:#16241a}.tabs button[aria-selected=true]{background:#1f6b3a;border-color:#1f6b3a;color:#fff}
+.find{padding:4px 20px 12px}.find input{font:inherit;width:100%;padding:12px 14px;border-radius:12px;border:1px solid #b9c9bc}
+ul{list-style:none;margin:0;padding:0 20px 40px;display:grid;gap:10px}li{background:#fff;border-radius:14px;padding:14px 16px;display:flex;justify-content:space-between;gap:12px}li b{display:block}li span{color:#4e6555}
+#n{padding:0 20px 10px;font-weight:600}@media(min-width:800px){ul{grid-template-columns:1fr 1fr 1fr}}
+</style></head><body><header><h1>Trailhead Finder</h1><p>Twelve walks. Pick the time you have.</p></header>
+<nav class="tabs" role="tablist" aria-label="Time"><button role="tab" aria-selected="true" data-tab="all">All</button><button role="tab" aria-selected="false" data-tab="30">30 min</button><button role="tab" aria-selected="false" data-tab="60">1 hour</button><button role="tab" aria-selected="false" data-tab="120">2 hours</button></nav>
+<div class="find"><input type="search" aria-label="Search walks" placeholder="Search walks, e.g. lake"></div><p id="n" aria-live="polite">12 walks</p>
+<ul id="walks" aria-label="Walks"></ul>
+<script>
+const W=[['Mill Lake loop',30,'flat'],['Quarry steps',30,'steep'],['Heron pond',30,'flat'],['Old rail path',60,'flat'],['Lake shore north',60,'flat'],['Beacon ridge',60,'steep'],['Fern hollow',60,'shady'],['Chapel wood',60,'shady'],['Lake to village',120,'flat'],['Stony back',120,'steep'],['Three bridges',120,'shady'],['Long meadow',120,'flat']];
+let tab='all',q='';const ul=document.getElementById('walks'),n=document.getElementById('n');
+function draw(){const L=W.filter(w=>(tab==='all'||w[1]==tab)&&w[0].toLowerCase().includes(q));ul.innerHTML=L.map(w=>`<li><b>${w[0]}</b><span>${w[1]} min, ${w[2]}</span></li>`).join('');n.textContent=L.length===1?'1 walk':L.length?L.length+' walks':'No walks match'}
+document.querySelectorAll('[role=tab]').forEach(b=>b.onclick=()=>{tab=b.dataset.tab;document.querySelectorAll('[role=tab]').forEach(x=>x.setAttribute('aria-selected',x===b));draw()});
+let h;document.querySelector('input').addEventListener('input',e=>{clearTimeout(h);h=setTimeout(()=>{q=e.target.value.trim().toLowerCase();draw()},250)});draw();
+</script></body></html>

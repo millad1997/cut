@@ -1,0 +1,213 @@
+import { mkdirSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { join } from 'node:path';
+import { beforeAll, describe, expect, it } from 'vitest';
+import { activateOpening, DEFAULT_RENDER, type Project, type RenderSettings } from '@cut/core';
+import { importAsset, openFrameReader, probe } from '@cut/media';
+import { cfr, flashBeep, OUT, readBarcode, vfr, vfrKept } from '../../media/test/testmedia.ts';
+import { inspectExport } from '../src/inspect.ts';
+import { chooseFormat } from '../src/formats.ts';
+import { renderSequence, renderWith, type RenderProgress } from '../src/render.ts';
+import { renderStill } from '../src/still.ts';
+import { caption, nested, project, shape, sound, synth, text, video } from './builders.ts';
+
+process.env.CUT_RENDER_WORKERS ??= '2';
+const dir = join(OUT, 'render-test');
+const set = (o: Partial<RenderSettings> = {}): RenderSettings => ({ ...DEFAULT_RENDER, quality: 'draft', ...o });
+const run = (p: Project, name: string, s: Partial<RenderSettings> = {}, o: { signal?: AbortSignal; onProgress?(x: RenderProgress): void } = {}) => renderSequence({ project: p, projectDir: dir, sequenceId: 'main', settings: set(s), outFile: join(dir, name), ...o });
+const codes = async (file: string, w: number, h: number, count: number, fps: number) => {
+  const r = openFrameReader(file, { width: w, height: h }), out: number[] = [];
+  for (let i = 0; i < count; i++) out.push(readBarcode((await r.frameAt((i + 0.25) / fps)).data, w, h));
+  r.close();
+  return out;
+};
+beforeAll(() => { rmSync(dir, { recursive: true, force: true }); mkdirSync(dir, { recursive: true }); });
+
+describe('frame accuracy', () => {
+  it('puts every source frame exactly where the timeline says, across chunk boundaries', async () => {
+    const a = await importAsset(await cfr());
+    const p = project({ width: 480, height: 270, duration: 150, assets: [a], visual: [[
+      video(a.id, 0, 50, 480, 270, { sourceIn: 1 }),
+      video(a.id, 50, 40, 480, 270, { sourceIn: 0.5, speed: 2 }),
+      video(a.id, 90, 30, 480, 270, { timeMap: [{ f: 0, s: 4 }, { f: 30, s: 3 }] }),
+      video(a.id, 120, 30, 480, 270, { timeMap: [{ f: 0, s: 2 }, { f: 30, s: 2 }] }),
+    ]] });
+    const r = await run(p, 'accuracy.mp4');
+    expect(r).toMatchObject({ width: 480, height: 270, frames: 150, fps: 30, hasAudio: true });
+    const want = Array.from({ length: 150 }, (_, i) => (i < 50 ? 30 + i : i < 90 ? 15 + (i - 50) * 2 : i < 120 ? 120 - (i - 90) : 60));
+    expect(await codes(r.file, 480, 270, 150, 30)).toEqual(want);
+  });
+  it('is exact for variable-rate sources and 29.97 fps timelines', async () => {
+    const a = await importAsset(await vfr()), fps = { num: 30000, den: 1001 };
+    const p = project({ width: 480, height: 270, duration: 200, fps, assets: [a], visual: [[video(a.id, 0, 200, 480, 270)]] });
+    const r = await run(p, 'vfr.mp4');
+    const want = Array.from({ length: 200 }, (_, i) => vfrKept.filter((k) => k / 30 <= (i * 1001) / 30000 + 0.0015).at(-1)!);
+    expect(await codes(r.file, 480, 270, 200, 30000 / 1001)).toEqual(want);
+    expect((await probe(r.file)).video).toMatchObject({ vfr: false, fps: 29.97 });
+  });
+  it('exports at another frame rate and size', async () => {
+    const a = await importAsset(await cfr());
+    const p = project({ width: 480, height: 270, duration: 60, assets: [a], visual: [[video(a.id, 0, 60, 480, 270)]] });
+    const r = await run(p, 'half.mp4', { fps: 15, scale: 0.5 });
+    expect(r).toMatchObject({ width: 240, height: 136, fps: 15, frames: 30 });
+    expect(await codes(r.file, 240, 136, 30, 15)).toEqual(Array.from({ length: 30 }, (_, i) => i * 2));
+  });
+});
+
+describe('sound and picture', () => {
+  it('keep a flash and its beep together to well under a frame', async () => {
+    const a = await importAsset(await flashBeep());
+    const p = project({ width: 320, height: 568, duration: 150, assets: [a], visual: [[video(a.id, 0, 150, 320, 568, { sourceIn: 0.5 })]], audio: [[sound(a.id, 0, 150, { sourceIn: 0.5 })]] });
+    const r = await run(p, 'sync.mp4');
+    const { runFfmpeg } = await import('@cut/media');
+    const luma = (await runFfmpeg(['-i', r.file, '-map', '0:v', '-vf', 'scale=2:2,format=gray', '-f', 'rawvideo', 'pipe:1'], { capture: 'stdout' })).stdout;
+    const pcm = (await runFfmpeg(['-i', r.file, '-map', '0:a', '-ac', '1', '-ar', '48000', '-f', 's16le', 'pipe:1'], { capture: 'stdout' })).stdout;
+    const flashes: number[] = [], beeps: number[] = [];
+    for (let i = 1; i < luma.length / 4; i++) if (luma[i * 4] > 120 && luma[(i - 1) * 4] <= 120) flashes.push(i / 30);
+    let quiet = 9999;
+    for (let i = 0; i < pcm.length / 2; i++) { if (Math.abs(pcm.readInt16LE(i * 2)) > 2500) { if (quiet > 9600) beeps.push(i / 48000); quiet = 0; } else quiet++; }
+    expect(flashes).toHaveLength(5);
+    expect(beeps).toHaveLength(5);
+    flashes.forEach((t, i) => expect(Math.abs(t - beeps[i]), `flash ${t} beep ${beeps[i]}`).toBeLessThan(0.004));
+    const qa = await inspectExport(r.file, { width: 320, height: 568, fps: 30, durationSec: 5, audio: true, audible: true, loudness: r.loudness, container: 'mp4' });
+    expect(qa.filter((c) => c.status === 'fail')).toEqual([]);
+    expect(qa.find((c) => c.id === 'sync')!.status).toBe('pass');
+  });
+});
+
+describe('resuming and reuse', () => {
+  const make = () => project({ width: 360, height: 640, duration: 300, visual: [[shape(0, 300, 360, 640, '#1c3a5e')], [text('Hello there', 0, 100, 360, 640), text('Second half', 200, 100, 360, 640)]], captions: [caption('one', 10, 60), caption('two', 240, 50)], audio: [[synth('tap', 30, 10)]] });
+  it('continues after an interruption', async () => {
+    const p = make(), c = new AbortController(), seen: RenderProgress[] = [];
+    await expect(run(p, 'resume.mp4', {}, { signal: c.signal, onProgress: (x) => { seen.push(x); if (x.frame >= 140) c.abort(); } })).rejects.toThrow(/Cancelled/);
+    expect(readdirSync(dir).filter((f) => f.startsWith('resume') || f.startsWith('.resume'))).toEqual([]);
+    const done = readdirSync(join(dir, 'cache', 'chunks')).length;
+    expect(done).toBeGreaterThanOrEqual(2);
+    const again: RenderProgress[] = [];
+    const r = await run(p, 'resume.mp4', {}, { onProgress: (x) => again.push(x) });
+    expect(r.chunks.reused).toBeGreaterThanOrEqual(2);
+    expect(r.chunks.total).toBe(7);
+    // Progress never goes backwards and ends at the real total.
+    const frames = again.filter((x) => x.stage !== 'Mixing the sound').map((x) => x.frame);
+    expect(frames).toEqual([...frames].sort((a, b) => a - b));
+    expect(frames.at(-1)).toBe(300);
+  });
+  it('draws only what an edit touches, and nothing after no edit', async () => {
+    const p = make();
+    await run(p, 'edit.mp4');
+    expect((await run(p, 'edit.mp4')).chunks).toEqual({ total: 7, reused: 7 });
+    const q = structuredClone(p);
+    const cap = q.sequences.main.tracks.find((t) => t.kind === 'caption')!.clips[1];
+    if (cap.kind === 'caption') cap.text = 'changed';
+    // Frames 240–290 fall into chunks 225–270 and 270–300.
+    expect((await run(q, 'edit.mp4')).chunks).toEqual({ total: 7, reused: 5 });
+    q.sequences.main.tracks.at(-1)!.clips[0].start = 60;
+    expect((await run(q, 'edit.mp4')).chunks).toEqual({ total: 7, reused: 7 });
+    // Shortening moves only the last boundary: a 10-frame leftover joins the chunk before it.
+    q.sequences.main.duration = 280;
+    expect((await run(q, 'edit.mp4')).chunks).toEqual({ total: 6, reused: 5 });
+  });
+  it('switching the opening keeps every frame of the body', async () => {
+    const p = make(), s = p.sequences.main;
+    for (const [i, col] of ['#a02020', '#20a020'].entries()) p.sequences[`open${i}`] = { ...structuredClone(s), id: `open${i}`, name: `Opening ${i}`, duration: 70, role: 'opening', tracks: [{ ...structuredClone(s.tracks[0]), clips: [shape(0, 70, 360, 640, col)] }] };
+    const clip = nested('open0', 0, 70, 360, 640);
+    s.tracks.push({ ...structuredClone(s.tracks[0]), id: 'opening', clips: [clip] });
+    s.openings = { handoff: 70, clipId: clip.id, active: 'a', variants: [{ id: 'a', label: 'A', hypothesis: '', sequenceId: 'open0' }, { id: 'b', label: 'B', hypothesis: '', sequenceId: 'open1' }] };
+    const first = await run(p, 'open-a.mp4');
+    const q = structuredClone(p);
+    activateOpening(q, 'main', 'b');
+    const second = await run(q, 'open-b.mp4');
+    expect(second.chunks.reused).toBe(first.chunks.total - 2);
+    const at = async (f: string, sec: number) => { const r = openFrameReader(f, { width: 36, height: 64 }); const d = Buffer.from((await r.frameAt(sec)).data); r.close(); return d; };
+    expect((await at(first.file, 1)).equals(await at(second.file, 1))).toBe(false);
+    expect((await at(first.file, 70 / 30)).equals(await at(second.file, 70 / 30))).toBe(true);
+    expect((await at(first.file, 8)).equals(await at(second.file, 8))).toBe(true);
+  });
+  it('survives a render process that dies', async () => {
+    const p = make();
+    p.sequences.main.background = '#332211';
+    const { execFileSync } = await import('node:child_process');
+    let killed = false;
+    const r = await run(p, 'crash.mp4', {}, { onProgress: (x) => {
+      if (killed || x.frame < 20) return;
+      const kids = execFileSync('ps', ['-A', '-o', 'pid=,ppid=,command=']).toString().split('\n').filter((l) => l.includes('export/src/worker.ts') && Number(l.trim().split(/\s+/)[1]) === process.pid);
+      if (kids.length) { process.kill(Number(kids[0].trim().split(/\s+/)[0]), 'SIGKILL'); killed = true; }
+    } });
+    expect(killed).toBe(true);
+    expect(r.frames).toBe(300);
+  });
+  it('switches encoder when the first one fails, and says so', async () => {
+    const p = make(), s = set(), good = await chooseFormat(s, { num: 30, den: 1 });
+    p.sequences.main.duration = 60;
+    const o = { project: p, projectDir: dir, sequenceId: 'main', settings: s, outFile: join(dir, 'fallback.mp4') };
+    const broken = { ...good, encoder: 'broken', chunkArgs: ['-c:v', 'libx264', '-preset', 'no-such-preset'] };
+    const r = await renderWith(o, broken, good);
+    expect(r.encoder).toBe('libx264');
+    expect(r.warnings.join()).toMatch(/broken encoder stopped working/);
+    await expect(renderWith(o, broken, null)).rejects.toThrow();
+  });
+  it('leaves no processes behind when the program is killed', async () => {
+    const { spawn, execFileSync } = await import('node:child_process'), { writeFileSync } = await import('node:fs');
+    const p = make();
+    p.sequences.main.background = '#0a0b0c';
+    writeFileSync(join(dir, 'killed.json'), JSON.stringify(p));
+    const code = `import { renderSequence } from ${JSON.stringify(join(import.meta.dirname, '../src/index.ts'))}; import { readFileSync } from 'node:fs'; await renderSequence({ project: JSON.parse(readFileSync(${JSON.stringify(join(dir, 'killed.json'))}, 'utf8')), projectDir: ${JSON.stringify(dir)}, sequenceId: 'main', settings: ${JSON.stringify(set())}, outFile: ${JSON.stringify(join(dir, 'killed.mp4'))}, onProgress: (x) => { if (x.frame > 5) console.log(x.frame); } });`;
+    const child = spawn(process.execPath, ['--input-type=module', '-e', code], { stdio: ['ignore', 'pipe', 'inherit'] });
+    await new Promise<void>((ok, no) => { child.stdout.once('data', () => ok()); child.once('exit', (c) => no(new Error(`ended early with ${c}`))); });
+    const kids = execFileSync('ps', ['-A', '-o', 'pid=,ppid=']).toString().trim().split('\n').map((l) => l.trim().split(/\s+/).map(Number)).filter(([, pp]) => pp === child.pid).map(([pid]) => pid);
+    expect(kids.length).toBeGreaterThan(0);
+    child.kill('SIGKILL');
+    const alive = (pid: number) => { try { process.kill(pid, 0); return true; } catch { return false; } };
+    for (let i = 0; i < 100 && kids.some(alive); i++) await new Promise((r) => setTimeout(r, 100));
+    expect(kids.filter(alive)).toEqual([]);
+  });
+  it('says which file is missing instead of rendering around it', async () => {
+    const a = await importAsset(await cfr());
+    a.file.path = '/nowhere/holiday.mp4'; a.name = 'holiday';
+    const p = project({ width: 320, height: 180, duration: 30, assets: [a], visual: [[video(a.id, 0, 30, 320, 180)]] });
+    await expect(run(p, 'missing.mp4')).rejects.toThrow(/holiday.*\/nowhere\/holiday\.mp4/);
+  });
+});
+
+describe('formats', () => {
+  const p = project({ width: 320, height: 320, duration: 45, visual: [[shape(0, 45, 160, 160, '#e04030', { transform: { x: { keys: [{ f: 0, v: 80 }, { f: 44, v: 240, ease: 'linear' }] }, y: 160, scale: 1, rotation: 0, anchor: [0.5, 0.5], opacity: 1 } })]], audio: [[synth('tap', 5, 10)]] });
+  for (const container of ['webm', 'mov'] as const) it(`${container} with transparency`, async () => {
+    const q = structuredClone(p);
+    q.sequences.main.background = 'transparent';
+    const r = await run(q, `alpha.${container}`, { container, alpha: true });
+    const v = await probe(r.file);
+    expect(v.video).toMatchObject({ alpha: true, width: 320, height: 320 });
+    expect(v.audio).toBeDefined();
+    const reader = openFrameReader(r.file, { width: 320, height: 320 }), f = await reader.frameAt(0.02);
+    expect(f.data[(10 * 320 + 310) * 4 + 3]).toBeLessThan(6);
+    const i = (160 * 320 + 80) * 4;
+    expect(f.data[i + 3]).toBeGreaterThan(249);
+    [224, 64, 48].forEach((c, k) => expect(Math.abs(f.data[i + k] - c), `${[...f.data.subarray(i, i + 4)]}`).toBeLessThan(9));
+    reader.close();
+  });
+  it('gif', async () => {
+    const r = await run(p, 'loop.gif', { container: 'gif', fps: 15 });
+    const qa = await inspectExport(r.file, { width: 320, height: 320, fps: 15, durationSec: r.durationSec, audio: false, container: 'gif' });
+    expect(qa.filter((c) => c.status === 'fail')).toEqual([]);
+  });
+  it('png sequence', async () => {
+    const r = await run(p, 'pictures', { container: 'png', alpha: true, scale: 0.5 });
+    expect(readdirSync(r.file)).toHaveLength(45);
+    expect(readdirSync(r.file)[0]).toBe('frame_000001.png');
+    expect((await probe(join(r.file, 'frame_000001.png'))).image).toMatchObject({ width: 160, height: 160 });
+  });
+  it('refuses transparency in MP4 with a way out', async () => { await expect(run(p, 'no.mp4', { alpha: true })).rejects.toThrow(/cannot store transparency/); });
+  it('a still matches the exported frame', async () => {
+    const r = await run(p, 'still.mp4', { quality: 'max' });
+    const png = await renderStill({ project: p, projectDir: dir, sequenceId: 'main', frame: 30, format: 'png' });
+    const { loadImage, createCanvas } = await import('@napi-rs/canvas');
+    const c = createCanvas(320, 320), x = c.getContext('2d');
+    x.drawImage(await loadImage(png), 0, 0);
+    const a = x.getImageData(0, 0, 320, 320).data, reader = openFrameReader(r.file, { width: 320, height: 320 }), b = (await reader.frameAt(1.01)).data;
+    let sum = 0;
+    for (let i = 0; i < a.length; i++) sum += Math.abs(a[i] - b[i]);
+    reader.close();
+    expect(sum / a.length).toBeLessThan(1.5);
+    expect(statSync(r.file).size).toBeGreaterThan(1000);
+    expect(readFileSync(r.file).subarray(0, 4000).includes('moov')).toBe(true);
+  });
+});

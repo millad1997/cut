@@ -1,0 +1,123 @@
+/**
+ * The other CUT packages, loaded when first needed. Starting the server must not wait for a browser, an inference
+ * runtime or a font set, and one broken package must only take its own features with it.
+ *
+ * The shapes below are the contracts in docs/ARCHITECTURE.md, limited to what the server calls.
+ */
+import type { Asset, Capture, Evidence, ExportRecord, FileRef, Narrator, Progress, Project, RenderSettings, ResearchSnapshot, SiteSummary, StoryIdea, Studio, Transcript, Writer } from '@cut/core';
+import { messageOf, UserError } from './errors.ts';
+
+type Job = { signal: AbortSignal };
+export interface RenderProgress { frame: number; total: number; stage: string; fps: number }
+export interface MixRequest { project: Project; projectDir: string; sequenceId: string; music: 'full' | 'none' }
+export interface CaptureChange { captureId: string; status: string; detail: string }
+
+export interface ServiceModules {
+  website: {
+    studio: Studio;
+    analyzeSite(o: Job & { url: string; projectDir: string; onProgress: Progress }): Promise<{ site: SiteSummary; captures: Capture[]; evidence: Evidence[]; /** Limits it ran into, as sentences for the user. */ notes?: string[] }>;
+    recapture(o: Job & { project: Project; projectDir: string; captureIds?: string[]; onProgress: Progress }): Promise<{ captures: Capture[]; changes: CaptureChange[]; /** Facts read again; same ids as before. */ evidence?: Evidence[]; /** Facts the site no longer supports. */ withdrawn?: { evidenceId: string; claim: string; captureId: string }[] }>;
+  };
+  footage: {
+    studio: Studio;
+    analyzeFootage(o: Job & { assets: Asset[]; project: Project; projectDir: string; onProgress: Progress }): Promise<{ transcripts: Transcript[]; evidence: Evidence[]; analyses: Record<string, unknown> }>;
+  };
+  director: { studio: Studio };
+  research: {
+    runResearch(o: Job & { project: Project; projectDir: string; onProgress: Progress }): Promise<ResearchSnapshot>;
+    importResearch(o: Job & { project: Project; projectDir: string; previous: ResearchSnapshot | null; urls: string[]; notes: string; csv: string; screenshots: string[]; platform?: string; onProgress: Progress }): Promise<ResearchSnapshot>;
+    applyToIdeas(snapshot: ResearchSnapshot, ideas: StoryIdea[]): { fits: { ideaId: string; trendId: string | null }[]; comparison: { ideaId: string } | null; snapshot: ResearchSnapshot };
+  };
+  exporter: {
+    exportKit(o: Job & { project: Project; projectDir: string; sequenceId: string; cutId?: string; settings: RenderSettings; onProgress(p: RenderProgress): void }): Promise<ExportRecord>;
+    renderStill(o: { project: Project; projectDir: string; sequenceId: string; frame: number; width?: number; format: 'png' | 'jpeg'; fast?: boolean }): Promise<Uint8Array>;
+    mixHash(o: MixRequest): string;
+    cachedMix(o: MixRequest): Promise<{ file: string; lufs: number; truePeak: number }>;
+    encoderInfo(): Promise<{ hardware: string | null; reason: string }>;
+  };
+  media: {
+    tools: { ffmpeg: string; ffprobe: string };
+    ffmpeg(args: string[], o?: { signal?: AbortSignal; input?: Buffer; capture?: 'stdout' }): Promise<Buffer>;
+    importAsset(file: string, o?: { origin?: Asset['origin']; name?: string; projectDir?: string }): Promise<Asset>;
+    buildDerived(asset: Asset, projectDir: string, o: Job & { onProgress(p: { stage: string; label?: string; progress: number }): void }): Promise<Asset['derived']>;
+    fingerprintFile(file: string): Promise<string>;
+    frameAt(file: string, sec: number, o: { width?: number }): Promise<Buffer>;
+    resolveFile(ref: FileRef, projectDir: string): string;
+  };
+  speech: {
+    MODELS: { id: string; label: string; purpose?: string; licence?: string; bytes?: number; tier?: string }[];
+    modelStatus(id: string): { state: 'ready' | 'missing' | 'partial' | 'broken'; path: string; downloadedBytes: number; totalBytes: number };
+    ensureModel(id: string, o: Job & { onProgress?(p: { stage: string; bytes: number; total: number | null }): void }): Promise<string>;
+    importTranscript(src: string, format: 'srt' | 'vtt' | 'txt' | 'json', assetId: string, durationSec: number): { transcript: Transcript; problems: string[] };
+    createNarrator(): Promise<Narrator | null>;
+    createWriter(): Promise<Writer | null>;
+  };
+  renderer: { FONTS: { family: string; weight: number; italic: boolean; pkg: string; file: string }[]; RENDERER_VERSION: string };
+}
+export type ServiceName = keyof ServiceModules;
+/** Tests replace whole packages, or single functions of them. */
+export type ServiceOverrides = { [K in ServiceName]?: Partial<ServiceModules[K]> };
+
+const PACKAGES: Record<ServiceName, { spec: string; does: string }> = {
+  website: { spec: '@cut/website', does: 'The website studio' },
+  footage: { spec: '@cut/footage', does: 'The footage studio' },
+  director: { spec: '@cut/director', does: 'The studio that combines a website with footage' },
+  research: { spec: '@cut/research', does: 'Research' },
+  exporter: { spec: '@cut/export', does: 'Rendering' },
+  media: { spec: '@cut/media', does: 'Reading media files' },
+  speech: { spec: '@cut/speech', does: 'Speech and writing' },
+  renderer: { spec: '@cut/renderer', does: 'Drawing frames' },
+};
+
+export class Services {
+  readonly #given: ServiceOverrides;
+  readonly #loaded = new Map<ServiceName, Promise<Record<string, unknown>>>();
+  readonly #reported = new Set<ServiceName>();
+  readonly #log: (message: string, error?: unknown) => void;
+  #writer?: Promise<Writer | null>;
+  #narrator?: Promise<Narrator | null>;
+
+  constructor(given: ServiceOverrides, log: (message: string, error?: unknown) => void) { this.#given = given; this.#log = log; }
+
+  /** Loads a package and makes sure it has the parts asked for, so a gap shows up as one sentence instead of a crash later. */
+  async use<K extends ServiceName, P extends keyof ServiceModules[K] & string>(name: K, ...parts: P[]): Promise<Pick<ServiceModules[K], P>> {
+    const { spec, does } = PACKAGES[name];
+    const given = this.#given[name] as Record<string, unknown> | undefined;
+    const covered = given && parts.every((p) => p in given);
+    let mod: Record<string, unknown> = given ?? {};
+    if (!covered) {
+      let load = this.#loaded.get(name);
+      if (!load) { load = import(spec) as Promise<Record<string, unknown>>; this.#loaded.set(name, load); }
+      try { mod = { ...(await load), ...given }; } catch (e) {
+        this.#loaded.delete(name);
+        if (!this.#reported.has(name)) this.#log(`Loading ${spec} failed.`, e); // once is enough; the health page asks again and again
+        this.#reported.add(name);
+        throw new UserError(`${does} could not be started.`, { status: 501, hint: `Run ./cut doctor in the CUT folder to check the installation. (${messageOf(e).split('\n')[0]})`, retryable: true, cause: e });
+      }
+    }
+    const missing = parts.filter((p) => mod[p] === undefined);
+    if (missing.length) throw new UserError(`${does} does not support this yet.`, { status: 501, hint: `${spec} has no ${missing.join(' or ')}.`, retryable: false });
+    return mod as Pick<ServiceModules[K], P>;
+  }
+
+  /** The local writer, or null when none is installed. Kept between jobs, because loading a model takes seconds. */
+  async writer(): Promise<Writer | null> {
+    this.#writer ??= this.use('speech', 'createWriter').then((s) => s.createWriter()).catch((e) => { this.#log('No writer is available; wording falls back to rules.', e); this.#writer = undefined; return null; });
+    return this.#writer;
+  }
+  async narrator(): Promise<Narrator | null> {
+    this.#narrator ??= this.use('speech', 'createNarrator').then((s) => s.createNarrator()).catch((e) => { this.#log('No narrator is available; cuts are led by captions.', e); this.#narrator = undefined; return null; });
+    return this.#narrator;
+  }
+  /** After a model was installed, the next job should find it. */
+  forgetVoices(): void { void this.#stopVoices(); }
+  async #stopVoices(): Promise<void> {
+    const running = [this.#writer, this.#narrator];
+    this.#writer = this.#narrator = undefined;
+    for (const p of running) {
+      const s = (await p) as { close?(): unknown } | null | undefined;
+      await Promise.resolve(s?.close?.()).catch((e) => this.#log('Stopping a speech service failed.', e));
+    }
+  }
+  async close(): Promise<void> { await this.#stopVoices(); }
+}

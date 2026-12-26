@@ -1,0 +1,83 @@
+/*
+ * CUT design tokens. Surfaces are strictly neutral (R = G = B) so nothing in the interface tints a picture.
+ * Each studio owns one accent: --web for websites, --film for footage. Use them for state and identity, never as decoration.
+ * Text colours meet WCAG AA on every surface up to --surface-3.
+ */
+:root {
+  color-scheme: dark;
+
+  /* surfaces, darkest to lightest */
+  --well: #111111;        /* behind pictures, inputs */
+  --surface-0: #1c1c1c;   /* app background */
+  --surface-1: #242424;   /* panels */
+  --surface-2: #2d2d2d;   /* controls */
+  --surface-3: #383838;   /* control hover, selected row */
+  --surface-4: #474747;   /* control pressed */
+  --line: #353535;
+  --line-strong: #565656;
+  --scrim: rgb(0 0 0 / 0.6);
+
+  /* text */
+  --text-1: #f2f2f2;
+  --text-2: #c2c2c2;
+  --text-3: #a3a3a3;
+  --text-disabled: #757575;
+  --on-accent: #0d0d0d;   /* text on --web, --film, --ok, --warn */
+
+  /* studio accents */
+  --web: #5b9cff;
+  --web-hover: #7db1ff;
+  --web-dim: #22344f;
+  --film: #ff6a45;
+  --film-hover: #ff8a6b;
+  --film-dim: #4d2a20;
+
+  /* state */
+  --ok: #6fcf8e;
+  --ok-dim: #21382a;
+  --warn: #f0c04f;
+  --warn-dim: #3f351b;
+  --bad: #ff7d8a;
+  --bad-dim: #482329;
+  --focus: #ffffff;
+
+  /* type */
+  --font-display: 'Bricolage Grotesque', 'Geist', system-ui, sans-serif;
+  --font-ui: 'Geist', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-mono: 'Geist Mono', ui-monospace, 'SF Mono', Menlo, monospace;
+  --text-xs: 11px;
+  --text-sm: 12px;
+  --text-md: 13px;
+  --text-lg: 15px;
+  --text-xl: 18px;
+  --text-2xl: 24px;
+  --text-3xl: 34px;
+
+  /* 4 px grid */
+  --s1: 4px; --s2: 8px; --s3: 12px; --s4: 16px; --s5: 20px; --s6: 24px; --s8: 32px; --s10: 40px; --s12: 48px; --s16: 64px;
+
+  --radius-sm: 3px;
+  --radius: 5px;
+  --radius-lg: 8px;
+  --control: 32px;        /* default control height */
+  --control-sm: 24px;
+  --control-lg: 44px;
+  --topbar: 48px;
+
+  --shadow-pop: 0 0 0 1px rgb(0 0 0 / 0.5), 0 12px 32px rgb(0 0 0 / 0.45);
+  --ease: cubic-bezier(0.2, 0, 0, 1);
+  --fast: 120ms;
+  --slow: 260ms;
+
+  /* The edit angle used by the identity: a cut leaning 14 degrees. */
+  --lean: 14deg;
+
+  --z-sheet: 40;
+  --z-dialog: 50;
+  --z-pop: 60;
+  --z-toast: 70;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root { --fast: 0ms; --slow: 0ms; }
+}

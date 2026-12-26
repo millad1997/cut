@@ -1,0 +1,134 @@
+/** Shared by setup and start. Uses only what ships with Node, because it runs before anything is installed. */
+import { spawn, spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { accessSync, constants, existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:net';
+import { homedir } from 'node:os';
+import { delimiter, dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+export const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
+export const MAC = process.platform === 'darwin';
+export const CUT_HOME = process.env.CUT_HOME || join(homedir(), 'CUT');
+
+const paint = process.stdout.isTTY && !process.env.NO_COLOR;
+const colour = (code) => (s) => (paint ? `\x1b[${code}m${s}\x1b[0m` : String(s));
+export const bold = colour(1), dim = colour(2), red = colour(31), green = colour(32), yellow = colour(33);
+export const say = (s = '') => console.log(s);
+export const size = (bytes) => (bytes >= 1e9 ? `${(bytes / 1e9).toFixed(1)} GB` : `${Math.max(1, Math.round(bytes / 1e6))} MB`);
+export class Problem extends Error { constructor(message, hint) { super(message); this.hint = hint; } }
+
+/** Node 22.18 and 23.6 are the first versions that run TypeScript files directly. */
+export function nodeOk([major, minor] = process.versions.node.split('.').map(Number)) { return major >= 24 || (major === 23 && minor >= 6) || (major === 22 && minor >= 18); }
+
+/** Runs a program in the foreground with its own output. Resolves with the exit code. */
+export function run(command, args, o = {}) {
+  return new Promise((ok, no) => {
+    const child = spawn(command, args, { cwd: ROOT, stdio: 'inherit', ...o });
+    child.once('error', (e) => no(new Problem(`Could not run ${command}: ${e.message}`)));
+    child.once('close', (code, signal) => ok(code ?? (signal === 'SIGINT' ? 130 : 1)));
+  });
+}
+const read = (command, args, ms = 20_000) => { const r = spawnSync(command, args, { cwd: ROOT, encoding: 'utf8', timeout: ms, maxBuffer: 1 << 26 }); return { ok: r.status === 0, out: r.stdout ?? '', err: (r.stderr || r.error?.message || '').trim() }; };
+
+const runnable = (f) => { try { accessSync(f, constants.X_OK); return statSync(f).isFile(); } catch { return false; } };
+/** Apps opened from Finder do not get the shell's PATH, so Homebrew's folders are always searched. */
+export function which(name) {
+  for (const dir of [...(process.env.PATH ?? '').split(delimiter), '/opt/homebrew/bin', '/usr/local/bin', '/usr/bin']) if (dir && runnable(join(dir, name))) return join(dir, name);
+  return null;
+}
+
+// ───────────── packages ─────────────
+
+const json = (f) => JSON.parse(readFileSync(f, 'utf8'));
+const stamp = (root) => join(root, 'node_modules', '.cut-install.json');
+const want = (root) => ({ lock: createHash('sha256').update(readFileSync(join(root, 'package-lock.json'))).digest('hex'), platform: `${process.platform}-${process.arch}` });
+
+/** 'ok', 'missing' or 'stale'. Stale also covers a folder copied from another kind of computer. */
+export function packagesState(root = ROOT) {
+  const have = join(root, 'node_modules', '.package-lock.json');
+  if (!existsSync(have)) return 'missing';
+  const w = want(root);
+  try { const s = json(stamp(root)); return s.lock === w.lock && s.platform === w.platform ? 'ok' : 'stale'; } catch { /* installed by hand: compare below */ }
+  const locked = json(join(root, 'package-lock.json')).packages, installed = json(have).packages;
+  for (const [path, p] of Object.entries(locked)) {
+    if (!path || p.link || !path.startsWith('node_modules/')) continue;
+    const i = installed[path];
+    if (i ? i.version !== p.version : !p.optional && !p.peer) return 'stale';
+  }
+  return existsSync(join(root, 'node_modules', `sherpa-onnx-${w.platform}`)) || !locked['node_modules/sherpa-onnx-node'] ? 'ok' : 'stale';
+}
+export async function ensurePackages(root = ROOT) {
+  const state = packagesState(root);
+  if (state === 'ok') return false;
+  say(state === 'missing' ? 'Installing CUT’s packages (about a minute the first time)…' : 'CUT has changed since its packages were installed. Updating them…');
+  const npm = existsSync(join(dirname(process.execPath), 'npm')) ? join(dirname(process.execPath), 'npm') : 'npm';
+  const code = await run(npm, ['ci', '--no-fund', '--no-audit'], { cwd: root });
+  if (code) throw new Problem('The packages could not be installed.', 'Check the internet connection and read the npm messages above, then try again.');
+  writeFileSync(stamp(root), JSON.stringify({ ...want(root), at: new Date().toISOString() }));
+  return true;
+}
+
+// ───────────── what CUT needs from this computer ─────────────
+
+/** @typedef {{ id: string, label: string, state: 'ok' | 'missing' | 'note', detail: string, fix?: string, essential?: boolean }} Finding */
+
+const MUST = { libx264: 'H.264 video', aac: 'AAC sound' }, NICE = { 'libvpx-vp9': 'WebM', prores_ks: 'transparent MOV', gif: 'GIF', png: 'PNG sequences' };
+/** @returns {Finding[]} */
+export function checkFfmpeg() {
+  const install = MAC ? 'brew install ffmpeg' : 'sudo apt install ffmpeg   (or your distribution’s equivalent)';
+  const ffmpeg = process.env.CUT_FFMPEG || which('ffmpeg'), ffprobe = process.env.CUT_FFPROBE || which('ffprobe'), base = { id: 'ffmpeg', label: 'Video tools', essential: true };
+  if (!ffmpeg || !ffprobe) return [{ ...base, state: 'missing', detail: `${!ffmpeg ? 'ffmpeg' : 'ffprobe'} is not installed.`, fix: install }];
+  const v = read(ffmpeg, ['-hide_banner', '-version']), enc = read(ffmpeg, ['-hide_banner', '-encoders']);
+  if (!v.ok) return [{ ...base, state: 'missing', detail: `${ffmpeg} does not run: ${v.err.split('\n')[0]}`, fix: MAC ? 'brew reinstall ffmpeg' : install }];
+  const has = new Set(Array.from(enc.out.matchAll(/^ [A-Z.]{6} (\S+)/gm), (m) => m[1])), lacks = (o) => Object.keys(o).filter((k) => !has.has(k)).map((k) => `${o[k]} (${k})`);
+  const version = /version (\S+)/.exec(v.out)?.[1] ?? 'unknown version', must = lacks(MUST), nice = lacks(NICE);
+  const out = [must.length
+    ? { ...base, state: 'missing', detail: `${ffmpeg} cannot write ${must.join(' or ')}.`, fix: MAC ? 'brew install ffmpeg-full' : 'Install a complete build of ffmpeg.' }
+    : { ...base, state: 'ok', detail: `ffmpeg ${version} at ${ffmpeg}` }];
+  if (nice.length) out.push({ id: 'formats', label: 'Export formats', state: 'note', detail: `This ffmpeg cannot write ${nice.join(', ')}. MP4 is not affected.` });
+  if (MAC) out.push({ id: 'videotoolbox', label: 'Hardware encoding', state: has.has('h264_videotoolbox') ? 'ok' : 'note', detail: has.has('h264_videotoolbox') ? 'Apple VideoToolbox is available.' : 'This ffmpeg has no VideoToolbox support, so exports use the processor and take longer.' });
+  return out;
+}
+
+/** Starts the browser once, because a downloaded browser can still lack system libraries. @returns {Finding} */
+export function checkBrowser() {
+  const code = `const {chromium}=await import('playwright');const b=await chromium.launch(process.env.CUT_CHROMIUM?{executablePath:process.env.CUT_CHROMIUM}:{});console.log(b.version());await b.close()`;
+  const r = read(process.execPath, ['--input-type=module', '-e', code], 60_000), base = { id: 'browser', label: 'Browser for filming websites', essential: true };
+  if (r.ok) return { ...base, state: 'ok', detail: `Chromium ${r.out.trim()}, separate from your own browser` };
+  if (/Executable doesn't exist/.test(r.err)) return { ...base, state: 'missing', detail: 'It has not been downloaded yet.', fix: 'npx playwright install chromium' };
+  if (/missing dependencies|shared libraries/i.test(r.err)) return { ...base, state: 'missing', detail: 'It is downloaded, but this Linux system lacks libraries it needs.', fix: 'sudo npx playwright install-deps chromium' };
+  return { ...base, state: 'missing', detail: `It did not start: ${r.err.split('\n').find((l) => /error/i.test(l))?.trim() ?? r.err.split('\n')[0]}`, fix: 'npx playwright install chromium' };
+}
+export const installBrowser = () => run(process.execPath, [join(ROOT, 'node_modules', 'playwright', 'cli.js'), 'install', 'chromium']);
+
+/** @returns {Finding} */
+export function checkSpeechEngine() {
+  const r = read(process.execPath, ['-e', `console.log(require(${JSON.stringify(join(ROOT, 'node_modules', 'sherpa-onnx-node'))}).version)`]);
+  const base = { id: 'speech', label: 'Speech engine', essential: true };
+  return r.ok ? { ...base, state: 'ok', detail: `sherpa-onnx ${r.out.trim()} for ${process.platform} ${process.arch}` } : { ...base, state: 'missing', detail: `It does not load on this computer: ${r.err.split('\n').find((l) => /Error/.test(l)) ?? r.err.split('\n')[0]}`, fix: 'Delete the node_modules folder, then run ./cut setup' };
+}
+
+// ───────────── the studio's own build ─────────────
+
+const newest = (path) => {
+  const s = statSync(path, { throwIfNoEntry: false });
+  if (!s) return 0;
+  return s.isDirectory() ? readdirSync(path).filter((n) => n !== 'node_modules' && n !== 'dist').reduce((m, n) => Math.max(m, newest(join(path, n))), 0) : s.mtimeMs;
+};
+/** 'fresh', 'stale' or 'none' when the app has no page to build. */
+export function buildState(app, root = ROOT) {
+  const dir = join(root, 'apps', app);
+  if (!existsSync(join(dir, 'index.html'))) return 'none';
+  const built = statSync(join(dir, 'dist', 'index.html'), { throwIfNoEntry: false })?.mtimeMs ?? 0;
+  const inputs = [dir, ...['core', 'renderer', 'audio'].map((p) => join(root, 'packages', p, 'src')), join(root, 'package-lock.json')];
+  return built > Math.max(...inputs.map(newest)) ? 'fresh' : 'stale';
+}
+
+// ───────────── ports ─────────────
+
+export const portFree = (port) => new Promise((ok) => { const s = createServer(); s.once('error', () => ok(false)); s.listen(port, '127.0.0.1', () => s.close(() => ok(true))); });
+export async function freePort(from) {
+  for (let p = from; p < from + 50; p++) if (await portFree(p)) return p;
+  throw new Problem(`No free port was found between ${from} and ${from + 49}.`, 'Close some local servers, or choose one with --port.');
+}

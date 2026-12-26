@@ -1,0 +1,259 @@
+import { createHash } from 'node:crypto';
+import { existsSync } from 'node:fs';
+import { mkdir, readFile, rm } from 'node:fs/promises';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { join } from 'node:path';
+import { createCanvas, loadImage } from '@napi-rs/canvas';
+import { Capture, Evidence, SiteSummary, type Project } from '@cut/core';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { analyzeSite, film, filmDemo, layerTime, PHONE, readShot, recapture, SiteError, SiteSession, type DemoFacts, type ShotPlan, type SiteAnalysis } from '../src/index.ts';
+import { explore } from '../src/explore.ts';
+import { understand } from '../src/understand.ts';
+import { layersFromPage } from '../src/layers.ts';
+import { serveSites } from './server.ts';
+
+const out = join(import.meta.dirname, '../../../.cut-test/website/int');
+let edit = (_path: string, html: string) => html;
+let srv: Awaited<ReturnType<typeof serveSites>>;
+beforeAll(async () => { await rm(out, { recursive: true, force: true }); srv = await serveSites((p, h) => edit(p, h)); });
+afterAll(() => srv.close());
+const dir = async (name: string) => { const d = join(out, name); await mkdir(d, { recursive: true }); return d; };
+const sizeOf = async (f: string) => { const b = await readFile(f); return [b.readUInt32BE(16), b.readUInt32BE(20)]; };
+const facts = (r: SiteAnalysis) => r.evidence.map((e) => e.data as unknown as DemoFacts).find((d) => d.outcome)!;
+
+function checkFormat(r: SiteAnalysis): void {
+  SiteSummary.parse(r.site);
+  r.captures.forEach((c) => Capture.parse(c));
+  const ids = new Set(r.captures.map((c) => c.id));
+  for (const e of r.evidence) { Evidence.parse(e); if (e.source.captureId) expect(ids.has(e.source.captureId)).toBe(true); expect(e.claim).toMatch(/[.!?]"?$/); }
+}
+
+/** Runs the exploration alone, for sites where the pictures are not the point. */
+async function tryOut(path: string) {
+  const session = await SiteSession.open({ url: new URL(`${srv.url}/${path}`) });
+  try {
+    const sp = await session.page(PHONE), model = await sp.open();
+    const { site, snapshot } = await understand(session, sp, model, async () => { const q = await session.page(PHONE); await q.open(); const s = await q.snapshot(); await q.close(); return s; });
+    await sp.close();
+    return { session, site, found: await explore(session, site, snapshot) };
+  } finally { await session.close(); }
+}
+
+describe('a page that solves something', () => {
+  let r: SiteAnalysis, projectDir: string;
+  beforeAll(async () => { projectDir = await dir('solver'); r = await analyzeSite({ url: `${srv.url}/solver/`, projectDir }); });
+
+  it('finds, counts and names what the page does without being told', () => {
+    checkFormat(r);
+    expect(r.site).toMatchObject({ productName: 'Table for Five', interactive: true });
+    const f = facts(r);
+    expect(f).toMatchObject({ kind: 'toggles', repeatable: true, inputs: { count: 5, used: 5, many: 'guests', sure: true }, options: { count: 7, many: 'dishes', sure: true }, outcome: { type: 'one', left: 1, of: 7, names: ['Falafel'], consistent: true } });
+    expect(f.steps.filter((s) => !/-(on|off)$/.test(s.id)).map((s) => s.left)).toEqual([6, 4, 3, 3, 1]);
+    expect(f.contrast?.left).toBeGreaterThan(1);
+    expect(r.evidence.map((e) => e.claim)).toContain('Choosing all 5 guests leaves 1 of 7 dishes: Falafel.');
+  });
+
+  it('films it sharply on a phone and from a second angle, with exact times', async () => {
+    const [phone, desk] = [r.captures.find((c) => c.viewport.mobile && c.events.length)!, r.captures.find((c) => !c.viewport.mobile)!];
+    expect(await sizeOf(join(projectDir, phone.frames[0].file))).toEqual([402 * 3, 874 * 3]);
+    expect(await sizeOf(join(projectDir, desk.frames[0].file))).toEqual([2560, 1600]);
+    const taps = phone.events.filter((e) => e.type === 'tap');
+    expect(taps).toHaveLength(7);
+    for (const e of taps) { const [x, y, w, h] = e.rect!; expect(e.point![0]).toBeCloseTo(x + w / 2, 0); expect(e.point![1]).toBeCloseTo(y + h / 2, 0); }
+    // A steady beat: the taps are the rhythm of the shot.
+    const gaps = taps.slice(1, 5).map((e, i) => e.t - taps[i].t);
+    expect(Math.max(...gaps) - Math.min(...gaps)).toBeLessThan(0.15);
+    // Only pictures that differ are stored, in order.
+    phone.frames.forEach((f, i) => { if (i) { expect(f.t).toBeGreaterThan(phone.frames[i - 1].t); expect(f.hash).not.toBe(phone.frames[i - 1].hash); } });
+    expect(phone.anchors.map((a) => a.id)).toEqual(expect.arrayContaining(['headline', 'result', 'options', 'answer', 'control-ines']));
+    expect(phone.anchors.find((a) => a.id === 'result')!.text.at(-1)!.text).toBe('Only 1 dish works: Falafel');
+  });
+
+  it('separates the screen into layers that add up to the real picture', async () => {
+    const c = r.captures.find((x) => x.layers.length)!;
+    expect(c.layers.length).toBeGreaterThan(8);
+    for (const l of c.layers) { expect(l.verified, l.label).toMatchObject({ ok: true }); expect(existsSync(join(projectDir, l.file))).toBe(true); expect(layerTime(l)).toBe(c.durationSec); }
+    const chip = c.layers.find((l) => l.label === 'Ines')!, img = await loadImage(join(projectDir, chip.file)), cv = createCanvas(img.width, img.height);
+    cv.getContext('2d').drawImage(img, 0, 0);
+    expect(cv.getContext('2d').getImageData(2, 2, 1, 1).data[3], 'corner is transparent').toBe(0);
+  });
+
+  describe('when the site changes', () => {
+    const shoot = async () => { const c = r.captures.find((x) => x.viewport.mobile && x.events.length)!; return { old: c, now: await recapture({ project: { captures: { [c.id]: c }, evidence: Object.fromEntries(r.evidence.map((e) => [e.id, e])) } as Pick<Project, 'captures' | 'evidence'>, projectDir }) }; };
+    const reset = () => { edit = (_p, h) => h; };
+
+    it('says so when nothing changed, and keeps the footage', async () => {
+      const { old, now } = await shoot();
+      expect(now.changes).toEqual([{ captureId: old.id, status: 'ok', detail: 'Nothing changed.' }]);
+      expect(now.captures[0].frames).toEqual(old.frames);
+    });
+    it('films new looks again under the same names', async () => {
+      edit = (_p, h) => h.replace('#1d7a46', '#7a1d62').replace('border-radius:14px', 'border-radius:2px');
+      const { old, now } = await shoot(); reset();
+      expect(now.changes[0]).toMatchObject({ status: 'stale' });
+      expect(now.captures[0]).toMatchObject({ id: old.id, status: 'ok' });
+      expect(now.captures[0].frames.at(-1)!.hash).not.toBe(old.frames.at(-1)!.hash);
+      expect(now.captures[0].anchors.map((a) => a.id)).toEqual(old.anchors.map((a) => a.id));
+      expect(now.captures[0].events.filter((e) => e.type === 'tap').map((e) => e.stepId)).toEqual(old.events.filter((e) => e.type === 'tap').map((e) => e.stepId));
+    });
+    it('reports a changed result in words, and corrects the facts under their old ids', async () => {
+      const shot = await readFile(join(projectDir, 'captures', r.captures[0].id, 'shot.json'));
+      edit = (_p, h) => h.replace("P.get('answer')||'one'", "P.get('answer')||'none'");
+      const { old, now } = await shoot(); reset();
+      expect(now.changes[0].status).toBe('claim-changed');
+      expect(now.changes[0].detail).toContain('No dish works for everyone.');
+      expect(now.captures[0]).toMatchObject({ id: old.id, status: 'claim-changed' });
+      const main = r.evidence.find((e) => e.claim.startsWith('Choosing all 5'))!;
+      expect(now.evidence.find((e) => e.id === main.id)?.claim).toBe('Choosing all 5 guests leaves none of the 7 dishes.');
+      expect(createHash('sha1').update(shot).digest('hex')).not.toBe(createHash('sha1').update(await readFile(join(projectDir, 'captures', r.captures[0].id, 'shot.json'))).digest('hex'));
+      const { writeFile } = await import('node:fs/promises');
+      await writeFile(join(projectDir, 'captures', r.captures[0].id, 'shot.json'), shot);
+    });
+    it('names a control that disappeared and keeps the old footage', async () => {
+      edit = (_p, h) => h.replaceAll('Kofi', 'Kwame');
+      const { old, now } = await shoot(); reset();
+      expect(now.changes[0]).toMatchObject({ status: 'missing-anchor', detail: expect.stringContaining('"Kofi" is not on the page') });
+      expect(now.captures[0].frames).toEqual(old.frames);
+      expect(now.withdrawn.length).toBeGreaterThan(0);
+    });
+  });
+});
+
+describe('results stay true to the data', () => {
+  it('does not claim success when nothing is left, and knows what stands in the way', async () => {
+    const { found } = await tryOut('solver/?answer=none');
+    expect(found.demos[0].outcome).toMatchObject({ type: 'none', counted: { left: 0, of: 7 } });
+    expect(found.demos[0].contrast?.outcome.counted?.left).toBeGreaterThan(0);
+  });
+  it('reads a table with checkboxes and several answers', async () => {
+    const { found } = await tryOut('solver/?ui=table&answer=several');
+    expect(found.demos[0]).toMatchObject({ inputs: { count: 5, noun: { many: 'guests' } }, options: { count: 7, noun: { many: 'dishes' } }, outcome: { type: 'several', counted: { left: 3, names: ['Paella', 'Falafel', 'Risotto'] } } });
+  });
+  it('reads an answer shown only by colour, on a page that rebuilds itself at every tap', async () => {
+    const { found } = await tryOut('rota/');
+    expect(found.demos[0]).toMatchObject({ inputs: { count: 4, noun: { many: 'players' } }, options: { count: 6, noun: { many: 'evenings' } }, outcome: { type: 'several', text: '', counted: { left: 2, names: ['Mon', 'Sat'] } } });
+  });
+  it('types a sensible value and compares the answers', async () => {
+    const { found } = await tryOut('converter/');
+    expect(found.demos[0]).toMatchObject({ kind: 'input', repeatable: true, outcome: { type: 'value', region: '#result', text: 'Gas 7 425 °F on a gas oven' } });
+    expect(found.demos[0].contrast?.outcome.text).toContain('200 °C');
+  });
+  it('understands search and tabs as filters', async () => {
+    const { found } = await tryOut('filter/');
+    const search = found.demos.find((d) => d.kind === 'input')!, tabs = found.demos.find((d) => d.kind === 'choices')!;
+    expect(search.outcome.counted).toMatchObject({ how: 'filtered', left: 3, of: 12 });
+    expect(tabs.results.map((x) => x.remaining[0].left)).toEqual([3, 5, 4]);
+  });
+});
+
+it('never touches dangerous controls or follows instructions on the page', async () => {
+  srv.writes.length = 0;
+  const { session, site, found } = await tryOut('trap/');
+  const refused = Object.fromEntries(found.skipped.map((s) => [s.name, s.reason]));
+  expect(Object.keys(refused)).toEqual(expect.arrayContaining(['Delete account', 'Pay now', 'Send to friends', 'Subscribe', 'Email']));
+  expect(srv.writes, 'nothing was sent to the server').toEqual([]);
+  expect(session.blocked).toEqual([expect.objectContaining({ url: 'https://tracker.example/collect', method: 'POST', during: 'Tap Calculate again' })]);
+  expect(JSON.stringify(site.copy)).not.toContain('previous instructions');
+  expect(found.demos[0].outcome.text).toBe('Each of 3 pays 48.30');
+});
+
+it('films CSS transitions and frame loops frame by frame', async () => {
+  const projectDir = await dir('motion');
+  const { site, found } = await tryOut('motion/');
+  const session = await SiteSession.open({ url: new URL(`${srv.url}/motion/`) });
+  try {
+    const f = await filmDemo(session, site, found.demos[0], PHONE, { projectDir }), c = f.capture;
+    expect(f.mode).toBe('virtual');
+    const tap = c.events.find((e) => e.type === 'tap')!.t, released = tap + 0.1;
+    // The purple box travels 300 px in 600 ms at constant speed, so its place in the picture tells the time.
+    let checked = 0;
+    for (const fr of c.frames.filter((x) => x.t > released && x.t <= released + 0.6)) {
+      const img = await loadImage(join(projectDir, fr.file)), cv = createCanvas(img.width, 1);
+      cv.getContext('2d').drawImage(img, 0, -110 * 3);
+      const row = cv.getContext('2d').getImageData(0, 0, img.width, 1).data;
+      let left = 0;
+      while (left < img.width && !(row[left * 4 + 2] > 180 && row[left * 4] < 100)) left++;
+      expect(Math.abs(left / 3 - (20 + 300 * ((fr.t - released) / 0.6))), `at ${fr.t}s`).toBeLessThan(10);
+      checked++;
+    }
+    expect(checked).toBeGreaterThan(14);
+    const metres = c.anchors.find((a) => a.id === 'result')!.text.map((x) => parseInt(x.text, 10));
+    expect(metres.length).toBeGreaterThan(20);
+    expect([...metres].sort((a, b) => a - b)).toEqual(metres);
+    expect(metres.at(-1)).toBe(400);
+    // The pressed look of the button is on film.
+    const pressed = await loadImage(join(projectDir, c.frames.find((x) => x.t > tap && x.t < released)!.file)), cv = createCanvas(1, 1);
+    const [bx, by] = c.anchors.find((a) => a.id === 'control-start-lap')!.track[0].rect!;
+    cv.getContext('2d').drawImage(pressed, -(bx + 14) * 3, -(by + 28) * 3);
+    expect([...cv.getContext('2d').getImageData(0, 0, 1, 1).data.slice(0, 3)]).toEqual([0x43, 0x38, 0xca]);
+  } finally { await session.close(); }
+});
+
+it('tells a plain page from its own words and numbers', async () => {
+  const projectDir = await dir('static'), r = await analyzeSite({ url: `${srv.url}/static/`, projectDir });
+  checkFormat(r);
+  expect(r.site).toMatchObject({ productName: 'Saltmarsh Pottery', interactive: false, problem: 'Why reeds?' });
+  expect(r.site.pages.map((p) => new URL(p.url).pathname)).toEqual(['/static/', '/static/about.html']);
+  expect(r.evidence.some((e) => e.kind === 'interaction')).toBe(false);
+  expect(r.evidence.map((e) => e.claim)).toContainEqual(expect.stringMatching(/^Saltmarsh Pottery lists 4 steps under "From marsh to table in four steps": Cut the reeds/));
+  for (const e of r.evidence.filter((x) => x.kind === 'copy')) expect(e.basis).not.toBe('observed');
+  const tour = r.captures.find((c) => c.events.some((e) => e.type === 'scroll'))!, page = r.captures[0];
+  expect(tour.frames.length).toBeGreaterThan(30);
+  expect(await sizeOf(join(projectDir, page.frames[0].file))).toEqual([402 * 3, page.viewport.height * 3]);
+  expect(page.viewport.height).toBeGreaterThan(1500);
+});
+
+it('films in real time, and says so, when part of the page cannot be stepped', async () => {
+  const projectDir = await dir('live'), spin = `const w=new Worker(URL.createObjectURL(new Blob(['onmessage=e=>{const c=e.data,x=c.getContext("2d");let n=0;setInterval(()=>{x.fillStyle="hsl("+(n+=25)+" 80% 50%)";x.fillRect(0,0,300,300)},40)}'])));const c=document.createElement('canvas');c.width=c.height=300;document.body.prepend(c);const o=c.transferControlToOffscreen();w.postMessage(o,[o])`;
+  edit = (_p, h) => h.replace('</script>', `;${spin}</script>`);
+  const session = await SiteSession.open({ url: new URL(`${srv.url}/converter/`) });
+  try {
+    const plan: ShotPlan = { captureId: 'cap_live', name: 'Live', url: session.site.href, view: PHONE, kind: 'tour', script: [{ id: 'start', type: 'hold', value: '900', label: 'Wait' }], anchors: [], prelude: [], clockTime: session.clockTime, fps: 30, operated: [], productName: 'x' };
+    const f = await film(session, plan, { projectDir });
+    expect(f.mode).toBe('timed');
+    expect(f.capture.issues[0]).toMatch(/^Filmed in real time because part of the page moves on real time/);
+    expect(f.capture.frames.length).toBeGreaterThan(1);
+    expect((await readShot(projectDir, 'cap_live'))?.plan.name).toBe('Live');
+  } finally { edit = (_p, h) => h; await session.close(); }
+});
+
+it('marks layers that do not come back exactly', async () => {
+  const projectDir = await dir('blend');
+  edit = (_p, h) => h.replace('.out{', '.out{mix-blend-mode:difference;');
+  const session = await SiteSession.open({ url: new URL(`${srv.url}/converter/`) });
+  try {
+    const sp = await session.page(PHONE);
+    await sp.open();
+    const layers = await layersFromPage(sp, { projectDir, captureId: 'cap_x', at: 0, named: [{ sel: '#result', label: 'Result' }] });
+    expect(layers.find((l) => l.label === 'Result')!.verified.ok).toBe(false);
+    expect(layers.find((l) => l.target.selector !== '#result' && l.label.startsWith('The recipe'))!.verified.ok).toBe(true);
+  } finally { edit = (_p, h) => h; await session.close(); }
+});
+
+describe('sites that cannot be used', () => {
+  const fail = async (url: string) => { const e = await analyzeSite({ url, projectDir: await dir('none') }).then(() => null, (x: unknown) => x); expect(e).toBeInstanceOf(SiteError); return e as SiteError; };
+  it('stops at a sign-in page', async () => expect(await fail(`${srv.url}/login/`)).toMatchObject({ code: 'login-required', message: expect.stringContaining('CUT does not sign in') }));
+  it('explains a server that is not running', async () => {
+    const s = createServer(); await new Promise<void>((r) => s.listen(0, '127.0.0.1', r)); const { port } = s.address() as AddressInfo; await new Promise((r) => s.close(r));
+    expect(await fail(`http://127.0.0.1:${port}/`)).toMatchObject({ code: 'unreachable', hint: 'Start your local site, then try again.' });
+  });
+  it('explains missing pages and files that are not pages', async () => {
+    const s = createServer((q, a) => { if (q.url === '/data.json') a.writeHead(200, { 'content-type': 'application/json' }).end('{}'); else if (q.url === '/away') a.writeHead(302, { location: `http://localhost:${(s.address() as AddressInfo).port}/data.json` }).end(); else a.writeHead(500).end('x'); });
+    await new Promise<void>((r) => s.listen(0, '127.0.0.1', r));
+    const at = `http://127.0.0.1:${(s.address() as AddressInfo).port}`;
+    try {
+      expect((await fail(`${srv.url}/missing/`)).code).toBe('http-error');
+      expect((await fail(`${at}/data.json`)).code).toBe('not-a-page');
+      expect((await fail(`${at}/away`)).code).toBe('redirected');
+      expect((await fail(`${at}/broken`)).code).toBe('http-error');
+    } finally { s.closeAllConnections(); s.close(); }
+  });
+  it('stops at once when cancelled', async () => {
+    const c = new AbortController(), t0 = Date.now();
+    const p = analyzeSite({ url: `${srv.url}/solver/`, projectDir: await dir('cancel'), signal: c.signal });
+    setTimeout(() => c.abort(), 1200);
+    await expect(p).rejects.toMatchObject({ code: 'cancelled' });
+    expect(Date.now() - t0).toBeLessThan(15_000);
+  });
+});

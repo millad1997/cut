@@ -1,0 +1,38 @@
+import { mkdirSync } from 'node:fs';
+import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import { UserError } from './errors.ts';
+
+const SCHEMA = [
+  `CREATE TABLE jobs (id TEXT PRIMARY KEY, project_id TEXT, task TEXT NOT NULL, state TEXT NOT NULL, created_at TEXT NOT NULL, job TEXT NOT NULL, memo TEXT NOT NULL DEFAULT '{}');
+   CREATE INDEX jobs_by_state ON jobs(state);
+   CREATE TABLE summaries (id TEXT PRIMARY KEY, mtime_ms REAL NOT NULL, summary TEXT NOT NULL);
+   CREATE TABLE prefs (key TEXT PRIMARY KEY, value TEXT NOT NULL);`,
+];
+
+export function openDatabase(home: string): DatabaseSync {
+  const db = new DatabaseSync(join(home, 'cut.sqlite'));
+  db.exec('PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA busy_timeout=2000;');
+  const { user_version: at } = db.prepare('PRAGMA user_version').get() as { user_version: number };
+  if (at > SCHEMA.length) throw new UserError(`${join(home, 'cut.sqlite')} was made by a newer version of CUT.`, { hint: 'Update CUT, or choose another folder with CUT_HOME.' });
+  for (let v = at; v < SCHEMA.length; v++) db.exec(`BEGIN; ${SCHEMA[v]} PRAGMA user_version=${v + 1}; COMMIT;`);
+  return db;
+}
+
+/** Two servers writing the same projects would corrupt them. The operating system drops this lock when the process ends, however it ends. */
+export function lockHome(home: string): () => void {
+  mkdirSync(join(home, 'projects'), { recursive: true });
+  const lock = new DatabaseSync(join(home, 'server.lock'));
+  try { lock.exec('PRAGMA locking_mode=EXCLUSIVE; BEGIN EXCLUSIVE'); } catch (e) {
+    lock.close();
+    throw new UserError(`CUT is already running with the folder ${home}.`, { status: 409, hint: 'Use the window that is already open, or stop the other copy first.', cause: e });
+  }
+  return () => lock.close();
+}
+
+export class Prefs {
+  readonly #db: DatabaseSync;
+  constructor(db: DatabaseSync) { this.#db = db; }
+  get<T>(key: string, fallback: T): T { const r = this.#db.prepare('SELECT value FROM prefs WHERE key=?').get(key) as { value: string } | undefined; return r ? (JSON.parse(r.value) as T) : fallback; }
+  set(key: string, value: unknown): void { this.#db.prepare('INSERT INTO prefs VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value').run(key, JSON.stringify(value)); }
+}

@@ -1,0 +1,30 @@
+.app { height: 100dvh; display: flex; flex-direction: column; }
+.app-main { flex: 1; min-height: 0; overflow: auto; position: relative; }
+
+.topbar { height: var(--topbar); flex: none; display: flex; align-items: center; gap: 4px; padding: 0 12px 0 16px; background: var(--surface-0); border-bottom: 1px solid var(--line); }
+.brandmark { display: flex; align-items: center; gap: 8px; text-decoration: none; font: 800 19px/1 var(--font-display); letter-spacing: 0.01em; border-radius: var(--radius-sm); }
+.topbar .crumb { display: flex; align-items: center; gap: 8px; min-width: 0; margin-left: 12px; padding-left: 16px; position: relative; }
+.topbar .crumb::before { content: ''; position: absolute; left: 0; top: 2px; bottom: 2px; width: 1px; background: var(--line-strong); transform: skewX(calc(-1 * var(--lean))); }
+.topbar .crumb a { text-decoration: none; color: var(--text-2); }
+.topbar .crumb a:hover { color: var(--text-1); }
+.crumb-name { font-weight: 600; max-width: 36ch; }
+button.crumb-name { padding: 4px 8px; margin: 0 -8px; border-radius: var(--radius-sm); }
+button.crumb-name:hover { background: var(--surface-2); }
+.crumb input { width: 28ch; height: 28px; margin: 0 -8px; }
+.save-state { color: var(--text-3); font-size: var(--text-sm); white-space: nowrap; margin-left: 8px; }
+.save-state.unsaved { color: var(--warn); }
+.topbar .spacer { flex: 1; }
+.dot { width: 7px; height: 7px; border-radius: 50%; background: var(--dot, var(--text-3)); flex: none; }
+
+.server-gone { flex: none; padding: 8px 16px; background: var(--warn-dim); color: var(--text-1); border-bottom: 1px solid var(--line); }
+.server-gone code { font-family: var(--font-mono); background: var(--well); padding: 1px 5px; border-radius: var(--radius-sm); }
+
+.page-message { padding: 15vh 24px 24px; max-width: 60ch; margin: 0 auto; display: grid; gap: 8px; color: var(--text-2); }
+.page-message h1 { font: 700 var(--text-2xl)/1.2 var(--font-display); color: var(--text-1); }
+
+@media (max-width: 720px) {
+  .topbar { padding: 0 8px 0 12px; }
+  .topbar .crumb { margin-left: 8px; padding-left: 12px; }
+  .topbar .wide-only, .save-state:not(.unsaved) { display: none; }
+  .crumb-name { max-width: 16ch; }
+}

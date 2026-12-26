@@ -1,0 +1,183 @@
+import { readdir, realpath, stat, writeFile } from 'node:fs/promises';
+import { basename, isAbsolute, join } from 'node:path';
+import type { Asset } from '@cut/core';
+import { applyDraft, draftFromTranscripts } from '../brief.ts';
+import { limiter } from '../cache.ts';
+import { UserError } from '../errors.ts';
+import { exists, isInside, mediaKind, toRelative } from '../files.ts';
+import type { TaskContext, TaskSpec } from '../jobs.ts';
+import { errorText, plural, proposeIdeas, refreshResearch, type Kit } from './shared.ts';
+
+export interface Failure { path: string; name: string; error: string }
+const MAX_FILES = 2000;
+const NOT_MEDIA = 'This is not a video, sound or picture file CUT knows.';
+
+/** Lists the media files behind a mix of files and folders. Hidden files and folders are skipped; link loops cannot trap it. */
+export async function expandPaths(paths: string[]): Promise<{ files: string[]; failures: Failure[] }> {
+  const files = new Set<string>(), seen = new Set<string>(), failures: Failure[] = [];
+  const visit = async (path: string, given: boolean): Promise<void> => {
+    let real: string, s: Awaited<ReturnType<typeof stat>>;
+    try { real = await realpath(path); s = await stat(real); } catch (e) {
+      if (given) failures.push({ path, name: basename(path), error: (e as NodeJS.ErrnoException).code === 'ENOENT' ? 'This file or folder does not exist any more.' : errorText(e) });
+      return;
+    }
+    if (s.isDirectory()) {
+      if (seen.has(real)) return;
+      seen.add(real);
+      let names: string[];
+      try { names = (await readdir(real)).sort((a, b) => a.localeCompare(b, undefined, { numeric: true })); } catch (e) { failures.push({ path, name: basename(path), error: errorText(e) }); return; }
+      for (const n of names) if (!n.startsWith('.')) await visit(join(real, n), false);
+    } else if (s.isFile()) {
+      if (mediaKind(path)) files.add(path);
+      else if (given) failures.push({ path, name: basename(path), error: NOT_MEDIA });
+    }
+    if (files.size > MAX_FILES) throw new UserError(`That is more than ${MAX_FILES} media files.`, { hint: 'Add the folders you need one at a time.', retryable: false });
+  };
+  for (const p of paths) {
+    if (!isAbsolute(p)) { failures.push({ path: p, name: basename(p), error: 'CUT needs the full path of this file.' }); continue; }
+    await visit(p, true);
+  }
+  return { files: [...files], failures };
+}
+
+/** Makes proxies, sound and waveforms for several assets. One unreadable file is reported and the rest carry on. */
+export async function prepareAssets(kit: Kit, t: TaskContext, stage: string, assets: Asset[], failures: Failure[]): Promise<Asset[]> {
+  const { dir } = await kit.store.read(t.projectId);
+  const { buildDerived } = await kit.services.use('media', 'buildDerived');
+  const share = new Map(assets.map((a) => [a.id, 0]));
+  const steps = 4; // sound, waveform, light copy, thumbnails
+  const show = (detail: string) => t.update(stage, { state: 'running', progress: [...share.values()].reduce((a, b) => a + b, 0) / assets.length, detail });
+  const turn = limiter(2), ready: Asset[] = [];
+  await Promise.all(assets.map((a) => turn(async () => {
+    t.signal.throwIfAborted();
+    const done = new Map<string, number>();
+    try {
+      const derived = await buildDerived(a, dir, { signal: t.signal, onProgress: (p) => {
+        done.set(p.stage, p.progress);
+        share.set(a.id, Math.min(1, [...done.values()].reduce((x, y) => x + y, 0) / steps));
+        show(p.label ? `${a.name}: ${p.label.charAt(0).toLowerCase()}${p.label.slice(1)}` : a.name);
+      } });
+      await kit.store.change(t.projectId, `Prepare ${a.name}`, (d) => { if (d.assets[a.id]) d.assets[a.id].derived = { ...d.assets[a.id].derived, ...derived }; }, { origin: 'system', undoable: false });
+      ready.push({ ...a, derived: { ...a.derived, ...derived } });
+    } catch (e) {
+      if (t.signal.aborted) throw e;
+      failures.push({ path: a.file.path, name: a.name, error: errorText(e) });
+      await kit.store.change(t.projectId, `Prepare ${a.name}`, (d) => { if (d.assets[a.id]) d.assets[a.id].meta.failed = errorText(e); }, { origin: 'system', undoable: false });
+    }
+    share.set(a.id, 1);
+    show(a.name);
+  })));
+  return assets.map((a) => ready.find((r) => r.id === a.id)).filter((a) => a !== undefined);
+}
+
+export const mediaTask = (kit: Kit): TaskSpec => ({
+  lane: 'analysis', resumable: true,
+  async run(t) {
+    t.stages([
+      { id: 'read', label: 'Reading the files', weight: 1 },
+      { id: 'prepare', label: 'Preparing them for editing', weight: 4 },
+      { id: 'understand', label: 'Finding what happens in them', weight: 4 },
+      { id: 'research', label: 'Checking what is moving in this topic', weight: 1 },
+      { id: 'ideas', label: 'Finding stories', weight: 2 },
+    ]);
+    const { dir } = await kit.store.read(t.projectId);
+    let failures: Failure[] = [];
+    const report = () => t.result({ failures });
+
+    const added = await t.step('read', async () => {
+      const ids = new Set((t.memo.assets as string[] | undefined) ?? []);
+      const { importAsset } = await kit.services.use('media', 'importAsset');
+      const list = await expandPaths(t.input.paths as string[]);
+      const refused = ((t.input.refused as string[] | undefined) ?? []).map((name) => ({ path: name, name, error: NOT_MEDIA }));
+      failures = [...refused, ...list.failures];
+      report();
+      let skipped = 0;
+      for (const [i, file] of list.files.entries()) {
+        t.signal.throwIfAborted();
+        t.update('read', { state: 'running', progress: i / list.files.length, detail: basename(file) });
+        const owned = isInside(dir, file);
+        const known = Object.values((await kit.store.read(t.projectId)).project.assets).find((a) => (a.file.scope === 'project' ? join(dir, a.file.path) : a.file.path) === file);
+        if (known) {
+          const prepared = known.kind === 'image' || known.derived.audio || known.derived.proxy;
+          if (prepared && !ids.has(known.id)) skipped++; else ids.add(known.id);
+          continue;
+        }
+        try {
+          const asset = await importAsset(file, owned ? { projectDir: dir } : {});
+          if (owned && asset.file.scope !== 'project') asset.file = { ...asset.file, scope: 'project', path: toRelative(dir, file) };
+          await kit.store.change(t.projectId, `Add ${asset.name}`, (d) => { d.assets[asset.id] = asset; }, { origin: 'system', undoable: false });
+          ids.add(asset.id);
+          t.remember({ assets: [...ids] });
+        } catch (e) {
+          if (t.signal.aborted) throw e;
+          failures.push({ path: file, name: basename(file), error: errorText(e) });
+          report();
+        }
+      }
+      const { project } = await kit.store.read(t.projectId);
+      const assets = [...ids].map((id) => project.assets[id]).filter((a) => a !== undefined);
+      t.result({ assets: assets.map((a) => a.id), alreadyThere: skipped });
+      if (!assets.length) {
+        if (skipped && !failures.length) return assets;
+        if (failures.length) throw new UserError(failures.length === 1 ? `${failures[0].name} could not be added: ${failures[0].error}` : `None of the ${failures.length} files could be added. The first problem: ${failures[0].error}`, { retryable: true });
+        throw new UserError('There are no video, sound or picture files in there.', { retryable: false });
+      }
+      return assets;
+    });
+    if (!added.length) {
+      for (const s of ['prepare', 'understand', 'research', 'ideas']) t.skip(s, 'These files are already in the project');
+      return;
+    }
+
+    const before = failures.length;
+    const ready = await t.step('prepare', () => prepareAssets(kit, t, 'prepare', added, failures));
+    report();
+    if (!ready.length) throw new UserError(`None of these files could be prepared: ${failures[before].error}`);
+    if (failures.length) t.warn(`${plural(failures.length, 'file')} could not be used: ${failures.map((f) => f.name).slice(0, 5).join(', ')}${failures.length > 5 ? ' and others' : ''}.`);
+
+    const { project: current } = await kit.store.read(t.projectId);
+    if (current.sites.length && ready.every((a) => a.kind === 'image')) {
+      // A logo or product picture added to a website project is material for the editor, not a recording to search for stories.
+      for (const s of ['understand', 'research', 'ideas']) t.skip(s, 'Pictures are ready to use as they are');
+      return;
+    }
+    const watchable = ready.filter((a) => a.kind !== 'image' || ready.every((x) => x.kind === 'image'));
+    await t.step('understand', async (onProgress) => {
+      const { analyzeFootage } = await kit.services.use('footage', 'analyzeFootage');
+      const { project } = await kit.store.read(t.projectId);
+      const r = await analyzeFootage({ assets: watchable, project, projectDir: dir, signal: t.signal, onProgress });
+      const files = new Map<string, string>();
+      for (const [id, analysis] of Object.entries(r.analyses)) {
+        const rel = `derived/${id}/analysis.json`;
+        if (!(await exists(join(dir, rel)))) await writeFile(join(dir, rel), JSON.stringify(analysis));
+        files.set(id, rel);
+      }
+      await kit.store.change(t.projectId, `Study ${plural(watchable.length, 'recording')}`, (d) => {
+        const fresh = new Set(watchable.map((a) => a.id));
+        for (const [id, e] of Object.entries(d.evidence)) if (e.studio === 'footage' && e.source.assetId && fresh.has(e.source.assetId)) delete d.evidence[id];
+        for (const tr of r.transcripts) { d.transcripts[tr.id] = tr; if (d.assets[tr.assetId]) d.assets[tr.assetId].transcriptId = tr.id; }
+        for (const e of r.evidence) d.evidence[e.id] = e;
+        for (const [id, rel] of files) if (d.assets[id]) d.assets[id].derived.analysis = rel;
+        applyDraft(d, draftFromTranscripts(Object.values(d.transcripts)));
+      }, { origin: 'system', undoable: false });
+      t.result({ transcripts: r.transcripts.length, evidence: r.evidence.length });
+    });
+    await refreshResearch(kit, t, 'research');
+    await proposeIdeas(kit, t, 'ideas', ['footage', 'combined']);
+  },
+});
+
+/** Rebuilds the working files of assets, for example after a file was relinked. */
+export const proxyTask = (kit: Kit): TaskSpec => ({
+  lane: 'analysis', resumable: true,
+  async run(t) {
+    t.stages([{ id: 'prepare', label: 'Preparing the files for editing' }]);
+    const { project } = await kit.store.read(t.projectId);
+    const assets = (t.input.assetIds as string[]).map((id) => project.assets[id]).filter((a) => a !== undefined);
+    if (!assets.length) throw new UserError('Those files are no longer in the project.', { retryable: false });
+    const failures: Failure[] = [];
+    await t.step('prepare', () => prepareAssets(kit, t, 'prepare', assets, failures));
+    t.result({ failures });
+    if (failures.length === assets.length) throw new UserError(failures[0].error);
+  },
+});

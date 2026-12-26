@@ -1,0 +1,12 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Bandmates</title><meta name="description" content="When can the whole band rehearse?">
+<!-- Harder on purpose: chips without ARIA, everything re-rendered on each tap, no live region, the answer shown only by colour. -->
+<style>
+body{margin:0;font:15px/1.4 system-ui,sans-serif;background:#f7f5ff;color:#1d1733;padding:24px 16px}h1{font-size:27px;margin:0 0 4px}h2{font-size:15px;margin:22px 0 8px}.chips{display:flex;flex-wrap:wrap;gap:8px}.chips button{font:inherit;padding:10px 14px;border-radius:10px;border:2px solid #cfc6f2;background:#fff}.chips button.on{background:#5b3df5;border-color:#5b3df5;color:#fff}
+.grid{display:grid;gap:5px;margin-top:8px}.r{display:grid;grid-template-columns:70px repeat(6,1fr);gap:5px;align-items:center}.c{height:36px;border-radius:7px;background:#e6e1fa}.r.active .c.free{background:#a79af0}.r.active .c.busy{background:#f3d3dc}.r .c.everyone{background:#17a673;box-shadow:0 0 0 2px #0c7a53}.h{font-size:12px;text-align:center}
+</style></head><body><h1>When can the band rehearse?</h1><p>Four players, six evenings.</p><div id="root"></div>
+<script>
+const E=['Mon','Tue','Wed','Thu','Fri','Sat'],B={Sam:'101101',Ana:'111001',Raj:'100111',Mia:'101011'},on=new Set(),root=document.getElementById('root');
+function draw(){const N=Object.keys(B),all=E.map((_,i)=>on.size>0&&[...on].every(n=>B[n][i]==='1'));
+root.innerHTML=`<h2>Players</h2><div class="chips">${N.map(n=>`<button type="button" class="${on.has(n)?'on':''}" data-name="${n}">${n}</button>`).join('')}</div><h2>Evenings</h2><div class="grid"><div class="r"><span></span>${E.map(e=>`<span class="h">${e}</span>`).join('')}</div>${N.map(n=>`<div class="r ${on.has(n)?'active':''}"><span>${n}</span>${E.map((_,i)=>`<div class="c ${B[n][i]==='1'?'free':'busy'}"></div>`).join('')}</div>`).join('')}<div class="r"><span>Everyone</span>${E.map((_,i)=>`<div class="c ${all[i]?'everyone':''}"></div>`).join('')}</div></div>`}
+root.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const n=b.dataset.name;on.has(n)?on.delete(n):on.add(n);draw()});draw();
+</script></body></html>
