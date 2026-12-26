@@ -74,6 +74,9 @@ describe('requests', () => {
     expect(own({ method: 'POST' }, '/api/tasks/3?_method=DELETE')).toBe('write');
     for (const p of ['/api/tasks/3/delete', '/api/deleteTask', '/logout', '/api/mails/send', '/checkout']) { expect(own({ method: 'POST' }, p), p).toBe('action'); expect(own({}, p), p).toBe('action'); }
     for (const p of ['/api/tasks/3/toggle', '/api/tasks/add', '/save']) { expect(own({ method: 'POST' }, p), p).toBe('allowed'); expect(own({ afterPress: true }, p), p).toBe('allowed'); }
+    expect(own({ method: 'POST', postData: 'action=delete_post&id=3' }, '/admin.php')).toBe('action');
+    expect(own({ method: 'POST', postData: '{"method":"removeTask","id":3}' }, '/rpc')).toBe('action');
+    expect(own({ method: 'POST', postData: '{"title":"Delete the old photos","action":"add"}' }, '/rpc'), 'what somebody writes is no order').toBe('allowed');
     const graph = (query: string) => own({ method: 'POST', postData: JSON.stringify({ query }) }, '/graphql');
     expect([graph('mutation { addTask(text: "x") { id } }'), graph('mutation { deleteTask(id: 3) { id } }'), graph('{ tasks { id } }')]).toEqual(['allowed', 'action', 'allowed']);
   });

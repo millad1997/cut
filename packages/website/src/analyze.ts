@@ -97,7 +97,7 @@ async function run(session: SiteSession, o: AnalyzeOptions, say: Progress): Prom
   const pages: VisitedPage[] = [];
   let steady = read.steady;
   for (const u of pagesWorthVisiting(site.page, session.site, 3).filter((x) => session.mayVisit(new URL(x)))) {
-    const { pathname } = new URL(u);
+    const at = new URL(u), pathname = (at.pathname + at.search).slice(0, 120);
     session.opened.push(pathname);
     let page: VisitedPage | null = null;
     try { page = await session.withFreshPage(async () => { const p = await session.page(view); try { return await visit(session, p, u, o.signal); } finally { await p.close(); } }); }
@@ -106,7 +106,7 @@ async function run(session: SiteSession, o: AnalyzeOptions, say: Progress): Prom
     const now = await session.withFreshPage(() => reload(session, view, site.prelude)), gone = wordsGone(steady, now);
     if (gone.length) {
       steady = steadyWords(now, now);
-      session.note(`After CUT opened ${pathname}, the start page no longer said “${gone[0].slice(0, 80)}”. Opening that address seems to change something on ${session.site.host}, so CUT did not open it again and followed no other link.`);
+      session.note(`After CUT opened ${pathname}, the start page no longer said “${gone[0].slice(0, 80).replace(/[\s.…]+$/, '')}”. Opening that address seems to change something on ${session.site.host}, so CUT did not open it again and followed no other link.`);
       break;
     }
     if (page) pages.push(page);

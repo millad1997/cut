@@ -18,7 +18,7 @@
  * of a film, and they are what is left on a marked demo. That is why only a person may mark one, and is told that they can miss something.
  */
 import { isLocalHost, isThisComputer, plainHost } from '@cut/core';
-import { actsIn, actsOf, ORDERS, type Reach } from './acts.ts';
+import { actsIn, actsOf, ORDERS, ordersIn, type Reach } from './acts.ts';
 import { SiteError } from './errors.ts';
 import { graphQlBody, isGraphQlPath, isGraphQlRead, operationsOf } from './graphql.ts';
 
@@ -153,6 +153,9 @@ const LOOKS = new Set(['stylesheet', 'font', 'image', 'media', 'texttrack', 'scr
 /** A GraphQL server also takes its document in the address, and some act on a mutation there. */
 const asksToChange = (url: URL): boolean => [...url.searchParams].some(([k, v]) => /\b(mutation|subscription)\b/i.test(v) && (k.toLowerCase() === 'query' && isGraphQlPath(url.pathname) ? operationsOf(v)?.every((o) => o.kind === 'query') !== true : operationsOf(v)?.some((o) => o.kind !== 'query') === true));
 
+/** Libraries and fonts everybody uses. These hosts hand out files under the names their makers gave them, "remove-markdown" among them, and do nothing else. */
+const SHELVES = /(^|\.)(unpkg\.com|jsdelivr\.net|esm\.(sh|run)|skypack\.dev|jspm\.(io|dev)|cdnjs\.cloudflare\.com|bootstrapcdn\.com|fonts\.(googleapis|gstatic)\.com|use\.typekit\.net)$/;
+
 /** Decides about one request of a page. `demo` is true for a site the user marked as one CUT may change. */
 export function decideRequest(r: RequestInfo, supplied: URL, demo = false): RequestDecision {
   const no = (kind: BlockKind, reason: string): Refusal => ({ allow: false, kind, reason });
@@ -175,7 +178,7 @@ export function decideRequest(r: RequestInfo, supplied: URL, demo = false): Requ
     if (own && !reads) {
       // A deletion never has to be recognised by its name when it says so itself.
       if (!/^(POST|PUT|PATCH)$/.test(method)) return no('write', `${method} requests are refused on a demo too`);
-      const act = actionInAddress(url, supplied, 'never') ?? asks?.flatMap((o) => o.fields).flatMap((f) => actsIn(f, 'never'))[0];
+      const act = actionInAddress(url, supplied, 'never') ?? [...(graphQlBody(r.postData) ?? []).flatMap((o) => o.fields), ...ordersIn(r.postData)].flatMap((said) => actsIn(said, 'never'))[0];
       return act ? no('action', `it says what CUT leaves alone on a demo too ("${act}")`) : { allow: true };
     }
     if (r.resourceType === 'ping') return no('write', 'tracking pings are not sent');
@@ -183,7 +186,7 @@ export function decideRequest(r: RequestInfo, supplied: URL, demo = false): Requ
     if (!reads || registrableDomain(url.hostname) !== registrableDomain(supplied.hostname)) return no('write', demo ? `${method} requests may go only to the demo you marked` : `${method} requests could change something`);
   } else if (asksToChange(url)) return no('write', 'the address asks a GraphQL server to change something');
 
-  const first = r.resourceType === 'document' ? 'early' as const : 'sure' as const, act = actionInAddress(url, supplied, own ? 'never' : first);
+  const first = r.resourceType === 'document' ? 'early' as const : 'sure' as const, act = SHELVES.test(url.hostname) ? null : actionInAddress(url, supplied, own ? 'never' : first);
   if (act) return no('action', `the address does something when it is opened ("${act}")`);
   const wide = r.afterPress && !own && near ? actionInAddress(url, supplied, 'wide') : null;
   if (wide) return no('write', `its address says that it changes something ("${wide}")`);
@@ -234,7 +237,7 @@ const NEVER: Rule[] = [
   [/支払|購入|カートに|支付|付款|购买|購買|加入购物车|결제|구매/, 'it could spend money'],
   [/\b(delete|remove|destroy|erase|wipe|unpublish|deactivate|unsubscribe|opt[\s-]?out|close (my |your )?account|cancel (my |your |this |the )?(plan|subscription|membership|booking|reservation|appointment|meeting|event|order|payment|transfer|invoice|account)|revoke|empty (the )?(trash|bin|cart|queue|cache|table|inbox|folder)|discard)\b/i, 'it could delete something'],
   [/\bdel\b|\bget rid of\b|[🗑🚮]/iu, 'it could delete something'],
-  [words('löschung|storno|storniert|verwerfen|papierkorb|weg damit|raus damit|corbeille|jeter|papelera|descartar|cestino|scarta|lixeira|descartar|prullenbak|weggooien|papperskorg|papirkurv|kasta|roskakori|kosz(?:a|yka)?|odrzuć|корзин[ау]|выбросить'), 'it could delete something'],
+  [words('löschung|storno|storniert|verwerfen|papierkorb|weg damit|raus damit|corbeille|jeter|papelera|descartar|cestino|scarta|lixeira|prullenbak|weggooien|papperskorg|papirkurv|kasta|roskakori|kosz(?:a|yka)?|odrzuć|корзин[ау]|выбросить'), 'it could delete something'],
   [words('löschen|entfernen|kündigen|stornieren|supprimer|effacer|retirer|résilier|eliminar|borrar|quitar|elimina|cancella|rimuovi|excluir|apagar|remover|verwijderen|wissen|radera|ta bort|slett?|fjern|usuń|skasuj|удалить|стереть|sil|poista'), 'it could delete something'],
   [/削除|删除|刪除|삭제|حذف|מחק|ゴミ箱|回收站|垃圾桶|휴지통/, 'it could delete something'],
   [/\b(enable|allow|turn on) (notifications?|location|camera|microphone)\b|\buse my location\b/i, 'it asks for a permission'],
@@ -259,7 +262,7 @@ const NEVER_PRESS: Rule[] = [
  * Held against buttons on a marked demo only. Elsewhere "Clear" and "Reset" may be tried, because what they send is refused. There it is
  * saved, and an emptied list is as gone as a deleted one.
  */
-const HARMLESS_CLEAR = /\b(clear|reset) (the |all |my |this )*(filters?|search|selection|view|zoom|sort(ing)?|inputs?|fields?|forms?|text|board|canvas|drawing|sketch|map|calculator|results?|highlights?|screen|display|timer|clock|counter|score|colou?rs?)\b/i;
+const HARMLESS_CLEAR = /\b(clear|reset) (the |all |my |this )*(filters?|search|selection|view|zoom|sort(ing)?|inputs?|fields?|form|text|board|canvas|drawing|sketch|calculator|highlights?|screen|display|timer|clock|colou?rs?)\b/i;
 const NEVER_ON_DEMO: Rule[] = [
   [/^\W*(×|✕|✖|✗|✘|❌|❎|🗙|⨯|⨉|x)\W*$/iu, 'a cross can mean that it deletes something'],
   [/\b(clear|drop|empty|reset|clean( ?up)?|cancel|undo all|start over)\b/i, 'it could delete something'],
@@ -331,7 +334,7 @@ export function mayOpen(l: LinkFacts, supplied: URL): boolean {
   return l.landmark === true && !l.record && !actsOnRecord(l.url) && ![...l.url.searchParams.keys()].some((k) => ORDERS.test(k));
 }
 /** Whether a page found through a link may be opened once more, going by its address alone: shots of it may be older than the rules above. */
-export const mayReopen = (url: URL, site: URL): boolean => !isLocalHost(site.hostname) || mayOpen({ url, text: 'page', landmark: true }, site);
+export const mayReopen = (url: URL, site: URL): boolean => !isLocalHost(site.hostname) || actionInAddress(url, site) === null;
 /** Whether a link inside something CUT presses may come along with it: not when its words or its address say that opening it does something. */
 export const mayFollow = (url: URL, label: string, supplied: URL): boolean => neverTouch(label) === null && actionInAddress(url, supplied) === null;
 

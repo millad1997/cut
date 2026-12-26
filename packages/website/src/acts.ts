@@ -103,7 +103,7 @@ const alone: Record<Reach, Set<string>> = { deletes: new Set(del), sure: new Set
 const tidy = (w: string) => w.toLowerCase().replace(/[^\p{L}]+/gu, ' ');
 /** The words in a text that say something happens, in lower case. */
 export function actsIn(text: string, reach: Reach): string[] {
-  const whole = text.normalize('NFC').trim(), out = [...whole.matchAll(FIND[reach])].map((m) => tidy(m[0]));
+  const whole = text.normalize('NFKC').trim(), out = [...whole.matchAll(FIND[reach])].map((m) => tidy(m[0]));
   return alone[reach].has(whole.toLowerCase()) ? [...out, whole.toLowerCase()] : out;
 }
 
@@ -114,12 +114,20 @@ const MODULE = /^\/@(vite|id|fs|react-refresh|solid-refresh)(\/|$)/;
 /** Parameters whose value is an order: "?action=delete", "?cmnd=Power%20TOGGLE". */
 export const ORDERS = /^(_?method|action|do|cmd|cmnd|command|op|oper|operation|task|act|event|verb|func|function|fn|mode|exec)$/i;
 /** Parameters that hold what a visitor looks for or wrote. "?q=delete" is a search. */
-const SEARCHES = /^(q|query|search|s|term|terms|keywords?|kw|text|txt|find|filter|phrase|words?|input|question|prompt|name|title|label)$/i;
-const decoded = (s: string): string => { try { return decodeURIComponent(s.replace(/\+/g, ' ')); } catch { return s; } };
+const SEARCHES = /^(q|query|search|s|term|terms|keywords?|kw|text|txt|find|filter|phrase|words?|input|question|prompt|name|title|label|family)$/i;
+/** Read the way a server might: some decode what was already decoded. */
+const decoded = (s: string): string => { let t = s.replace(/\+/g, ' '); for (let i = 0; i < 3 && t.includes('%'); i++) try { t = decodeURIComponent(t); } catch { break; } return t; };
 
 /** A file that lies on the server ready to be handed out, or a module a dev server makes from one. */
 export const isFile = (url: URL): boolean => FILE.test(url.pathname) || MODULE.test(url.pathname);
 
+/** What a posted body orders by name: "action=delete_post" in a form, {"method":"removeTask"} in JSON. */
+export function ordersIn(postData: string | null | undefined): string[] {
+  if (!postData || postData.length > 1_000_000) return [];
+  let list: [string, unknown][];
+  try { const o: unknown = JSON.parse(postData); list = (Array.isArray(o) ? o : [o]).flatMap((x) => (typeof x === 'object' && x !== null ? Object.entries(x) : [])); } catch { list = [...new URLSearchParams(postData)]; }
+  return list.flatMap(([k, v]) => (ORDERS.test(k) && typeof v === 'string' ? [v] : []));
+}
 /** Everything in an address that says something happens when it is opened. */
 export function actsOf(url: URL, reach: Reach): string[] {
   const out: string[] = [], file = isFile(url);

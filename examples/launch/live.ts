@@ -2,7 +2,7 @@
  * The live version of the horizontal film, made through CUT's own route, and a person at the player: a browser that watches,
  * takes over at the checkpoint, uses the sample page for real, and lets the film go on. What it saw is written down.
  */
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { launchBrowser } from '@cut/website/browser.ts';
 import { Cut, say, WORK } from './server.ts';
@@ -20,7 +20,7 @@ export async function makeLive(cut: Cut, projectId: string, sequenceId: string, 
 export async function drive(cut: Cut, live: { path: string; match: Drive['match'] }): Promise<Drive> {
   say('Somebody watches it and takes over');
   const shots = join(WORK, 'proof'), browser = await launchBrowser(), phases: Drive['phases'] = [], problems: string[] = [];
-  await mkdir(shots, { recursive: true });
+  await rm(join(shots, 'video'), { recursive: true, force: true }); await mkdir(shots, { recursive: true });
   try {
     const ctx = await browser.newContext({ viewport: { width: 1280, height: 720 }, deviceScaleFactor: 1.5, recordVideo: { dir: join(shots, 'video'), size: { width: 1280, height: 720 } } }), page = await ctx.newPage();
     page.on('pageerror', (e) => problems.push(e.message));

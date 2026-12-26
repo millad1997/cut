@@ -1,3 +1,5 @@
+import { isLocalHost } from '@cut/core';
+
 /** Why a site could not be used. `message` is a sentence the user can act on; `code` is for the interface. */
 export type SiteErrorCode =
   | 'bad-url' | 'unreachable' | 'timeout' | 'tls' | 'http-error' | 'not-a-page'
@@ -48,7 +50,7 @@ export function explainNavigationError(err: unknown, url: string): SiteError | n
     return new SiteError('tls', `The security certificate of ${host} could not be verified (${net}), so CUT did not open it.`, 'Open the address in your own browser to check it. A local address such as http://localhost:3000 also works.');
   }
   if (net === 'ERR_NAME_NOT_RESOLVED') return new SiteError('unreachable', `There is no site at ${host}. Check the spelling of the address.`, 'If you are offline, use a site that runs on this computer.');
-  if (net === 'ERR_CONNECTION_REFUSED') return new SiteError('unreachable', `Nothing is answering at ${host}.`, isLocalUrl(url) ? 'Start your local site, then try again.' : 'The site may be down. Try again later.');
+  if (net === 'ERR_CONNECTION_REFUSED') return new SiteError('unreachable', `Nothing is answering at ${host}.`, isLocalHost(hostnameOf(url)) ? 'Start your local site, then try again.' : 'The site may be down. Try again later.');
   if (net === 'ERR_INTERNET_DISCONNECTED' || net === 'ERR_NETWORK_CHANGED') return new SiteError('unreachable', `This computer is offline, so ${host} could not be opened.`, 'A site that runs on this computer still works offline.');
   if (net === 'ERR_TOO_MANY_REDIRECTS') return new SiteError('unreachable', `${host} keeps redirecting in a circle, so the page never opens.`);
   if (net === 'ERR_TIMED_OUT' || net === 'ERR_CONNECTION_TIMED_OUT' || /Timeout \d+ms exceeded/.test(text)) return new SiteError('timeout', `${host} did not finish loading in time.`, 'Check that it opens in your browser, then try again.');
@@ -61,6 +63,6 @@ export function explainNavigationError(err: unknown, url: string): SiteError | n
 function safeHost(url: string): string {
   try { return new URL(url).host || url; } catch { return url; }
 }
-function isLocalUrl(url: string): boolean {
-  return /^https?:\/\/(localhost|127\.|\[::1\])/i.test(url);
+function hostnameOf(url: string): string {
+  try { return new URL(url).hostname; } catch { return ''; }
 }

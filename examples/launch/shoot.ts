@@ -64,7 +64,7 @@ export async function shoot(cut: Cut, o: { siteUrl: string; footage: string[] })
 type Notes = Pick<Rushes, 'takes' | 'spots' | 'times' | 'minutes'>;
 
 /** Both inputs again in a tall window, where the two halves stand one above the other. It starts a real project too, which is then put in the trash. */
-export async function tallTake(cut: Cut, session: SiteSession, o: { siteUrl: string; footage: string[] }, n: Notes): Promise<void> {
+async function tallTake(cut: Cut, session: SiteSession, o: { siteUrl: string; footage: string[] }, n: Notes): Promise<void> {
   say('Filming: the two inputs in a tall window');
   const t = await Take.open(session, { id: 'inputs', name: 'An address and a recording go into CUT, tall window', view: TALL, dir: RUSHES });
   n.spots.tallWeb = await t.need('.half.web'); n.spots.tallFilm = await t.need('.half.film'); n.spots.tallEntry = await t.need('.half.web .entry'); n.spots.tallDrop = await t.need('.half.film .entry');
@@ -175,19 +175,19 @@ function choose(ideas: StoryIdea[]): Wanted[] {
   return [{ idea: web, to: 'tiktok' }, { idea: film, to: 'reels' }, { idea: third, to: 'tiktok' }];
 }
 
-/** The second unit: openings side by side, phones playing, the editor, and the same results in a tall window. */
-export async function detailTakes(cut: Cut, r: Rushes, only?: 'editor' | 'openings'): Promise<void> {
+/** The second unit: the openings of one cut playing side by side on phones, and the editor. */
+async function detailTakes(cut: Cut, r: Rushes): Promise<void> {
   const p = r.projectId, { web, film } = r;
   say('Rendering every opening of the cuts');
-  const done = await cut.exports(p);
-  for (const m of [web, film, r.third]) if (new Set(done.filter((f) => f.cutId === m.cut.id && f.id !== m.file.id).map((f) => f.file)).size < 2) await cut.done(p, (await cut.call<{ id: string }>('POST', `/api/projects/${p}/cuts/${m.cut.id}/openings/render`, { quality: 'standard' })).id, 45);
+  for (const m of [web, film, r.third]) await cut.done(p, (await cut.call<{ id: string }>('POST', `/api/projects/${p}/cuts/${m.cut.id}/openings/render`, { quality: 'standard' })).id, 45);
   const project = (await cut.project(p)).project, files = await cut.exports(p);
-  for (const m of [web, film, r.third]) m.openings = files.filter((f) => f.cutId === m.cut.id && f.id !== m.file.id);
+  for (const m of [web, film, r.third]) m.openings = files.filter((f) => f.cutId === m.cut.id && /-opening-\d+-/.test(f.file));
   const session = await openStudio(cut.url);
   const loaded = (t: Take) => t.until('the videos', () => t.sp.page.evaluate(() => { const v = [...document.querySelectorAll('video')]; return v.length > 0 && v.every((x) => x.readyState >= 1); }), 3);
 
   // Three finished files of one cut on phones next to each other, played from one clock, and then another one is chosen.
-  if (only !== 'editor') for (const [id, m, view] of [['openings', web, ROOMY]] as const) {
+  {
+    const id = 'openings', m = web, view = ROOMY;
     say(`Filming: the openings of ${m.cut.name}, ${view.width} px wide`);
     const t = await Take.open(session, { id, name: `Openings of ${m.cut.name}, side by side`, at: `#/p/${p}`, view, dir: RUSHES });
     await t.until('the cuts', () => t.has('.cut video'), 3);
@@ -208,7 +208,6 @@ export async function detailTakes(cut: Cut, r: Rushes, only?: 'editor' | 'openin
     await cut.call('POST', `/api/projects/${p}/cuts/${m.cut.id}/opening`, { variantId: project.sequences[m.cut.sequenceId].openings!.active });
   }
 
-  if (only === 'openings') { await session.close(); return; }
   say('Filming: the editor');
   const t = await Take.open(session, { id: 'editor', name: `${film.cut.name} in the editor`, at: `#/p/${p}/edit/${film.cut.sequenceId}`, view: EDIT, dir: RUSHES });
   await t.until('the timeline', () => t.has('.tl-canvas canvas'), 3);

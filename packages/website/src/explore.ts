@@ -27,6 +27,8 @@ export interface Plan {
   unless?: string;
   /** The set of alike controls this operates. */
   inputs?: { label: string; names: string[]; hints: string[]; used: number };
+  /** These are buttons beside the entries of a list, one for each. */
+  records?: true;
 }
 export interface StepResult {
   stepId: string; label: string; type: ActionStep['type']; value?: string;
@@ -94,7 +96,7 @@ export function makePlans(site: SiteUnderstanding, s: Snapshot, today: number, v
     const off = list.filter((c) => !isOn(c));
     const use = (off.length ? off : list).slice(0, single ? 4 : list.length <= 10 ? 10 : 4);
     const label = list.map((c) => c.control.label).find(Boolean) ?? '';
-    add({ kind: single ? 'choices' : 'toggles', title: label || listWords(use.map((c) => c.target.name ?? ''), 3), steps: use.map(tap), inputs: { label, names: list.map((c) => c.target.name ?? ''), hints: list[0].control.cls.toLowerCase().split(/[^a-z]+/).filter((w) => w.length > 2), used: use.length } });
+    add({ kind: single ? 'choices' : 'toggles', title: label || listWords(use.map((c) => c.target.name ?? ''), 3), steps: use.map(tap), inputs: { label, names: list.map((c) => c.target.name ?? ''), hints: list[0].control.cls.toLowerCase().split(/[^a-z]+/).filter((w) => w.length > 2), used: use.length }, ...(list.some((c) => c.kind === 'button' && c.control.perRecord) ? { records: true as const } : {}) });
   }
 
   // Fields that belong together, then the button beside them if they do nothing by themselves.
@@ -228,6 +230,8 @@ async function tryPlan(session: SiteSession, site: SiteUnderstanding, plan: Plan
           if (differed) throw new Restless(restlessNote(st, session, differed));
         }
         if (o.result.navigated) break;
+        // If the server hears of it, one entry has to be enough: it may have become another one by that.
+        if (plan.records && !session.demo && (await sp.askedServer()).paths.length) break;
       }
     };
     await run(plan.steps);
@@ -364,7 +368,8 @@ export async function explore(session: SiteSession, site: SiteUnderstanding, sta
         ...(outcome.counted ? { options: { label: nouns.optionLabel, noun: nouns.option, count: nouns.optionCount, key: outcome.counted.key, sel: nouns.optionSel, names: nouns.optionNames } } : {}),
       };
       if (plan.kind === 'toggles' && isSingleChoice(t.results)) demo.kind = 'choices';
-      if (demo.kind === 'toggles' && outcome.counted && t.steps.length >= 2 && t.steps.length <= 8) demo.without = await leaveOneOut(t, plan, outcome.counted).catch((e) => { if (e instanceof ShotError) return []; throw e; });
+      const heard = (before as { asked: string[] } | null)?.asked.length ?? 0;
+      if (demo.kind === 'toggles' && outcome.counted && !(plan.records && heard && !session.demo) && t.steps.length >= 2 && t.steps.length <= 8) demo.without = await leaveOneOut(t, plan, outcome.counted).catch((e) => { if (e instanceof ShotError) return []; throw e; });
       out.tried.push({ title: plan.title, result: describeResult(demo) });
       found.push({ plan, demo });
     } finally { await t.sp.close(); }

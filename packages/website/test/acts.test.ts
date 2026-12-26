@@ -12,7 +12,7 @@ describe('words that say something happens', () => {
     expect(at('/an-introduction', 'wide'), 'short words only where they stand alone').toEqual([]);
   });
   it('are known in the spellings addresses use', () => {
-    for (const p of ['/löschen', '/loeschen', '/loschen', '/L%C3%96SCHEN', '/usuń', '/usun', '/удалить', '/削除', '/删除全部', '/삭제']) expect(at(p), p).toHaveLength(1);
+    for (const p of ['/löschen', '/loeschen', '/loschen', '/L%C3%96SCHEN', '/%2564elete', '/%EF%BD%84elete', '/usuń', '/usun', '/удалить', '/削除', '/删除全部', '/삭제']) expect(at(p), p).toHaveLength(1);
     expect(at('/gate/open')).toEqual(['gate open']);
     expect(at('/sign_out')).toEqual(['sign out']);
   });

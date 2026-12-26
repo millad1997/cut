@@ -7,7 +7,7 @@ node examples/launch/make.ts            # everything, from an empty home
 node examples/launch/make.ts --films    # only the films, from the last shoot
 ```
 
-It needs what CUT needs: the browser, ffmpeg and the speech models (`./cut setup`). Everything it writes goes to `.cut-test/launch/`; the films are in `final/`, with subtitles, covers, source logs, the editable `.cut` files and `checks.txt`. It uses its own data folder and two ports, 4938 for CUT and 3000 for the sample page. If one is taken it stops and says so; `CUT_LAUNCH_PORT` and `CUT_LAUNCH_SITE_PORT` choose others.
+It needs what CUT needs: the browser, ffmpeg and the speech models (`./cut setup`). Everything it writes goes to `.cut-test/launch/`; the films are in `final/`, with subtitles, covers, source logs, the editable `.cut` files and `checks.txt`. It uses its own data folder and two ports, 4938 for CUT and 3000 for the sample page. If one is in use, it stops and says so; `CUT_LAUNCH_PORT` and `CUT_LAUNCH_SITE_PORT` choose others.
 
 | File | What it does |
 |---|---|

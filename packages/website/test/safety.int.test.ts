@@ -109,7 +109,7 @@ describe('a site that acts on a visit', () => {
     const a = await analyzeSite({ url: s.url, projectDir }), opened = () => s.log.map((l) => l.split(' ')[2]).filter((p) => p !== '/' && p !== '/favicon.ico');
     expect([...new Set(opened())]).toEqual(['/about', '/tor']);
     expect([gate, customers.length]).toEqual(['open', 3]);
-    expect(a.notes).toEqual([`After CUT opened /tor, the start page no longer said “The gate is closed.”. Opening that address seems to change something on localhost:${s.port}, so CUT did not open it again and followed no other link.`, 'CUT also opened /about and /tor by itself to read them.']);
+    expect(a.notes).toEqual([`After CUT opened /tor, the start page no longer said “The gate is closed”. Opening that address seems to change something on localhost:${s.port}, so CUT did not open it again and followed no other link.`, 'CUT also opened /about and /tor by itself to read them.']);
     expect(a.model.pages.map((p) => new URL(p.url).pathname)).toEqual(['/about']);
     expect(a.captures.some((c) => c.url.includes('/tor'))).toBe(false);
     s.log.length = 0;

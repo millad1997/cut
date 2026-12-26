@@ -281,6 +281,8 @@ export async function performStep(sp: SitePage, targets: Targets, step: ActionSt
     }
     case 'hover': {
       const s = await target(), box = await bringIntoView(sp, drive, s, step.id);
+      // A pointer can set off as much as a press.
+      sp.pressed = true;
       await sp.mouse.move(box[0] + box[2] / 2, box[1] + box[3] / 2, { steps: 3 });
       drive.touch();
       break;
