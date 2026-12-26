@@ -26,7 +26,8 @@ Finished files to look at are in [`examples/`](../examples): three cuts from an 
 | MP4, clean mix, SRT, VTT, covers, post text, search phrases, `.cut`, source log, test plan | Working | Working | A; I `kit.int.test.ts` |
 | Open an exported `.cut` again, also on another computer | Working | Working. Recordings are linked again by their contents | U `packages/export/test/open.test.ts`; I `open-cut.int.test.ts` |
 | Reopen a project, correct one caption, export again, locked parts identical | Same code | Working | A `reopen.test.ts` |
-| 6-second loops, longer narratives, horizontal, custom lengths | Partial: checked as layouts and stills, not all as finished files | Working for 90 s and 3 min; loops not offered for talk | U; `.cut-test/long` |
+| 6-second loops, 45 to 90 seconds, custom lengths | Working. When the page does not carry the length asked for, the cut is shorter and says why | Working. Talk is not squeezed into six seconds | A `lengths.test.ts` |
+| Horizontal | Working: launch films | Working: longer pieces | I `film`, `longform`; `examples/launch` |
 | A page or folder with little to work with | Working: static page | Working: silent folder | A |
 | Outcome changes, words change | Working: zero dates never claims success | Working: a corrected diagnosis is never left standing | A |
 

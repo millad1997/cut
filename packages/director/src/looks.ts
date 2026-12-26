@@ -222,6 +222,8 @@ export function withGround(look: Look, ground: string): Look {
   return { ...look, type: redo(look.type), palette: { ...redo(old), accentInk: readableOn(accent) }, framing: { ...look.framing, texture } };
 }
 
+/** What a page names so that every computer finds something. Nobody chose these as a brand's type, so nobody misses them. */
+const SYSTEM_FONTS = /^(system-ui|-apple-system|blinkmacsystemfont|segoe ui.*|sf (pro|mono|compact).*|roboto|helvetica( neue)?|arial|ui-[a-z-]+|sans-serif|serif|monospace|times( new roman)?|georgia|menlo|consolas|courier( new)?|cantarell|oxygen|ubuntu|noto sans)$/i;
 /**
  * Applies a brand kit without letting it break legibility: a brand colour is only used where it still contrasts, and only
  * fonts CUT can draw are used. `notes` says what was and was not applied.
@@ -237,6 +239,9 @@ export function withBrand(look: Look, brand: BrandKit, knownFamilies: string[]):
   } else if (brand.colors.length) notes.push(`None of the brand colours stands out against the ${look.label} background, so its own accent is kept.`);
   const font = brand.fonts.find((f) => knownFamilies.includes(f));
   if (font) { out.type.hook.family = font; out.type.label.family = out.type.label.family.includes('Mono') ? out.type.label.family : font; }
-  else if (brand.fonts.length) notes.push(`${brand.fonts.join(', ')} is not installed in CUT, so the look's own type is used.`);
+  else {
+    const wanted = brand.fonts.filter((f) => !SYSTEM_FONTS.test(f.trim()));
+    if (wanted.length) notes.push(`${wanted.join(', ')} ${wanted.length === 1 ? 'is' : 'are'} not installed in CUT, so the look's own type is used.`);
+  }
   return { look: out, notes };
 }
