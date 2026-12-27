@@ -1,0 +1,18 @@
+{
+  "name": "@cut/film",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./*": "./src/*"
+  },
+  "dependencies": {
+    "@cut/audio": "*",
+    "@cut/core": "*",
+    "@cut/director": "*",
+    "@cut/renderer": "*",
+    "@cut/website": "*",
+    "@napi-rs/canvas": "1.2.1"
+  }
+}

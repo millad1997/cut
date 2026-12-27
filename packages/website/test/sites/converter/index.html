@@ -1,0 +1,18 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Oven Swap: oven temperature converter</title><meta name="description" content="Turn any recipe's oven temperature into the one on your dial.">
+<style>
+body{margin:0;font:17px/1.5 Georgia,serif;background:#fbf4ea;color:#2b1d12}main{max-width:560px;margin:0 auto;padding:36px 22px 60px}
+h1{font-size:34px;line-height:1.1;margin:0 0 10px}.card{background:#fff;border-radius:18px;padding:22px;margin-top:24px;box-shadow:0 6px 24px #6b3d1220}
+label{display:block;font-size:15px;margin:14px 0 6px;color:#7a5a40}input,select{font:inherit;font-size:22px;width:100%;box-sizing:border-box;padding:12px 14px;border:2px solid #e3cfb8;border-radius:12px;background:#fffdf9;color:inherit}
+input:focus{outline:none;border-color:#c4501b}.out{margin-top:22px;padding:18px;border-radius:14px;background:#c4501b;color:#fff}.out b{display:block;font-size:44px;line-height:1.1}.out span{font-size:15px;opacity:.95}
+</style></head><body><main><p>Oven Swap</p><h1>The recipe says 350. Your dial says otherwise.</h1><p>Type the temperature from the recipe and read the one for your oven.</p>
+<section class="card" aria-label="Converter"><label for="temp">Recipe temperature (°F)</label><input id="temp" type="number" min="150" max="550" step="5" placeholder="e.g. 425">
+<label for="oven">Your oven</label><select id="oven"><option value="c">Celsius</option><option value="fan">Celsius, fan on</option><option value="gas">Gas mark</option></select>
+<div class="out" role="status" id="result"><span>Type a temperature to see your setting.</span></div></section></main>
+<script>
+const t=document.getElementById('temp'),o=document.getElementById('oven'),r=document.getElementById('result');
+function show(){const f=parseFloat(t.value);if(!Number.isFinite(f)){r.innerHTML='<span>Type a temperature to see your setting.</span>';return}
+const c=(f-32)*5/9;if(o.value==='gas'){const g=Math.max(1,Math.min(9,Math.round((f-250)/25)));r.innerHTML=`<b>Gas ${g}</b><span>${f} °F on a gas oven</span>`}
+else{const v=Math.round((o.value==='fan'?c-20:c)/5)*5;r.innerHTML=`<b>${v} °C</b><span>${f} °F ${o.value==='fan'?'with the fan on':'in a regular oven'}</span>`}}
+t.addEventListener('input',show);o.addEventListener('change',show);
+</script></body></html>

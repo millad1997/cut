@@ -1,0 +1,88 @@
+.home { max-width: 1760px; margin: 0 auto; padding: 20px 24px 48px; display: grid; gap: 28px; }
+
+/* ── the two ways in ──
+   Both halves have the same width, height and controls. Each is a parallelogram: the straight outer edge and the
+   shared slanted edit, whose lean is --edit pixels over the full height. */
+.pair { --edit: 92px; --gap: 5px; display: grid; grid-template-columns: 1fr 1fr; min-height: clamp(340px, 46vh, 460px); }
+.half { position: relative; display: grid; }
+.half.web { margin-right: calc((var(--edit) - var(--gap)) / -2); clip-path: polygon(0 0, 100% 0, calc(100% - var(--edit)) 100%, 0 100%); background: var(--web); }
+.half.film { margin-left: calc((var(--edit) - var(--gap)) / -2); clip-path: polygon(var(--edit) 0, 100% 0, 100% 100%, 0 100%); background: var(--film); }
+/* The face sits a few pixels inside the seam, which leaves the accent showing along the edit. */
+.half-face { display: flex; flex-direction: column; justify-content: space-between; background: var(--surface-1); overflow: hidden; transition: background var(--fast) var(--ease); min-width: 0; }
+.half.web .half-face { clip-path: polygon(0 0, calc(100% - 5px) 0, calc(100% - var(--edit) - 5px) 100%, 0 100%); }
+.half.film .half-face { clip-path: polygon(calc(var(--edit) + 5px) 0, 100% 0, 100% 100%, 5px 100%); }
+.half-body { display: grid; justify-items: start; align-content: center; flex: 1; padding: 32px 40px 24px; }
+.half.web .half-body { padding-right: calc(var(--edit) + 32px); }
+.half.film .half-body { padding-left: calc(var(--edit) + 32px); }
+.half h2 { font: 800 clamp(30px, 2.9vw, 44px)/1.05 var(--font-display); letter-spacing: -0.015em; }
+.half h2 + p { margin-top: 10px; color: var(--text-2); font-size: var(--text-lg); max-width: 44ch; text-wrap: balance; }
+
+.entry { width: 100%; max-width: 560px; margin-top: 24px; display: flex; height: 52px; padding: 5px; border-radius: var(--radius-lg); background: var(--well); border: 1px solid var(--line-strong); }
+.entry:hover { border-color: var(--text-3); }
+.entry:focus-within:has(.entry-input:focus-visible) { outline: 2px solid var(--focus); outline-offset: -1px; }
+.entry-input { flex: 1; min-width: 0; background: none; border: 0; outline: none; padding: 0 12px; font-size: var(--text-lg); }
+.entry-input::placeholder { color: var(--text-3); opacity: 1; }
+.half.film .entry { border-style: dashed; }
+.entry-drop { flex: 1; min-width: 0; text-align: left; padding: 0 12px; font-size: var(--text-lg); color: var(--text-3); border-radius: var(--radius); }
+.entry-drop:hover { color: var(--text-1); }
+.entry-go.btn { height: 100%; min-width: 104px; padding: 0 16px; font-size: var(--text-lg); }
+.entry-note { margin-top: 10px; min-height: 20px; color: var(--text-3); }
+.entry-note.problem { color: var(--bad); }
+
+.strip { width: 100%; height: 92px; flex: none; border-top: 1px solid var(--line); }
+.dragging .half.film .half-face { background: var(--film-dim); }
+.dragging .half.film .entry { border-color: var(--film); }
+.half.film.hot .entry-drop { color: var(--text-1); }
+
+/* ── projects ── */
+.projects { display: grid; gap: 14px; }
+.projects-head { display: flex; align-items: center; gap: 16px; min-height: 28px; }
+.projects-head h2 { font: 700 var(--text-xl)/1.2 var(--font-display); }
+.search { margin-left: auto; display: flex; align-items: center; gap: 8px; width: 220px; height: 28px; padding: 0 10px; border-radius: var(--radius); background: var(--well); color: var(--text-3); }
+.search:focus-within { outline: 2px solid var(--focus); }
+.search input { flex: 1; min-width: 0; background: none; border: 0; outline: none; color: var(--text-1); }
+.search input::placeholder { color: var(--text-3); opacity: 1; }
+.projects-open { margin-left: auto; }
+.search ~ .projects-open { margin-left: 0; }
+.projects-opening { display: flex; gap: 12px; padding: 0 0 12px; color: var(--text-2); }
+.projects-empty { color: var(--text-2); padding: 8px 0 24px; }
+
+.tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 12px; }
+.tile { position: relative; display: flex; gap: 14px; background: var(--surface-1); border-radius: var(--radius); overflow: hidden; transition: background var(--fast) var(--ease); }
+.tile:hover { background: var(--surface-2); }
+.tile:has(h3 a:focus-visible) { outline: 2px solid var(--focus); outline-offset: 2px; }
+.tile-thumb { width: 86px; aspect-ratio: 9 / 16; flex: none; background: var(--well); display: grid; place-items: center; }
+.tile-thumb img { width: 100%; height: 100%; object-fit: cover; }
+.tile-thumb svg { opacity: 0.35; filter: grayscale(1); }
+.tile-text { flex: 1; min-width: 0; padding: 12px 36px 10px 0; display: flex; flex-direction: column; gap: 3px; }
+.tile-text h3 { font: 600 var(--text-lg)/1.25 var(--font-ui); margin-bottom: 2px; }
+.tile-text h3 a { text-decoration: none; outline: none; }
+.tile-text h3 a::after { content: ''; position: absolute; inset: 0; }
+.tile-text .input { position: relative; z-index: 1; height: 28px; margin: -4px 0 0 -8px; width: calc(100% + 8px); }
+.tile-kinds { display: flex; gap: 10px; color: var(--text-3); font-size: var(--text-sm); font-weight: 500; }
+.tile-kinds .website { color: var(--web); } .tile-kinds .footage { color: var(--film); }
+.tile-facts, .tile-when { color: var(--text-3); font-size: var(--text-sm); }
+.tile-when { margin-top: auto; }
+.tile-missing { color: var(--warn); font-size: var(--text-sm); }
+.tile-more { position: absolute; top: 8px; right: 8px; z-index: 1; }
+.tile-skeleton { display: flex; gap: 14px; }
+.tile-skeleton > i { width: 86px; aspect-ratio: 9 / 16; }
+.tile-skeleton > span { flex: 1; display: grid; gap: 8px; align-content: start; padding-top: 14px; }
+.tile-skeleton span i { height: 12px; width: 70%; } .tile-skeleton span i + i { width: 40%; }
+
+@media (max-width: 900px) {
+  .home { padding: 12px 12px 32px; gap: 20px; }
+  .pair { --edit: 0px; grid-template-columns: 1fr; gap: 6px; min-height: 0; }
+  .half.web, .half.film { margin: 0; }
+  .half.web .half-face { clip-path: none; margin-bottom: 4px; }
+  .half.film .half-face { clip-path: none; margin-top: 4px; }
+  .half .half-body, .half.web .half-body, .half.film .half-body { padding: 24px 16px 20px; }
+  .strip { height: 56px; }
+  .projects-head { flex-wrap: wrap; gap: 10px; }
+  .search { width: 100%; margin: 0; }
+}
+@media (max-width: 480px) {
+  .half h2 + p { font-size: var(--text-md); }
+  .entry-go.btn { min-width: 0; padding: 0 12px; }
+  .entry-input, .entry-drop { padding: 0 8px; font-size: 16px; }
+}

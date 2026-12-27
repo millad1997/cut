@@ -1,0 +1,15 @@
+.setup-lead { color: var(--text-2); margin-bottom: 12px; }
+.dialog-main h3 { font: 700 var(--text-lg)/1.2 var(--font-display); }
+.dialog.sheet .dialog-main > h3 { margin: 24px 0 4px; }
+.caps > li { display: grid; grid-template-columns: 15px 1fr auto; gap: 12px; align-items: start; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.caps > li > svg { margin-top: 2px; color: var(--text-3); }
+.caps > li.ready > svg { color: var(--ok); } .caps > li.missing > svg { color: var(--bad); } .caps > li.blocked > svg { color: var(--warn); }
+.caps p { color: var(--text-2); font-size: var(--text-sm); }
+.caps .quiet { color: var(--text-3); } .caps .setup-failed { margin-top: 4px; color: var(--bad); }
+.caps .bar { margin-top: 8px; }
+.caps .tag { margin-left: 8px; }
+.command { display: flex; align-items: center; gap: 8px; margin-top: 6px; }
+.caps code, .why-sent code { font-family: var(--font-mono); font-size: var(--text-sm); background: var(--well); padding: 3px 7px; border-radius: var(--radius-sm); color: var(--text-1); overflow-wrap: anywhere; }
+.setup-about { margin-top: 24px; display: grid; gap: 6px; font-size: var(--text-sm); }
+.setup-about div { display: grid; grid-template-columns: 110px 1fr; gap: 12px; }
+.setup-about dt { color: var(--text-3); } .setup-about dd { overflow-wrap: anywhere; }

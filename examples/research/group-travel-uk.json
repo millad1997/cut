@@ -1,0 +1,925 @@
+{
+ "id": "res_o4hqx307",
+ "version": 1,
+ "retrievedAt": "2026-12-26T23:06:54.466Z",
+ "mode": "mixed",
+ "frozen": false,
+ "query": {
+  "terms": [
+   "group travel"
+  ],
+  "audience": "friends",
+  "market": "United Kingdom",
+  "platforms": [
+   "tiktok",
+   "reels",
+   "shorts"
+  ]
+ },
+ "sources": [
+  {
+   "id": "gdelt",
+   "name": "GDELT news coverage",
+   "url": "https://www.gdeltproject.org/",
+   "status": "ok",
+   "note": "Counted headlines in 56 samples of 15 minutes each, taken at the same UTC times in both weeks (47,458 articles). The topic was matched on this computer and was not sent. This is news coverage, not platform popularity",
+   "retrievedAt": "2026-12-26T23:06:54.466Z",
+   "covers": "13 December 2026 to 26 December 2026"
+  },
+  {
+   "id": "examples",
+   "name": "Dated examples",
+   "url": null,
+   "status": "cached",
+   "note": "A list that came with CUT, dated 26 December 2026, of what Xyla, Lightreel and Later reported. CUT has not opened these pages itself, and they change every week",
+   "retrievedAt": null,
+   "covers": "1 December 2026 to 26 December 2026"
+  },
+  {
+   "id": "tiktok-creative-center",
+   "name": "TikTok Creative Center",
+   "url": "https://ads.tiktok.com/business/creativecenter/trends/home/pc/en",
+   "status": "manual",
+   "note": "CUT cannot read this for you. Open Trends and choose your country, your industry and Last 7 days. Open a hashtag close to your topic and take a screenshot of its trend line and audience. Repeat for Last 30 days. Add the screenshots or type the figures as a CSV with the columns title, period, posts, views",
+   "retrievedAt": null,
+   "covers": null
+  },
+  {
+   "id": "tiktok-search-insights",
+   "name": "TikTok Creator Search Insights",
+   "url": "https://support.tiktok.com/en/using-tiktok/growing-your-audience/creator-search-insights",
+   "status": "manual",
+   "note": "CUT cannot read this for you. In the TikTok app tap Search, type “Creator Search Insights” and tap View. Under Suggested choose Content gap, then your category. Open a topic and take a screenshot of its search popularity. Add the screenshot, or paste the phrases as a note",
+   "retrievedAt": null,
+   "covers": null
+  },
+  {
+   "id": "instagram-insights",
+   "name": "Instagram Reels trends and Insights",
+   "url": "https://about.fb.com/news/2023/04/instagram-reels-trending-audio-and-gifts-updates/",
+   "status": "manual",
+   "note": "CUT cannot read this for you. In Instagram open your Professional dashboard and look at the Reels trends. Open Insights for each of your last ten Reels and note reach, average watch time, sends and saves. Take screenshots, or type the figures as a CSV with the columns title, date, reach, average watch time, sends, saves. Save links to examples you like and add them with one line on what you saw",
+   "retrievedAt": null,
+   "covers": null
+  },
+  {
+   "id": "youtube-studio",
+   "name": "YouTube Studio research",
+   "url": "https://support.google.com/youtube/answer/17232321",
+   "status": "manual",
+   "note": "CUT cannot read this for you. In YouTube Studio open Insights (or Analytics), then Research (or Trends). Filter to Shorts and choose Watched by my viewers. Take a screenshot of the topics and videos listed. For your own Shorts, note how many viewers chose to view, average duration and percentage viewed, and add them as a CSV",
+   "retrievedAt": null,
+   "covers": null
+  }
+ ],
+ "observations": [
+  {
+   "id": "obs_21uq9och16x1",
+   "title": "TCOM Deadline Alert: Levi & Korsinsky Reminds Trip.com Group Limited ...",
+   "idea": "Interest in group travel, measured by news headlines.",
+   "platform": "news",
+   "market": null,
+   "niche": "travel",
+   "language": "en",
+   "sourceId": "gdelt",
+   "url": "https://www.pr-inside.com/tcom-deadline-alert-levi-korsinsky-reminds-trip-com-group-limited-r5255591.htm",
+   "creator": "pr-inside.com",
+   "publishedAt": "2026-12-21T00:00:00.000Z",
+   "retrievedAt": "2026-12-26T23:06:54.466Z",
+   "period": {
+    "from": "2026-12-21",
+    "to": "2026-12-21"
+   },
+   "basis": "reported",
+   "sponsorship": "paid",
+   "attributes": {},
+   "metrics": [
+    {
+     "name": "Outlets carrying this headline in the sample",
+     "value": 1,
+     "unit": "outlets"
+    }
+   ],
+   "quality": 0.2,
+   "limitations": [
+    "This is a press release, which is paid distribution."
+   ]
+  },
+  {
+   "id": "obs_13iu227pflp0",
+   "title": "Snow and heavy rains are making a mess of Christmas holiday travel",
+   "idea": "Interest in travel as a whole, which is wider than this project’s topic.",
+   "platform": "news",
+   "market": null,
+   "niche": "travel",
+   "language": "en",
+   "sourceId": "gdelt",
+   "url": "https://www.timesleader.com/news/1772400/snow-and-heavy-rains-are-making-a-mess-of-christmas-holiday-travel",
+   "creator": "timesleader.com",
+   "publishedAt": "2026-12-24T06:00:00.000Z",
+   "retrievedAt": "2026-12-26T23:06:54.466Z",
+   "period": {
+    "from": "2026-12-23",
+    "to": "2026-12-23"
+   },
+   "basis": "reported",
+   "sponsorship": "unknown",
+   "attributes": {},
+   "metrics": [
+    {
+     "name": "Outlets carrying this headline in the sample",
+     "value": 11,
+     "unit": "outlets"
+    }
+   ],
+   "quality": 0.45,
+   "limitations": [
+    "CUT read the headline and link, not the article."
+   ]
+  },
+  {
+   "id": "obs_14wo1neku5a0",
+   "title": "Greetings from Nairobi's Machakos 'airport,' a hub for holiday travel – Ghanamma.com",
+   "idea": "Interest in travel as a whole, which is wider than this project’s topic.",
+   "platform": "news",
+   "market": null,
+   "niche": "travel",
+   "language": "en",
+   "sourceId": "gdelt",
+   "url": "https://www.ghanamma.com/2026/12/25/greetings-from-nairobis-machakos-airport-a-hub-for-holiday-travel-28/",
+   "creator": "ghanamma.com",
+   "publishedAt": "2026-12-25T12:00:00.000Z",
+   "retrievedAt": "2026-12-26T23:06:54.466Z",
+   "period": {
+    "from": "2026-12-25",
+    "to": "2026-12-25"
+   },
+   "basis": "reported",
+   "sponsorship": "unknown",
+   "attributes": {},
+   "metrics": [
+    {
+     "name": "Outlets carrying this headline in the sample",
+     "value": 8,
+     "unit": "outlets"
+    }
+   ],
+   "quality": 0.45,
+   "limitations": [
+    "CUT read the headline and link, not the article."
+   ]
+  },
+  {
+   "id": "obs_0vkwobnr09c2",
+   "title": "Long queues at Dover after French IT system 'outage' amid Christmas getaway rush",
+   "idea": "Interest in travel as a whole, which is wider than this project’s topic.",
+   "platform": "news",
+   "market": null,
+   "niche": "travel",
+   "language": "en",
+   "sourceId": "gdelt",
+   "url": "https://www.darlingtonandstocktontimes.co.uk/news/national/26842451.long-queues-dover-french-system-outage-amid-christmas-getaway-rush/",
+   "creator": "darlingtonandstocktontimes.co.uk",
+   "publishedAt": "2026-12-23T11:01:00.000Z",
+   "retrievedAt": "2026-12-26T23:06:54.466Z",
+   "period": {
+    "from": "2026-12-23",
+    "to": "2026-12-23"
+   },
+   "basis": "reported",
+   "sponsorship": "unknown",
+   "attributes": {},
+   "metrics": [
+    {
+     "name": "Outlets carrying this headline in the sample",
+     "value": 8,
+     "unit": "outlets"
+    }
+   ],
+   "quality": 0.45,
+   "limitations": [
+    "CUT read the headline and link, not the article."
+   ]
+  },
+  {
+   "id": "obs_157473higgn0",
+   "title": "Holiday travel faces major chaos. And, temporary ceasefire begins in Ukraine, Russia – Ghanamma.com",
+   "idea": "Interest in travel as a whole, which is wider than this project’s topic.",
+   "platform": "news",
+   "market": null,
+   "niche": "travel",
+   "language": "en",
+   "sourceId": "gdelt",
+   "url": "https://www.ghanamma.com/2026/12/24/holiday-travel-faces-major-chaos-and-temporary-ceasefire-begins-in-ukraine-russia-25/",
+   "creator": "ghanamma.com",
+   "publishedAt": "2026-12-25T00:00:00.000Z",
+   "retrievedAt": "2026-12-26T23:06:54.466Z",
+   "period": {
+    "from": "2026-12-24",
+    "to": "2026-12-24"
+   },
+   "basis": "reported",
+   "sponsorship": "unknown",
+   "attributes": {},
+   "metrics": [
+    {
+     "name": "Outlets carrying this headline in the sample",
+     "value": 7,
+     "unit": "outlets"
+    }
+   ],
+   "quality": 0.45,
+   "limitations": [
+    "CUT read the headline and link, not the article."
+   ]
+  },
+  {
+   "id": "obs_0y6uoquxk5e0",
+   "title": "Montana Gas Prices Dip Ahead Of Holiday Travel Season",
+   "idea": "The subject is framed around what it costs or saves.",
+   "platform": "news",
+   "market": null,
+   "niche": "travel",
+   "language": "en",
+   "sourceId": "gdelt",
+   "url": "https://mooseradio.com/ixp/119/p/montana-gas-prices-dip-3/",
+   "creator": "mooseradio.com",
+   "publishedAt": "2026-12-23T03:21:00.000Z",
+   "retrievedAt": "2026-12-26T23:06:54.466Z",
+   "period": {
+    "from": "2026-12-23",
+    "to": "2026-12-23"
+   },
+   "basis": "reported",
+   "sponsorship": "unknown",
+   "attributes": {},
+   "metrics": [
+    {
+     "name": "Outlets carrying this headline in the sample",
+     "value": 2,
+     "unit": "outlets"
+    }
+   ],
+   "quality": 0.45,
+   "limitations": [
+    "CUT read the headline and link, not the article."
+   ]
+  },
+  {
+   "id": "obs_1z3fbgj55ej1",
+   "title": "SALTZMAN: Free fun for a winter 'staycation'",
+   "idea": "The subject is framed around what it costs or saves.",
+   "platform": "news",
+   "market": null,
+   "niche": "travel",
+   "language": "en",
+   "sourceId": "gdelt",
+   "url": "https://edmontonsun.com/news/saltzman-free-fun-for-a-winter-staycation/",
+   "creator": "edmontonsun.com",
+   "publishedAt": "2026-12-26T15:30:00.000Z",
+   "retrievedAt": "2026-12-26T23:06:54.466Z",
+   "period": {
+    "from": "2026-12-26",
+    "to": "2026-12-26"
+   },
+   "basis": "reported",
+   "sponsorship": "unknown",
+   "attributes": {},
+   "metrics": [
+    {
+     "name": "Outlets carrying this headline in the sample",
+     "value": 1,
+     "unit": "outlets"
+    }
+   ],
+   "quality": 0.45,
+   "limitations": [
+    "CUT read the headline and link, not the article."
+   ]
+  },
+  {
+   "id": "obs_1dbqdqpoysw2",
+   "title": "Leveraging the Hainan Free Trade Port: China's Sanya Strengthens Its Role in Global Tourism One Year into Special Customs Operations",
+   "idea": "The subject is framed around what it costs or saves.",
+   "platform": "news",
+   "market": null,
+   "niche": "travel",
+   "language": "en",
+   "sourceId": "gdelt",
+   "url": "https://www.timesargus.com/features/health/leveraging-the-hainan-free-trade-port-chinas-sanya-strengthens-its-role-in-global-tourism-one/article_f56d683a-f914-591b-98bf-84c1091208a7.html",
+   "creator": "timesargus.com",
+   "publishedAt": "2026-12-25T13:30:00.000Z",
+   "retrievedAt": "2026-12-26T23:06:54.466Z",
+   "period": {
+    "from": "2026-12-25",
+    "to": "2026-12-25"
+   },
+   "basis": "reported",
+   "sponsorship": "unknown",
+   "attributes": {},
+   "metrics": [
+    {
+     "name": "Outlets carrying this headline in the sample",
+     "value": 1,
+     "unit": "outlets"
+    }
+   ],
+   "quality": 0.45,
+   "limitations": [
+    "CUT read the headline and link, not the article."
+   ]
+  },
+  {
+   "id": "obs_14rz9y196pu2",
+   "title": "Travellers warned about rules when flying this Christmas",
+   "idea": "The subject is framed as something that goes wrong.",
+   "platform": "news",
+   "market": null,
+   "niche": "travel",
+   "language": "en",
+   "sourceId": "gdelt",
+   "url": "https://www.countytimes.co.uk/news/26832940.travellers-warned-rules-flying-christmas/",
+   "creator": "countytimes.co.uk",
+   "publishedAt": "2026-12-20T08:31:00.000Z",
+   "retrievedAt": "2026-12-26T23:06:54.466Z",
+   "period": {
+    "from": "2026-12-20",
+    "to": "2026-12-20"
+   },
+   "basis": "reported",
+   "sponsorship": "unknown",
+   "attributes": {},
+   "metrics": [
+    {
+     "name": "Outlets carrying this headline in the sample",
+     "value": 4,
+     "unit": "outlets"
+    }
+   ],
+   "quality": 0.45,
+   "limitations": [
+    "CUT read the headline and link, not the article."
+   ]
+  },
+  {
+   "id": "obs_0a8ete5volw0",
+   "title": "Dangerous weather to greet bargain hunters, travellers",
+   "idea": "The subject is framed as something that goes wrong.",
+   "platform": "news",
+   "market": null,
+   "niche": "travel",
+   "language": "en",
+   "sourceId": "gdelt",
+   "url": "https://www.macleayargus.com.au/story/9414102/dangerous-weather-to-greet-bargain-hunters-travellers/",
+   "creator": "macleayargus.com.au",
+   "publishedAt": "2026-12-25T16:30:00.000Z",
+   "retrievedAt": "2026-12-26T23:06:54.466Z",
+   "period": {
+    "from": "2026-12-25",
+    "to": "2026-12-25"
+   },
+   "basis": "reported",
+   "sponsorship": "unknown",
+   "attributes": {},
+   "metrics": [
+    {
+     "name": "Outlets carrying this headline in the sample",
+     "value": 3,
+     "unit": "outlets"
+    }
+   ],
+   "quality": 0.45,
+   "limitations": [
+    "CUT read the headline and link, not the article."
+   ]
+  },
+  {
+   "id": "obs_29r6y449an61",
+   "title": "Updated Best & Worst Times For December Holiday Travel",
+   "idea": "The subject is framed as something that goes wrong.",
+   "platform": "news",
+   "market": null,
+   "niche": "travel",
+   "language": "en",
+   "sourceId": "gdelt",
+   "url": "https://961theeagle.com/ixp/704/p/2026-december-holiday-travel/",
+   "creator": "961theeagle.com",
+   "publishedAt": "2026-12-24T23:01:00.000Z",
+   "retrievedAt": "2026-12-26T23:06:54.466Z",
+   "period": {
+    "from": "2026-12-25",
+    "to": "2026-12-25"
+   },
+   "basis": "reported",
+   "sponsorship": "unknown",
+   "attributes": {},
+   "metrics": [
+    {
+     "name": "Outlets carrying this headline in the sample",
+     "value": 2,
+     "unit": "outlets"
+    }
+   ],
+   "quality": 0.45,
+   "limitations": [
+    "CUT read the headline and link, not the article."
+   ]
+  },
+  {
+   "id": "ex-familiar",
+   "title": "Openings built on a familiar situation were the most common in Xyla’s product sample",
+   "idea": "Open on a situation the intended viewer recognises.",
+   "platform": "tiktok",
+   "market": null,
+   "niche": "product videos",
+   "language": "en",
+   "sourceId": "examples",
+   "url": "https://www.xyla.ai/hooks/tiktok-trends/",
+   "creator": null,
+   "publishedAt": "2026-12-21T00:00:00.000Z",
+   "retrievedAt": "2026-12-26T00:00:00.000Z",
+   "period": null,
+   "basis": "reported",
+   "sponsorship": "unknown",
+   "attributes": {
+    "premise": "The opening names a familiar situation."
+   },
+   "metrics": [
+    {
+     "name": "Share of tracked openings",
+     "value": 34,
+     "unit": "%"
+    }
+   ],
+   "quality": 0.4,
+   "limitations": [
+    "The figure is how often the opening appeared, not how well it performed.",
+    "Xyla sells tools to online shops and chose the sample.",
+    "The date of the report was not confirmed."
+   ]
+  },
+  {
+   "id": "ex-constraint",
+   "title": "A recurring grocery challenge in which an app had to solve specific constraints",
+   "idea": "Set a condition, attempt it, and show the real outcome.",
+   "platform": "reels",
+   "market": null,
+   "niche": "consumer apps",
+   "language": "en",
+   "sourceId": "examples",
+   "url": "https://www.lightreel.ai/blogs/whats-trending-on-instagram",
+   "creator": "one creator, not named here",
+   "publishedAt": null,
+   "retrievedAt": "2026-12-26T00:00:00.000Z",
+   "period": {
+    "from": "2026-12-01",
+    "to": "2026-12-26"
+   },
+   "basis": "reported",
+   "sponsorship": "unknown",
+   "attributes": {
+    "premise": "An app has to meet a stated constraint in a shop.",
+    "shareReason": "The viewer waits to see whether it works."
+   },
+   "metrics": [],
+   "quality": 0.3,
+   "limitations": [
+    "It came from one creator’s series, so it says nothing about wider adoption.",
+    "Whether the series was sponsored is unknown.",
+    "This report could not be found again when it was checked, so no edit rests on it."
+   ]
+  },
+  {
+   "id": "ex-reveal",
+   "title": "A tight crop with text, followed by a wider frame that gives the full picture",
+   "idea": "Start on one detail in a tight crop, then widen to the reveal.",
+   "platform": "reels",
+   "market": null,
+   "niche": null,
+   "language": "en",
+   "sourceId": "examples",
+   "url": "https://later.com/blog/instagram-reels-trends/",
+   "creator": null,
+   "publishedAt": "2026-12-25T00:00:00.000Z",
+   "retrievedAt": "2026-12-26T00:00:00.000Z",
+   "period": null,
+   "basis": "reported",
+   "sponsorship": "unknown",
+   "attributes": {
+    "firstFrame": "A tight crop.",
+    "turn": "A wider frame explains the detail."
+   },
+   "metrics": [],
+   "quality": 0.4,
+   "limitations": [
+    "An editor’s pick in a weekly roundup. The number of creators is not given."
+   ]
+  },
+  {
+   "id": "ex-then-now",
+   "title": "Past-to-present comparisons",
+   "idea": "Match an earlier version with the present one.",
+   "platform": "tiktok",
+   "market": null,
+   "niche": null,
+   "language": "en",
+   "sourceId": "examples",
+   "url": "https://later.com/blog/tiktok-trends/",
+   "creator": null,
+   "publishedAt": "2026-12-25T00:00:00.000Z",
+   "retrievedAt": "2026-12-26T00:00:00.000Z",
+   "period": null,
+   "basis": "reported",
+   "sponsorship": "unknown",
+   "attributes": {
+    "premise": "An old picture next to a current one."
+   },
+   "metrics": [],
+   "quality": 0.4,
+   "limitations": [
+    "An editor’s pick in a weekly roundup. The number of creators is not given."
+   ]
+  },
+  {
+   "id": "ex-four",
+   "title": "Four-season sequences",
+   "idea": "Show the same subject across four seasons.",
+   "platform": "tiktok",
+   "market": null,
+   "niche": null,
+   "language": "en",
+   "sourceId": "examples",
+   "url": "https://later.com/blog/tiktok-trends/",
+   "creator": null,
+   "publishedAt": "2026-12-25T00:00:00.000Z",
+   "retrievedAt": "2026-12-26T00:00:00.000Z",
+   "period": null,
+   "basis": "reported",
+   "sponsorship": "unknown",
+   "attributes": {
+    "premise": "One person’s looks for spring, summer, autumn and winter in a row."
+   },
+   "metrics": [],
+   "quality": 0.4,
+   "limitations": [
+    "An editor’s pick in a weekly roundup. The number of creators is not given.",
+    "It suits year-end posts, so it may date quickly."
+   ]
+  }
+ ],
+ "trends": [
+  {
+   "id": "trend_familiar",
+   "name": "Name a familiar situation first",
+   "idea": "Open on a situation the intended viewer recognises before explaining anything.",
+   "platforms": [
+    "tiktok"
+   ],
+   "observationIds": [
+    "ex-familiar"
+   ],
+   "windows": [],
+   "direction": "unknown",
+   "popularity": "described by 1 independent source, 34% of openings in the sample of xyla.ai",
+   "growth": null,
+   "creators": null,
+   "quality": 0.4,
+   "fit": 0.75,
+   "fitWhy": "The source shows a situation or a problem a specific viewer would recognise.",
+   "decision": "applied",
+   "choice": "Open on the problem as the viewer meets it, then show the product action."
+  },
+  {
+   "id": "trend_reveal",
+   "name": "Tight crop, then a wider reveal",
+   "idea": "Start on one surprising detail in a close-up and widen to the full picture that explains it.",
+   "platforms": [
+    "reels"
+   ],
+   "observationIds": [
+    "ex-reveal"
+   ],
+   "windows": [],
+   "direction": "unknown",
+   "popularity": "described by 1 independent source",
+   "growth": null,
+   "creators": null,
+   "quality": 0.4,
+   "fit": 0.65,
+   "fitWhy": "The source has a picture that can open on one detail and widen without changing its meaning.",
+   "decision": "applied",
+   "choice": "Start on the surprising detail, then reveal the full screen that explains it."
+  },
+  {
+   "id": "trend_then-now",
+   "name": "Then and now",
+   "idea": "Match an earlier version with the present one so the change is the story.",
+   "platforms": [
+    "tiktok"
+   ],
+   "observationIds": [
+    "ex-then-now"
+   ],
+   "windows": [],
+   "direction": "unknown",
+   "popularity": "described by 1 independent source",
+   "growth": null,
+   "creators": null,
+   "quality": 0.4,
+   "fit": 0.7,
+   "fitWhy": "The source holds a genuine earlier and later state to match.",
+   "decision": "considered",
+   "choice": "An option to test. Match-cut two genuine states of the product."
+  },
+  {
+   "id": "trend_subject-travel",
+   "name": "News about travel in general",
+   "idea": "Interest in travel as a whole, which is wider than this project’s topic.",
+   "platforms": [
+    "news"
+   ],
+   "observationIds": [
+    "obs_13iu227pflp0",
+    "obs_14wo1neku5a0",
+    "obs_0vkwobnr09c2",
+    "obs_157473higgn0"
+   ],
+   "windows": [
+    {
+     "label": "Last 7 days, news",
+     "from": "2026-12-20",
+     "to": "2026-12-26",
+     "value": 75.2,
+     "unit": "separate stories per 10,000 sampled articles",
+     "sample": 20867
+    },
+    {
+     "label": "Preceding 7 days, news",
+     "from": "2026-12-13",
+     "to": "2026-12-19",
+     "value": 50.8,
+     "unit": "separate stories per 10,000 sampled articles",
+     "sample": 26591
+    },
+    {
+     "label": "Last 30 days, news, one sample a day",
+     "from": "2026-11-27",
+     "to": "2026-12-26",
+     "value": 57.9,
+     "unit": "separate stories per 10,000 sampled articles",
+     "sample": 26057
+    }
+   ],
+   "direction": "rising",
+   "popularity": "157 separate stories from 193 outlets in 20,867 sampled articles, last 7 days",
+   "growth": 0.48,
+   "creators": 193,
+   "quality": 0.75,
+   "fit": 0.35,
+   "fitWhy": "This is wider than the project’s topic. Interest in a subject does not show which edit works. The last seven days are up 48% on the seven before, more than the usual day-to-day change. These weeks run into the year-end holidays, which can explain a change on their own.",
+   "decision": "considered",
+   "choice": "Context only. It changed no edit."
+  },
+  {
+   "id": "trend_topic",
+   "name": "News about “group travel”",
+   "idea": "Interest in group travel, measured by news headlines.",
+   "platforms": [
+    "news"
+   ],
+   "observationIds": [
+    "obs_21uq9och16x1"
+   ],
+   "windows": [
+    {
+     "label": "Last 7 days, news",
+     "from": "2026-12-20",
+     "to": "2026-12-26",
+     "value": 0,
+     "unit": "separate stories per 10,000 sampled articles",
+     "sample": 20867
+    },
+    {
+     "label": "Preceding 7 days, news",
+     "from": "2026-12-13",
+     "to": "2026-12-19",
+     "value": 0.8,
+     "unit": "separate stories per 10,000 sampled articles",
+     "sample": 26591
+    },
+    {
+     "label": "Last 30 days, news, one sample a day",
+     "from": "2026-11-27",
+     "to": "2026-12-26",
+     "value": 0.4,
+     "unit": "separate stories per 10,000 sampled articles",
+     "sample": 26057
+    }
+   ],
+   "direction": "unknown",
+   "popularity": "no stories in 20,867 sampled articles, last 7 days",
+   "growth": null,
+   "creators": 0,
+   "quality": 0.3,
+   "fit": 0.5,
+   "fitWhy": "This is the project’s own subject. Interest in a subject does not show which edit works. No separate stories in the last seven days and 2 in the seven before. That is too few to call a direction.",
+   "decision": "considered",
+   "choice": "Context only. It changed no edit."
+  },
+  {
+   "id": "trend_angle-travel-warning",
+   "name": "A mistake or a warning, in travel news",
+   "idea": "The subject is framed as something that goes wrong.",
+   "platforms": [
+    "news"
+   ],
+   "observationIds": [
+    "obs_14rz9y196pu2",
+    "obs_0a8ete5volw0",
+    "obs_29r6y449an61"
+   ],
+   "windows": [
+    {
+     "label": "Last 7 days, news",
+     "from": "2026-12-20",
+     "to": "2026-12-26",
+     "value": 5.3,
+     "unit": "separate stories per 10,000 sampled articles",
+     "sample": 20867
+    },
+    {
+     "label": "Preceding 7 days, news",
+     "from": "2026-12-13",
+     "to": "2026-12-19",
+     "value": 1.5,
+     "unit": "separate stories per 10,000 sampled articles",
+     "sample": 26591
+    }
+   ],
+   "direction": "unknown",
+   "popularity": "11 separate stories from 17 outlets in 20,867 sampled articles, last 7 days",
+   "growth": null,
+   "creators": 17,
+   "quality": 0.32,
+   "fit": 0.45,
+   "fitWhy": "The source shows a problem or something going wrong. Only 11 separate stories in the last seven days and 4 in the seven before. That is too few to call a direction.",
+   "decision": "considered",
+   "choice": "Context only. It changed no edit."
+  },
+  {
+   "id": "trend_four-versions",
+   "name": "One subject in four versions",
+   "idea": "Show the same subject across four seasons or uses in quick succession.",
+   "platforms": [
+    "tiktok"
+   ],
+   "observationIds": [
+    "ex-four"
+   ],
+   "windows": [],
+   "direction": "unknown",
+   "popularity": "described by 1 independent source",
+   "growth": null,
+   "creators": null,
+   "quality": 0.4,
+   "fit": 0.12,
+   "fitWhy": "It needs four genuine variations of one subject, and the source does not have them.",
+   "decision": "rejected",
+   "choice": "Not used. The story is better without it."
+  },
+  {
+   "id": "trend_angle-travel-cost",
+   "name": "Cost and price, in travel news",
+   "idea": "The subject is framed around what it costs or saves.",
+   "platforms": [
+    "news"
+   ],
+   "observationIds": [
+    "obs_0y6uoquxk5e0",
+    "obs_1z3fbgj55ej1",
+    "obs_1dbqdqpoysw2"
+   ],
+   "windows": [
+    {
+     "label": "Last 7 days, news",
+     "from": "2026-12-20",
+     "to": "2026-12-26",
+     "value": 6.2,
+     "unit": "separate stories per 10,000 sampled articles",
+     "sample": 20867
+    },
+    {
+     "label": "Preceding 7 days, news",
+     "from": "2026-12-13",
+     "to": "2026-12-19",
+     "value": 3.8,
+     "unit": "separate stories per 10,000 sampled articles",
+     "sample": 26591
+    }
+   ],
+   "direction": "unknown",
+   "popularity": "13 separate stories from 14 outlets in 20,867 sampled articles, last 7 days",
+   "growth": null,
+   "creators": 14,
+   "quality": 0.35,
+   "fit": 0.1,
+   "fitWhy": "The source shows nothing about price or savings, and CUT will not add a claim. Only 13 separate stories in the last seven days and 10 in the seven before. That is too few to call a direction.",
+   "decision": "rejected",
+   "choice": "Not used. The story is better without it."
+  },
+  {
+   "id": "trend_constraint",
+   "name": "One challenge under a visible constraint",
+   "idea": "Set a condition, attempt it, and show the real outcome including a miss.",
+   "platforms": [
+    "reels"
+   ],
+   "observationIds": [
+    "ex-constraint"
+   ],
+   "windows": [],
+   "direction": "unknown",
+   "popularity": "described by 1 independent source",
+   "growth": null,
+   "creators": 1,
+   "quality": 0.3,
+   "fit": 0,
+   "fitWhy": "This report could not be found again when it was checked, so no edit rests on it.",
+   "decision": "rejected",
+   "choice": "Not used. The story is better without it."
+  }
+ ],
+ "searches": [
+  {
+   "phrase": "holiday travel",
+   "platform": "web",
+   "sourceId": "gdelt",
+   "why": "Used in 35 different headlines from 60 outlets, 20 December 2026 to 26 December 2026. This is news wording, not search volume."
+  }
+ ],
+ "evergreen": [
+  {
+   "id": "eg-recognition",
+   "principle": "Recognition. Open on one viewer’s specific situation, and test it against a general introduction.",
+   "basis": "Shows: in three studies people were more willing to share content they expected their own circle to see the way they do. Does not show: that a hook about a shared predicament raises views, or anything about TikTok, Reels or Shorts.",
+   "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC12215788/"
+  },
+  {
+   "id": "eg-curiosity",
+   "principle": "Curiosity with a fair answer. Leave one interesting detail open and answer it on screen, and test it against showing the answer at once.",
+   "basis": "Shows: across 8,977 headline experiments, being more specific helped vague headlines and hurt headlines that were already very specific. Does not show: anything about video. It measured clicks on headlines.",
+   "url": "https://pubmed.ncbi.nlm.nih.gov/39762307/"
+  },
+  {
+   "id": "eg-emotion",
+   "principle": "Earned emotion. Build to one genuine moment of relief, surprise or delight, and test it against a list of features.",
+   "basis": "Shows: New York Times articles that stirred strong, active emotions were emailed more often than ones that stirred quiet emotions. Does not show: that emotion added in the edit works, or that the pattern holds for short video.",
+   "url": "https://journals.sagepub.com/doi/10.1509/JMR.10.0353"
+  },
+  {
+   "id": "eg-useful",
+   "principle": "Usefulness before branding. Let the tool solve a visible problem before the product name gets a long treatment.",
+   "basis": "Shows: in a study of YouTube ads from large brands, a prominent brand went with less sharing and strong emotion with more. Does not show: cause and effect for a small product or an unpaid post.",
+   "url": "https://www.ama.org/2019/06/07/the-hidden-secrets-of-creating-a-viral-youtube-ad/"
+  },
+  {
+   "id": "eg-clarity",
+   "principle": "One subject per beat. Use simpler frames, and cut when the viewer needs new information.",
+   "basis": "Shows: eye tracking on 42 public service videos found that viewers looked at the same place more in short, simple scenes and less in complex ones. Does not show: an ideal number of seconds between cuts, or an effect on views.",
+   "url": "https://link.springer.com/article/10.1007/s11747-025-01137-x"
+  },
+  {
+   "id": "eg-payoff",
+   "principle": "Pay off the promise. Tie each promise to the exact frame, line or action that fulfils it, and test a clean ending against a natural loop.",
+   "basis": "This is an editing principle from the brief with no study linked to it. Compare your own posts to find out whether it holds.",
+   "url": null
+  }
+ ],
+ "why": [
+  {
+   "choice": "Open on the problem as the viewer meets it, then show the product action.",
+   "because": "Xyla described it on 21 December 2026, according to a list that came with CUT. The source shows a situation or a problem a specific viewer would recognise.",
+   "trendId": "trend_familiar"
+  },
+  {
+   "choice": "Start on the surprising detail, then reveal the full screen that explains it.",
+   "because": "Later described it on 25 December 2026, according to a list that came with CUT. The source has a picture that can open on one detail and widen without changing its meaning.",
+   "trendId": "trend_reveal"
+  },
+  {
+   "choice": "Keep one cut free of trends, as the comparison.",
+   "because": "Recognition. Open on one viewer’s specific situation, and test it against a general introduction. Shows: in three studies people were more willing to share content they expected their own circle to see the way they do. Does not show: that a hook about a shared predicament raises views, or anything about TikTok, Reels or Shorts.",
+   "evergreenId": "eg-recognition"
+  }
+ ],
+ "limitations": [
+  "Nothing current was read about TikTok itself. Dated reports were used and are marked as such.",
+  "Nothing current was read about Instagram Reels itself. Dated reports were used and are marked as such.",
+  "Nothing current was read about YouTube Shorts itself.",
+  "Sources that take a search received only the topic words and, where they support it, the country. The audience and the platforms were used on this computer.",
+  "News coverage is a sample: 56 quarter-hour files out of 1,344 in those two weeks, in English, from every country.",
+  "Headlines about crime, accidents and shareholder notices were left out, because they share words with everyday subjects.",
+  "These two weeks run into the year-end holidays, when news volume and subjects change. No seasonal correction was made.",
+  "None of this predicts views. Each choice is an experiment to compare with your own results."
+ ]
+}

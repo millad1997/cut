@@ -1,0 +1,59 @@
+/** The words of a cut, spoken or not. All lines are recorded in one go before anything is laid out, so pictures can be cut to them. */
+import type { CaptionClip, NarrationResult, Sequence, StudioContext, TimedWord, Track } from '@cut/core';
+import { readingSec, type CutBuilder } from '@cut/director';
+
+export interface Said { id: string; text: string; /** How to say it, where the written form reads badly aloud. */ aloud?: string }
+
+/** A spoken line. Its words are always on screen in another form, as a headline, a count or the page's own type, so nothing is drawn twice; the subtitle files still need it. */
+interface Cue { text: string; t0: number; t1: number; words: TimedWord[] }
+
+export class Voice {
+  private readonly cues = new Map<CutBuilder, Cue[]>();
+  readonly spoken: boolean;
+  private readonly take: NarrationResult | null;
+  private readonly texts: Map<string, string>;
+  private constructor(lines: Said[], take: NarrationResult | null) { this.texts = new Map(lines.map((l) => [l.id, l.text])); this.take = take; this.spoken = take !== null; }
+
+  static async record(ctx: StudioContext, lines: Said[], narrate: boolean, speed: number): Promise<Voice> {
+    const unique = lines.filter((l, i) => l.text.trim() && lines.findIndex((x) => x.id === l.id) === i);
+    if (!narrate || !ctx.narrator || !unique.length) return new Voice(unique, null);
+    ctx.onProgress({ stage: 'direct', label: 'Recording the narration', progress: 0.2 });
+    return new Voice(unique, await ctx.narrator.speak({ projectDir: ctx.projectDir, lines: unique.map((l) => ({ id: l.id, text: speakable(l.aloud ?? l.text) })), voice: ctx.project.brief.narrator, speed, signal: ctx.signal }));
+  }
+  has(id: string): boolean { return this.texts.has(id); }
+  text(id: string): string { return this.texts.get(id) ?? ''; }
+  /** Makes the recording part of the cut. Openings are separate timelines, so the main one has to carry it for them. */
+  attach(b: CutBuilder): void { if (this.take) b.addAsset(this.take.asset); }
+
+  /** Seconds the line needs: its sound when spoken, a comfortable reading otherwise. */
+  sec(id: string): number { const l = this.line(id); return l ? l.t1 - l.t0 : this.has(id) ? readingSec(this.text(id)) : 0; }
+  private line(id: string) { return this.take?.lines.find((l) => l.id === id); }
+
+  /** Says a line at a moment of the cut. Returns when it is over. Without a voice this only keeps time. */
+  say(b: CutBuilder, id: string, at: number): number {
+    const l = this.line(id);
+    if (!l) return at + this.sec(id);
+    const [placed] = b.narrate(this.take!, [{ id, at }], { captions: false });
+    this.cue(b, { text: this.text(id), t0: at, t1: placed.to, words: l.words.map((w) => ({ text: w.text, t0: at + w.t0 - l.t0, t1: at + w.t1 - l.t0 })) });
+    return placed.to;
+  }
+  private cue(b: CutBuilder, c: Cue): void { this.cues.set(b, [...(this.cues.get(b) ?? []), c]); }
+  /** A subtitle track that is exported but not drawn, for the lines above. */
+  subtitles(b: CutBuilder, s: Sequence): Track | null {
+    const list = [...(this.cues.get(b) ?? [])].sort((x, y) => x.t0 - y.t0);
+    if (!list.length) return null;
+    const clips = list.map((u, i): CaptionClip => {
+      const start = b.frame(u.t0), end = Math.min(s.duration, Math.max(b.frame(u.t1), start + b.frame(u.text.length / 18)), list[i + 1] ? b.frame(list[i + 1].t0) : Infinity);
+      return { id: b.id('cap'), kind: 'caption', name: '', start, duration: Math.max(1, end - start), locked: false, enabled: true, text: u.text, words: u.words.map((w) => ({ text: w.text, f0: b.frame(w.t0) - start, f1: Math.max(b.frame(w.t0) - start + 1, b.frame(w.t1) - start) })) };
+    });
+    return { id: b.id('trk'), kind: 'caption', name: 'Subtitle file only', locked: false, hidden: false, muted: false, solo: false, height: 44, lang: 'en', burnIn: false, clips };
+  }
+  /** When each word of a line is said, from its start, for lighting things up as they are named. Null when nothing is spoken. */
+  words(id: string): TimedWord[] | null { const l = this.line(id); return l ? l.words.map((w) => ({ text: w.text, t0: w.t0 - l.t0, t1: w.t1 - l.t0 })) : null; }
+}
+/** Two short fragments in a row are said in one breath: "Six friends. Eight weekends." would come with a full stop's silence. */
+const flowing = (s: string): string => s.replace(/^((?:\S+ ){0,2}\S+)\. (?=(?:\S+ ){0,2}\S+[.] \p{Lu})/u, '$1, ');
+const MONTHS: Record<string, string> = { Jan: 'January', Feb: 'February', Mar: 'March', Apr: 'April', Jun: 'June', Jul: 'July', Aug: 'August', Sep: 'September', Sept: 'September', Oct: 'October', Nov: 'November', Dec: 'December' };
+const DAYS: Record<string, string> = { Mon: 'Monday', Tue: 'Tuesday', Tues: 'Tuesday', Wed: 'Wednesday', Thu: 'Thursday', Thur: 'Thursday', Thurs: 'Thursday', Fri: 'Friday', Sat: 'Saturday', Sun: 'Sunday' };
+/** Calendar shorthand written out, because a voice reads "Feb" as a word. */
+const speakable = (s: string): string => flowing(s).replace(/^[“"]|[”"]$/g, '').replace(/\b(Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sept?|Oct|Nov|Dec)\b\.?(?=\s+\d)/g, (_, m: string) => MONTHS[m]).replace(/\b(Mon|Tues?|Wed|Thu|Thurs?|Fri|Sat|Sun)\b\.?(?=\s*(?:$|[,;&–-]|\d|(?:and|to|or)\b))/g, (_, d: string) => DAYS[d]);

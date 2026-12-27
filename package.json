@@ -6,7 +6,7 @@
   "description": "CUT: a local video studio that turns a website or footage into finished short-form videos and films.",
   "license": "UNLICENSED",
   "engines": {
-    "node": ">=22.13"
+    "node": ">=22.18"
   },
   "workspaces": [
     "packages/*",
@@ -30,9 +30,11 @@
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.4.0",
     "playwright": "^1.63.0",
-    "tsx": "^4.23.16",
     "typescript": "^7.1.2",
     "vite": "^8.4.6",
     "vitest": "^5.1.2"
+  },
+  "overrides": {
+    "tar": "^8.2.1"
   }
 }

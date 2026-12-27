@@ -1,0 +1,45 @@
+ok   vertical: File plays to the end: pass. All 896 frames decoded without errors.
+ok   vertical: Picture size: pass. 1080×1920
+ok   vertical: Length: pass. 29.87 s
+ok   vertical: Frame rate: pass. 30 frames per second, evenly spaced
+ok   vertical: Works everywhere: pass. H.264, 4:2:0, BT.709 colour
+ok   vertical: First frame: pass. Shows a picture.
+ok   vertical: Movement at the start: pass. The picture moves after 0.07 s.
+ok   vertical: No black gaps: pass. No stretch of black longer than 0.4 s.
+ok   vertical: Sound track: pass. aac, 48 kHz, stereo
+ok   vertical: Picture and sound line up: pass. Sound starts +0 ms and ends −1 ms relative to the picture (one frame is 33 ms).
+ok   vertical: Loudness: pass. -14.0 LUFS, peak -2.0 dBTP.
+ok   vertical: Length asked for: 29.87 s, 20 to 30 s was asked for
+ok   vertical: No picture flashes by at a cut: no frame differs from both of its neighbours
+ok   vertical: The peak stays below −1 dBTP: -2.0 dBTP in the finished file, from a mix held at -2
+ok   vertical: Before and after are equally loud: -14.58 and -14.88 LUFS in the finished file, 0.30 LU apart
+ok   vertical: … and on the speaker of a phone: above 500 Hz -16.29 and -15.54 LUFS, 0.76 LU apart
+ok   vertical: The hum is in the one and not in the other: mains hum -31 dB before, -71 dB after
+ok   vertical: Clicks are heard on their frame: 0 ms, 1 ms, 1 ms, 1 ms
+ok   vertical: What is said can be understood: 0.0 Maya, Theo, Priya, Jonah. | 2.6 Oh hey, oh wow. | 4.5 Sorry, let me start again. | 12.0 Six friends, eight weekends. | 13.9 One. | 14.3 Okay, who's booking it? | 20.4 One loose screw. | 23.1 I spent $40 on cables. | 25.7 It was one loose screw.
+ok   film: File plays to the end: pass. All 1770 frames decoded without errors.
+ok   film: Picture size: pass. 1920×1080
+ok   film: Length: pass. 59.00 s
+ok   film: Frame rate: pass. 30 frames per second, evenly spaced
+ok   film: Works everywhere: pass. H.264, 4:2:0, BT.709 colour
+ok   film: First frame: pass. Shows a picture.
+ok   film: Movement at the start: pass. The picture moves from the first frame.
+ok   film: No black gaps: pass. No stretch of black longer than 0.4 s.
+ok   film: Sound track: pass. aac, 48 kHz, stereo
+ok   film: Picture and sound line up: pass. Sound starts +0 ms and ends +0 ms relative to the picture (one frame is 33 ms).
+ok   film: Loudness: pass. -14.0 LUFS, peak -1.1 dBTP.
+ok   film: Length asked for: 59.00 s, 40 to 60 s was asked for
+ok   film: No picture flashes by at a cut: no frame differs from both of its neighbours
+ok   film: The peak stays below −1 dBTP: -1.1 dBTP in the finished file, from a mix held at -2.2
+ok   film: Before and after are equally loud: -12.99 and -13.19 LUFS in the finished file, 0.20 LU apart
+ok   film: … and on the speaker of a phone: above 500 Hz -14.70 and -13.86 LUFS, 0.84 LU apart
+ok   film: The hum is in the one and not in the other: mains hum -30 dB before, -73 dB after
+ok   film: Clicks are heard on their frame: 1 ms, 0 ms, 1 ms, 0 ms, 1 ms, 1 ms, 0 ms, 1 ms
+ok   film: What is said can be understood: 0.0 Okay, so this speaker is um. | 2.0 Sorry, let me start again. | 35.8 One loose screw. | 39.0 Oh. | 40.0 Oh wow. | 41.0 That is so clean. | 47.8 I spent $40 on cables. | 50.3 It was one loose screw.
+ok   film: The tracks land on the pixels they left: within 0.024 px on the last moving frame, then a largest difference of 0 of 255
+ok   live: the page takes over where the film has it: matched, The live page matches the filmed frame (100%).
+ok   live: the page really answers: “Weekends that work for all 5 2 weekends” before, “1 weekend works for all 6 Feb 6–7” after
+ok   live: whoever chose Sam does not see it undone: handed over at 14.47 s, back at 15.75 s, where the film shows “1 weekend works for all 6 · Feb 6–7”
+ok   live: whoever did not sees the film choose him: left with “Weekends that work for all 4 3 weekends”, back at 14.48 s, where the film shows “Weekends that work for all 5 · 2 weekends”
+ok   live: the film plays to its end: ended at 59.00 s of 59.00 s. playing, matching, aligned, opening, live, returning, paused, playing, ended
+ok   live: nothing broke in the player: no errors

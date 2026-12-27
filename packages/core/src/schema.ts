@@ -127,6 +127,8 @@ export const Asset = z.object({
   }).default({}),
   transcriptId: z.string().optional(),
   offline: z.boolean().default(false),
+  /** Another file has been saved under this name since. Nothing final is made until a person says which one it should be. */
+  changed: z.boolean().optional(),
   rights: Rights,
   tags: z.array(z.string()).default([]),
   /** True for generated fixtures so no UI or export can present them as real-world material. */
@@ -552,14 +554,16 @@ export const Bus = z.object({
   id: z.string(), name: z.string(), gain: z.number().default(0), muted: z.boolean().default(false), solo: z.boolean().default(false),
   fx: audioBase.fx,
   /** Lower this bus while `by` is active. */
-  duck: z.object({ by: z.string(), amount: z.number().default(-10), attackMs: z.number().default(60), releaseMs: z.number().default(320), threshold: z.number().default(-38) }).optional(),
+  duck: z.object({ by: z.string(), amount: z.number().default(-10), attackMs: z.number().default(60), releaseMs: z.number().default(900), threshold: z.number().default(-38),
+    /** Stay down this long after the last sound, so the bed does not surge into every pause between sentences. */
+    holdMs: z.number().default(1800) }).optional(),
 });
 export type Bus = z.infer<typeof Bus>;
 export const DEFAULT_BUSES: Bus[] = [
   { id: 'voice', name: 'Voice', gain: 0, muted: false, solo: false, fx: [] },
   { id: 'source', name: 'Original sound', gain: 0, muted: false, solo: false, fx: [] },
   { id: 'sfx', name: 'Effects', gain: 0, muted: false, solo: false, fx: [] },
-  { id: 'music', name: 'Music', gain: 0, muted: false, solo: false, fx: [], duck: { by: 'voice', amount: -10, attackMs: 60, releaseMs: 320, threshold: -38 } },
+  { id: 'music', name: 'Music', gain: 0, muted: false, solo: false, fx: [], duck: { by: 'voice', amount: -10, attackMs: 60, releaseMs: 900, threshold: -38, holdMs: 1800 } },
 ];
 
 export const Openings = z.object({
@@ -606,6 +610,7 @@ export const PostCopy = z.object({
   /** Only phrases with a stated reason; empty is a valid answer. */
   searchPhrases: z.array(z.object({ phrase: z.string(), why: z.string() })).default([]),
   hashtags: z.array(z.string()).default([]),
+  /** Written by the person: an ad, a gift. A computer voice is never stored here; `disclosureOf` adds it for as long as one is heard. */
   disclosure: z.string().optional(),
 });
 export type PostCopy = z.infer<typeof PostCopy>;
@@ -619,7 +624,12 @@ export const Cut = z.object({
   covers: z.array(z.object({ frame: z.number().int(), label: z.string() })).default([]),
   testPlan: z.array(z.string()).default([]),
   promise: z.object({ text: z.string(), paidAtFrame: z.number().int(), evidenceId: z.string().optional() }).optional(),
+  /** Things to look at when the cut was made. `editNotes` in @cut/director says which still hold. */
   warnings: z.array(z.string()).default([]),
+  /** Everything the checks found when the cut was made. What is here but not under `warnings` was settled on purpose. */
+  checks: z.array(z.string()).optional(),
+  /** Facts this cut says that the site has stopped showing, by evidence id, in the words they had when it was made. */
+  gone: z.record(z.string(), z.string()).optional(),
   approved: z.boolean().default(false),
   createdAt: z.string(),
   /** Set for one-change alternates made from insights or chat. */
@@ -643,6 +653,8 @@ export const Brief = z.object({
   exclude: z.array(z.string()).default([]),
   confidential: z.boolean().default(false),
   notes: z.string().default(''),
+  /** What silent recordings show and what should happen in them, in the owner's own words. CUT can see that something moves, not what it is for. */
+  shows: z.string().max(600).optional(),
   assumed: z.array(z.string()).default([]),
 });
 export type Brief = z.infer<typeof Brief>;

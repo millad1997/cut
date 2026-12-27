@@ -1,0 +1,19 @@
+{
+  "name": "@cut/livekit",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./*": "./src/*"
+  },
+  "dependencies": {
+    "@cut/core": "*",
+    "@cut/media": "*",
+    "@cut/renderer": "*",
+    "@cut/website": "*",
+    "@napi-rs/canvas": "1.2.1",
+    "playwright": "1.63.0",
+    "zod": "4.6.7"
+  }
+}

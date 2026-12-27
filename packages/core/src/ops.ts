@@ -8,7 +8,8 @@ import { clipEnd, findClip, mustFindClip } from './flatten.ts';
 import { framesToSec, mapTime } from './time.ts';
 
 export class LockedError extends Error {
-  constructor(what: string, public readonly lockId?: string) { super(`${what} is locked. Unlock it first if you want this changed.`); this.name = 'LockedError'; }
+  readonly lockId?: string;
+  constructor(what: string, lockId?: string) { super(`${what} is locked. Unlock it first if you want this changed.`); this.name = 'LockedError'; this.lockId = lockId; }
 }
 export type LockScope = Lock['what'][number];
 
@@ -46,6 +47,11 @@ export function shiftLocalTimes(clip: Clip, delta: number): void {
 function advanceSource(seq: Sequence, clip: Clip, by: number): void {
   if (clip.kind === 'sequence') { clip.sourceIn += by; return; }
   if ((clip.kind === 'video' || clip.kind === 'audio') && !clip.timeMap) clip.sourceIn += framesToSec(by, seq.fps) * clip.speed;
+  // Generated sound has no file, so it remembers where in its own performance it now begins and how long that performance is.
+  if (clip.kind === 'synth') {
+    const { offset, length } = clip.params;
+    clip.params = { ...clip.params, offset: Math.max(0, (Number(offset) || 0) + framesToSec(by, seq.fps)), length: Number(length) || framesToSec(clip.duration, seq.fps) };
+  }
 }
 
 export function refreshDuration(seq: Sequence): void {
@@ -62,12 +68,29 @@ export function removeTrack(seq: Sequence, trackId: string): void {
   seq.tracks.splice(i, 1);
 }
 
+/** Old link → new link, for the links one edit has cut through. */
+export type Links = Map<string, string>;
+/**
+ * The halves of a shot that was cut in two are shots of their own. The right one gets a new link, shared with everything that was
+ * linked to it and lies after the cut, so picture and sound stay together on both sides. Pass the same `links` for a whole edit.
+ */
+function relink(seq: Sequence, right: Clip, links: Links): void {
+  const old = right.linkId;
+  if (!old) return;
+  if (!links.has(old)) {
+    const now = newId('link');
+    links.set(old, now);
+    for (const t of seq.tracks) for (const c of t.clips) if (c.linkId === old && c.start >= right.start) c.linkId = now;
+  }
+  right.linkId = links.get(old);
+}
+
 /** Clears [from,to) on one track, trimming or splitting whatever is there. */
-export function clearRange(seq: Sequence, track: Track, from: number, to: number): void {
+export function clearRange(seq: Sequence, track: Track, from: number, to: number, links: Links = new Map()): void {
   for (const c of [...track.clips]) {
     if (clipEnd(c) <= from || c.start >= to) continue;
     assertUnlocked(seq, track, c, Math.max(from, c.start), Math.min(to, clipEnd(c)));
-    if (c.start < from && clipEnd(c) > to) { const right = splitOne(seq, track, c, to - c.start); c.duration = from - c.start; right.linkId = c.linkId && `${c.linkId}r`; }
+    if (c.start < from && clipEnd(c) > to) { relink(seq, splitOne(seq, track, c, to - c.start), links); c.duration = from - c.start; }
     else if (c.start < from) c.duration = from - c.start;
     else if (clipEnd(c) > to) { const cut = to - c.start; advanceSource(seq, c, cut); shiftLocalTimes(c, -cut); c.start = to; c.duration -= cut; }
     else track.clips.splice(track.clips.indexOf(c), 1);
@@ -85,28 +108,29 @@ export function insertClip(seq: Sequence, trackId: string, clip: Clip, mode: 'ov
 }
 
 /** Opens a gap on every unlocked track; refuses if locked material would have to move. */
-export function insertTime(seq: Sequence, at: number, frames: number): void {
-  for (const t of seq.tracks) for (const c of t.clips) if (clipEnd(c) > at) assertUnlocked(seq, t, c, Math.max(at, c.start), clipEnd(c));
+export function insertTime(seq: Sequence, at: number, frames: number): void { openGap(seq, at, frames, new Map()); }
+/** Removes [from,to) from every track and closes the gap. */
+export function rippleDelete(seq: Sequence, from: number, to: number): void { if (to > from) closeGap(seq, from, to - from, new Map()); }
+
+/** `own` names tracks where the gap opens at another frame, because the sound of a shot may begin or end before or after its picture. */
+function openGap(seq: Sequence, at: number, frames: number, own: Map<string, number>): void {
+  const on = (t: Track) => own.get(t.id) ?? at, links: Links = new Map();
+  for (const t of seq.tracks) for (const c of t.clips) if (clipEnd(c) > on(t)) assertUnlocked(seq, t, c, Math.max(on(t), c.start), clipEnd(c));
+  for (const t of seq.tracks) for (const c of [...t.clips]) if (c.start < on(t) && clipEnd(c) > on(t)) relink(seq, splitOne(seq, t, c, on(t) - c.start), links);
   for (const t of seq.tracks) {
-    for (const c of [...t.clips]) {
-      if (c.start >= at) c.start += frames;
-      else if (clipEnd(c) > at) { const r = splitOne(seq, t, c, at - c.start); r.start += frames; }
-    }
+    for (const c of t.clips) if (c.start >= on(t)) c.start += frames;
     sortClips(t);
   }
   for (const m of seq.markers) if (m.frame >= at) m.frame += frames;
   for (const l of seq.locks) if (l.from >= at) { l.from += frames; l.to += frames; }
   seq.duration += frames;
 }
-
-/** Removes [from,to) from every track and closes the gap. */
-export function rippleDelete(seq: Sequence, from: number, to: number): void {
-  if (to <= from) return;
-  for (const t of seq.tracks) for (const c of t.clips) if (clipEnd(c) > from) assertUnlocked(seq, t, c, Math.max(from, c.start), clipEnd(c));
-  const n = to - from;
+function closeGap(seq: Sequence, from: number, n: number, own: Map<string, number>): void {
+  const on = (t: Track) => own.get(t.id) ?? from, to = from + n, links: Links = new Map();
+  for (const t of seq.tracks) for (const c of t.clips) if (clipEnd(c) > on(t)) assertUnlocked(seq, t, c, Math.max(on(t), c.start), clipEnd(c));
+  for (const t of seq.tracks) clearRange(seq, t, on(t), on(t) + n, links);
   for (const t of seq.tracks) {
-    clearRange(seq, t, from, to);
-    for (const c of t.clips) if (c.start >= to) c.start -= n;
+    for (const c of t.clips) if (c.start >= on(t) + n) c.start -= n;
     sortClips(t);
   }
   seq.markers = seq.markers.filter((m) => m.frame < from || m.frame >= to);
@@ -114,6 +138,35 @@ export function rippleDelete(seq: Sequence, from: number, to: number): void {
   for (const l of seq.locks) if (l.from >= to) { l.from -= n; l.to -= n; }
   if (seq.openings && seq.openings.handoff >= to) seq.openings.handoff -= n;
   seq.duration = Math.max(1, seq.duration - n);
+}
+
+/**
+ * Runs an edit that adds or takes out time. Cover pictures and the payoff are frames of this timeline that are kept with the cut, so they
+ * travel along as markers and stay on their shot. If the exact frame was cut away they go to the nearest one left of that shot; if the
+ * shot is gone, so are they.
+ */
+export function withCutFrames(p: Project, seq: Sequence, run: () => void): void {
+  const pictures = seq.tracks.filter((t) => t.kind === 'visual').flatMap((t) => t.clips);
+  let n = 0;
+  const hold = (frame: number) => {
+    const on = pictures.filter((c) => frame >= c.start && frame < clipEnd(c)), shot = on.find((c) => c.kind === 'video' || c.kind === 'capture') ?? on[0], id = `held:${n++}`;
+    seq.markers.push({ id, frame, label: '', kind: 'note' });
+    return { id, shot: shot?.id, start: shot?.start ?? 0, at: frame - (shot?.start ?? 0) };
+  };
+  const cuts = p.cuts.filter((c) => c.sequenceId === seq.id).map((cut) => ({ cut, covers: cut.covers.map((c) => hold(c.frame)), paid: cut.promise && hold(cut.promise.paidAtFrame) }));
+  run();
+  if (!n) return;
+  const frames = new Map(seq.markers.map((m) => [m.id, m.frame]));
+  seq.markers = seq.markers.filter((m) => !m.id.startsWith('held:'));
+  const now = (h: ReturnType<typeof hold>): number | null => {
+    const c = h.shot === undefined ? undefined : findClip(seq, h.shot)?.clip;
+    return frames.get(h.id) ?? (c ? (c.start === h.start && c.duration <= h.at ? clipEnd(c) - 1 : c.start) : null);
+  };
+  for (const { cut, covers, paid } of cuts) {
+    if (covers.length) cut.covers = cut.covers.flatMap((c, i) => { const frame = now(covers[i]); return frame === null ? [] : [{ ...c, frame }]; });
+    const frame = paid && now(paid);
+    if (frame === null) delete cut.promise; else if (frame !== undefined) cut.promise!.paidAtFrame = frame;
+  }
 }
 
 export function moveClip(seq: Sequence, clipId: string, start: number, trackId?: string): void {
@@ -129,8 +182,9 @@ export function moveClip(seq: Sequence, clipId: string, start: number, trackId?:
   }
   const moved = group.map((g) => ({ ...g, dest: g.clip.id === clipId && trackId ? seq.tracks.find((t) => t.id === trackId) ?? g.track : g.track }));
   for (const m of moved) m.track.clips.splice(m.track.clips.findIndex((c) => c.id === m.clip.id), 1);
+  const links: Links = new Map();
   for (const m of moved) {
-    clearRange(seq, m.dest, m.clip.start + delta, clipEnd(m.clip) + delta);
+    clearRange(seq, m.dest, m.clip.start + delta, clipEnd(m.clip) + delta, links);
     m.clip.start += delta;
     m.dest.clips.push(m.clip);
     sortClips(m.dest);
@@ -147,25 +201,28 @@ export function trimClip(seq: Sequence, clipId: string, edge: 'in' | 'out', delt
     if (edge === 'in') {
       d = Math.min(d, g.clip.duration - 1);
       if (d < 0) {
-        d = Math.max(d, -g.clip.start);
+        if (!o.ripple) d = Math.max(d, -g.clip.start);
         if ((g.clip.kind === 'video' || g.clip.kind === 'audio') && !g.clip.timeMap) d = Math.max(d, -Math.floor((g.clip.sourceIn / g.clip.speed) * (seq.fps.num / seq.fps.den) + 1e-6));
         if (g.clip.kind === 'sequence') d = Math.max(d, -g.clip.sourceIn);
       }
     } else d = Math.max(d, 1 - g.clip.duration);
   }
   if (!d) return;
-  for (const g of group) assertUnlocked(seq, g.track, g.clip, g.clip.start + Math.min(0, d), clipEnd(g.clip) + Math.max(0, d));
+  // Only the frames the edge passes over change, so a lock further along the same clip does not stand in the way.
+  const crossed = (c: Clip): [number, number] => { const e = edge === 'in' ? c.start : clipEnd(c); return d > 0 ? [e, e + d] : [e + d, e]; };
+  for (const g of group) assertUnlocked(seq, g.track, g.clip, ...crossed(g.clip));
   if (o.ripple) {
-    const at = edge === 'in' ? clip.start : clipEnd(clip);
-    if (edge === 'out') {
-      if (d < 0) { rippleDelete(seq, at + d, at); return; }
-      insertTime(seq, at, d);
-    } else {
-      if (d > 0) { rippleDelete(seq, at, at + d); return; }
-      insertTime(seq, at, -d);
-      for (const g of group) g.clip.start += d;
+    // Each track makes or closes room at the edge of its own clip. Linked clips somewhere else on the timeline only move along.
+    const edgeOf = (c: Clip) => (edge === 'in' ? c.start : clipEnd(c)), at = edgeOf(clip), far = (c: Clip) => Math.abs(edgeOf(c) - at);
+    const mine = new Map([[track.id, clip]]);
+    for (const g of group) {
+      const known = mine.get(g.track.id);
+      if (g.clip.start < clipEnd(clip) && clipEnd(g.clip) > clip.start && (!known || (known.id !== clip.id && far(g.clip) < far(known)))) mine.set(g.track.id, g.clip);
     }
-    for (const g of group) growEdge(seq, g.clip, edge, d);
+    const shorter = edge === 'in' ? d > 0 : d < 0, back = edge === 'out' && shorter ? d : 0, own = new Map([...mine].map(([t, c]) => [t, edgeOf(c) + back]));
+    if (shorter) { closeGap(seq, at + back, Math.abs(d), own); return; }
+    openGap(seq, at, Math.abs(d), own);
+    for (const c of mine.values()) growEdge(seq, c, edge, d);
     return;
   }
   for (const g of group) {
@@ -185,6 +242,7 @@ function growEdge(seq: Sequence, c: Clip, edge: 'in' | 'out', d: number): void {
 }
 
 function splitOne(seq: Sequence, track: Track, clip: Clip, at: number): Clip {
+  if (clip.kind === 'synth' && !clip.params.length) clip.params = { ...clip.params, length: framesToSec(clip.duration, seq.fps) };
   const right = structuredClone(JSON.parse(JSON.stringify(clip))) as Clip;
   right.id = newId('clip');
   right.start = clip.start + at;
@@ -211,8 +269,8 @@ export function splitClip(seq: Sequence, clipId: string, frame: number): string[
   const { clip } = mustFindClip(seq, clipId);
   const group = linked(seq, clip).filter((g) => frame > g.clip.start && frame < clipEnd(g.clip));
   for (const g of group) assertUnlocked(seq, g.track, g.clip, g.clip.start, clipEnd(g.clip));
-  const link = clip.linkId ? newId('link') : undefined;
-  return group.map((g) => { const r = splitOne(seq, g.track, g.clip, frame - g.clip.start); r.linkId = link; return r.id; });
+  const links: Links = new Map();
+  return group.map((g) => { const r = splitOne(seq, g.track, g.clip, frame - g.clip.start); relink(seq, r, links); return r.id; });
 }
 
 export function removeClips(seq: Sequence, clipIds: string[], o: { ripple?: boolean } = {}): void {
@@ -241,7 +299,10 @@ export function slipClip(seq: Sequence, clipId: string, seconds: number): void {
 export function rollEdit(seq: Sequence, leftId: string, rightId: string, delta: number): void {
   const l = mustFindClip(seq, leftId), r = mustFindClip(seq, rightId);
   if (clipEnd(l.clip) !== r.clip.start) throw new Error('Those clips do not share an edit point.');
-  const d = Math.max(1 - l.clip.duration, Math.min(r.clip.duration - 1, Math.round(delta)));
+  let d = Math.max(1 - l.clip.duration, Math.min(r.clip.duration - 1, Math.round(delta)));
+  if (d < 0 && (r.clip.kind === 'video' || r.clip.kind === 'audio') && !r.clip.timeMap) d = Math.max(d, -Math.floor((r.clip.sourceIn / r.clip.speed) * (seq.fps.num / seq.fps.den) + 1e-6));
+  if (d < 0 && r.clip.kind === 'sequence') d = Math.max(d, -r.clip.sourceIn);
+  if (!d) return;
   assertUnlocked(seq, l.track, l.clip, l.clip.start, clipEnd(l.clip)); assertUnlocked(seq, r.track, r.clip, r.clip.start, clipEnd(r.clip));
   growEdge(seq, l.clip, 'out', d); growEdge(seq, r.clip, 'in', d);
 }
@@ -252,7 +313,11 @@ export function setSpeed(seq: Sequence, clipId: string, speed: number): void {
   assertUnlocked(seq, track, clip, clip.start, clipEnd(clip));
   if (clip.timeMap) { clip.sourceIn = mapTime(clip.timeMap, 0); delete clip.timeMap; }
   const s = Math.min(8, Math.max(0.1, speed));
-  for (const g of linked(seq, clip)) if (g.clip.kind === 'video' || g.clip.kind === 'audio') { g.clip.duration = Math.max(1, Math.round((g.clip.duration * g.clip.speed) / s)); g.clip.speed = s; }
+  for (const g of linked(seq, clip)) if (g.clip.kind === 'video' || g.clip.kind === 'audio') {
+    const next = Math.min(Infinity, ...g.track.clips.filter((c) => c.id !== g.clip.id && c.start >= clipEnd(g.clip)).map((c) => c.start));
+    g.clip.duration = Math.max(1, Math.min(next - g.clip.start, Math.round((g.clip.duration * g.clip.speed) / s)));
+    g.clip.speed = s;
+  }
 }
 
 /** Corrects subtitle wording. Word timings are kept when the count matches and otherwise re-spread by length. */

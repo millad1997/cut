@@ -1,0 +1,789 @@
+{
+ "id": "res_uo4nowf7",
+ "version": 1,
+ "retrievedAt": "2026-12-26T23:06:56.101Z",
+ "mode": "mixed",
+ "frozen": false,
+ "query": {
+  "terms": [
+   "home audio repair"
+  ],
+  "audience": "hobbyists",
+  "market": "broad",
+  "platforms": [
+   "tiktok",
+   "reels",
+   "shorts"
+  ]
+ },
+ "sources": [
+  {
+   "id": "gdelt",
+   "name": "GDELT news coverage",
+   "url": "https://www.gdeltproject.org/",
+   "status": "ok",
+   "note": "Counted headlines in 56 samples of 15 minutes each, taken at the same UTC times in both weeks (47,458 articles). The topic was matched on this computer and was not sent. This is news coverage, not platform popularity",
+   "retrievedAt": "2026-12-26T23:06:54.466Z",
+   "covers": "13 December 2026 to 26 December 2026"
+  },
+  {
+   "id": "examples",
+   "name": "Dated examples",
+   "url": null,
+   "status": "cached",
+   "note": "A list that came with CUT, dated 26 December 2026, of what Xyla, Lightreel and Later reported. CUT has not opened these pages itself, and they change every week",
+   "retrievedAt": null,
+   "covers": "1 December 2026 to 26 December 2026"
+  },
+  {
+   "id": "tiktok-creative-center",
+   "name": "TikTok Creative Center",
+   "url": "https://ads.tiktok.com/business/creativecenter/trends/home/pc/en",
+   "status": "manual",
+   "note": "CUT cannot read this for you. Open Trends and choose your country, your industry and Last 7 days. Open a hashtag close to your topic and take a screenshot of its trend line and audience. Repeat for Last 30 days. Add the screenshots or type the figures as a CSV with the columns title, period, posts, views",
+   "retrievedAt": null,
+   "covers": null
+  },
+  {
+   "id": "tiktok-search-insights",
+   "name": "TikTok Creator Search Insights",
+   "url": "https://support.tiktok.com/en/using-tiktok/growing-your-audience/creator-search-insights",
+   "status": "manual",
+   "note": "CUT cannot read this for you. In the TikTok app tap Search, type “Creator Search Insights” and tap View. Under Suggested choose Content gap, then your category. Open a topic and take a screenshot of its search popularity. Add the screenshot, or paste the phrases as a note",
+   "retrievedAt": null,
+   "covers": null
+  },
+  {
+   "id": "instagram-insights",
+   "name": "Instagram Reels trends and Insights",
+   "url": "https://about.fb.com/news/2023/04/instagram-reels-trending-audio-and-gifts-updates/",
+   "status": "manual",
+   "note": "CUT cannot read this for you. In Instagram open your Professional dashboard and look at the Reels trends. Open Insights for each of your last ten Reels and note reach, average watch time, sends and saves. Take screenshots, or type the figures as a CSV with the columns title, date, reach, average watch time, sends, saves. Save links to examples you like and add them with one line on what you saw",
+   "retrievedAt": null,
+   "covers": null
+  },
+  {
+   "id": "youtube-studio",
+   "name": "YouTube Studio research",
+   "url": "https://support.google.com/youtube/answer/17232321",
+   "status": "manual",
+   "note": "CUT cannot read this for you. In YouTube Studio open Insights (or Analytics), then Research (or Trends). Filter to Shorts and choose Watched by my viewers. Take a screenshot of the topics and videos listed. For your own Shorts, note how many viewers chose to view, average duration and percentage viewed, and add them as a CSV",
+   "retrievedAt": null,
+   "covers": null
+  }
+ ],
+ "observations": [
+  {
+   "id": "obs_1j8ih6hp6ho2",
+   "title": "Need a Bluetooth speaker for your New Year's Eve party? Snap up a deal on this Award-winning JBL",
+   "idea": "Interest in audio gear as a whole, which is wider than this project’s topic.",
+   "platform": "news",
+   "market": null,
+   "niche": "audio gear",
+   "language": "en",
+   "sourceId": "gdelt",
+   "url": "https://www.whathifi.com/speakers/wireless-speakers/need-a-bluetooth-speaker-for-your-new-years-eve-party-snap-up-a-deal-on-this-award-winning-jbl",
+   "creator": "whathifi.com",
+   "publishedAt": "2026-12-26T18:00:00.000Z",
+   "retrievedAt": "2026-12-26T23:06:54.466Z",
+   "period": {
+    "from": "2026-12-26",
+    "to": "2026-12-26"
+   },
+   "basis": "reported",
+   "sponsorship": "unknown",
+   "attributes": {},
+   "metrics": [
+    {
+     "name": "Outlets carrying this headline in the sample",
+     "value": 1,
+     "unit": "outlets"
+    }
+   ],
+   "quality": 0.45,
+   "limitations": [
+    "CUT read the headline and link, not the article."
+   ]
+  },
+  {
+   "id": "obs_1e757l48rnc0",
+   "title": "Soon you'll be able to connect your Bluetooth headphones to in-flight entertainment via Android.",
+   "idea": "Interest in audio gear as a whole, which is wider than this project’s topic.",
+   "platform": "news",
+   "market": null,
+   "niche": "audio gear",
+   "language": "en",
+   "sourceId": "gdelt",
+   "url": "https://www.theverge.com/tech/1061897/soon-youll-be-able-to-connect-your-bluetooth-headphones-to-in-flight-entertainment-via-android",
+   "creator": "theverge.com",
+   "publishedAt": "2026-12-23T09:50:00.000Z",
+   "retrievedAt": "2026-12-26T23:06:54.466Z",
+   "period": {
+    "from": "2026-12-23",
+    "to": "2026-12-23"
+   },
+   "basis": "reported",
+   "sponsorship": "unknown",
+   "attributes": {},
+   "metrics": [
+    {
+     "name": "Outlets carrying this headline in the sample",
+     "value": 1,
+     "unit": "outlets"
+    }
+   ],
+   "quality": 0.45,
+   "limitations": [
+    "CUT read the headline and link, not the article."
+   ]
+  },
+  {
+   "id": "obs_0a5599970vs1",
+   "title": "Apple voluntarily opens iPhone ecosystem to third-party smartwatches and earbuds in Japan",
+   "idea": "Interest in audio gear as a whole, which is wider than this project’s topic.",
+   "platform": "news",
+   "market": null,
+   "niche": "audio gear",
+   "language": "en",
+   "sourceId": "gdelt",
+   "url": "https://macdailynews.com/2026/12/22/apple-voluntarily-opens-iphone-ecosystem-to-third-party-smartwatches-and-earbuds-in-japan/",
+   "creator": "macdailynews.com",
+   "publishedAt": "2026-12-22T16:00:00.000Z",
+   "retrievedAt": "2026-12-26T23:06:54.466Z",
+   "period": {
+    "from": "2026-12-22",
+    "to": "2026-12-22"
+   },
+   "basis": "reported",
+   "sponsorship": "unknown",
+   "attributes": {},
+   "metrics": [
+    {
+     "name": "Outlets carrying this headline in the sample",
+     "value": 1,
+     "unit": "outlets"
+    }
+   ],
+   "quality": 0.45,
+   "limitations": [
+    "CUT read the headline and link, not the article."
+   ]
+  },
+  {
+   "id": "obs_1a2vus05ieo1",
+   "title": "gadgets news sony upcoming earbuds look nothing like its older ones and they are exclusively for india",
+   "idea": "Interest in audio gear as a whole, which is wider than this project’s topic.",
+   "platform": "news",
+   "market": null,
+   "niche": "audio gear",
+   "language": "en",
+   "sourceId": "gdelt",
+   "url": "https://www.gizbot.com/gadgets/news/sony-upcoming-earbuds-look-nothing-like-its-older-ones-and-they-are-exclusively-for-india-130565.html",
+   "creator": "gizbot.com",
+   "publishedAt": "2026-12-22T03:55:00.000Z",
+   "retrievedAt": "2026-12-26T23:06:54.466Z",
+   "period": {
+    "from": "2026-12-22",
+    "to": "2026-12-22"
+   },
+   "basis": "reported",
+   "sponsorship": "unknown",
+   "attributes": {},
+   "metrics": [
+    {
+     "name": "Outlets carrying this headline in the sample",
+     "value": 1,
+     "unit": "outlets"
+    }
+   ],
+   "quality": 0.45,
+   "limitations": [
+    "CUT read the headline and link, not the article."
+   ]
+  },
+  {
+   "id": "obs_0rub2t6ohb20",
+   "title": "The Repair Shop's Dominic Chinea forced to apologise as viewers left 'shouting at screen'",
+   "idea": "Interest in home repair and DIY as a whole, which is wider than this project’s topic.",
+   "platform": "news",
+   "market": null,
+   "niche": "audio gear",
+   "language": "en",
+   "sourceId": "gdelt",
+   "url": "https://www.plymouthherald.co.uk/news/celebs-tv/repair-shops-dominic-chinea-forced-11293435",
+   "creator": "plymouthherald.co.uk",
+   "publishedAt": "2026-12-26T18:00:00.000Z",
+   "retrievedAt": "2026-12-26T23:06:54.466Z",
+   "period": {
+    "from": "2026-12-26",
+    "to": "2026-12-26"
+   },
+   "basis": "reported",
+   "sponsorship": "unknown",
+   "attributes": {},
+   "metrics": [
+    {
+     "name": "Outlets carrying this headline in the sample",
+     "value": 1,
+     "unit": "outlets"
+    }
+   ],
+   "quality": 0.45,
+   "limitations": [
+    "CUT read the headline and link, not the article."
+   ]
+  },
+  {
+   "id": "obs_1fi1e5ig5vk1",
+   "title": "Home renovation resolutions to make for 2027",
+   "idea": "Interest in home repair and DIY as a whole, which is wider than this project’s topic.",
+   "platform": "news",
+   "market": null,
+   "niche": "audio gear",
+   "language": "en",
+   "sourceId": "gdelt",
+   "url": "https://www.bostonglobe.com/2026/12/23/real-estate/home-renovation-improvement-goals-2027/",
+   "creator": "bostonglobe.com",
+   "publishedAt": "2026-12-23T10:30:00.000Z",
+   "retrievedAt": "2026-12-26T23:06:54.466Z",
+   "period": {
+    "from": "2026-12-23",
+    "to": "2026-12-23"
+   },
+   "basis": "reported",
+   "sponsorship": "unknown",
+   "attributes": {},
+   "metrics": [
+    {
+     "name": "Outlets carrying this headline in the sample",
+     "value": 1,
+     "unit": "outlets"
+    }
+   ],
+   "quality": 0.45,
+   "limitations": [
+    "CUT read the headline and link, not the article."
+   ]
+  },
+  {
+   "id": "obs_194acv5jlv41",
+   "title": "Home improvements, business projects to face fewer permitting hurdles in Santa Barbara County",
+   "idea": "Interest in home repair and DIY as a whole, which is wider than this project’s topic.",
+   "platform": "news",
+   "market": null,
+   "niche": "audio gear",
+   "language": "en",
+   "sourceId": "gdelt",
+   "url": "https://lompocrecord.com/news/local/home-improvements-business-projects-to-face-fewer-permitting-hurdles-in-santa-barbara-county/article_2a3ebe3b-2056-5ac3-a1c8-60b3c6be72fb.html",
+   "creator": "lompocrecord.com",
+   "publishedAt": "2026-12-23T01:30:00.000Z",
+   "retrievedAt": "2026-12-26T23:06:54.466Z",
+   "period": {
+    "from": "2026-12-23",
+    "to": "2026-12-23"
+   },
+   "basis": "reported",
+   "sponsorship": "unknown",
+   "attributes": {},
+   "metrics": [
+    {
+     "name": "Outlets carrying this headline in the sample",
+     "value": 1,
+     "unit": "outlets"
+    }
+   ],
+   "quality": 0.45,
+   "limitations": [
+    "CUT read the headline and link, not the article."
+   ]
+  },
+  {
+   "id": "obs_0fpygjw2po10",
+   "title": "I Used ChatGPT to Get $2,855 in Car Repairs Covered After an Accident",
+   "idea": "Interest in home repair and DIY as a whole, which is wider than this project’s topic.",
+   "platform": "news",
+   "market": null,
+   "niche": "audio gear",
+   "language": "en",
+   "sourceId": "gdelt",
+   "url": "https://www.businessinsider.com/used-chatgpt-get-damages-car-paid-for-after-accident-2026-12",
+   "creator": "businessinsider.com",
+   "publishedAt": "2026-12-22T10:05:00.000Z",
+   "retrievedAt": "2026-12-26T23:06:54.466Z",
+   "period": {
+    "from": "2026-12-22",
+    "to": "2026-12-22"
+   },
+   "basis": "reported",
+   "sponsorship": "unknown",
+   "attributes": {},
+   "metrics": [
+    {
+     "name": "Outlets carrying this headline in the sample",
+     "value": 1,
+     "unit": "outlets"
+    }
+   ],
+   "quality": 0.45,
+   "limitations": [
+    "CUT read the headline and link, not the article."
+   ]
+  },
+  {
+   "id": "ex-familiar",
+   "title": "Openings built on a familiar situation were the most common in Xyla’s product sample",
+   "idea": "Open on a situation the intended viewer recognises.",
+   "platform": "tiktok",
+   "market": null,
+   "niche": "product videos",
+   "language": "en",
+   "sourceId": "examples",
+   "url": "https://www.xyla.ai/hooks/tiktok-trends/",
+   "creator": null,
+   "publishedAt": "2026-12-21T00:00:00.000Z",
+   "retrievedAt": "2026-12-26T00:00:00.000Z",
+   "period": null,
+   "basis": "reported",
+   "sponsorship": "unknown",
+   "attributes": {
+    "premise": "The opening names a familiar situation."
+   },
+   "metrics": [
+    {
+     "name": "Share of tracked openings",
+     "value": 34,
+     "unit": "%"
+    }
+   ],
+   "quality": 0.4,
+   "limitations": [
+    "The figure is how often the opening appeared, not how well it performed.",
+    "Xyla sells tools to online shops and chose the sample.",
+    "The date of the report was not confirmed."
+   ]
+  },
+  {
+   "id": "ex-constraint",
+   "title": "A recurring grocery challenge in which an app had to solve specific constraints",
+   "idea": "Set a condition, attempt it, and show the real outcome.",
+   "platform": "reels",
+   "market": null,
+   "niche": "consumer apps",
+   "language": "en",
+   "sourceId": "examples",
+   "url": "https://www.lightreel.ai/blogs/whats-trending-on-instagram",
+   "creator": "one creator, not named here",
+   "publishedAt": null,
+   "retrievedAt": "2026-12-26T00:00:00.000Z",
+   "period": {
+    "from": "2026-12-01",
+    "to": "2026-12-26"
+   },
+   "basis": "reported",
+   "sponsorship": "unknown",
+   "attributes": {
+    "premise": "An app has to meet a stated constraint in a shop.",
+    "shareReason": "The viewer waits to see whether it works."
+   },
+   "metrics": [],
+   "quality": 0.3,
+   "limitations": [
+    "It came from one creator’s series, so it says nothing about wider adoption.",
+    "Whether the series was sponsored is unknown.",
+    "This report could not be found again when it was checked, so no edit rests on it."
+   ]
+  },
+  {
+   "id": "ex-reveal",
+   "title": "A tight crop with text, followed by a wider frame that gives the full picture",
+   "idea": "Start on one detail in a tight crop, then widen to the reveal.",
+   "platform": "reels",
+   "market": null,
+   "niche": null,
+   "language": "en",
+   "sourceId": "examples",
+   "url": "https://later.com/blog/instagram-reels-trends/",
+   "creator": null,
+   "publishedAt": "2026-12-25T00:00:00.000Z",
+   "retrievedAt": "2026-12-26T00:00:00.000Z",
+   "period": null,
+   "basis": "reported",
+   "sponsorship": "unknown",
+   "attributes": {
+    "firstFrame": "A tight crop.",
+    "turn": "A wider frame explains the detail."
+   },
+   "metrics": [],
+   "quality": 0.4,
+   "limitations": [
+    "An editor’s pick in a weekly roundup. The number of creators is not given."
+   ]
+  },
+  {
+   "id": "ex-then-now",
+   "title": "Past-to-present comparisons",
+   "idea": "Match an earlier version with the present one.",
+   "platform": "tiktok",
+   "market": null,
+   "niche": null,
+   "language": "en",
+   "sourceId": "examples",
+   "url": "https://later.com/blog/tiktok-trends/",
+   "creator": null,
+   "publishedAt": "2026-12-25T00:00:00.000Z",
+   "retrievedAt": "2026-12-26T00:00:00.000Z",
+   "period": null,
+   "basis": "reported",
+   "sponsorship": "unknown",
+   "attributes": {
+    "premise": "An old picture next to a current one."
+   },
+   "metrics": [],
+   "quality": 0.4,
+   "limitations": [
+    "An editor’s pick in a weekly roundup. The number of creators is not given."
+   ]
+  },
+  {
+   "id": "ex-four",
+   "title": "Four-season sequences",
+   "idea": "Show the same subject across four seasons.",
+   "platform": "tiktok",
+   "market": null,
+   "niche": null,
+   "language": "en",
+   "sourceId": "examples",
+   "url": "https://later.com/blog/tiktok-trends/",
+   "creator": null,
+   "publishedAt": "2026-12-25T00:00:00.000Z",
+   "retrievedAt": "2026-12-26T00:00:00.000Z",
+   "period": null,
+   "basis": "reported",
+   "sponsorship": "unknown",
+   "attributes": {
+    "premise": "One person’s looks for spring, summer, autumn and winter in a row."
+   },
+   "metrics": [],
+   "quality": 0.4,
+   "limitations": [
+    "An editor’s pick in a weekly roundup. The number of creators is not given.",
+    "It suits year-end posts, so it may date quickly."
+   ]
+  }
+ ],
+ "trends": [
+  {
+   "id": "trend_familiar",
+   "name": "Name a familiar situation first",
+   "idea": "Open on a situation the intended viewer recognises before explaining anything.",
+   "platforms": [
+    "tiktok"
+   ],
+   "observationIds": [
+    "ex-familiar"
+   ],
+   "windows": [],
+   "direction": "unknown",
+   "popularity": "described by 1 independent source, 34% of openings in the sample of xyla.ai",
+   "growth": null,
+   "creators": null,
+   "quality": 0.4,
+   "fit": 0.75,
+   "fitWhy": "The source shows a situation or a problem a specific viewer would recognise.",
+   "decision": "applied",
+   "choice": "Start with the line that makes the intended viewer feel recognised."
+  },
+  {
+   "id": "trend_reveal",
+   "name": "Tight crop, then a wider reveal",
+   "idea": "Start on one surprising detail in a close-up and widen to the full picture that explains it.",
+   "platforms": [
+    "reels"
+   ],
+   "observationIds": [
+    "ex-reveal"
+   ],
+   "windows": [],
+   "direction": "unknown",
+   "popularity": "described by 1 independent source",
+   "growth": null,
+   "creators": null,
+   "quality": 0.4,
+   "fit": 0.65,
+   "fitWhy": "The source has a picture that can open on one detail and widen without changing its meaning.",
+   "decision": "applied",
+   "choice": "Open on one person’s reaction and widen to show the cause."
+  },
+  {
+   "id": "trend_then-now",
+   "name": "Then and now",
+   "idea": "Match an earlier version with the present one so the change is the story.",
+   "platforms": [
+    "tiktok"
+   ],
+   "observationIds": [
+    "ex-then-now"
+   ],
+   "windows": [],
+   "direction": "unknown",
+   "popularity": "described by 1 independent source",
+   "growth": null,
+   "creators": null,
+   "quality": 0.4,
+   "fit": 0.7,
+   "fitWhy": "The source holds a genuine earlier and later state to match.",
+   "decision": "considered",
+   "choice": "An option to test. Align an early attempt with the finished take."
+  },
+  {
+   "id": "trend_topic",
+   "name": "News about “home audio repair”",
+   "idea": "Interest in home audio repair, measured by news headlines.",
+   "platforms": [
+    "news"
+   ],
+   "observationIds": [],
+   "windows": [
+    {
+     "label": "Last 7 days, news",
+     "from": "2026-12-20",
+     "to": "2026-12-26",
+     "value": 0,
+     "unit": "separate stories per 10,000 sampled articles",
+     "sample": 20867
+    },
+    {
+     "label": "Preceding 7 days, news",
+     "from": "2026-12-13",
+     "to": "2026-12-19",
+     "value": 0,
+     "unit": "separate stories per 10,000 sampled articles",
+     "sample": 26591
+    },
+    {
+     "label": "Last 30 days, news, one sample a day",
+     "from": "2026-11-27",
+     "to": "2026-12-26",
+     "value": 0,
+     "unit": "separate stories per 10,000 sampled articles",
+     "sample": 26057
+    }
+   ],
+   "direction": "unknown",
+   "popularity": "no stories in 20,867 sampled articles, last 7 days",
+   "growth": null,
+   "creators": 0,
+   "quality": 0.3,
+   "fit": 0.5,
+   "fitWhy": "This is the project’s own subject. Interest in a subject does not show which edit works. No matching separate stories in either week.",
+   "decision": "considered",
+   "choice": "Context only. It changed no edit."
+  },
+  {
+   "id": "trend_subject-repair",
+   "name": "News about home repair and DIY in general",
+   "idea": "Interest in home repair and DIY as a whole, which is wider than this project’s topic.",
+   "platforms": [
+    "news"
+   ],
+   "observationIds": [
+    "obs_0rub2t6ohb20",
+    "obs_1fi1e5ig5vk1",
+    "obs_194acv5jlv41",
+    "obs_0fpygjw2po10"
+   ],
+   "windows": [
+    {
+     "label": "Last 7 days, news",
+     "from": "2026-12-20",
+     "to": "2026-12-26",
+     "value": 3.4,
+     "unit": "separate stories per 10,000 sampled articles",
+     "sample": 20867
+    },
+    {
+     "label": "Preceding 7 days, news",
+     "from": "2026-12-13",
+     "to": "2026-12-19",
+     "value": 4.1,
+     "unit": "separate stories per 10,000 sampled articles",
+     "sample": 26591
+    },
+    {
+     "label": "Last 30 days, news, one sample a day",
+     "from": "2026-11-27",
+     "to": "2026-12-26",
+     "value": 1.5,
+     "unit": "separate stories per 10,000 sampled articles",
+     "sample": 26057
+    }
+   ],
+   "direction": "unknown",
+   "popularity": "7 separate stories from 7 outlets in 20,867 sampled articles, last 7 days",
+   "growth": null,
+   "creators": 7,
+   "quality": 0.34,
+   "fit": 0.35,
+   "fitWhy": "This is wider than the project’s topic. Interest in a subject does not show which edit works. Only 7 separate stories in the last seven days and 11 in the seven before. That is too few to call a direction.",
+   "decision": "considered",
+   "choice": "Context only. It changed no edit."
+  },
+  {
+   "id": "trend_subject-audio",
+   "name": "News about audio gear in general",
+   "idea": "Interest in audio gear as a whole, which is wider than this project’s topic.",
+   "platforms": [
+    "news"
+   ],
+   "observationIds": [
+    "obs_1j8ih6hp6ho2",
+    "obs_1e757l48rnc0",
+    "obs_0a5599970vs1",
+    "obs_1a2vus05ieo1"
+   ],
+   "windows": [
+    {
+     "label": "Last 7 days, news",
+     "from": "2026-12-20",
+     "to": "2026-12-26",
+     "value": 2.4,
+     "unit": "separate stories per 10,000 sampled articles",
+     "sample": 20867
+    },
+    {
+     "label": "Preceding 7 days, news",
+     "from": "2026-12-13",
+     "to": "2026-12-19",
+     "value": 6,
+     "unit": "separate stories per 10,000 sampled articles",
+     "sample": 26591
+    },
+    {
+     "label": "Last 30 days, news, one sample a day",
+     "from": "2026-11-27",
+     "to": "2026-12-26",
+     "value": 5.4,
+     "unit": "separate stories per 10,000 sampled articles",
+     "sample": 26057
+    }
+   ],
+   "direction": "unknown",
+   "popularity": "5 separate stories from 5 outlets in 20,867 sampled articles, last 7 days",
+   "growth": null,
+   "creators": 5,
+   "quality": 0.33,
+   "fit": 0.35,
+   "fitWhy": "This is wider than the project’s topic. Interest in a subject does not show which edit works. Only 5 separate stories in the last seven days and 16 in the seven before. That is too few to call a direction.",
+   "decision": "considered",
+   "choice": "Context only. It changed no edit."
+  },
+  {
+   "id": "trend_four-versions",
+   "name": "One subject in four versions",
+   "idea": "Show the same subject across four seasons or uses in quick succession.",
+   "platforms": [
+    "tiktok"
+   ],
+   "observationIds": [
+    "ex-four"
+   ],
+   "windows": [],
+   "direction": "unknown",
+   "popularity": "described by 1 independent source",
+   "growth": null,
+   "creators": null,
+   "quality": 0.4,
+   "fit": 0.12,
+   "fitWhy": "It needs four genuine variations of one subject, and the source does not have them.",
+   "decision": "rejected",
+   "choice": "Not used. The story is better without it."
+  },
+  {
+   "id": "trend_constraint",
+   "name": "One challenge under a visible constraint",
+   "idea": "Set a condition, attempt it, and show the real outcome including a miss.",
+   "platforms": [
+    "reels"
+   ],
+   "observationIds": [
+    "ex-constraint"
+   ],
+   "windows": [],
+   "direction": "unknown",
+   "popularity": "described by 1 independent source",
+   "growth": null,
+   "creators": 1,
+   "quality": 0.3,
+   "fit": 0,
+   "fitWhy": "This report could not be found again when it was checked, so no edit rests on it.",
+   "decision": "rejected",
+   "choice": "Not used. The story is better without it."
+  }
+ ],
+ "searches": [],
+ "evergreen": [
+  {
+   "id": "eg-recognition",
+   "principle": "Recognition. Open on one viewer’s specific situation, and test it against a general introduction.",
+   "basis": "Shows: in three studies people were more willing to share content they expected their own circle to see the way they do. Does not show: that a hook about a shared predicament raises views, or anything about TikTok, Reels or Shorts.",
+   "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC12215788/"
+  },
+  {
+   "id": "eg-curiosity",
+   "principle": "Curiosity with a fair answer. Leave one interesting detail open and answer it on screen, and test it against showing the answer at once.",
+   "basis": "Shows: across 8,977 headline experiments, being more specific helped vague headlines and hurt headlines that were already very specific. Does not show: anything about video. It measured clicks on headlines.",
+   "url": "https://pubmed.ncbi.nlm.nih.gov/39762307/"
+  },
+  {
+   "id": "eg-emotion",
+   "principle": "Earned emotion. Build to one genuine moment of relief, surprise or delight, and test it against a list of features.",
+   "basis": "Shows: New York Times articles that stirred strong, active emotions were emailed more often than ones that stirred quiet emotions. Does not show: that emotion added in the edit works, or that the pattern holds for short video.",
+   "url": "https://journals.sagepub.com/doi/10.1509/JMR.10.0353"
+  },
+  {
+   "id": "eg-useful",
+   "principle": "Usefulness before branding. Let the tool solve a visible problem before the product name gets a long treatment.",
+   "basis": "Shows: in a study of YouTube ads from large brands, a prominent brand went with less sharing and strong emotion with more. Does not show: cause and effect for a small product or an unpaid post.",
+   "url": "https://www.ama.org/2019/06/07/the-hidden-secrets-of-creating-a-viral-youtube-ad/"
+  },
+  {
+   "id": "eg-clarity",
+   "principle": "One subject per beat. Use simpler frames, and cut when the viewer needs new information.",
+   "basis": "Shows: eye tracking on 42 public service videos found that viewers looked at the same place more in short, simple scenes and less in complex ones. Does not show: an ideal number of seconds between cuts, or an effect on views.",
+   "url": "https://link.springer.com/article/10.1007/s11747-025-01137-x"
+  },
+  {
+   "id": "eg-payoff",
+   "principle": "Pay off the promise. Tie each promise to the exact frame, line or action that fulfils it, and test a clean ending against a natural loop.",
+   "basis": "This is an editing principle from the brief with no study linked to it. Compare your own posts to find out whether it holds.",
+   "url": null
+  }
+ ],
+ "why": [
+  {
+   "choice": "Start with the line that makes the intended viewer feel recognised.",
+   "because": "Xyla described it on 21 December 2026, according to a list that came with CUT. The source shows a situation or a problem a specific viewer would recognise.",
+   "trendId": "trend_familiar"
+  },
+  {
+   "choice": "Open on one person’s reaction and widen to show the cause.",
+   "because": "Later described it on 25 December 2026, according to a list that came with CUT. The source has a picture that can open on one detail and widen without changing its meaning.",
+   "trendId": "trend_reveal"
+  },
+  {
+   "choice": "Keep one cut free of trends, as the comparison.",
+   "because": "Earned emotion. Build to one genuine moment of relief, surprise or delight, and test it against a list of features. Shows: New York Times articles that stirred strong, active emotions were emailed more often than ones that stirred quiet emotions. Does not show: that emotion added in the edit works, or that the pattern holds for short video.",
+   "evergreenId": "eg-emotion"
+  }
+ ],
+ "limitations": [
+  "Nothing current was read about TikTok itself. Dated reports were used and are marked as such.",
+  "Nothing current was read about Instagram Reels itself. Dated reports were used and are marked as such.",
+  "Nothing current was read about YouTube Shorts itself.",
+  "Sources that take a search received only the topic words. The audience and the platforms were used on this computer.",
+  "News coverage is a sample: 56 quarter-hour files out of 1,344 in those two weeks, in English, from every country.",
+  "Headlines about crime, accidents and shareholder notices were left out, because they share words with everyday subjects.",
+  "These two weeks run into the year-end holidays, when news volume and subjects change. No seasonal correction was made.",
+  "None of this predicts views. Each choice is an experiment to compare with your own results."
+ ]
+}

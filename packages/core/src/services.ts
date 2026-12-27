@@ -27,6 +27,8 @@ export interface StudioContext {
   writer: Writer | null;
   narrator: Narrator | null;
   research: ResearchSnapshot | null;
+  /** Whether a person allowed CUT to change the site at this origin, asked before every request. Without it sites are only read. */
+  mayChange?: (origin: string) => boolean;
   signal: AbortSignal;
   onProgress: Progress;
 }

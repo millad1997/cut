@@ -59,6 +59,19 @@ export function flattenCaptions(p: Project, seqId: string, lang?: string): FlatC
   return out.sort((a, b) => a.from - b.from);
 }
 
+/** What any clip of these timelines refers to, switched off or not: everything that may not be taken out of the project. */
+export function sourcesInUse(sequences: Iterable<Sequence>): { assets: Set<string>; captures: Set<string>; evidence: Set<string> } {
+  const out = { assets: new Set<string>(), captures: new Set<string>(), evidence: new Set<string>() };
+  for (const s of sequences) for (const t of s.tracks) for (const c of t.clips) {
+    if (c.evidenceId) out.evidence.add(c.evidenceId);
+    if ('assetId' in c) out.assets.add(c.assetId);
+    if (c.kind === 'capture') out.captures.add(c.captureId);
+    if (c.kind === 'scene3d') for (const { source } of c.planes) { if (source.type === 'asset') out.assets.add(source.assetId); if (source.type === 'capture' || source.type === 'layer') out.captures.add(source.captureId); }
+    if ('effects' in c) for (const e of [...c.effects, ...(c.graph?.nodes ?? [])]) if (typeof e.params.assetId === 'string') out.assets.add(e.params.assetId);
+  }
+  return out;
+}
+
 export interface Deps { assets: Set<string>; captures: Set<string>; sequences: Set<string> }
 /** Everything a sequence needs in order to render. */
 export function collectDeps(p: Project, seqId: string): Deps {

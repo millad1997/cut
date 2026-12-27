@@ -1,0 +1,19 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Batch Size | Dough Desk</title><meta name="description" content="Scale a dough for any number of buns.">
+<!-- Many small widgets on one page: slider, stepper in a shadow root, disclosure, keyboard shortcut, hover card, cookie notice, and a clock nobody touches. -->
+<style>
+body{margin:0;font:17px/1.5 system-ui,sans-serif;background:#fffdf7;color:#26211a;padding:24px 20px 240px}h1{font-size:30px;line-height:1.1;margin:0 0 6px}.box{border:1px solid #e4dcc9;border-radius:16px;padding:16px;margin:18px 0;background:#fff}
+input[type=range]{width:100%;height:32px;accent-color:#b4571c}#flour{font-size:34px;font-weight:700}kbd{border:1px solid #aaa;border-radius:5px;padding:1px 6px;background:#f4f0e6}#tips{display:none;background:#fdf0d2;padding:12px;border-radius:12px}#tips.on{display:block}
+.term{position:relative;display:inline-block;border-bottom:2px dotted #b4571c}.term .card{opacity:0;position:absolute;left:0;top:130%;width:240px;background:#26211a;color:#fff;padding:12px;border-radius:12px;transition:opacity .2s}.term:hover .card{opacity:1}
+#consent{position:fixed;left:0;right:0;bottom:0;background:#26211a;color:#fff;padding:16px 20px}#consent button{font:inherit;margin:8px 8px 0 0;padding:8px 14px;border-radius:10px;border:0}
+</style></head><body><p>Dough Desk</p><h1>How much flour for that many buns?</h1><p id="clock">0 s</p>
+<div class="box"><label for="buns">Buns</label><input id="buns" type="range" min="4" max="48" step="4" value="12"><div id="flour" aria-live="polite">720 g flour</div></div>
+<div class="box"><dough-count></dough-count></div>
+<details class="box"><summary>Why 60 g each?</summary><p>Sixty grams of flour makes a bun that fits in one hand.</p></details>
+<p>Press <kbd>T</kbd> to see the baker's notes.</p><div id="tips">Weigh the water too. A cup is never the same twice.</div>
+<p>We count in <span class="term">baker's percent<span class="card">Every weight is a share of the flour.</span></span>.</p>
+<div id="consent" role="dialog" aria-label="Cookies"><div>We use cookies to remember your last batch.</div><button id="yes">Accept all</button><button id="no">Reject all</button></div>
+<script>
+buns.oninput=()=>flour.textContent=buns.value*60+' g flour';document.addEventListener('keydown',e=>{if(e.key==='t')tips.classList.toggle('on')});
+let s=0;setInterval(()=>{clock.textContent=++s+' s'},1000);window.accepted=false;yes.onclick=()=>{accepted=true;consent.remove()};no.onclick=()=>consent.remove();
+customElements.define('dough-count',class extends HTMLElement{constructor(){super();const r=this.attachShadow({mode:'open'});r.innerHTML='<style>button{font:inherit;font-size:22px;width:52px;height:46px;border-radius:12px;border:1px solid #ccc;background:#fff}output{font-size:24px;font-weight:700;margin:0 14px}</style><span>Trays</span> <button aria-label="Fewer trays">−</button><output>1 tray</output><button aria-label="Add a tray">+</button>';let n=1;const o=r.querySelector('output'),d=x=>{n=Math.max(1,n+x);o.textContent=n+(n===1?' tray':' trays')};const b=r.querySelectorAll('button');b[0].onclick=()=>d(-1);b[1].onclick=()=>d(1)}});
+</script></body></html>

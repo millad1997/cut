@@ -1,0 +1,27 @@
+1
+00:00:03,133 --> 00:00:05,367
+[electrical hum]
+
+2
+00:00:05,500 --> 00:00:06,667
+It’s this ground wire.
+
+3
+00:00:07,033 --> 00:00:08,300
+It isn’t even touching.
+
+4
+00:00:08,700 --> 00:00:09,600
+One loose screw.
+
+5
+00:00:12,200 --> 00:00:14,567
+Okay, same song, same volume.
+
+6
+00:00:14,867 --> 00:00:17,800
+[same sound, no hum]
+
+7
+00:00:17,933 --> 00:00:20,700
+Oh, wow, that is so clean.

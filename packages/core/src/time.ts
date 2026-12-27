@@ -28,10 +28,11 @@ export function mapTime(map: TimeMap, f: number): number {
   return a.s + ((f - a.f) / span) * (b.s - a.s);
 }
 
-/** Clip-relative frame at which source second `s` is first shown, or null if it never is. */
+/** Clip-relative frame at which source second `s` is first shown, or null if it never is (including moments a jump skips over). */
 export function unmapTime(map: TimeMap, s: number): number | null {
   for (let i = 0; i < map.length - 1; i++) {
     const a = map[i], b = map[i + 1];
+    if (b.f <= a.f) continue;
     const lo = Math.min(a.s, b.s), hi = Math.max(a.s, b.s);
     if (s < lo - 1e-6 || s > hi + 1e-6) continue;
     if (hi - lo < 1e-9) return a.f;

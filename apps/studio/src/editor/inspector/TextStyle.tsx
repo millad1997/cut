@@ -1,0 +1,39 @@
+import type { TextStyle } from '@cut/core';
+import { FONT_FAMILIES, fontWeights } from '@cut/renderer';
+import { AlignCenter, AlignLeft, AlignRight, CaseSensitive, CaseUpper, Italic } from 'lucide-react';
+import { loadFamily } from '../engine/fonts.ts';
+import { ColorField, NumberField, Pick, Row, Switch, type Live } from './fields.tsx';
+
+export interface StyleWriter { live<T>(label: string, put: (s: TextStyle, v: T) => void): Live<T>; set(label: string, put: (s: TextStyle) => void): void; blocked: string | null }
+const WEIGHTS: Record<number, string> = { 300: 'Light', 400: 'Regular', 500: 'Medium', 600: 'Semibold', 700: 'Bold', 800: 'Extra bold', 900: 'Black' };
+
+/** Used for text clips, for a whole subtitle track and for one subtitle that differs from its track. */
+export function TextStyleFields({ s, w, highlight }: { s: TextStyle; w: StyleWriter; highlight?: boolean }) {
+  const no = w.blocked, weights = [...new Set(fontWeights(s.family).filter((x) => !x.italic).map((x) => x.weight))], italic = fontWeights(s.family).some((x) => x.italic);
+  const known = FONT_FAMILIES.includes(s.family), box = s.box, hl = s.highlight;
+  return (
+    <>
+      <Row label="Font"><Pick label="Font" disabled={no} value={s.family} options={[...(known ? [] : [{ value: s.family, label: `${s.family} (not included)` }]), ...FONT_FAMILIES.map((f) => ({ value: f, label: f }))]} onChange={(family) => { void loadFamily(family); w.set('Change font', (d) => { d.family = family; const all = fontWeights(family).map((x) => x.weight); if (all.length && !all.includes(d.weight)) d.weight = all.reduce((a, b) => (Math.abs(b - d.weight) < Math.abs(a - d.weight) ? b : a)); if (d.italic && !fontWeights(family).some((x) => x.italic)) d.italic = false; }); }} /></Row>
+      <Row label="Weight">
+        <Pick label="Weight" disabled={no} value={String(s.weight)} options={(weights.length ? weights : [s.weight]).map((x) => ({ value: String(x), label: WEIGHTS[x] ?? String(x) }))} onChange={(v) => w.set('Change weight', (d) => { d.weight = Number(v); })} />
+        <button type="button" className="mini" aria-pressed={s.italic} aria-label="Italic" title={italic ? 'Italic' : `${s.family} has no italic`} disabled={!!no || !italic} onClick={() => w.set('Change italic', (d) => { d.italic = !d.italic; })}><Italic size={13} /></button>
+        <button type="button" className="mini" aria-pressed={s.uppercase} aria-label="All capitals" title="All capitals" disabled={!!no} onClick={() => w.set('Change capitals', (d) => { d.uppercase = !d.uppercase; })}>{s.uppercase ? <CaseUpper size={14} /> : <CaseSensitive size={14} />}</button>
+      </Row>
+      <Row label="Size"><NumberField label="Size" value={s.size} min={8} max={800} unit="px" disabled={no} on={w.live('Change text size', (d, v: number) => { d.size = v; })} />
+        <span className="group" role="group" aria-label="Alignment">{([['left', AlignLeft], ['center', AlignCenter], ['right', AlignRight]] as const).map(([a, Icon]) => <button key={a} type="button" className="mini" aria-pressed={s.align === a} aria-label={`Align ${a}`} title={`Align ${a}`} disabled={!!no} onClick={() => w.set('Change alignment', (d) => { d.align = a; })}><Icon size={13} /></button>)}</span></Row>
+      <Row label="Spacing"><NumberField label="Line height" bare="Line" value={s.lineHeight} min={0.6} max={3} step={0.01} disabled={no} on={w.live('Change line height', (d, v: number) => { d.lineHeight = v; })} /><NumberField label="Letter spacing" bare="Letter" value={s.tracking * 100} min={-20} max={100} step={0.5} unit="%" disabled={no} on={w.live('Change letter spacing', (d, v: number) => { d.tracking = v / 100; })} /></Row>
+      <Row label="Colour"><ColorField label="Text colour" value={s.color} disabled={no} on={w.live('Change text colour', (d, v: string) => { d.color = v; })} /></Row>
+      <Row label="Outline"><Switch label="Outline" checked={!!s.stroke} disabled={no} onChange={(on) => w.set(on ? 'Add outline' : 'Remove outline', (d) => { if (on) d.stroke = { color: '#000000', width: Math.max(2, Math.round(d.size * 0.05)) }; else delete d.stroke; })} />
+        {s.stroke && <><ColorField label="Outline colour" value={s.stroke.color} alpha={false} disabled={no} on={w.live('Change outline', (d, v: string) => { if (d.stroke) d.stroke.color = v; })} /><NumberField label="Outline width" value={s.stroke.width} min={0} max={80} step={0.5} unit="px" disabled={no} on={w.live('Change outline', (d, v: number) => { if (d.stroke) d.stroke.width = v; })} /></>}</Row>
+      <Row label="Shadow"><Switch label="Shadow" checked={!!s.shadow} disabled={no} onChange={(on) => w.set(on ? 'Add shadow' : 'Remove shadow', (d) => { if (on) d.shadow = { color: 'rgba(0, 0, 0, 0.5)', blur: Math.round(d.size * 0.2), x: 0, y: Math.round(d.size * 0.05) }; else delete d.shadow; })} />
+        {s.shadow && <><ColorField label="Shadow colour" value={s.shadow.color} alpha disabled={no} on={w.live('Change shadow', (d, v: string) => { if (d.shadow) d.shadow.color = v; })} /></>}</Row>
+      {s.shadow && <Row label=""><NumberField label="Shadow blur" bare="Blur" value={s.shadow.blur} min={0} max={200} disabled={no} on={w.live('Change shadow', (d, v: number) => { if (d.shadow) d.shadow.blur = v; })} /><NumberField label="Shadow across" bare="X" value={s.shadow.x} min={-200} max={200} disabled={no} on={w.live('Change shadow', (d, v: number) => { if (d.shadow) d.shadow.x = v; })} /><NumberField label="Shadow down" bare="Y" value={s.shadow.y} min={-200} max={200} disabled={no} on={w.live('Change shadow', (d, v: number) => { if (d.shadow) d.shadow.y = v; })} /></Row>}
+      <Row label="Background"><Switch label="Background" checked={!!box} disabled={no} onChange={(on) => w.set(on ? 'Add text background' : 'Remove text background', (d) => { if (on) d.box = { color: '#000000', padX: Math.round(d.size * 0.3), padY: Math.round(d.size * 0.14), radius: Math.round(d.size * 0.12), mode: 'line' }; else delete d.box; })} />
+        {box && <ColorField label="Background colour" value={box.color} alpha disabled={no} on={w.live('Change text background', (d, v: string) => { if (d.box) d.box.color = v; })} />}</Row>
+      {box && <Row label=""><Pick label="Background shape" disabled={no} value={box.mode} options={[{ value: 'line', label: 'Each line' }, { value: 'block', label: 'One block' }, { value: 'word', label: 'Each word' }]} onChange={(v) => w.set('Change text background', (d) => { if (d.box) d.box.mode = v; })} /></Row>}
+      {box && <Row label=""><NumberField label="Background padding across" bare="X" value={box.padX} min={0} max={200} disabled={no} on={w.live('Change text background', (d, v: number) => { if (d.box) d.box.padX = v; })} /><NumberField label="Background padding down" bare="Y" value={box.padY} min={0} max={200} disabled={no} on={w.live('Change text background', (d, v: number) => { if (d.box) d.box.padY = v; })} /><NumberField label="Background corner radius" bare="R" value={box.radius} min={0} max={200} disabled={no} on={w.live('Change text background', (d, v: number) => { if (d.box) d.box.radius = v; })} /></Row>}
+      {highlight && <Row label="Spoken word"><Pick label="How the spoken word is marked" disabled={no} value={hl?.mode ?? 'none'} options={[{ value: 'none', label: 'Not marked' }, { value: 'color', label: 'Colour' }, { value: 'box', label: 'Box' }, { value: 'weight', label: 'Heavier' }, { value: 'reveal', label: 'Appears' }]} onChange={(mode) => w.set('Change word marking', (d) => { if (mode === 'none') delete d.highlight; else d.highlight = { ...d.highlight, mode, color: d.highlight?.color ?? '#ffe14a' }; })} />
+        {hl && hl.mode !== 'none' && <ColorField label="Marking colour" value={hl.color ?? '#ffe14a'} alpha={false} disabled={no} on={w.live('Change word marking', (d, v: string) => { if (d.highlight) d.highlight.color = v; })} />}</Row>}
+    </>
+  );
+}

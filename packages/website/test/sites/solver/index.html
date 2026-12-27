@@ -1,0 +1,24 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Table for Five: find the dish everyone can eat</title><meta name="description" content="Tick who is coming. The menu crosses out what they cannot eat.">
+<!-- ?answer=one|none|several changes the data; ?ui=cards|table changes the markup. -->
+<style>
+*{box-sizing:border-box}body{margin:0;font:16px/1.4 system-ui,sans-serif;background:#101418;color:#f3f1ea}main{padding:26px 18px 50px;max-width:760px;margin:auto}h1{font-size:28px;line-height:1.15;margin:0 0 6px}p{margin:0 0 14px;color:#c3c8cc}
+h2{font-size:17px;margin:20px 0 10px}.people{display:flex;flex-wrap:wrap;gap:8px}.people button{font:inherit;padding:11px 16px;border-radius:99px;border:1px solid #47525c;background:#1b2229;color:#f3f1ea;transition:background .18s,color .18s,transform .12s}.people button:active{transform:scale(.94)}
+.people button[aria-pressed=true]{background:#ffd34d;color:#201a00;border-color:#ffd34d}
+.dishes{display:grid;grid-template-columns:1fr 1fr;gap:10px}.dish{padding:16px 14px;border-radius:14px;background:#1b2229;border:2px solid #2c363f;transition:opacity .25s,background .25s}.dish.out{opacity:.32}.dish.best{background:#1d7a46;border-color:#5fe39a}
+#verdict{margin-top:18px;padding:16px;border-radius:14px;background:#232c34;font-size:20px;font-weight:650}
+table{border-collapse:separate;border-spacing:4px;width:100%}th{font-size:13px;font-weight:600;text-align:left}td{height:34px;border-radius:7px;background:#5b2b2b}td.ok{background:#2c5a41}tr.off td{opacity:.3}thead th.best{color:#5fe39a;text-decoration:underline}label{display:flex;gap:6px;align-items:center;min-height:34px}input{width:18px;height:18px}
+</style></head><body><main><h1>Five guests. Seven dishes. What do we cook?</h1><p>Tick who is coming. Anything they cannot eat drops off the menu.</p><div id="app"></div><div id="verdict" role="status">Nobody ticked yet. All 7 dishes are possible.</div></main>
+<script>
+const P=new URLSearchParams(location.search),answer=P.get('answer')||'one',ui=P.get('ui')||'cards';
+const dishes=['Ramen','Lasagne','Paella','Falafel','Tacos','Pad thai','Risotto'];
+const no={Ines:['Ramen','Tacos'],Omar:['Lasagne'],Bea:['Paella','Pad thai'],Kofi:['Risotto'],Lou:answer==='none'?['Falafel','Tacos']:answer==='several'?['Tacos']:['Risotto','Paella']};
+if(answer==='several'){no.Bea=['Pad thai'];no.Kofi=['Pad thai']}
+const names=Object.keys(no),on=new Set();const app=document.getElementById('app'),v=document.getElementById('verdict');
+const left=()=>dishes.filter(d=>[...on].every(n=>!no[n].includes(d)));
+function say(){const L=left();v.textContent=!on.size?'Nobody ticked yet. All 7 dishes are possible.':L.length===0?'No dish works for everyone.':L.length===1?`Only 1 dish works: ${L[0]}`:`${L.length} dishes still work`}
+if(ui==='table'){app.innerHTML=`<table aria-label="Who can eat what"><thead><tr><th>Guests</th>${dishes.map(d=>`<th scope="col">${d}</th>`).join('')}</tr></thead><tbody>${names.map(n=>`<tr class="off"><th scope="row"><label><input type="checkbox" name="guest" value="${n}">${n}</label></th>${dishes.map(d=>`<td class="${no[n].includes(d)?'':'ok'}"></td>`).join('')}</tr>`).join('')}</tbody></table>`;
+app.addEventListener('change',e=>{const n=e.target.value;e.target.checked?on.add(n):on.delete(n);e.target.closest('tr').classList.toggle('off',!e.target.checked);const L=left();app.querySelectorAll('thead th[scope=col]').forEach((h,i)=>h.classList.toggle('best',on.size>0&&L.includes(dishes[i])));say()})}
+else{app.innerHTML=`<h2 id="g">Guests</h2><div class="people" role="group" aria-labelledby="g">${names.map(n=>`<button type="button" aria-pressed="false">${n}</button>`).join('')}</div><h2 id="d">Dishes</h2><div class="dishes" aria-labelledby="d">${dishes.map(d=>`<div class="dish">${d}</div>`).join('')}</div>`;
+app.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const n=b.textContent;on.has(n)?on.delete(n):on.add(n);b.setAttribute('aria-pressed',on.has(n));const L=left();app.querySelectorAll('.dish').forEach((x,i)=>{x.classList.toggle('out',!L.includes(dishes[i]));x.classList.toggle('best',L.length===1&&L[0]===dishes[i])});say()})}
+</script></body></html>

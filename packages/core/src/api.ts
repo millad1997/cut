@@ -38,10 +38,20 @@ export interface ExportRecord {
   qa: QaCheck[];
 }
 
-export interface MakeRequest { platforms: Platform[]; ideaIds?: string[]; count?: number; quality: Quality; matrix?: boolean; brief?: Partial<Brief> }
-export interface PatchRequest { baseRev: number; label: string; patches: Patch[]; inverse: Patch[]; origin?: 'user' | 'chat' | 'insights' }
-export interface ChatChange { id: string; summary: string; detail?: string; sequenceId: string; range?: [number, number]; patches: Patch[]; inverse: Patch[] }
-export interface ChatProposal { id: string; request: string; understood: string; changes: ChatChange[]; skipped: { what: string; why: string }[]; engine: string }
+export interface MakeRequest {
+  platforms: Platform[]; ideaIds?: string[]; count?: number; quality: Quality; matrix?: boolean; brief?: Partial<Brief>;
+  /** Exactly these cuts, in one run. Takes the place of everything else that chooses. */
+  pairs?: { ideaId: string; platform: Platform }[];
+}
+export interface PatchRequest {
+  /** Names this edit. When it is sent again because the answer got lost, the server knows it and does not apply it twice. */
+  id?: string;
+  baseRev: number; label: string; patches: Patch[]; inverse: Patch[]; origin?: 'user' | 'chat' | 'insights';
+}
+/** `known`: the edit was already in the project, which may have moved on since, so the page has to load it. */
+export interface PatchResult { rev: number; known?: true }
+export interface ChatChange { id: string; /** Position in the request, for proposing again with only some of the changes. */ step?: number; summary: string; detail?: string; sequenceId: string; range?: [number, number]; patches: Patch[]; inverse: Patch[] }
+export interface ChatProposal { id: string; request: string; understood: string; changes: ChatChange[]; skipped: { what: string; why: string; step?: number }[]; engine: string }
 
 export interface Capability { id: string; label: string; status: 'ready' | 'missing' | 'optional' | 'blocked'; detail: string; local: boolean; fix?: { label: string; action: 'download' | 'command' | 'key'; value: string; bytes?: number } }
 export interface Health { ok: true; version: string; platform: string; arch: string; dataDir: string; capabilities: Capability[] }
@@ -50,6 +60,8 @@ export type ServerEvent =
   | { type: 'job'; job: Job }
   | { type: 'project'; projectId: string; rev: number; origin: string; patches?: Patch[] }
   | { type: 'export'; projectId: string; export: ExportRecord }
+  /** Which sites CUT may change for this project, after somebody changed that. */
+  | { type: 'demo-sites'; projectId: string; demoSites: string[] }
   | { type: 'notice'; level: 'info' | 'warn' | 'error'; message: string; projectId?: string };
 
 export interface ProjectPayload { project: Project; rev: number; canUndo: boolean; canRedo: boolean; undoLabel?: string; redoLabel?: string; recovered?: boolean }
