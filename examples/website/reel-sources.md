@@ -6,8 +6,8 @@ Project “Commonday”. Times are minutes:seconds.
 
 ### Friends (phone)
 
-- Page: http://localhost:39335/ (“Commonday · Find the weekend everyone can make”)
-- Filmed: 2026-12-26 23:26 UTC at 402×874, phone layout
+- Page: http://localhost:40039/ (“Commonday · Find the weekend everyone can make”)
+- Filmed: 2026-12-27 00:13 UTC at 402×874, phone layout
 - Shown at 0:00.00–0:02.50
 - Shown at 0:02.50–0:09.00
 

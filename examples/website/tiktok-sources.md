@@ -11,21 +11,21 @@ Project “Commonday”. Times are minutes:seconds.
 - Source 0:10.96–0:13.66 used at 0:00.00–0:02.70
 - Source 0:00.03–0:00.66 used at 0:02.90–0:03.53
 - Source 0:00.74–0:01.44 used at 0:03.57–0:04.27
-- Source 0:01.53–0:02.20 used at 0:04.30–0:04.97
-- Source 0:02.29–0:03.02 used at 0:05.00–0:05.73
+- Source 0:01.54–0:02.21 used at 0:04.30–0:04.97
+- Source 0:02.29–0:03.03 used at 0:05.00–0:05.73
 - Source 0:03.87–0:04.67 used at 0:06.23–0:07.03
-- Source 0:04.76–0:05.63 used at 0:07.13–0:08.00
-- Source 0:05.69–0:06.33 used at 0:08.40–0:09.03
-- Source 0:06.40–0:07.90 used at 0:09.70–0:11.20
+- Source 0:04.77–0:05.63 used at 0:07.13–0:08.00
+- Source 0:05.70–0:06.34 used at 0:08.40–0:09.03
+- Source 0:06.41–0:07.91 used at 0:09.70–0:11.20
 - Source 0:08.00–0:09.30 used at 0:11.50–0:12.80
-- Source 0:03.10–0:03.80 used at 0:05.70–0:06.40
+- Source 0:03.11–0:03.81 used at 0:05.70–0:06.40
 
 ## Website shots
 
 ### Friends (phone)
 
-- Page: http://localhost:39335/ (“Commonday · Find the weekend everyone can make”)
-- Filmed: 2026-12-26 23:26 UTC at 402×874, phone layout
+- Page: http://localhost:40039/ (“Commonday · Find the weekend everyone can make”)
+- Filmed: 2026-12-27 00:13 UTC at 402×874, phone layout
 - Shown at 0:00.00–0:02.87
 - Shown at 0:02.87–0:07.13
 - Shown at 0:07.13–0:08.33
