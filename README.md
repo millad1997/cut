@@ -24,6 +24,8 @@ Projects are kept in `~/CUT`, models in `~/.cut/models`. Set `CUT_HOME` or `CUT_
 ## Documentation
 
 - [User guide](docs/GUIDE.md)
+- [Examples: finished cuts, projects to open, recordings to try](examples)
+- [What works, with proof](docs/FEATURES.md)
 - [How it is built](docs/ARCHITECTURE.md)
 - [Progress and what to check on a Mac](PROGRESS.md)
 - [The original brief](docs/BRIEF.md)

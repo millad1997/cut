@@ -26,7 +26,7 @@ Both halves work from the interface to finished files, alone and together. Every
 npm run typecheck
 npm test                   # fast
 npm run test:integration   # ffmpeg, browser, models
-npm run test:acceptance    # finished films, about 40 minutes on 4 cores
+npm run test:acceptance    # finished films, about 20 minutes on 4 cores
 node examples/make.ts      # every example export again, about 15 minutes
 node examples/launch/make.ts
 ```
@@ -47,6 +47,13 @@ Test sites: `node fixtures/serve.mjs` (ports 4811 to 4813). Test recordings: `no
 - Connecting a platform account for analytics. Numbers come in by file, pasting or hand.
 - Drawing mask shapes by hand. Shapes, SVG paths and mattes from other clips work.
 
+## Known small faults and what would help next
+
+- A short interjection over noise can be misheard ("Oh he, oh wow"). The transcript panel corrects it, and the checks name unclear words.
+- When a page does not carry the length asked for, the cut is shorter and says so.
+- Listening to a long recording waits until its light copy is made. Starting as soon as the sound is out of the file would save the most time on a fast computer (`packages/server/src/pipelines/media.ts`).
+- Projects studied before 26 December 2026 keep their older face matching until **Study again** is used on the recording.
+
 ## Needs checking on the Mac
 
 Nothing here could be tried in the cloud. In this order:
@@ -55,12 +62,13 @@ Nothing here could be tried in the cloud. In this order:
 2. `./cut doctor` names `h264_videotoolbox`. An export made with it passes its checks and plays in QuickTime. `npx vitest run --project integration packages/media/test/hardware.int.test.ts packages/export/test/apple.int.test.ts` runs there.
 3. The Apple Silicon builds of sherpa-onnx, llama.cpp (Metal) and @napi-rs/canvas load. `./cut setup --writer large` for the 30B writer.
 4. **Watch and listen.** Nobody has seen a film at normal speed or heard the beds, taps and voices. Everything was judged from decoded frames, transcripts and measurements.
-5. One real public website, one real phone video, one real podcast, one real two-camera recording.
-6. HEIC photos import; a portrait photo from an iPhone is upright in the preview and in the MP4.
-7. During an export `pmset -g assertions` lists `caffeinate`, and no longer once the last job has ended. After `kill -9` of the server during an import no `ffmpeg` keeps running.
-8. `node packages/research/test/live-run.ts website all` for the sources that are blocked in the build network.
-9. Safari: preview only. Chrome is the tested browser.
-10. The Claude writer with a real key, and Ollama. Both were tested against stand-ins.
+5. The hardware path of long recordings: the light copy is made in sections of two minutes, and with 8 cores and 7 GB free CUT listens and watches at the same time.
+6. One real public website, one real phone video, one real podcast, one real two-camera recording.
+7. HEIC photos import; a portrait photo from an iPhone is upright in the preview and in the MP4.
+8. During an export `pmset -g assertions` lists `caffeinate`, and no longer once the last job has ended. After `kill -9` of the server during an import no `ffmpeg` keeps running.
+9. `node packages/research/test/live-run.ts website all` for the sources that are blocked in the build network.
+10. Safari: preview only. Chrome is the tested browser.
+11. The Claude writer with a real key, and Ollama. Both were tested against stand-ins.
 
 ## Facts about the toolchain, measured here
 
