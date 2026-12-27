@@ -38,7 +38,7 @@ export function contextOf(b: Bond, s: Speech): string | null {
   return !before.leans && before.text.length <= 34 ? before.text : null;
 }
 
-export interface Outcome { /** "One weekend works for all six friends: Feb 6–7". */ paid: string; /** Short enough for a headline. */ short: string; people: boolean; none: boolean; /** The deciding choice, when there is one. */ last: string | null; /** Asks the question the film answers. */ dare: string; /** The moment before it is decided. */ twist: string; viewer: string; share: string; /** What settles it: a tap, a number, a change. */ by: string }
+export interface Outcome { /** "One slot suits all four teams: Tuesday, 10 am". */ paid: string; /** Short enough for a headline. */ short: string; people: boolean; none: boolean; /** The deciding choice, when there is one. */ last: string | null; /** Asks the question the film answers. */ dare: string; /** The moment before it is decided. */ twist: string; viewer: string; share: string; /** What settles it: a tap, a number, a change. */ by: string }
 export function outcomeOf(b: Bond, asked: string | null = null): Outcome {
   const n = narrowingOf(b.shown), f = b.shown.facts;
   if (n) {

@@ -10,7 +10,7 @@ import { align, type Alignment, type Match, type Trouble } from './match.ts';
 import { joinEchoes, mend, type Speech, type Spelling } from './speech.ts';
 
 export interface Roles {
-  /** Who is talking, from what they say about themselves: "Noah, who made Commonday". */
+  /** Who is talking, from what they say about themselves: "Ada, who made this planner". */
   who: string | null;
   /** One or two sentences that set up why this matters, before anything is shown. */
   problem: Speech[];

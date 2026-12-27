@@ -107,7 +107,7 @@ type OpeningId = 'how' | 'dare' | 'plan' | 'answer' | 'last' | 'everyone' | 'cou
 const openingsFor = (shape: Shape, short: boolean): OpeningId[] => (short || shape === 'lastone' || shape === 'sides' ? ['last', 'everyone', 'answer'] : shape === 'outcome' ? ['answer', 'dare', 'plan'] : shape === 'predicament' ? ['dare', 'plan', 'answer'] : shape === 'howto' ? ['how', 'answer', 'plan'] : ['count', 'answer', 'plan']);
 const lineId = (id: OpeningId, i: number) => (i ? `o:${id}` : 'o:own');
 
-/** "Feb 6–7 and Feb 13–14" is said without the second month. */
+/** "May 2–3 and May 9–10" is said without the second month. */
 const once = (line: string, names: string[]): string => { const head = names[0]?.split(' ')[0]; return names.length > 1 && head && names.every((n) => n.split(' ').length === 2 && n.startsWith(`${head} `)) ? names.slice(1).reduce((s, n) => s.replace(new RegExp(`(?<=[, ])${n}`), n.slice(head.length + 1)), line) : line; };
 export function narrowLines(j: Pick<Job, 'idea' | 'shown' | 'shape' | 'length'>): Said[] {
   const n = narrowingOf(j.shown!)!, { idea, length } = j, last = called(n.last.name, n.people), one = oneOf(n.options), back = j.shown!.facts.contrast?.left, stories = narrowingStories(j.shown!), hookOf = (shape: Shape) => stories.find((d) => d.shape === shape)?.hook ?? idea.hook;

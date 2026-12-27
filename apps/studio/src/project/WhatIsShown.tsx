@@ -29,7 +29,7 @@ export function WhatIsShown({ project }: { project: Project }) {
   return (
     <form className="shows" onSubmit={(e) => { e.preventDefault(); void save(text.trim()); }}>
       <label htmlFor="shows"><strong>What are we looking at, and what should happen?</strong> Nobody speaks in these clips. CUT sees what moves, but not what it is for. A sentence or two is enough, and CUT uses your own words for titles and post text.</label>
-      <textarea id="shows" className="textarea" rows={2} maxLength={600} value={text} placeholder="A marble run on the kitchen wall. The marble should hit the bell." onChange={(e) => setText(e.target.value)} />
+      <textarea id="shows" className="textarea" rows={2} maxLength={600} value={text} placeholder="A paper boat in the bath. It should reach the tap." onChange={(e) => setText(e.target.value)} />
       <div>
         <Button size="sm" type="submit" busy={busy} disabled={!text.trim() && !now}>Use my words</Button>
         <Button size="sm" tone="plain" type="button" onClick={() => (state === 'open' ? void save('') : setOpen(false))}>{state === 'open' ? 'Not now' : 'Cancel'}</Button>
