@@ -187,7 +187,8 @@ async function step(which: 'undo' | 'redo'): Promise<void> {
     if (label) toast(`${which === 'undo' ? 'Undid' : 'Redid'} ${label.charAt(0).toLowerCase()}${label.slice(1)}`, 'info', { ms: 1800 });
   } catch (e) { toastError(e, `Could not ${which}.`); }
   await done;
-  if (queue.length) void send();
+  // What others changed in the meantime was only noted, so it is fetched now.
+  if (queue.length || (confirmed && announced > confirmed.rev)) void send();
 }
 
 export const useProject = create<ProjectState>((set, get) => ({

@@ -168,6 +168,20 @@ describe('project store', () => {
       expect(row(store().payload!.project)).toEqual(row(server.project));
       expect(refused, 'it waits instead of being sent back').not.toHaveBeenCalled();
     });
+    it('and hears of what somebody else changed while the undo was running', async () => {
+      Object.assign(api, { undo: async () => {
+        server.rev++;
+        const answer = payload();
+        server.project = { ...server.project, name: 'renamed by a job' };
+        server.rev++;
+        tell({ type: 'project', projectId: 'p1', rev: server.rev, origin: 'director' });
+        await new Promise((f) => setTimeout(f, 10));
+        return answer;
+      } });
+      await store().undo();
+      await vi.waitFor(() => expect(store().payload!.project.name).toBe('renamed by a job'));
+      expect(store().payload!.rev).toBe(server.rev);
+    });
     it('and does not write over what somebody else changed meanwhile', async () => {
       insert();
       server.project = applyChange(server.project, [{ op: 'replace', path: ['sequences', 'main', 'tracks', 0, 'clips', 1, 'duration'], value: 44 }]);
