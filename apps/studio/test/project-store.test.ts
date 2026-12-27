@@ -136,6 +136,47 @@ describe('project store', () => {
     expect(texts(store().payload!.project)).toEqual([['b', 'b'], ['c', 'c']]);
     expect(useUi.getState().toasts.at(-1)!.message).toContain('“Reword”, “Suggestion” no longer fits');
   });
+  describe('an edit that moves clips along writes each of them again', () => {
+    const row = (p: Project) => p.sequences.main.tracks[0].clips.map((c) => [c.id, c.start, c.duration]);
+    /** Puts a clip in at the front, as a split does: the ones behind it move up one place each. */
+    const insert = () => store().edit('Insert', (d) => { const { clips } = d.sequences.main.tracks[0]; clips.splice(0, 0, { ...JSON.parse(JSON.stringify(clips[0])), id: 'new', start: 0, duration: 5 }); });
+    beforeEach(async () => {
+      const clip = (id: string, start: number) => TextClip.parse({ id, name: id, start, duration: 30, kind: 'text', text: id, style: { family: 'Inter', size: 40 }, maxWidth: 400, transform: { x: 0, y: 0 } });
+      server.project = { ...server.project, sequences: { main: makeSequence({ id: 'main', name: 'Main', width: 100, height: 100, duration: 200, tracks: [makeTrack('visual', 'V', [clip('a', 10), clip('b', 60), clip('c', 120)])] }) } };
+      server.rev = 1;
+      await store().refresh();
+    });
+    it('and does not bring back what was undone a moment before', async () => {
+      store().edit('Trim', (d) => { d.sequences.main.tracks[0].clips[1].duration = 12; });
+      await saved();
+      const refused = vi.fn();
+      Object.assign(api, { undo: async () => {
+        server.project = { ...server.project, sequences: { main: { ...server.project.sequences.main, tracks: [{ ...server.project.sequences.main.tracks[0], clips: server.project.sequences.main.tracks[0].clips.map((c) => (c.id === 'b' ? { ...c, duration: 30 } : c)) }] } } };
+        server.rev++;
+        await new Promise((f) => setTimeout(f, 15)); // done at once, but the answer takes a while
+        return payload();
+      } });
+      const patch = api.patch;
+      Object.assign(api, { patch: async (...x: Parameters<typeof patch>) => { try { return await patch(...x); } catch (e) { refused(); throw e; } } });
+      try {
+        const undone = store().undo();
+        await new Promise((f) => setTimeout(f, 5));
+        insert(); // the answer to the undo is still on its way
+        await undone; await saved();
+      } finally { Object.assign(api, { patch }); }
+      expect(row(server.project)).toEqual([['new', 0, 5], ['a', 10, 30], ['b', 60, 30], ['c', 120, 30]]);
+      expect(row(store().payload!.project)).toEqual(row(server.project));
+      expect(refused, 'it waits instead of being sent back').not.toHaveBeenCalled();
+    });
+    it('and does not write over what somebody else changed meanwhile', async () => {
+      insert();
+      server.project = applyChange(server.project, [{ op: 'replace', path: ['sequences', 'main', 'tracks', 0, 'clips', 1, 'duration'], value: 44 }]);
+      server.rev++;
+      await saved();
+      expect(row(server.project)).toEqual([['new', 0, 5], ['a', 10, 30], ['b', 60, 44], ['c', 120, 30]]);
+    });
+  });
+
   it('does not apply an edit twice when only the answer to it was lost', async () => {
     await withTimeline('a', 'b');
     server.mute = true;

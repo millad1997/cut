@@ -5,7 +5,7 @@
  * queued. When somebody else changes the project (a finished job, chat, another tab) the queue is replayed on top. Edits that
  * cannot be sent are also kept in the browser, so closing the tab or opening another project does not lose them.
  */
-import { applyChange, assertLocksKept, edit as makeChange, LockedError, newId, type Change, type Patch, type PatchRequest, type Project, type ProjectPayload } from '@cut/core';
+import { applyChange, assertLocksKept, edit as makeChange, LockedError, newId, stableStringify, type Change, type Patch, type PatchRequest, type Project, type ProjectPayload } from '@cut/core';
 import { create } from 'zustand';
 import { api, ApiFailure } from '../api.ts';
 import { plural } from '../lib/format.ts';
@@ -40,15 +40,20 @@ let announced = 0;
 /** The project asked for last. An answer about another one comes too late to be shown. */
 let wanted = '';
 
-/** What an edit counts past. Patches address clips by position, so they only fit while the same things stand in the same places. */
+/**
+ * What an edit counts past and what it writes over. Patches address clips by position, so they only fit while the same things stand in the
+ * same places. And putting one clip in moves the others along by writing each of them again as a whole: a copy from before an undo, or
+ * from before somebody else's change, would quietly bring back what is gone. A single value may be written over; the last one counts.
+ */
 function placesOf(p: Project, patches: Patch[]): string {
   const seen = new Map<string, string>();
-  for (const { path } of patches) {
+  for (const { path, op } of patches) {
     let at: unknown = p;
     path.forEach((key, i) => {
       if (Array.isArray(at)) seen.set(path.slice(0, i).join('/'), at.map((x) => (x as { id?: string } | null)?.id ?? '-').join(' '));
       at = (at as Record<string | number, unknown> | undefined)?.[key];
     });
+    if (op !== 'add' && at !== null && typeof at === 'object') seen.set(`${path.join('/')}=`, stableStringify(at));
   }
   return [...seen].map((x) => x.join('=')).join('\n');
 }
@@ -174,10 +179,15 @@ async function step(which: 'undo' | 'redo'): Promise<void> {
   if (!confirmed || queue.length) { toast('Waiting for the last change to save first.', 'warn'); return; }
   const label = which === 'undo' ? confirmed.undoLabel : confirmed.redoLabel;
   if (which === 'undo' ? !confirmed.canUndo : !confirmed.canRedo) return;
+  const { id } = confirmed.project;
+  // Edits made meanwhile wait, and are then put on what the project looks like after this.
+  const going = api[which](id).then((p) => { if (confirmed?.project.id === id) accept(p); }), done = (sending = going.catch(() => {}).finally(() => { sending = null; }));
   try {
-    accept(await api[which](confirmed.project.id));
+    await going;
     if (label) toast(`${which === 'undo' ? 'Undid' : 'Redid'} ${label.charAt(0).toLowerCase()}${label.slice(1)}`, 'info', { ms: 1800 });
   } catch (e) { toastError(e, `Could not ${which}.`); }
+  await done;
+  if (queue.length) void send();
 }
 
 export const useProject = create<ProjectState>((set, get) => ({

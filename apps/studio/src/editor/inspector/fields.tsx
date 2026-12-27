@@ -1,4 +1,5 @@
 /** Dense form controls for the inspector. Anything draggable previews live and ends as one undo step. */
+import { flushSync } from 'react-dom';
 import { evalExpression } from '@cut/core';
 import { ChevronRight } from 'lucide-react';
 import { useEffect, useId, useRef, useState, type PointerEvent, type ReactNode } from 'react';
@@ -40,7 +41,11 @@ export function NumberField({ label, value, min = -Infinity, max = Infinity, ste
       cursor: 'ew-resize',
       move(dx, _dy, m) { acc += (dx - last) * (m.shiftKey ? 8 : m.altKey ? 0.1 : 1); last = dx; on.show(fit(Math.round((value + acc * step) / step) * step)); },
       end(moved, keep) {
-        if (moved) { if (keep) on.save(); else cancelPreview(); } else if (keep) { setText(shown); requestAnimationFrame(() => { box.current?.focus(); box.current?.select(); }); }
+        if (moved) { if (keep) on.save(); else cancelPreview(); } else if (keep) {
+          // At once, not a frame later: on a busy computer the first keys would otherwise reach the timeline, where they are shortcuts.
+          flushSync(() => setText(shown));
+          box.current?.focus(); box.current?.select();
+        }
       },
     });
   };
